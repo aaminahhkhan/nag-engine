@@ -23,16 +23,368 @@ async function verify(browser, width, height) {
     await button('Drawer').focus();
     await page.keyboard.press('Enter');
     await focusId('room-closeup-back');
+    const drawer=page.getByRole('dialog',{name:'The drawer'});
+    await drawer.waitFor();
+    assert.equal(await button('Keepsakes').count(),0,'Room controls are outside the drawer dialog');
+    for(const key of ['Shift+Tab','Tab','Tab','Shift+Tab']){
+      await page.keyboard.press(key);
+      assert(await drawer.evaluate(node=>node.contains(document.activeElement)),'Tab stays inside the drawer');
+    }
+    await button('View photo unlocks').focus();
     await page.keyboard.press('Enter');
+    await focusId('room-album-back');
+    await page.keyboard.press('Escape');
+    await focusId('room-photo-unlocks');
+    await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Drawer');
 
     await button('Keepsakes').focus();
     await page.keyboard.press('Enter');
     await focusId('room-closeup-back');
-    await page.keyboard.press('Enter');
+    const shelf=page.getByRole('dialog',{name:'Keepsake shelf'});
+    for(const key of ['Shift+Tab','Tab','Tab']){
+      await page.keyboard.press(key);
+      assert(await shelf.evaluate(node=>node.contains(document.activeElement)),'Tab stays inside the shelf');
+    }
+    await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Keepsakes');
 
-    console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer and shelf return focus`);
+    const plane = button("Fold paper airplane on X's desk");
+    await plane.focus();
+    await page.keyboard.press('Enter');
+    await button('Fold the paper').waitFor();
+    const focusInPlane = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="room-plane-dialog"]'));
+    assert.equal(await focusInPlane(), true, 'Opening the plane must focus its controls');
+    assert.equal(await button('Drawer').count(), 0, 'Room props must be hidden from assistive tech during the plane activity');
+    for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      assert.equal(await focusInPlane(), true, 'Keyboard focus escaped the plane activity');
+    }
+    await page.keyboard.press('Escape');
+    await focusId('room-plane-opener');
+    await page.keyboard.press('Enter');
+    await button('‹ Back').click();
+    await focusId('room-plane-opener');
+
+    const kettle = button('Kettle on the side table');
+    await kettle.focus();
+    await page.keyboard.press('Enter');
+    const tea = page.getByRole('dialog', {name:'Tea with X'});
+    await tea.waitFor();
+    const focusInTea = () => tea.evaluate(node => node.contains(document.activeElement));
+    assert.equal(await focusInTea(), true, 'Opening the kettle must focus the tea controls');
+    assert.equal(await button('Drawer').count(), 0, 'Room props must stay hidden behind tea');
+    for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      assert.equal(await focusInTea(), true, 'Keyboard focus escaped the tea scene');
+    }
+    const pour = tea.getByRole('button',{name:'Pour tea',exact:true});
+    await page.waitForFunction(node => node.getAttribute('aria-disabled') !== 'true', await pour.elementHandle());
+    await pour.focus();
+    await page.keyboard.press('Enter');
+    await pour.waitFor({state:'detached'});
+    await page.waitForFunction(() => !!document.activeElement?.closest('[aria-label="Tea with X"]'));
+    await page.keyboard.press('Escape');
+    await focusId('side-table-kettle');
+    await page.keyboard.press('Enter');
+    await tea.getByRole('button',{name:'Back to room',exact:true}).click();
+    await focusId('side-table-kettle');
+
+    if (width === 390) {
+      await page.keyboard.press('Enter');
+      const biscuits = tea.getByRole('button',{name:'Share biscuits',exact:true});
+      await page.waitForFunction(node => node.getAttribute('aria-disabled') !== 'true', await biscuits.elementHandle());
+      await biscuits.focus();
+      await page.keyboard.press('Enter');
+      const sit = tea.getByRole('button',{name:'Sit with X',exact:true});
+      await sit.focus();
+      await page.keyboard.press('Enter');
+      await tea.getByRole('button',{name:'Finish the moment',exact:true}).focus();
+      await page.keyboard.press('Enter');
+      await tea.getByText('Moments shared: 1',{exact:true}).waitFor();
+      await page.waitForFunction(() => document.activeElement?.textContent === 'Back to room');
+      await page.keyboard.press('Enter');
+      await focusId('side-table-kettle');
+      console.log('PASS 390px: keyboard-only biscuits flow saves one moment and returns to the kettle');
+    }
+
+    await button('More room actions').focus();
+    await page.keyboard.press('Enter');
+    await button('Play with X').focus();
+    await page.keyboard.press('Enter');
+    const challenge = button('Challenge X by his chair');
+    await challenge.focus();
+    await page.keyboard.press('Enter');
+    const duel = page.getByRole('dialog', {name:'Rock, paper, scissors'});
+    await duel.waitFor();
+    const focusInDuel = () => duel.evaluate(node => node.contains(document.activeElement));
+    assert.equal(await focusInDuel(), true, 'Opening a hand duel must focus its controls');
+    for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      assert.equal(await focusInDuel(), true, 'Keyboard focus escaped the hand duel');
+    }
+    for(const label of ['‹ Back to room objects','Close hand duel','Choose rock','Choose paper','Choose scissors']){
+      const target=duel.getByRole('button',{name:label,exact:true});
+      const bounds=await target.boundingBox();
+      assert.ok(bounds && bounds.width>=44 && bounds.height>=44,`${label} must be a physical 44px target`);
+    }
+    const playerHand=duel.getByTestId('player-duel-hand');
+    const xHand=page.getByTestId('x-duel-hand');
+    assert.equal(await playerHand.count(),0,'The chosen hand stays hidden before reveal');
+    await button('Choose rock').focus();
+    await page.keyboard.press('Enter');
+    await button('Play another round').waitFor();
+    await playerHand.waitFor({state:'visible'});
+    await xHand.waitFor({state:'visible'});
+    assert.equal(await playerHand.getAttribute('aria-label'),'You show rock');
+    assert.match(await xHand.getAttribute('aria-label'),/^X shows (rock|paper|scissors)$/);
+    const [playerBounds,xBounds]=await Promise.all([playerHand.boundingBox(),xHand.boundingBox()]);
+    assert.ok(playerBounds && xBounds && playerBounds.y>xBounds.y+xBounds.height,
+      'The player hand is in the foreground below X’s hand');
+    assert.equal(await focusInDuel(), true, 'Focus must survive the round reveal');
+    await button('Play another round').focus();
+    await page.keyboard.press('Enter');
+    await button('Choose rock').waitFor();
+    assert.equal(await playerHand.count(),0,'A new round clears the player gesture');
+    assert.equal(await xHand.count(),0,'A new round clears X’s gesture');
+    console.log(`PASS ${width}px: both duel gestures reveal in place, clear for replay, and controls meet 44px`);
+    await page.keyboard.press('Escape');
+    await focusId('room-duel-opener');
+    await page.keyboard.press('Enter');
+    await button('Close hand duel').focus();
+    await page.keyboard.press('Enter');
+    await focusId('room-actions-toggle');
+
+    const enterWithKeyboard=async control=>{
+      await control.focus();
+      await page.keyboard.press('Enter');
+    };
+    const openActivityMenu=async()=>{
+      await enterWithKeyboard(button('More room actions'));
+      await enterWithKeyboard(button('Play with X'));
+    };
+    const puzzle=page.getByRole('dialog',{name:'X’s puzzle box',exact:true});
+    await openActivityMenu();
+    await enterWithKeyboard(button('Inspect the secret box on the shelf'));
+    await puzzle.waitFor();
+    // Back is available throughout the approach. Puzzle controls mount only
+    // when their actual touch targets have reached full size.
+    await button('Lift the brass latch').waitFor();
+    assert.equal(await button('Drawer').count(),0,'The drawer stays outside the puzzle accessibility tree');
+    for(const key of ['Tab','Tab','Tab','Tab','Tab','Tab','Tab','Shift+Tab']){
+      await page.keyboard.press(key);
+      assert.equal(await puzzle.evaluate(node=>node.contains(document.activeElement)),true,'Puzzle focus stays in the box');
+    }
+    await enterWithKeyboard(button('Read a clue on the lid'));
+    await puzzle.getByText(/The moon is halfway/).waitFor();
+    const latch=button('Lift the brass latch');
+    const latchBounds=await latch.boundingBox();
+    assert(latchBounds&&latchBounds.width>=44&&latchBounds.height>=44,'The latch is a physical 44px target');
+    await enterWithKeyboard(latch);
+    await puzzle.getByText('Still locked. The dials haven’t moved.',{exact:true}).waitFor();
+    for(const id of ['puzzle-dial-1-0','puzzle-dial-1-1','puzzle-dial-3-0','puzzle-dial-3-1','puzzle-dial-3-2']){
+      await enterWithKeyboard(puzzle.getByTestId(id));
+    }
+    await page.evaluate(()=>{
+      window.puzzleHingeSamples=[];
+      const onOpen=new MutationObserver((_,observer)=>{
+        const box=document.querySelector('[data-testid="puzzle-lid-open"]');
+        const hinge=box?.querySelector('[data-testid="puzzle-open-hinge"]');
+        if(!hinge)return;
+        observer.disconnect();
+        const sample=()=>window.puzzleHingeSamples.push(
+          hinge.getBoundingClientRect().height/box.getBoundingClientRect().height);
+        sample();
+        const end=performance.now()+420;
+        const frame=()=>{
+          sample();
+          if(performance.now()<end)requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      });
+      onOpen.observe(document.body,{childList:true,subtree:true});
+    });
+    await enterWithKeyboard(latch);
+    await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    await page.waitForFunction(()=>{
+      const samples=window.puzzleHingeSamples??[];
+      return samples.some(height=>height>.46);
+    });
+    const hingeSamples=await page.evaluate(()=>window.puzzleHingeSamples);
+    if(width===430){
+      assert.ok(hingeSamples.every(height=>height>.46),'Reduced motion starts with the hinge fully open');
+    }else{
+      assert.ok(hingeSamples[0]<.22,'The lid starts folded at the hinge');
+    }
+    await puzzle.getByText('A brass star. Saved in Keepsakes.',{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='‹ Back to room objects');
+    await page.keyboard.press('Escape');
+    await focusId('room-puzzle-opener');
+    await page.keyboard.press('Enter');
+    await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    await page.keyboard.press('Escape');
+    await focusId('room-puzzle-opener');
+    await enterWithKeyboard(button('✕'));
+    await enterWithKeyboard(button('Cupboard ›'));
+    await focusId('room-crossing-back');
+    await openActivityMenu();
+    await enterWithKeyboard(button('Inspect the secret box in the cupboard'));
+    await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    assert.equal(await button('‹ Chair').count(),0,'Cupboard navigation stays outside the puzzle accessibility tree');
+    assert.equal(await puzzle.evaluate(node=>node.contains(document.activeElement)),true);
+    await page.keyboard.press('Escape');
+    await focusId('room-puzzle-opener');
+    console.log(`PASS ${width}px: puzzle focus, clue, failed latch, exact solution and shared cupboard prize`);
+
+    const hunt=page.getByRole('dialog',{name:'Search for secrets in X’s room',exact:true});
+    await enterWithKeyboard(button('Search the cupboard side'));
+    await hunt.waitFor();
+    const inHunt=()=>hunt.evaluate(node=>node.contains(document.activeElement));
+    assert.equal(await button('‹ Chair').count(),0,'Cupboard controls stay outside the hunt');
+    for(const key of ['Tab','Tab','Tab','Tab','Tab','Shift+Tab']){
+      await page.keyboard.press(key);
+      assert.equal(await inHunt(),true,'Hunt focus must stay within the active room search');
+    }
+    const wardrobe=hunt.getByRole('button',{name:'Search the wardrobe',exact:true});
+    const wardrobeBefore=await wardrobe.boundingBox();
+    await page.evaluate(()=>{
+      window.wardrobeRevealOpacity=[];
+      const observer=new MutationObserver(()=>{
+        const art=document.querySelector('[data-testid="hunt-clue-art-wardrobe"]');
+        if(!art)return;
+        const opacity=Number(getComputedStyle(art).opacity);
+        window.wardrobeRevealOpacity.push(opacity);
+        if(opacity===1&&window.wardrobeRevealOpacity.length>1)observer.disconnect();
+      });
+      observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});
+    });
+    await enterWithKeyboard(wardrobe);
+    await hunt.getByTestId('hunt-clue-art-wardrobe').waitFor();
+    const wardrobeAfter=await wardrobe.boundingBox();
+    assert.deepEqual(wardrobeAfter,wardrobeBefore,'The reveal keeps the physical search target in place');
+    await page.waitForFunction(()=>{
+      const clue=document.querySelector('[data-testid="hunt-clue-art-wardrobe"]');
+      return clue&&getComputedStyle(clue).opacity==='1'&&window.wardrobeRevealOpacity.length>0;
+    });
+    const wardrobeOpacity=await page.evaluate(()=>window.wardrobeRevealOpacity);
+    if(width===430){
+      assert.ok(wardrobeOpacity.every(value=>value===1),'Reduced motion reveals the clue immediately');
+    }else{
+      assert.ok(wardrobeOpacity.some(value=>value<.9),'The clue visibly fades in on its own prop');
+    }
+    await enterWithKeyboard(hunt.getByRole('button',{name:'Search the stool and blanket',exact:true}));
+    await hunt.getByText('2 / 5 secrets',{exact:true}).waitFor();
+    await enterWithKeyboard(hunt.getByRole('button',{name:'‹ Search chair side',exact:true}));
+    await hunt.getByRole('button',{name:'Search the desk',exact:true}).waitFor({timeout:16000});
+    assert.equal(await inHunt(),true,'Crossing restores focus inside the next half of the hunt');
+    assert.equal(await button('Drawer').count(),0,'Chair controls stay outside the hunt');
+    await hunt.getByText('2 / 5 secrets',{exact:true}).waitFor();
+    for(const name of ['Search the desk','Search the rainy window','Search the bookshelf']){
+      await enterWithKeyboard(hunt.getByRole('button',{name,exact:true}));
+    }
+    await hunt.getByText('5 / 5 secrets',{exact:true}).waitFor();
+    await hunt.getByText('Every secret found. Room Explorer is in Keepsakes.',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await focusId('room-hunt-opener');
+    await page.keyboard.press('Enter');
+    await hunt.getByText('5 / 5 secrets',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await focusId('room-hunt-opener');
+    console.log(`PASS ${width}px: keyboard hunt contains focus, crosses rooms, discovers all five and restores the opener`);
+
+    if(width===390||width===430){
+      await enterWithKeyboard(button('Hide and seek with X'));
+      const hideSeek=page.getByRole('dialog',{name:'Hide and seek with X',exact:true});
+      await hideSeek.waitFor();
+      await page.waitForFunction(()=>document.activeElement?.closest('[data-testid="room-hide-seek"]'));
+      assert.equal(await button('Drawer').count(),0,'Room furniture controls stay out of the hide-and-seek focus order');
+      await enterWithKeyboard(hideSeek.getByRole('button',{name:'Hide, X',exact:true}));
+      const markers=hideSeek.getByRole('button',{name:/^Look behind the /});
+      await markers.first().waitFor();
+      await page.waitForFunction(()=>document.activeElement?.closest('[data-testid="room-hide-seek"]'));
+      for(const key of ['Tab','Tab','Tab','Tab','Shift+Tab']){
+        await page.keyboard.press(key);
+        assert.equal(await hideSeek.evaluate(node=>node.contains(document.activeElement)),true,
+          'Keyboard focus stays inside the world search');
+      }
+      const found=hideSeek.getByText('1 round found',{exact:true});
+      // The target is chosen by the game. Search each remaining physical
+      // prop until X appears, without replacing randomness or calling game state.
+      for(let i=0;i<3;i++){
+        if(await markers.count()===0)break;
+        const marker=markers.and(page.locator(':not([aria-disabled="true"]):not(:disabled)')).first();
+        const id=await marker.getAttribute('data-testid');
+        await enterWithKeyboard(marker);
+        await page.waitForFunction(id=>{
+          const control=document.querySelector(`[data-testid="${id}"]`);
+          return !control || control.matches('[aria-disabled="true"], :disabled');
+        },id);
+      }
+      await found.waitFor();
+      assert.equal(await hideSeek.getByTestId('hide-seek-actor').count(),1,'Only one X appears during play');
+      await page.keyboard.press('Escape');
+      await hideSeek.waitFor({state:'detached'});
+      await focusId('room-actions-toggle');
+      console.log(`PASS ${width}px: keyboard hide-and-seek follows animated phases and returns to room actions`);
+    }
+
+    if(width===390||width===430){
+      await openActivityMenu();
+      await enterWithKeyboard(button('Watch for falling stars'));
+      const stars=page.getByRole('dialog',{name:'Catch falling stars inside X’s room',exact:true});
+      await stars.waitFor();
+      assert.equal(await button('Drawer').count(),0,'Background room controls stay out of the star round');
+      await enterWithKeyboard(stars.getByRole('button',{name:'Start catching',exact:true}));
+      await stars.getByRole('button',{name:'Catch glowing star',exact:true}).waitFor();
+      await stars.getByRole('button',{name:'Stop round',exact:true}).focus();
+      await page.keyboard.down('c');
+      await page.keyboard.down('c');
+      await page.keyboard.up('c');
+      await stars.getByText('Caught 1',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await stars.getByRole('button',{name:'Play again',exact:true}).waitFor();
+      await stars.getByText('Best 1',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await focusId('room-stars-opener');
+      await page.keyboard.press('Enter');
+      await stars.getByText('Best 1',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await focusId('room-stars-opener');
+      console.log(`PASS ${width}px: keyboard stars score once, stop safely, restore focus and reload best`);
+
+      await enterWithKeyboard(button('Draw on the rainy window'));
+      const rain=page.getByRole('dialog',{name:"Draw on X's rainy window",exact:true});
+      const glass=rain.getByTestId('room-rain-window-glass');
+      await rain.getByText('Trace the mist on the glass.',{exact:true}).waitFor();
+      assert.equal(await button('Drawer').count(),0,'Room controls stay outside the window dialog');
+      await enterWithKeyboard(rain.getByRole('button',{name:'Zoom window',exact:true}));
+      await rain.getByTestId('rain-illustrated-frame').waitFor();
+      await enterWithKeyboard(glass);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Escape');
+      await rain.getByTestId('rain-illustrated-frame').waitFor();
+      await rain.getByText('Trace the mist on the glass.',{exact:true}).waitFor();
+      await enterWithKeyboard(glass);
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await rain.getByText('1 stroke kept',{exact:true}).waitFor();
+      await enterWithKeyboard(rain.getByRole('button',{name:'Clear',exact:true}));
+      await rain.getByRole('button',{name:'Confirm clear',exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await rain.getByRole('button',{name:'Clear',exact:true}).waitFor();
+      await rain.getByText('1 stroke kept',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await rain.getByTestId('rain-illustrated-frame').waitFor({state:'detached'});
+      await page.keyboard.press('Escape');
+      await focusId('room-rain-opener');
+      await page.keyboard.press('Enter');
+      await rain.getByText('1 stroke kept',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await focusId('room-rain-opener');
+      console.log(`PASS ${width}px: rainy-window Escape cancels trace and clear, leaves zoom, restores focus and keeps saved art`);
+    }
+
+    console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);
   } finally {
     await context.close();
   }
@@ -81,7 +433,7 @@ async function retryMissingRoomArt(browser) {
 (async()=>{
   const browser = await chromium.launch({headless:true});
   try {
-    for(const [width,height] of [[320,640],[390,844],[430,900]]) await verify(browser,width,height);
+    for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) await verify(browser,width,height);
     await retryMissingRoomArt(browser);
   } finally {
     await browser.close();

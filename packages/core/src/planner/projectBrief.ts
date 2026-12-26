@@ -1,0 +1,132 @@
+import {formatProjectDate,sortProjectCards,validProjectDate,type ProjectCard} from './projects';
+import {learningPathSummary} from './learningPath';
+import {nextStudyForChat,studySessionClock,studyClockNeedsReview} from './studyWeek';
+import {datedOverviewIntent} from './weeklyOverview';
+import {validReviewedTaskDate} from './reviewedTaskCreation';
+import {validLifeQuestTimezone} from './onboarding';
+
+export type ProjectBriefDate={day:string;scope:'study'|'deadlines'|'both'};
+export type ProjectBriefRequest={kind:'all'|'exam'|'project';title?:string;completed?:boolean;date?:ProjectBriefDate;range?:ProjectBriefRange};
+const normalized=(text:string)=>text.trim().replace(/\s+/g,' ').toLowerCase();
+/** Explicit read-only wording. Named cards require an exact saved name;
+ * arbitrary advice, tasks, date edits and learning-path actions are not commands here. */
+export function projectBriefIntent(text:string):ProjectBriefRequest|null{
+ const message=text.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'');
+ const list=/^(?:please )?(?:(?:show|list|view|open) (?:me )?(?:my |the )?|what )(?:(completed|active) )?(exams|projects|cards|deadlines)(?: do i have)?$/i.exec(message);
+ if(list)return {kind:list[2].toLowerCase()==='exams'?'exam':list[2].toLowerCase()==='projects'?'project':'all',completed:list[1]?.toLowerCase()==='completed'};
+ const named=/^(?:please )?(?:show (?:me )?|open |view |tell me about |what is (?:the |my )?next step for |what(?:'s|’s) (?:the |my )?next step for |what is (?:the )?deadline for |when is )(?:my |the )?(exam|project|card)(?::\s*|\s+)(.+)$/i.exec(message);
+ if(!named)return null;
+ const title=named[2].trim().replace(/^["“](.*)["”]$/,'$1').trim();
+ if(!title||title.length>100||/[\n;]/.test(title))return null;
+ return {kind:named[1].toLowerCase()==='card'?'all':named[1].toLowerCase() as 'exam'|'project',title};
+}
+
+export type DatedProjectBriefIntent={kind:'review';request:ProjectBriefRequest}|{kind:'clarify'}|{kind:'outside';day:string};
+/** Date-specific card reads: not a plan, not a full calendar, not AI.
+ * Reuse the existing explicit calendar-date policy rather than guessing. */
+export function datedProjectBriefIntent(text:string,today:string):DatedProjectBriefIntent|null{
+ if(!validProjectDate(today))return null;
+ const message=normalized(text).replace(/[.!?]+$/,'');
+ const match=/^(?:please )?(?:(?:show|list|view|review) (?:me )?(?:my |the )?((?:study(?: sessions?)? and deadlines)|study(?: sessions?)?|(?:exam |project )?deadlines)|what ((?:study(?: sessions?)? and deadlines)|study(?: sessions?)?|(?:exam |project )?deadlines) do i have) (?:on |for )?(.+)$/.exec(message);
+ if(!match)return null;
+ const target=match[1]??match[2],phrase=match[3];
+ const date=datedOverviewIntent('Show my schedule on '+phrase,today);
+ if(!date){
+  // Do not intercept arbitrary subject questions or a bare general
+  // overview; require an explicit date-shaped or on/for phrase.
+  return /\s(?:on|for)\s/.test(message)?{kind:'clarify'}:null;
+ }
+ if(date.kind==='clarify')return {kind:'clarify'};
+ if(!validReviewedTaskDate(date.day,today))return {kind:'outside',day:date.day};
+ const scope=target.includes('and deadlines')?'both':target.startsWith('study')?'study':'deadlines';
+ const kind=target.startsWith('exam ')?'exam':target.startsWith('project ')?'project':'all';
+ return {kind:'review',request:{kind,date:{day:date.day,scope}}};
+}
+
+export type ProjectBriefDateItems={deadline:boolean;study:{id:string;topic:string;minutes:number;clock:string|null;clockNeedsReview:boolean;complete:boolean}[]};
+function dateItems(card:ProjectCard,query:ProjectBriefDate,timeZone:string):ProjectBriefDateItems{
+ const deadline=query.scope!=='study'&&card.dueDate===query.day;
+ const study=query.scope==='deadlines'?[]:(card.studyPlan?.sessions??[]).filter(session=>session.day===query.day).map(session=>{
+  const needs=studyClockNeedsReview(session,timeZone);
+  return {id:session.id,topic:session.topic||card.title,minutes:session.minutes,clock:needs?null:studySessionClock(session),clockNeedsReview:needs,complete:session.complete};
+ }).sort((a,b)=>(a.clock??'99:99').localeCompare(b.clock??'99:99')||a.id.localeCompare(b.id));
+ return {deadline,study};
+}
+
+export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems};
+export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRequest,today:string,timeZone:string):ProjectBriefRow[]{
+ if(!validProjectDate(today)||request.date&&!validReviewedTaskDate(request.date.day,today))return [];
+ return sortProjectCards(cards.filter(c=>(request.kind==='all'||c.kind===request.kind)&&
+   (request.title!==undefined?normalized(c.title)===normalized(request.title):!!c.completed===!!request.completed)&&
+   (!request.date||(!c.completed&&(request.date.scope!=='study'&&c.dueDate===request.date.day||request.date.scope!=='deadlines'&&c.studyPlan?.sessions.some(s=>s.day===request.date!.day)))))).map(card=>{
+  const dueLabel=!card.dueDate?'No deadline saved':!validProjectDate(card.dueDate)?'Date needs review':formatProjectDate(card.dueDate)+(card.completed?'':card.dueDate<today?' · Date passed':card.dueDate===today?' · Today':'');
+  const latest=[...card.progress].filter(p=>validProjectDate(p.date)&&p.date<=today).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const recentProgress=latest?{date:formatProjectDate(latest.date),note:latest.note}:null;
+  const next=nextStudyForChat([card],today);
+  const chapters=card.chapters??[],reviewed=chapters.filter(c=>c.status==='reviewed').length;
+  const sessions=card.studyPlan?.sessions??[],doneMinutes=sessions.filter(s=>s.complete&&(s.completedOn??s.day)<=today).reduce((sum,s)=>sum+s.minutes,0);
+  const study=card.kind==='exam'?[
+   chapters.length?reviewed+' of '+chapters.length+' chapters marked reviewed':'No chapters saved',
+   sessions.length?doneMinutes+' min recorded complete':'No study sessions saved',
+   next.next?'Next saved session: '+formatProjectDate(next.next.session.day)+(studyClockNeedsReview(next.next.session,timeZone)?' · Clock needs review':studySessionClock(next.next.session)?' at '+studySessionClock(next.next.session):' · No clock')+' · '+next.next.session.minutes+' min':null,
+   next.missed?next.missed+' past unchecked study '+(next.missed===1?'session':'sessions'):null
+  ].filter(Boolean).join(' · '):null;
+  const path=learningPathSummary(card.learningPath??[]);
+  const learning=card.kind==='project'&&path.total?path.complete.length+' of '+path.total+' learning steps checked'+(!card.completed&&path.ready.length?' · First ready: '+path.ready[0].title:!card.completed&&path.blocked.length?' · Waiting for prerequisites':''):null;
+  return {id:card.id,title:card.title,kind:card.kind,complete:!!card.completed,dueLabel,nextStep:card.completed?null:card.nextStep||null,
+   progressCount:card.progress.length,recentProgress,study,learning,...(request.date?{dateItems:dateItems(card,request.date,timeZone)}:{})};
+ });
+}
+
+export type ProjectHorizonPeriod='next30'|'thisMonth'|'nextMonth';
+export type ProjectBriefRange={start:string;end:string;period:ProjectHorizonPeriod;scope:ProjectBriefDate['scope']};
+export type ProjectHorizonRequest={kind:ProjectBriefRequest['kind'];range:ProjectBriefRange};
+export const projectHorizonRange=(today:string,period:ProjectHorizonPeriod)=>{
+ if(!validProjectDate(today))return null;
+ const start=new Date(today+'T00:00:00Z'),end=new Date(start);
+ if(period==='next30')end.setUTCDate(end.getUTCDate()+29);
+ else if(period==='thisMonth')end.setUTCMonth(end.getUTCMonth()+1,0);
+ else if(period==='nextMonth'){start.setUTCMonth(start.getUTCMonth()+1,1);end.setUTCMonth(end.getUTCMonth()+2,0);}
+ else return null;
+ const from=start.toISOString().slice(0,10),through=end.toISOString().slice(0,10);
+ return validProjectDate(from)&&validProjectDate(through)?{start:from,end:through}:null;
+};
+/** Explicit bounded read. "This month" means the remaining profile dates;
+ * "next month" is the next calendar month, not an assumed 30-day offset. */
+export function projectHorizonIntent(text:string,today:string):ProjectHorizonRequest|null{
+ const message=normalized(text).replace(/[.!?]+$/,'');
+ const targets='((?:study(?: sessions?)? and deadlines)|study(?: sessions?)?|(?:exam |project )?deadlines)';
+ const match=new RegExp('^(?:please )?(?:(?:show|list|view|review) (?:me )?(?:my |the )?'+targets+'|what '+targets+' do i have) (?:(?:in|for|over) )?(?:the )?(next (?:30|thirty) days|this month|next month)$').exec(message);
+ if(!match)return null;
+ const target=match[1]??match[2],period:ProjectHorizonPeriod=match[3]==='this month'?'thisMonth':match[3]==='next month'?'nextMonth':'next30',range=projectHorizonRange(today,period);
+ if(!range)return null;
+ return {kind:target.startsWith('exam ')?'exam':target.startsWith('project ')?'project':'all',range:{...range,period,scope:target.includes('and deadlines')?'both':target.startsWith('study')?'study':'deadlines'}};
+}
+export type ProjectHorizonEntry={cardId:string;cardTitle:string;cardKind:'exam'|'project';day:string;type:'deadline'}|
+ {cardId:string;cardTitle:string;cardKind:'exam'|'project';day:string;type:'study';session:ProjectBriefDateItems['study'][number]};
+export type ProjectHorizon={days:{day:string;entries:ProjectHorizonEntry[]}[];deadlines:number;studySessions:number;uncheckedMinutes:number;checkedSessions:number;undatedCards:number};
+export function projectHorizon(cards:readonly ProjectCard[],request:ProjectHorizonRequest,today:string,timeZone:string):ProjectHorizon|null{
+ const {range}=request,expected=projectHorizonRange(today,range.period);
+ if(!expected||!validLifeQuestTimezone(timeZone)||range.start!==expected.start||range.end!==expected.end||!['study','deadlines','both'].includes(range.scope)||!['all','project','exam'].includes(request.kind))return null;
+ const groups=new Map<string,ProjectHorizonEntry[]>();
+ const within=(day:string)=>validProjectDate(day)&&day>=range.start&&day<=range.end;
+ const append=(entry:ProjectHorizonEntry)=>{groups.set(entry.day,[...(groups.get(entry.day)??[]),entry]);};
+ let deadlines=0,studySessions=0,uncheckedMinutes=0,checkedSessions=0,undatedCards=0;
+ for(const card of cards){
+  if(card.completed||request.kind!=='all'&&card.kind!==request.kind)continue;
+  const base={cardId:card.id,cardTitle:card.title,cardKind:card.kind};
+  if(range.scope!=='study'){
+   if(!card.dueDate||!validProjectDate(card.dueDate))undatedCards++;
+   else if(within(card.dueDate)){deadlines++;append({...base,day:card.dueDate,type:'deadline'});}
+  }
+  if(range.scope!=='deadlines')for(const session of card.studyPlan?.sessions??[]){
+   if(!within(session.day))continue;
+   studySessions++;if(session.complete)checkedSessions++;else uncheckedMinutes+=session.minutes;
+   const needs=studyClockNeedsReview(session,timeZone);
+   append({...base,day:session.day,type:'study',session:{id:session.id,topic:session.topic||card.title,minutes:session.minutes,clock:needs?null:studySessionClock(session),clockNeedsReview:needs,complete:session.complete}});
+  }
+ }
+ const clock=(entry:ProjectHorizonEntry)=>entry.type==='study'?entry.session.clock??'99:99':'00:00';
+ const days=[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([day,entries])=>({day,entries:entries.sort((a,b)=>Number(a.type!=='deadline')-Number(b.type!=='deadline')||clock(a).localeCompare(clock(b))||a.cardTitle.localeCompare(b.cardTitle)||a.cardId.localeCompare(b.cardId)||(a.type==='study'&&b.type==='study'?a.session.id.localeCompare(b.session.id):0))}));
+ return {days,deadlines,studySessions,uncheckedMinutes,checkedSessions,undatedCards};
+}

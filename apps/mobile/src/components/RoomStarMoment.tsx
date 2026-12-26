@@ -1,15 +1,16 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef, useState } from 'react';
-import type { PaperStarScene } from '@foundation/core';
+import type { PaperStarScene, WardrobeItemId } from '@foundation/core';
+import OutfittedX from './XOutfitLayer';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const paperStar = require('../../assets/room-moments/paper-star.png');
 const chairSprite = require('../../assets/room-props/x-attic-chair.png');
 
-export default function RoomStarMoment({ mode, isReplay, onEnd, onShop, onTeaserShown, onKeep }:{
+export default function RoomStarMoment({ mode, isReplay, onEnd, onShop, onTeaserShown, onKeep, outfit }:{
   mode:PaperStarScene; isReplay:boolean; onEnd:()=>void; onShop:()=>void;
-  onTeaserShown:()=>void; onKeep:()=>Promise<void>;
+  onTeaserShown:()=>void; onKeep:()=>Promise<void>; outfit?:WardrobeItemId|null;
 }) {
   // Ownership or teaser persistence may refresh while the scene is on screen.
   const [scene] = useState(mode);
@@ -37,8 +38,9 @@ export default function RoomStarMoment({ mode, isReplay, onEnd, onShop, onTeaser
     : phase === 'offering' ? 'Okay. Not perfectly even, but it stands up.'
       : 'Oh. I thought you’d spot the crooked one first.';
   return <View pointerEvents="box-none" style={styles.layer} testID="paper-star-moment">
-    <Image source={chairSprite} resizeMode="stretch" style={styles.figure} accessible
-      accessibilityLabel="X is sitting in his chair" />
+    <View style={styles.figure} accessible accessibilityLabel="X is sitting in his chair">
+      <OutfittedX source={chairSprite} outfit={outfit} pose="seated" resizeMode="stretch" style={styles.full}/>
+    </View>
     {phase === 'folding' ? <Text accessible accessibilityLabel="Folded paper" style={styles.paper}>◇</Text>
       : phase === 'offering' ? <Image source={paperStar} style={styles.offeredStar} accessible
         accessibilityLabel="Folded paper star" resizeMode="contain" />
@@ -70,6 +72,7 @@ export default function RoomStarMoment({ mode, isReplay, onEnd, onShop, onTeaser
 }
 
 const styles = StyleSheet.create({
+  full:{width:'100%',height:'100%'},
   layer:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:4},
   figure:{position:'absolute',...roomPoseLayout.chair},
   paper:{position:'absolute',left:'77%',top:'54%',fontSize:26,color:'#f7d69c',textShadowColor:'#3d2a20',textShadowRadius:3},
@@ -86,3 +89,4 @@ const styles = StyleSheet.create({
   saveError:{color:'#f0e0ba',backgroundColor:'#382d28',padding:5},
   label:{ ...buttonArt.label, fontSize:14 },
 });
+

@@ -1,4 +1,6 @@
 import { validProjectDate, type ProjectCard } from '../planner/projects';
+import {playerCompanion,type PlayerCompanionId} from '../game/playerCompanion';
+export type StudyReminderItem={id:string;at:Date;companion?:PlayerCompanionId};
 
 export function validReminderTime(time: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
@@ -46,6 +48,32 @@ export function studyReminderDate(day: string, time: string, timeZone: string): 
   }
 }
 
+export function uniqueWallTimeDate(day:string,time:string,timeZone:string):Date|null{
+  if(!validProjectDate(day)||!validReminderTime(time)||!timeZone)return null;
+  try{
+    const candidates=wallInstants(Date.parse(day+'T'+time+':00Z'),wallFormatter(timeZone));
+    return candidates.length===1?new Date(candidates[0]):null;
+  }catch{return null;}
+}
+
+/** Scope exact wall-clock reuse to a single review. Do not share private
+ * schedule data or mutable Date objects across accounts or review calls.
+ * Reuse null too: a repeated/skipped clock must stay unavailable. */
+export type UniqueWallTimeResolver=typeof uniqueWallTimeDate;
+export function scopedUniqueWallTimeResolver():UniqueWallTimeResolver{
+ const cache=new Map<string,number|null>();
+ const maxEntries=4096;
+ return (day,time,zone)=>{
+  const key=JSON.stringify([day,time,zone]);
+  if(!cache.has(key)){
+   if(cache.size>=maxEntries)cache.clear();
+   cache.set(key,uniqueWallTimeDate(day,time,zone)?.getTime()??null);
+  }
+  const instant=cache.get(key)!;
+  return instant===null?null:new Date(instant);
+ };
+}
+
 export type QuickTaskTime =
   | { time: string; at: number; day: string }
   | { error: 'tomorrow' | 'ambiguous' | 'invalid' };
@@ -70,17 +98,19 @@ export function quickTaskTime(now: Date, timeZone: string): QuickTaskTime {
 
 export function computeStudyReminderPlan(
   cards: readonly ProjectCard[], userId: string, now: Date,
-  settings: {enabled: boolean; timeZone: string; quietStart?: string | null; quietEnd?: string | null},
+  settings: {enabled: boolean; timeZone: string; quietStart?: string | null; quietEnd?: string | null;companion?: PlayerCompanionId|null},
 ) {
   const { enabled, timeZone, quietStart, quietEnd } = settings;
   const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-  const items: Array<{id: string; at: Date}> = [];
+  const items: StudyReminderItem[] = [];
+  const companion=playerCompanion(settings.companion)?.id;
   let quietCount = 0;
   for (const card of cards) {
     if (card.kind !== 'exam' || card.completed) continue;
     for (const session of card.studyPlan?.sessions ?? []) {
       if (session.complete || !session.reminderTime) continue;
-      const at = studyReminderDate(session.day, session.reminderTime, timeZone);
+      if(session.plannedTime&&session.plannedTime!==session.reminderTime)continue;
+      const at = (session.plannedTime?uniqueWallTimeDate:studyReminderDate)(session.day, session.reminderTime, timeZone);
       if (!at || at <= now) continue;
       if (!enabled) continue;
       if (quietStart && quietEnd && validReminderTime(quietStart) && validReminderTime(quietEnd)) {
@@ -89,7 +119,7 @@ export function computeStudyReminderPlan(
         if (quiet) { quietCount++; continue; }
       }
       // The time in the key replaces a moved alarm without re-registering unchanged alarms.
-      items.push({id: 'lq-study:' + JSON.stringify([userId, card.id, session.id, at.getTime()]), at});
+      items.push({id: 'lq-study:' + JSON.stringify([userId, card.id, session.id, at.getTime(),...(companion?[companion]:[])]), at,...(companion?{companion}:{})});
     }
   }
   return { items, quietCount };

@@ -1,16 +1,18 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { MIC_MOMENT_TIMING, micMomentBeatAt, micMomentLines } from '@foundation/core';
+import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { MIC_MOMENT_TIMING, micMomentBeatAt, micMomentLines, type WardrobeItemId } from '@foundation/core';
+import OutfittedX, {outfitSleeveColor} from './XOutfitLayer';
+import {observeRoomForeground, readRoomForeground} from './roomForeground';
 
 const dancing = require('../../assets/room-props/x-attic-mic.png');
 const caught = require('../../assets/room-props/x-attic-mic-caught.png');
 const atticArt = require('../../assets/x-room-attic.webp');
 
-function ChairGrip({far = false}: {far?: boolean}) {
+function ChairGrip({far = false, cuffColor}: {far?: boolean;cuffColor:string}) {
   return <View style={[styles.hand,far?styles.handFar:styles.handNear]}>
-    <View style={styles.cuff}/>
+    <View testID="mic-chair-cuff" style={[styles.cuff,{backgroundColor:cuffColor}]}/>
     <View style={styles.knuckles}/>
     <View style={styles.fingers}>
       <View style={styles.fingerShort}/>
@@ -22,54 +24,95 @@ function ChairGrip({far = false}: {far?: boolean}) {
   </View>;
 }
 
-function BehindChair() {
+function BehindChair({outfit}:{outfit?:WardrobeItemId|null}) {
   return <View pointerEvents="none" style={styles.hiding} accessible accessibilityRole="image"
     accessibilityLabel="X is hiding behind the armchair, gripping the sides" testID="mic-hiding-hands">
     <View style={styles.hairShadow}/>
     <View style={styles.hairTuft}/>
-    <ChairGrip/>
-    <ChairGrip far/>
+    <ChairGrip cuffColor={outfitSleeveColor(outfit)}/>
+    <ChairGrip far cuffColor={outfitSleeveColor(outfit)}/>
   </View>;
 }
 
-export default function RoomMicMoment({reduceMotion, onEnd}: {reduceMotion:boolean;onEnd:()=>void}) {
+export default function RoomMicMoment({reduceMotion, onEnd, outfit}: {reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null}) {
   const [lines] = useState(() => micMomentLines(Math.random()));
-  const [elapsed,setElapsed] = useState(0);
+  const [clock,setClock] = useState(() => ({elapsed:0,foreground:readRoomForeground()}));
   const [stageSize,setStageSize] = useState({width:0,height:0});
   const sway=useRef(new Animated.Value(0)).current;
   const dart=useRef(new Animated.Value(0)).current;
   const end=useRef(onEnd);
+  const ended=useRef(false);
   end.current=onEnd;
-  const beat = micMomentBeatAt(elapsed,reduceMotion);
+  const beat = micMomentBeatAt(clock.elapsed,reduceMotion);
   useEffect(()=>{
-    const startedAt=Date.now();
-    const timers=Object.values(MIC_MOMENT_TIMING).map(delay=>setTimeout(()=>{
-      setElapsed(Math.max(delay,Date.now()-startedAt));
-      if(delay===MIC_MOMENT_TIMING.endAt)end.current();
-    },delay));
-    return ()=>timers.forEach(clearTimeout);
+    let elapsed=0;
+    let resumedAt:number|undefined;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const readElapsed=()=>elapsed+(resumedAt===undefined?0:performance.now()-resumedAt);
+    const clearTimer=()=>{
+      if(timer!==undefined) clearTimeout(timer);
+      timer=undefined;
+    };
+    function scheduleNext() {
+      const next=Object.values(MIC_MOMENT_TIMING).find(boundary=>boundary>readElapsed());
+      if(next===undefined) {
+        ended.current=true;
+        end.current();
+        return;
+      }
+      timer=setTimeout(()=>{
+        timer=undefined;
+        if(ended.current||!readRoomForeground())return;
+        // Boundaries are integer milliseconds but a host timer can fire early.
+        elapsed=Math.max(next,readElapsed());
+        resumedAt=performance.now();
+        setClock({elapsed,foreground:true});
+        scheduleNext();
+      },Math.max(0,next-readElapsed()));
+    }
+    const stopObserving=observeRoomForeground(foreground=>{
+      if(ended.current)return;
+      if(!foreground){
+        elapsed=readElapsed();
+        resumedAt=undefined;
+        clearTimer();
+      }else if(resumedAt===undefined){
+        resumedAt=performance.now();
+        scheduleNext();
+      }
+      if(!ended.current)setClock({elapsed,foreground});
+    });
+    return ()=>{stopObserving();clearTimer();};
   },[]);
   useEffect(()=>{
-    if(reduceMotion||beat!=='dance'){sway.setValue(0);return;}
+    if(reduceMotion||beat!=='dance'||!clock.foreground){sway.setValue(0);return;}
     const movement=Animated.loop(Animated.sequence([
       Animated.timing(sway,{toValue:1,duration:310,useNativeDriver:true,isInteraction:false}),
       Animated.timing(sway,{toValue:-1,duration:330,useNativeDriver:true,isInteraction:false}),
     ]));
     movement.start();
     return ()=>movement.stop();
-  },[beat,reduceMotion,sway]);
+  },[beat,clock.foreground,reduceMotion,sway]);
   useEffect(()=>{
     if(beat!=='dash'){dart.setValue(0);return;}
-    const move=Animated.timing(dart,{toValue:1,duration:MIC_MOMENT_TIMING.hiddenAt-MIC_MOMENT_TIMING.dashAt,
-      easing:Easing.in(Easing.quad),useNativeDriver:true,isInteraction:false});
+    const duration=MIC_MOMENT_TIMING.hiddenAt-MIC_MOMENT_TIMING.dashAt;
+    const progress=(clock.elapsed-MIC_MOMENT_TIMING.dashAt)/duration;
+    const start=progress*progress;
+    dart.setValue(start);
+    if(!clock.foreground)return;
+    const move=Animated.timing(dart,{toValue:1,duration:duration*(1-progress),
+      easing:fraction=>{
+        const time=progress+(1-progress)*fraction;
+        return (time*time-start)/(1-start);
+      },useNativeDriver:true,isInteraction:false});
     move.start();
     return ()=>move.stop();
-  },[beat,dart]);
+  },[beat,clock,dart]);
   const isDashing=beat==='dash';
   const line=beat==='caught'?lines.caught:beat==='hide'?lines.hide:null;
   return <View pointerEvents="box-none" style={styles.stage}
     onLayout={event=>{const {width,height}=event.nativeEvent.layout;setStageSize({width,height});}}>
-    {beat==='hide' ? <BehindChair/> : beat!=='done' && <Animated.View pointerEvents="none"
+    {beat==='hide' ? <BehindChair outfit={outfit}/> : beat!=='done' && <Animated.View pointerEvents="none"
       style={[styles.figure,{transform:[
         {translateX:isDashing ? dart.interpolate({inputRange:[0,1],outputRange:[0,stageSize.width*.37]})
           : sway.interpolate({inputRange:[-1,1],outputRange:[-6,6]})},
@@ -79,7 +122,7 @@ export default function RoomMicMoment({reduceMotion, onEnd}: {reduceMotion:boole
       accessible accessibilityRole="image"
       accessibilityLabel={beat==='dance'?'X sways with a microphone':beat==='caught'?'X freezes and lowers the microphone':'X darts right behind the chair'}
       testID={beat==='dance'?'mic-dancing-x':beat==='caught'?'mic-caught-x':'mic-dashing-x'}>
-      <Image source={beat==='dance'?dancing:caught} resizeMode="stretch" style={styles.sprite} accessible={false}/>
+      <OutfittedX source={beat==='dance'?dancing:caught} outfit={outfit} pose="mic" resizeMode="stretch" style={styles.sprite}/>
     </Animated.View>}
     {isDashing && <>
       <View pointerEvents="none" aria-hidden style={styles.chairOcclusion}>
@@ -94,7 +137,11 @@ export default function RoomMicMoment({reduceMotion, onEnd}: {reduceMotion:boole
       </Animated.View>
     </>}
     {line && <Text accessibilityLiveRegion="polite" style={styles.words}>{line}</Text>}
-    <Pressable accessibilityRole="button" onPress={()=>end.current()} style={styles.skip}>
+    <Pressable accessibilityRole="button" onPress={()=>{
+      if(ended.current)return;
+      ended.current=true;
+      end.current();
+    }} style={styles.skip}>
       <Text style={styles.skipText}>Skip moment</Text>
     </Pressable>
   </View>;
@@ -117,7 +164,7 @@ const styles=StyleSheet.create({
   hand:{position:'absolute',width:15,height:16},
   handNear:{left:0,top:'30%',transform:[{rotate:'-21deg'}]},
   handFar:{right:1,top:'36%',transform:[{rotate:'20deg'},{scale:.88}]},
-  cuff:{position:'absolute',top:0,left:2,right:2,height:7,backgroundColor:'#686647',borderColor:'#342d25',borderWidth:1},
+  cuff:{position:'absolute',top:0,left:2,right:2,height:7,borderColor:'#342d25',borderWidth:1},
   knuckles:{position:'absolute',top:5,left:1,right:1,height:6,backgroundColor:'#d99b68',borderColor:'#673f2f',borderWidth:1},
   fingers:{position:'absolute',top:9,left:2,flexDirection:'row',gap:1,alignItems:'flex-start'},
   finger:{width:2,height:5,backgroundColor:'#e9b680',borderBottomWidth:1,borderColor:'#9c694d'},
@@ -129,3 +176,4 @@ const styles=StyleSheet.create({
   },
   skipText:{ ...buttonArt.label, fontSize:13 },
 });
+

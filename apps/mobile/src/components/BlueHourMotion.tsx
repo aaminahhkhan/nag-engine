@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
@@ -60,7 +61,7 @@ export function BlueHourReveal({ children, trigger, style, still = false, enter 
   }]}>{children}</Animated.View>;
 }
 
-export function BlueHourProgress({ count, total }: { count: number; total: number }) {
+export function BlueHourProgress({ count, total, fillTestID='agenda-progress-fill' }: { count: number; total: number; fillTestID?:string }) {
   const allowed = useBlueHourMotion();
   const target = Math.max(0, Math.min(100, total ? count * 100 / total : 0));
   const fill = useRef(new Animated.Value(target)).current;
@@ -76,8 +77,8 @@ export function BlueHourProgress({ count, total }: { count: number; total: numbe
     return () => tween.stop();
   }, [allowed, fill, target]);
   return <View accessibilityRole="progressbar" accessibilityLabel="Today’s task progress"
-    accessibilityValue={{min:0,max:total,now:count}} style={styles.track}>
-    <Animated.View testID="agenda-progress-fill" style={[styles.fill, {
+    accessibilityValue={{min:0,max:total,now:count}} aria-valuemin={0} aria-valuemax={total} aria-valuenow={count} style={styles.track}>
+    <Animated.View testID={fillTestID} style={[styles.fill, {
       width: allowed ? fill.interpolate({inputRange:[0,100],outputRange:['0%','100%']}) : `${target}%`,
     }]}/>
   </View>;
@@ -108,8 +109,8 @@ export function RewardGlint({ label }: { label: string }) {
 }
 
 const styles = StyleSheet.create({
-  track:{height:8,borderRadius:4,overflow:'hidden',backgroundColor:'#746485'},
-  fill:{height:8,backgroundColor:blue.gold,borderBottomWidth:2,borderBottomColor:'#c79660'},
+  track:{height:8,borderRadius:4,overflow:'hidden',backgroundColor:meaning.done.surface},
+  fill:{height:8,backgroundColor:meaning.done.ink,borderBottomWidth:2,borderBottomColor:'#3c7052'},
   reward:{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:9,paddingHorizontal:12,
     borderColor:blue.tileBorder,borderWidth:1,borderRadius:6,backgroundColor:blue.tile},
   pixels:{width:20,height:20},

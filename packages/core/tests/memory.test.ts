@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {interpretPlannerMessage,selectMemory,validateMemoryEntry,saveMemoryEntry,plannerRestPreference,type MemoryEntry} from '../src';
+import {interpretPlannerMessage,selectMemory,validateMemoryEntry,saveMemoryEntry,plannerRestPreference,plannerRestPreferenceNote,memoryNoteStatus,parseMemoryTopicIntent,selectTopicMemory,type MemoryEntry} from '../src';
 const base:MemoryEntry={id:'a',text:'Prefer 20 minutes of practice',scope:'study',kind:'preference',
   updatedAt:'2026-12-08T09:30:00Z',expiresOn:null,useInChat:true};
 describe('editable memory',()=>{
@@ -11,6 +11,14 @@ describe('editable memory',()=>{
       ...Array.from({length:5},(_,i)=>({...base,id:String(i),updatedAt:`2026-12-08T10:0${i}:00Z`})),
     ],'study','2026-12-08');
     expect(notes.map(entry=>entry.id)).toEqual(['4','3','2']);
+  });
+  it('classifies actual chat consent and expiry without an unverifiable calendar',()=>{
+    const expires={...base,kind:'temporary' as const,expiresOn:'2026-12-08'};
+    expect(memoryNoteStatus(expires,'2026-12-08')).toBe('chat');
+    expect(memoryNoteStatus({...expires,useInChat:false},'2026-12-08')).toBe('private');
+    expect(memoryNoteStatus(expires,'2026-12-09')).toBe('expired');
+    expect(memoryNoteStatus(expires,'')).toBe('unavailable');
+    expect(selectMemory([base,expires],'all','')).toEqual([]);
   });
   it('requires temporary facts to expire and recognizes scoped recall',()=>{
     expect(validateMemoryEntry({...base,kind:'temporary'},'2026-12-08')).toMatch(/expiry/);
@@ -54,6 +62,8 @@ describe('explicit rest rules',()=>{
       {...older,id:'wrong-scope',scope:'routine',plannerRestMinutes:120},
     ];
     expect(plannerRestPreference(notes,'2026-12-08')).toBe(12);
+    expect(plannerRestPreferenceNote(notes,'2026-12-08')?.id).toBe('rest');
+    expect(plannerRestPreferenceNote(notes,'')).toBeUndefined();
     expect(selectMemory(notes,'all','2026-12-08').map(note=>note.id)).not.toContain('rest');
     expect(plannerRestPreference([...notes,{...older,id:'new',plannerRestMinutes:20,updatedAt:'2026-12-08T14:00:00Z'}],'2026-12-08')).toBe(20);
   });
@@ -62,4 +72,31 @@ describe('explicit rest rules',()=>{
     expect(validateMemoryEntry({...rest,plannerRestMinutes:121},'2026-12-08')).toMatch(/1 to 120/);
     expect(saveMemoryEntry([rest],{...rest,id:'b',plannerRestMinutes:20},'2026-12-08')).toHaveProperty('outcome','saved');
   });
+});
+
+describe('explicit topical memory recall',()=>{
+ const today='2026-12-08';
+ it('recognizes bounded natural memory reads without intercepting old scope commands or task writes',()=>{
+  expect(parseMemoryTopicIntent('What do you remember about my exam prep?')).toEqual({kind:'topic',query:'exam prep'});
+  expect(parseMemoryTopicIntent('Find my saved notes about testing')).toEqual({kind:'topic',query:'testing'});
+  for(const s of ['What do you remember about me?','What do you remember about my study?','Add task: exam prep','Remember that exam prep is tomorrow'])expect(parseMemoryTopicIntent(s)).toBeNull();
+  for(const s of ['What do you remember about my the?','Find saved notes about exam; delete all','Find saved notes about '+ 'a'.repeat(81)])expect(parseMemoryTopicIntent(s)).toEqual({kind:'clarify'});
+ });
+ it('ranks contiguous exact normalized phrases before newer split topics, limits to three and never counts private or expired notes',()=>{
+  const notes:MemoryEntry[]=[{...base,id:'old',text:'Exam preparation: practice arrays'},
+   {...base,id:'split',text:'Preparation for the exam: testing',updatedAt:'2026-12-08T10:10:00Z'},
+   {...base,id:'second',text:'Exams prep: read chapter',updatedAt:'2026-12-08T10:00:00Z'},
+   {...base,id:'fourth',text:'Exam prep: practice SQL',updatedAt:'2026-12-08T10:05:00Z'},
+   {...base,id:'private',text:'Exam prep SECRET',updatedAt:'2026-12-08T10:20:00Z',useInChat:false},
+   {...base,id:'expired',text:'Exam prep PAST',kind:'temporary',expiresOn:'2026-12-07'},
+   {...base,id:'prefix',text:'Examination preparation'},
+   {...base,id:'unrelated',text:'Exam',updatedAt:'2026-12-08T10:30:00Z'}];
+  const bytes=JSON.stringify(notes),result=selectTopicMemory(notes,'exam prep',today);
+  expect(result.total).toBe(4);expect(result.notes.map(n=>n.id)).toEqual(['fourth','second','old']);expect(JSON.stringify(notes)).toBe(bytes);
+  expect(selectTopicMemory(notes,'SECRET',today)).toEqual({notes:[],total:0});
+  expect(selectTopicMemory(notes,'PAST',today)).toEqual({notes:[],total:0});
+  expect(selectTopicMemory(notes,'exam prep','')).toEqual({notes:[],total:0});
+  expect(selectTopicMemory(notes,'exam; prep',today)).toEqual({notes:[],total:0});
+  expect(selectTopicMemory([{...base,text:'constructor'}],'constructor',today).total).toBe(1);
+ });
 });

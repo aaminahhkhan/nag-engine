@@ -2,6 +2,9 @@ import { Rule, Signal, UserState, EngineContext } from './types';
 import { shouldFireRarePraise } from './detectors/streakAndPraiseDetector';
 
 export const FIRST_THREE_RULES: Rule[] = [
+  // B5: confirmed later moves only. Advisory; never a trust or reward penalty.
+  {id:'B5_repeated_move',enabled:true,family:'task',detector:'task_move',priority:39,
+    screens:['agenda','home','chat'],cooldown_s:30,daily_cap:3,speaker:'X',pool_id:'B5',delivery:'bubble'},
   // 0a. Tease score shutdown at 10+ points (F1 / F3 back too soon) (Priority 110)
   {
     id: 'F1_tease_shutdown',
@@ -233,19 +236,52 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.phase === 'warn'
   },
 
-  // 1d. Overdue tasks piling up (B2): 2+ scheduled tasks >30m overdue (Priority 65 > single-task B1)
+  // A factual welcome after a confirmed break and two separated real marks.
+  {id:'F4_back_and_calm',enabled:true,family:'care',detector:'calm_return',priority:40,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'F4_calm_return',delivery:'bubble'},
+
+  // Factual planned-time acknowledgments: neither a claim about work done nor a reward.
+  {id:'D5_quick_checkmarks',enabled:true,family:'care',detector:'timed_completion',priority:41,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'D5_quick_checks',delivery:'bubble',match:signal=>signal.data?.mode==='instant'},
+  {id:'B4_task_marked_early',enabled:true,family:'care',detector:'timed_completion',priority:41,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B4_marked_early',delivery:'bubble',match:signal=>signal.data?.mode==='early'},
+  {id:'B6_task_marked_on_time',enabled:true,family:'care',detector:'timed_completion',priority:41,
+    screens:['home','agenda'],min_trust_tier:'reluctant',cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B6_marked_on_time',delivery:'bubble',match:signal=>signal.data?.mode==='on_time'},
+
+  // D6: factual late mark, with a once-ever optional pattern check-in, no penalty.
+  {id:'D6_late_completion',enabled:true,family:'care',detector:'late_completion',priority:42,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'D6_late',delivery:'bubble',match:signal=>signal.data?.pattern===false},
+  {id:'D6_late_pattern',enabled:true,family:'care',detector:'late_completion',priority:42,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'D6_pattern',delivery:'bubble',match:signal=>signal.data?.pattern===true},
+
+  // C5 uses verified recent one-off planning receipts and a quiet bounded window.
+  {id:'C5_plan_checkin',enabled:true,family:'streak',detector:'plan_checkin',priority:43,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'C5_plan',delivery:'bubble'},
+  // H1 is a low-priority care cue after a verified consistent rhythm.
+  {id:'H1_rhythm_checkin',enabled:true,family:'streak',detector:'rhythm_checkin',priority:44,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'H1_rhythm',delivery:'bubble'},
+
+  // B6 is a gentle opt-in daytime invitation, only on Home/Agenda.
+  {id:'B6_morning_review',enabled:true,family:'task',detector:'morning_review',priority:64,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B6',delivery:'bubble'},
+
+  // B3 is an opt-in in-app evening review, never a second day-close or trust penalty.
+  {id:'B3_evening_review',enabled:true,family:'task',detector:'evening_review',priority:66,
+    screens:['home','agenda','chat'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B3',delivery:'bubble'},
+
+  // B2: multiple overdue blocks, one important >=60m, or one normal >=90m.
   {
     id: 'B2_tasks_piling_up',
     enabled: true,
     family: 'task',
     detector: 'task_overdue',
     priority: 65,
-    cooldown_s: 3600,
-    daily_cap: 3,
+    cooldown_s: 2700,
+    daily_cap: 4,
     speaker: 'X',
     pool_id: 'B2',
     delivery: 'bubble',
-    match: (signal: Signal) => (signal.data?.count ?? 0) >= 2
+    match: (signal: Signal) => (signal.data?.count ?? 0) >= 1
   },
 
   // 1e. Idle in app (A3): 5+ min idling on Home/Agenda with pending tasks (Priority 15)

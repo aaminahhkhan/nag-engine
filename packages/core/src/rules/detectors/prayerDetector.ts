@@ -1,4 +1,6 @@
 import { Detector, Signal } from '../types';
+import {profileDayKey} from '../../clock/profileDay';
+import {prayerVisibleOnDay} from '../../prayers/prayerSchedule';
 
 const PRAYER_DISPLAY: Record<string, string> = {
   fajr: 'Fajr',
@@ -15,7 +17,7 @@ const PRAYER_DISPLAY: Record<string, string> = {
  * - E3: prayer window passed unmarked for >= 15 minutes while app is open
  * - E5: all five distinct prayers marked within 1 minute, outside their windows
  */
-export const prayerDetector: Detector = (events, _state, now, _config, context) => {
+export const prayerDetector: Detector = (events, state, now, _config, context) => {
   const signals: Signal[] = [];
   const nowMs = now.getTime();
 
@@ -59,40 +61,32 @@ export const prayerDetector: Detector = (events, _state, now, _config, context) 
     return diff >= 0 && diff <= 60_000;
   });
 
-  const distinctOutsidePrayers = new Set<string>();
-  for (const ev of recentOutsideMarks) {
-    if (typeof ev.payload?.prayer === 'string') {
-      distinctOutsidePrayers.add(ev.payload.prayer);
-    }
+  const outsideByDay=new Map<string,Set<string>>();
+  for(const ev of recentOutsideMarks){
+    const prayer=ev.payload?.prayer;
+    const date=typeof ev.payload?.occurrence_date==='string'?ev.payload.occurrence_date:profileDayKey(ev.occurred_at,state.timezone);
+    if(!date||!(typeof prayer==='string'&&prayer in PRAYER_DISPLAY))continue;
+    const group=outsideByDay.get(date)??new Set<string>();group.add(prayer);outsideByDay.set(date,group);
   }
-
-  if (distinctOutsidePrayers.size >= 5) {
-    signals.push({
-      id: `prayer_all_five_outside_${Math.floor(nowMs / 60_000)}`,
-      detector: 'prayer_all_five_outside',
-      data: {
-        count: distinctOutsidePrayers.size,
-      },
-      confidence: 1.0,
-      occurred_at: now,
-    });
+  const allFive=[...outsideByDay.entries()].find(([,group])=>group.size===5);
+  if(allFive){
+    signals.push({id:`prayer_all_five_outside_${allFive[0]}_${Math.floor(nowMs/60000)}`,detector:'prayer_all_five_outside',
+      data:{count:allFive[1].size,prayer_date:allFive[0]},confidence:1,occurred_at:now});
   }
 
   // 3. E3: Prayer window passed unmarked for >= 15 minutes while app is open
   const prayers = context?.prayers ?? [];
   const GRACE_MS = 15 * 60 * 1000;
-  const remindedToday = new Set<string>();
-  const todayStr = now.toISOString().slice(0, 10);
-
-  for (const h of context?.rule_history ?? []) {
-    if (h.rule_id === 'E3_prayer_window_passed' && h.fired_at.toISOString().slice(0, 10) === todayStr && h.prayer) {
-      remindedToday.add(h.prayer);
-    }
+  const reminded=new Set<string>();
+  const todayStr=profileDayKey(now,state.timezone);
+  if(!todayStr)return signals;
+  for(const h of context?.rule_history??[]){
+    const day=h.prayer_date??profileDayKey(h.fired_at,state.timezone);
+    if(h.rule_id==='E3_prayer_window_passed'&&day&&h.prayer&&h.fired_at<=now)reminded.add(JSON.stringify([h.prayer,day]));
   }
-
-  for (const p of prayers) {
-    if (p.status !== 'pending') continue;
-    if (remindedToday.has(p.prayer)) continue;
+  for(const p of prayers){
+    if(p.status!=='pending'||!prayerVisibleOnDay(p,todayStr,state.timezone??'UTC'))continue;
+    if(reminded.has(JSON.stringify([p.prayer,p.occurrence_date])))continue;
     const endMs = new Date(p.window_end).getTime();
     if (Number.isNaN(endMs)) continue;
     if (nowMs - endMs >= GRACE_MS) {
@@ -100,8 +94,11 @@ export const prayerDetector: Detector = (events, _state, now, _config, context) 
         id: `prayer_window_passed_${p.prayer}_${p.occurrence_date}`,
         detector: 'prayer_window_passed',
         data: {
-          prayer: PRAYER_DISPLAY[p.prayer] ?? p.prayer,
+          prayer:p.occurrence_date!==todayStr?'last night’s Isha':(PRAYER_DISPLAY[p.prayer] ?? p.prayer),
+          ...(p.occurrence_date!==todayStr?{pool_key:'E_previous_isha_unmarked'}:{}),
           prayer_key: p.prayer,
+          prayer_date:p.occurrence_date,
+          reminder_key:JSON.stringify(['prayer',p.prayer,p.occurrence_date]),
         },
         confidence: 0.95,
         occurred_at: now,
@@ -112,3 +109,7 @@ export const prayerDetector: Detector = (events, _state, now, _config, context) 
 
   return signals;
 };
+
+/** Periodic checks may find missed windows, but never replay recent deliberate marks. */
+export const prayerWindowDetector:Detector=(events,state,now,config,context)=>
+  prayerDetector([],state,now,config,context).filter(signal=>signal.detector==='prayer_window_passed');

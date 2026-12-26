@@ -1,0 +1,128 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-progress-shots';
+fs.mkdirSync(out,{recursive:true});
+const A='00000000-0000-4000-8000-000000000931',B='00000000-0000-4000-8000-000000000932',today='2026-12-23',zone='Asia/Karachi',authKey='sb-lifequest-demo-auth-token';
+const user=id=>({id,aud:'authenticated',role:'authenticated',email:'progress-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'});
+const session=id=>({access_token:'progress-qa-only',refresh_token:'progress-qa-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
+const study=id=>[{id:'exam-'+id,title:'Exam',kind:'exam',dueDate:'',nextStep:'',progress:[{id:'focus-'+id,date:'2026-12-22',note:'Focus',focusLog:{minutes:25,finishedAtMs:Date.parse('2026-12-22T12:00:00+05:00'),finishedZone:zone,studySessionId:'study-'+id,studyTopic:'Study'}}],
+ studyPlan:{targetMinutes:0,sessions:[{id:'study-'+id,day:'2026-12-21',completedOn:'2026-12-22',minutes:id===A?25:80,topic:'Study',complete:true},{id:'not-done',day:today,minutes:120,topic:'Pending',complete:false}]}}];
+const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private text not sent',focusTitle:null,counts:{done:2,pending:1,skipped:0,studyDoneMinutes:25,studyPendingMinutes:0},updatedAt:'2026-12-22T20:00:00Z'}];
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const [w,h]of[[320,700],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
+  const errors=[],requests=[],mutations=[],walletReads=[];let owner=A,wrong=w===390,wrongWallet=w===390,failClosureRead=w===430;
+  page.on('pageerror',e=>errors.push(e.message));
+  try{
+   await page.clock.install({time:new Date(today+'T12:00:00+05:00')});
+   await page.addInitScript(({key,s,A,B,aStudy,bStudy,reviews})=>{
+    if(localStorage.getItem('progress-seeded'))return;localStorage.setItem('progress-seeded','1');localStorage.setItem(key,JSON.stringify(s));
+    localStorage.setItem('@lifequest/project-cards/v1/'+A,JSON.stringify(aStudy));localStorage.setItem('@lifequest/project-cards/v1/'+B,JSON.stringify(bStudy));
+    localStorage.setItem('@lifequest/day-reviews/v1/'+A,JSON.stringify(reviews));
+   },{key:authKey,s:session(A),A,B,aStudy:study(A),bStudy:study(B),reviews});
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+    const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    if(method==='OPTIONS')return route.fulfill({status:200,headers});
+    let data=[];
+    if(u.pathname==='/auth/v1/user')data=user(owner);
+    if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:owner===A?'Journal A':'Journal B',gender:'unset',timezone:zone,onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+    // This fixture explicitly has all seven past days already closed. The
+    // app's normal startup recovery must not manufacture closure writes here.
+    if(u.pathname.endsWith('/rest/v1/day_closures')){
+     assert.equal(u.searchParams.get('user_id'),'eq.'+owner);
+     if(failClosureRead){failClosureRead=false;return route.fulfill({status:503,headers,json:{message:'Synthetic closure read outage'}});}
+     data=Array.from({length:7},(_,i)=>({date:new Date(Date.parse(today+'T00:00:00Z')-(i+1)*86400000).toISOString().slice(0,10)}));
+    }
+    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:owner===A?123:9,coins:owner===A?17:2,trust:20,streak_current:2,streak_best:5,shutdowns_today:0};
+    if(u.pathname.endsWith('/rest/v1/coin_ledger')){
+     walletReads.push(owner);assert.equal(method,'GET');assert.equal(u.searchParams.get('user_id'),'eq.'+owner);
+     assert.equal(u.searchParams.get('select'),'id,user_id,delta,reason,created_at');
+     assert.equal(u.searchParams.get('limit'),'31');assert.equal(u.searchParams.get('order'),'created_at.desc,id.desc');
+     data=owner===A?Array.from({length:31},(_,i)=>({id:'a-'+i,user_id:wrongWallet?B:A,delta:i===0?-30:10,reason:i===0?'x_room_purchase':'x_daily_gift',created_at:'2026-12-22T12:00:00Z'})):
+      [{id:'b-1',user_id:B,delta:2,reason:'task_completed',created_at:'2026-12-22T12:00:00Z'}];
+     wrongWallet=false;
+    }
+    if(u.pathname.includes('/rpc/')){
+     const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
+     if(['ensure_occurrences','prepare_routine_week','ensure_prayer_occurrences','evaluate_promises','close_day'].includes(action))
+      assert.deepEqual(args,{p_date:args.p_date,expected_owner:owner,expected_zone:zone,expected_today:today});
+     if(action==='progress_history_snapshot'){
+      requests.push(args);assert.deepEqual(args,{expected_owner:owner,expected_zone:zone,expected_today:today,window_days:args.window_days});assert.ok([7,14,30].includes(args.window_days));
+      const days=Array.from({length:args.window_days},(_,i)=>{
+       const day=new Date(Date.parse(today+'T00:00:00Z')-(args.window_days-1-i)*86400000).toISOString().slice(0,10);
+       const selected=day==='2026-12-22';
+       return {day,closed:day!==today,done:selected?(owner===A?3:1):0,pending:selected&&owner===A?1:0,skipped:selected&&owner===A?1:0,task_xp:selected?(owner===A?30:9):0,task_coins:selected?(owner===A?5:1):0};
+      });
+      data={owner_id:wrong?B:owner,profile_day:today,profile_timezone:zone,window_days:args.window_days,days};wrong=false;
+     } else if(action==='recovery_day_snapshot'){
+      assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.requested_day,'2026-12-10');
+      data={owner_id:owner,profile_day:today,profile_timezone:zone,day:args.requested_day,closed:true,rows:[{id:'journal-exact-day',task_id:'past-task',status:'done',title:'Saved exact journal task',kind:'one_off',unavailable:false,can_carry:false,can_correct:false}]};
+     } else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
+     else if(/(create_task|complete_occurrence|award|purchase|close_day|carry_forward|adjust_trust)/.test(action))mutations.push(action);
+    }else if(method==='PATCH')mutations.push(u.pathname);
+    return route.fulfill({status:200,headers,json:data});
+   });
+   const b=n=>page.getByRole('button',{name:n,exact:true}),r=n=>page.getByRole('radio',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true}),tab=n=>page.getByRole('tab',{name:n,exact:true});
+   const choose=async n=>{await tab(n).tap();assert.equal(await tab(n).getAttribute('aria-selected'),'true');};
+   await page.goto(site);await b('Progress journal').tap();await page.getByRole('heading',{name:'Progress journal',exact:true}).waitFor();
+   const header=page.getByTestId('blue-hour-screen-header');
+   const backBox=await header.getByRole('button',{name:'Home',exact:true}).boundingBox(),refreshBox=await header.getByRole('button',{name:'Refresh',exact:true}).boundingBox();
+   assert.ok(Math.abs(backBox.y-refreshBox.y)<3,'Journal toolbar controls share a row');
+   const row=page.getByTestId('progress-day-2026-12-22');
+   if(w===390){await page.getByTestId('progress-panel-overview').getByText(/Couldn’t verify your saved Agenda history/).waitFor();assert.equal(await row.count(),0);await b('Retry history').tap();}
+   await row.waitFor({state:'attached'});assert.equal(await row.isVisible(),false);assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');
+   for(const name of ['Overview','Day by day','Coin history']){const rect=await tab(name).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44&&rect.y+rect.height<=h);}
+   const overview=page.getByTestId('progress-panel-overview'),summary=page.getByTestId('progress-agenda-summary');
+   const metrics=await Promise.all(['Level','Total XP','Wallet Coins','Trust'].map(name=>overview.getByText(name,{exact:true}).locator('..').boundingBox()));
+   assert(metrics.every(Boolean));assert(Math.abs(metrics[0].y-metrics[1].y)<3&&Math.abs(metrics[2].y-metrics[3].y)<3&&metrics[2].y>metrics[0].y,'Progression must form a balanced two-by-two grid');
+   assert(Math.abs(metrics[0].x-metrics[2].x)<3&&Math.abs(metrics[1].x-metrics[3].x)<3);
+   const counts=await Promise.all(['Checked','Left open','Skipped'].map(name=>summary.getByText(name,{exact:true}).locator('..').boundingBox()));
+   assert(counts.every(Boolean)&&Math.max(...counts.map(r=>r.y))-Math.min(...counts.map(r=>r.y))<3,'Agenda status counts share one compact row');
+   const color=async(locator)=>locator.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.querySelector('[data-testid="progress-metric-number"]')).color,label:getComputedStyle(el.lastElementChild).color}));
+   const contrast=({fg,bg})=>{const lum=str=>{const [r,g,b]=str.match(/\d+/g).slice(0,3).map(n=>{const x=Number(n)/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4});return .2126*r+.7152*g+.0722*b;};const a=lum(fg),b=lum(bg);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+   const tones=await Promise.all(['Level','Total XP','Wallet Coins','Trust'].map(name=>color(overview.getByText(name,{exact:true}).locator('..'))));
+   assert.equal(new Set(tones.map(t=>t.bg)).size,4,'progression concepts must not collapse to one color');assert.ok(tones.every(t=>contrast(t)>=4.5&&contrast({...t,fg:t.label})>=4.5));
+   for(const [label,id] of [['Level','progress'],['Total XP','xp'],['Wallet Coins','coin'],['Trust','promises']]){const art=overview.getByText(label,{exact:true}).locator('..').getByTestId('quest-glyph-'+id);await art.waitFor();const size=await art.boundingBox();assert(size&&size.width===28&&size.height===28,label+' icon is readable and not a separate action');}
+   const statusTones=await Promise.all(['Checked','Left open','Skipped'].map(name=>color(summary.getByText(name,{exact:true}).locator('..'))));
+   assert.deepEqual(statusTones.map(t=>t.bg),['rgb(220, 235, 220)','rgb(247, 228, 186)','rgb(233, 225, 239)']);assert.ok(statusTones.every(t=>contrast(t)>=4.5&&contrast({...t,fg:t.label})>=4.5));
+   await page.screenshot({path:out+'/progress-journal-'+w+'.png'});
+   if(w===430){await tab('Overview').focus();await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='tab'&&document.activeElement?.getAttribute('aria-label')==='Day by day');assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');}else await choose('Day by day');assert.equal(await page.getByTestId('progress-agenda-summary').isVisible(),false);await row.waitFor();await row.getByText('3 checked · 1 left open · 1 skipped',{exact:true}).waitFor();
+   await row.getByText('Task credit: 30 XP · 5 Coins',{exact:true}).waitFor();
+   await row.getByText('25 min studied · 25 min finished timer (local)',{exact:true}).waitFor();
+   await row.getByText('Energy: steady · saved evening check-in',{exact:true}).waitFor();assert.equal(await t('Private text not sent').count(),0);
+   assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),7);
+   await page.clock.runFor(300);await row.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/progress-daily-'+w+'.png'});
+   const wallet=page.getByTestId('wallet-history');
+   assert.deepEqual(walletReads,[],'Wallet reads are explicit');
+   await choose('Coin history');assert.equal(await row.isVisible(),false);assert.equal(await r('7 days').count(),0);
+   if(w===390){await wallet.getByText(/Couldn’t verify your wallet history/).waitFor();assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);await b('Refresh Coin history').tap();}
+   await wallet.getByTestId('wallet-receipt-a-0').getByText('-30 Coins',{exact:true}).waitFor();
+   assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),10);
+   const spent=wallet.getByTestId('wallet-receipt-a-0'),earned=wallet.getByTestId('wallet-receipt-a-1');
+   const receiptTone=async(row,amount)=>({bg:await row.evaluate(el=>getComputedStyle(el).backgroundColor),fg:await row.getByText(amount,{exact:true}).evaluate(el=>getComputedStyle(el).color)});
+   const receiptTones=await Promise.all([receiptTone(spent,'-30 Coins'),receiptTone(earned,'+10 Coins')]);assert.notEqual(receiptTones[0].bg,receiptTones[1].bg);assert.ok(receiptTones.every(t=>contrast(t)>=4.5));
+   await wallet.getByTestId('wallet-receipt-a-0').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/wallet-history-'+w+'.png'});
+   await b('Show 10 more Coin receipts').tap();await wallet.getByTestId('wallet-receipt-a-19').waitFor();
+   await b('Show 10 more Coin receipts').tap();await wallet.getByTestId('wallet-receipt-a-29').waitFor();
+   assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),30);
+   await b('Show fewer Coin receipts').tap();assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),10);
+   await wallet.getByText('Available: latest 30 receipts. Earlier entries still count toward your balance.',{exact:true}).waitFor();
+   await b('Hide Coin history').tap();assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');
+   assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);
+   await r('14 days').tap();await page.getByTestId('progress-day-2026-12-10').waitFor();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),14);
+   await r('30 days').tap();await page.getByTestId('progress-day-2026-11-24').waitFor();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),30);
+   await page.getByRole('button',{name:'View saved tasks for 10 Dec 2026',exact:true}).tap();
+   await page.getByRole('heading',{name:'Day history',exact:true}).waitFor();await t('Saved exact journal task').waitFor();await t('Older saved records').waitFor();
+   await b('← Journal').tap();await tab('Day by day').waitFor();assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');
+   await page.getByTestId('progress-day-2026-12-10').waitFor();assert.ok(await r('30 days').getAttribute('aria-checked')==='true','return keeps the selected date available');
+   await b('Home').tap();await page.evaluate(()=>location.hash='#/chat');await page.getByRole('textbox',{name:'Message X',exact:true}).fill('Open my progress journal');await b('Send message').tap();await tab('Overview').waitFor();await choose('Day by day');await row.waitFor();
+   owner=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();await tab('Overview').waitFor();assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');assert.equal(await r('7 days').getAttribute('aria-checked'),'true');assert.equal(walletReads.includes(B),false,'New account does not inherit the old explicit Coin history opening');await choose('Day by day');await row.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();
+   await row.getByText('80 min studied · 25 min finished timer (local)',{exact:true}).waitFor();assert.equal(await row.getByText(/Energy:/).count(),0);
+   await choose('Coin history');assert.equal(await row.isVisible(),false);assert.equal(await r('7 days').count(),0);await wallet.getByTestId('wallet-receipt-b-1').getByText('+2 Coins',{exact:true}).waitFor();
+   assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);
+   assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);assert.ok(requests.some(v=>v.expected_owner===B));assert.ok(walletReads.includes(B));
+   console.log('Progress '+w+'px PASS: exact owner/calendar 7/14/30, wrong-owner refusal, local study separate from focus, energy only from saved check-in, real Home and X routes, explicit bounded Coin receipts, no writes.');
+  }catch(error){const failed=ctx.pages()[0];if(failed){await failed.screenshot({path:out+'/progress-failure-'+w+'.png'}).catch(()=>{});console.error('Progress failure visible text:',(await failed.locator('body').innerText().catch(()=>'' )).slice(0,2000));}throw error;}finally{await ctx.close()}
+ }}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

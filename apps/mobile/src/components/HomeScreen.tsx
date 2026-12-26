@@ -1,15 +1,31 @@
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import StarlightIcon from './StarlightIcon';
+import HomeQuestGlyph from './HomeQuestGlyph';
+import BlueHourSkyline from './BlueHourSkyline';
+import {BlueHourProgress} from './BlueHourMotion';
+import {equippedPlayerIconSkin} from '@foundation/core';
+import {usePaletteStyles} from '../theme/PlayerPalette';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {
   ActivityIndicator,
-  Image,
+  type LayoutChangeEvent,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {
   selectHomeTasks,
+  homePriorityState,
+  type NamedStudyBlock,
+  equippedPlayerTitle,
+  equippedPlayerCharacter,
+  equippedPlayerCompanion,
+  taskClockNeedsReview,
+  taskPlannedPhase,scopedUniqueWallTimeResolver,
   type HomeTaskItem,
   type PrayerOccurrenceItem,
 } from '@foundation/core';
@@ -19,22 +35,30 @@ import { blueHourHome as blue } from '../theme/blueHourHome';
 import PrayerStrip from './PrayerStrip';
 import TrustMeter from './TrustMeter';
 import XCompanion from './XCompanion';
+import PlayerCharacterArt from './PlayerCharacterArt';
+import PlayerCompanionArt from './PlayerCompanionArt';
+import TaskPlannedBadge from './TaskPlannedBadge';
 
 type HomeScreenProps = {
   displayName: string;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
+  protectedBlocks:NamedStudyBlock[];
+  protectedReady:boolean;
   prayerOccurrences: PrayerOccurrenceItem[];
+  prayerTimeZone:string;
+  selectedPrayerId?:string;
   prayerDayLocked: boolean;
   prayerEarlyAttempts: number;
   hasPrayerLocation: boolean;
   prayersEnabled: boolean;
+  prayerSetupReady: boolean;
   now: Date;
   loading: boolean;
   busy: boolean;
   error: string | null;
   bubbles: BubbleMessage[];
-  lastTrustDelta: { delta: number; nonce: number } | null;
+  trustHistory: {current:number|null};
   isTaskLocked: (taskId: string) => boolean;
   getTaskLockRemainingMs: (taskId: string) => number;
   onClearError: () => void;
@@ -45,6 +69,9 @@ type HomeScreenProps = {
   onOpenChat: () => void;
   onOpenCards: () => void;
   onOpenHelp: () => void;
+  onOpenMedication: () => void;
+  onOpenProgress:()=>void;
+  onOpenFocusEarn?:()=>void;
   onOpenGift: () => void;
   onOpenShop: () => void;
   onOpenRoom: () => void;
@@ -53,25 +80,38 @@ type HomeScreenProps = {
   onOpenAddTask: () => void;
   onOpenSettings: () => void;
   onOpenDev: () => void;
-  onPokeX: () => void;
+  onOpenPrayerLocation:()=>void;
+  onPokeX?: () => void;
   onDismissBubbles: () => void;
+  onOpenMorningCheckIn?:()=>void;
 };
 
-const RIGHT_MENU_ITEMS = [
-  { id: 'chat', label: 'Chat with X', icon: '✎', active: true },
-  { id: 'agenda', label: 'Agenda', icon: '☰', active: true },
-  { id: 'promises', label: 'Promises', icon: '◈', active: true },
-  { id: 'daily_gift', label: 'Daily gift', icon: '✦', active: true },
-  { id: 'shop', label: 'Shop', icon: '◇', active: true },
-  { id: 'x_room', label: "X's room", icon: '▣', active: true },
+const PRIMARY_DESTINATIONS = [
+  {id:'agenda',label:'Agenda',short:'Agenda'},
+  {id:'chat',label:'Chat with X',short:'Chat'},
+  {id:'x_room',label:"X's room",short:'Room'},
 ] as const;
 
-const BOTTOM_LINKS = [
-  { id: 'achievements', label: 'Achievements', icon: '★' },
-  { id: 'cards', label: 'Cards', icon: '▤' },
-  { id: 'help', label: 'Help', icon: '?' },
+const SECONDARY_GROUPS = [
+  {title:'Plan & care',items:[
+    {id:'cards',label:'Cards'},
+    {id:'focus',label:'Focus & earn'},
+    {id:'promises',label:'Promises'},
+    {id:'medications',label:'Health log'},
+    {id:'progress',label:'Progress journal'},
+  ]},
+  {title:'Collections & extras',items:[
+    {id:'daily_gift',label:'Daily gift'},
+    {id:'shop',label:'Shop'},
+    {id:'achievements',label:'Achievements'},
+    {id:'help',label:'Help'},
+  ]},
 ] as const;
 
+const destinationTones={
+  cards:'plan',focus:'pending',promises:'muted',medications:'care',progress:'done',
+  daily_gift:'prayer',shop:'muted',achievements:'pending',help:'plan'
+} as const;
 function formatScheduleLabel(scheduleTime?: string | null): string | null {
   if (!scheduleTime) return null;
   return scheduleTime.slice(0, 5);
@@ -84,24 +124,26 @@ function formatLockRemaining(ms: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-const skyline = require('../../assets/home/blue-hour-skyline.png');
 const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
 
 export default function HomeScreen({
   displayName,
   userState,
-  occurrences,
+  occurrences,protectedBlocks,protectedReady,
   prayerOccurrences,
+  prayerTimeZone,
+  selectedPrayerId,
   prayerDayLocked,
   prayerEarlyAttempts,
   hasPrayerLocation,
   prayersEnabled,
+  prayerSetupReady,
   now,
   loading,
   busy,
   error,
   bubbles,
-  lastTrustDelta,
+  trustHistory,
   isTaskLocked,
   getTaskLockRemainingMs,
   onClearError,
@@ -112,6 +154,7 @@ export default function HomeScreen({
   onOpenChat,
   onOpenCards,
   onOpenHelp,
+  onOpenMedication,onOpenProgress,onOpenFocusEarn,
   onOpenGift,
   onOpenShop,
   onOpenRoom,
@@ -119,131 +162,192 @@ export default function HomeScreen({
   onOpenPromises,
   onOpenAddTask,
   onOpenSettings,
-  onOpenDev,
+  onOpenDev,onOpenPrayerLocation,
   onPokeX,
-  onDismissBubbles,
+  onDismissBubbles,onOpenMorningCheckIn,
 }: HomeScreenProps) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+  const compact=useWindowDimensions().width<360;
+  const resolvePlanClock=useMemo(()=>scopedUniqueWallTimeResolver(),[occurrences,prayerTimeZone]);
+  // A late title, Trust badge, task list or prayer row can move a destination
+  // during a real touch. Reserve each preceding section's measured height
+  // until the gesture resolves while keeping the live data in those sections.
+  const headerHeight=useRef(0);
+  const precedingHeight=useRef(0);
+  const releaseTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [heldLayout,setHeldLayout]=useState<{header:number;today:number}|null>(null);
+  const measureHeader=useCallback((event:LayoutChangeEvent)=>{
+    headerHeight.current=event.nativeEvent.layout.height;
+  },[]);
+  const measurePreceding=useCallback((event:LayoutChangeEvent)=>{
+    precedingHeight.current=event.nativeEvent.layout.height;
+  },[]);
+  const holdDestinations=useCallback(()=>{
+    if(releaseTimer.current!==null){clearTimeout(releaseTimer.current);releaseTimer.current=null;}
+    const header=headerHeight.current,today=precedingHeight.current;
+    if(header>0&&today>0)setHeldLayout(current=>current??{header,today});
+  },[]);
+  const finishDestinations=useCallback(()=>{
+    if(releaseTimer.current!==null){clearTimeout(releaseTimer.current);releaseTimer.current=null;}
+    setHeldLayout(null);
+  },[]);
+  const releaseDestinations=useCallback(()=>{
+    if(releaseTimer.current!==null)clearTimeout(releaseTimer.current);
+    // On web the click that resolves a touch may arrive after touchend
+    // (and after a frame). Keep the geometry until onPress itself; only
+    // an abandoned gesture uses this bounded cleanup fallback.
+    releaseTimer.current=setTimeout(finishDestinations,500);
+  },[finishDestinations]);
+  useEffect(()=>()=>{if(releaseTimer.current!==null)clearTimeout(releaseTimer.current);},[]);
+
+
   const homeTasks = selectHomeTasks(occurrences, now, 5);
+  const activeProtected=protectedBlocks.some(block=>Date.parse(block.starts_at)<=now.getTime()&&Date.parse(block.ends_at)>now.getTime());
+  const priority=homePriorityState(homeTasks,now,{planning:activeProtected?'protected':protectedReady?'ready':'unverified',
+    lockedTaskIds:homeTasks.filter(task=>isTaskLocked(task.task_id)).map(task=>task.task_id),
+    clockNeedsReview:task=>taskPlannedPhase(task,now,prayerTimeZone,resolvePlanClock)==='review'});
   const totalCount = occurrences.length;
+  const completedCount=occurrences.filter(task=>task.status==='done').length;
+  const actionableCount=occurrences.filter(task=>task.status==='pending'||task.status==='done').length;
+  const destinations={
+    agenda:onOpenAgenda,chat:onOpenChat,x_room:onOpenRoom,cards:onOpenCards,focus:onOpenFocusEarn,
+    promises:onOpenPromises,medications:onOpenMedication,progress:onOpenProgress,daily_gift:onOpenGift,
+    shop:onOpenShop,achievements:onOpenAchievements,help:onOpenHelp,
+  };
+  const prayerStrip=prayersEnabled?<PrayerStrip
+    busy={busy} dayLocked={prayerDayLocked} earlyAttempts={prayerEarlyAttempts}
+    hasLocation={hasPrayerLocation} locationReady={prayerSetupReady} now={now} onOpenLocation={onOpenPrayerLocation}
+    onTogglePrayer={onTogglePrayer} prayers={prayerOccurrences} timeZone={prayerTimeZone}
+    selectedPrayerId={selectedPrayerId}/>:null;
+  const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);
+  const character=equippedPlayerCharacter(userState?.equipped_character,userState?.title_level_reached,userState?.player_look_owned);
+  const starIcons=!!equippedPlayerIconSkin(userState?.equipped_icon_skin,userState?.title_level_reached,userState?.player_style_owned);
+  const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
 
   return (
-    <View style={styles.root}>
-      <View pointerEvents="none" aria-hidden style={styles.skyline}>
-        <Image source={skyline} accessible={false} resizeMode="stretch" style={styles.skylineImage} />
-      </View>
-      {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
-      <View style={styles.topBar}>
-        <View style={styles.identityBlock}>
-          <Pressable
-            accessibilityHint={SHOW_DEV_TOOLS ? 'Long press to open developer screen' : undefined}
-            accessibilityRole="button"
-            onLongPress={SHOW_DEV_TOOLS ? onOpenDev : undefined}
-            style={styles.levelBadge}
-          >
-            <Text style={styles.levelBadgeText}>Lv.{userState?.level ?? 1}</Text>
-          </Pressable>
-          <View style={styles.nameColumn}>
-            <Text numberOfLines={1} style={styles.userName}>
-              {displayName}
-            </Text>
-            <View style={styles.statsRow}>
-              <View style={styles.xpPill}>
-                <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
-              </View>
-              <View style={styles.coinPill}>
-                <Text style={styles.coinPillText}>{userState?.coins ?? 0} Coins</Text>
+    <View style={styles.root} testID="home-blue-hour">
+      <BlueHourSkyline style={styles.skyline}/>
+      <View onLayout={measureHeader} style={heldLayout&&{height:heldLayout.header,overflow:'hidden'}}>
+        {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
+        <View style={styles.topBar}>
+          <View style={styles.identityBlock}>
+            <Pressable
+              accessibilityHint={SHOW_DEV_TOOLS ? 'Long press to open developer screen' : undefined}
+              accessibilityRole="button"
+              onLongPress={SHOW_DEV_TOOLS ? onOpenDev : undefined}
+              style={styles.levelBadge}
+            >
+              {character&&<View testID="home-player-character"><PlayerCharacterArt character={character} scale={2}/></View>}
+              <Text style={styles.levelBadgeText}>Lv.{userState?.level ?? 1}</Text>
+            </Pressable>
+            <View style={styles.nameColumn}>
+              <Text numberOfLines={1} style={styles.userName}>
+                {displayName}
+              </Text>
+              {(playerTitle||companion)&&<View style={styles.identityExtras}>
+                {playerTitle&&<Text style={styles.playerTitle} numberOfLines={1}>{playerTitle.name}</Text>}
+                {companion&&<View testID="home-study-companion" accessible accessibilityLabel={"Study companion: "+companion.name} style={styles.companionRow}><PlayerCompanionArt id={companion.id} scale={1}/><Text style={styles.companionLabel} numberOfLines={1}>{companion.name}</Text></View>}
+              </View>}
+              <View style={styles.statsRow}>
+                <View style={styles.xpPill}>
+                  <HomeQuestGlyph id="xp" size={14}/>
+                  <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
+                </View>
+                <View style={styles.coinPill}>
+                  <HomeQuestGlyph id="coin" size={14}/>
+                  <Text style={styles.coinPillText}>{userState?.coins ?? 0} Coins</Text>
+                </View>
               </View>
             </View>
           </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {SHOW_DEV_TOOLS && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenDev}
+                style={[styles.signOutBtn, { borderColor: '#b04e34', backgroundColor: 'rgba(176, 78, 52, 0.16)' }]}
+              >
+                <Text style={[styles.signOutText, { color: '#ffad96' }]}>Dev</Text>
+              </Pressable>
+            )}
+            <Pressable accessibilityRole="button" onPress={onOpenSettings} style={styles.signOutBtn}>
+              <Text style={styles.signOutText}>Settings</Text>
+            </Pressable>
+          </View>
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          {SHOW_DEV_TOOLS && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={onOpenDev}
-              style={[styles.signOutBtn, { borderColor: '#b04e34', backgroundColor: 'rgba(176, 78, 52, 0.16)' }]}
-            >
-              <Text style={[styles.signOutText, { color: '#ffad96' }]}>Dev</Text>
+        {/* Visible Error Banner */}
+        {!!error && (
+          <View style={styles.errorBanner}>
+            <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+              {error}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={onClearError} style={styles.errorDismiss}>
+              <Text style={styles.errorDismissText}>✕</Text>
             </Pressable>
-          )}
-          <Pressable accessibilityRole="button" onPress={onOpenSettings} style={styles.signOutBtn}>
-            <Text style={styles.signOutText}>Settings</Text>
-          </Pressable>
-        </View>
+          </View>
+        )}
+
+        {/* M8a Plain Streak & Trust Bar (number + tier name, no animation) */}
+        <TrustMeter
+          level={userState?.level ?? null}
+          history={trustHistory}
+          streakBest={userState?.streak_best ?? 0}
+          streakCurrent={userState?.streak_current ?? 0}
+          trust={userState?.trust ?? null}
+        />
       </View>
 
-      {/* Visible Error Banner */}
-      {!!error && (
-        <View style={styles.errorBanner}>
-          <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-            {error}
-          </Text>
-          <Pressable accessibilityRole="button" onPress={onClearError} style={styles.errorDismiss}>
-            <Text style={styles.errorDismissText}>✕</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {/* M8a Plain Streak & Trust Bar (number + tier name, no animation) */}
-      <TrustMeter
-        level={userState?.level ?? 1}
-        streakBest={userState?.streak_best ?? 0}
-        streakCurrent={userState?.streak_current ?? 0}
-        trust={userState?.trust ?? 20}
-      />
-
-      {/* Main Content Area: Center Today's Tasks + Right-side Menu Rail */}
-      <View style={styles.mainBody}>
-        <View style={styles.centerColumn}>
-          {prayersEnabled && (
-            <PrayerStrip
-              busy={busy}
-              dayLocked={prayerDayLocked}
-              earlyAttempts={prayerEarlyAttempts}
-              hasLocation={hasPrayerLocation}
-              now={now}
-              onOpenDev={SHOW_DEV_TOOLS ? onOpenDev : undefined}
-              onTogglePrayer={onTogglePrayer}
-              prayers={prayerOccurrences}
-            />
-          )}
-          <View style={styles.taskCard}>
+      {/* One reading order: today's work, prayer care, then secondary destinations. */}
+      <ScrollView testID="home-content" style={styles.mainBody} contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
+        <View testID="home-today-flow" onLayout={measurePreceding}
+          style={[styles.todayFlow,heldLayout&&{height:heldLayout.today,overflow:'hidden'}]}>
+        {!!selectedPrayerId&&prayerStrip}
+          <View style={styles.taskCard} testID="home-task-paper">
             <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>Today</Text>
+              <View style={styles.todayEmblem}><HomeQuestGlyph id="agenda"/></View>
+              <View style={styles.cardTitleBlock}>
+                <Text accessibilityRole="header" style={styles.cardTitle}>Today</Text>
+                {!loading&&actionableCount>0&&<Text style={styles.cardMeta} accessibilityLiveRegion="polite">{completedCount} of {actionableCount} done</Text>}
+              </View>
               <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.refreshBtn}>
                 <Text style={styles.refreshText}>Refresh</Text>
               </Pressable>
             </View>
 
+            {!loading&&actionableCount>0&&<BlueHourProgress count={completedCount} total={actionableCount} fillTestID="home-progress-fill"/>}
             {loading ? (
               <View style={styles.stateBox}>
                 <ActivityIndicator color={theme.colors.primary} />
                 <Text style={styles.stateText}>Loading tasks…</Text>
               </View>
             ) : homeTasks.length === 0 ? (
-              <View style={styles.stateBox}>
-                <Text style={styles.emptyTitle}>No tasks today</Text>
-                <Text style={styles.stateText}>Tap + to add your first task.</Text>
+              <View style={[styles.stateBox,styles.quietState,styles.restPanel]}>
+                <View style={styles.restEmblem}><HomeQuestGlyph id="rest"/></View>
+                <View style={styles.restCopy}><Text style={styles.emptyTitle}>No tasks today</Text>
+                <Text style={styles.quietCopy}>{activeProtected?'Time set aside. Keep this window free.':'A little breathing room. Add a task only if you need to.'}</Text></View>
               </View>
             ) : (
-              <ScrollView
-                contentContainerStyle={styles.taskList}
-                showsVerticalScrollIndicator={false}
-              >
+              <View style={styles.taskList}>
+                {priority.kind==='settled'&&<View style={[styles.contextBanner,styles.quietState]}><Text style={styles.emptyTitle}>No pending tasks</Text><Text style={styles.quietCopy}>{completedCount?'Recent items stay below. Undo a completion if needed.':'Skipped items stay in history. Review them in Agenda if needed.'}</Text></View>}
+                {priority.kind==='protected'&&<View style={[styles.contextBanner,styles.quietState]}><Text style={styles.emptyTitle}>Time set aside</Text><Text style={styles.quietCopy}>Your task list can wait. Keep the protected window free.</Text></View>}
+                {priority.kind==='clock'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>Check the first task’s time</Text><Text style={styles.attentionCopy}>Review the saved clock in Agenda before treating it as due.</Text></View>}
+                {priority.kind==='locked'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>First task is temporarily locked</Text><Text style={styles.attentionCopy}>You can view the list while the lock clears.</Text></View>}
+                {priority.kind==='unverified'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>Schedule not verified</Text><Text style={styles.attentionCopy}>Open Agenda to review your plan. Nothing is suggested automatically.</Text></View>}
                 {homeTasks.map((task) => {
                   const locked = isTaskLocked(task.task_id);
                   const lockRemainingMs = locked ? getTaskLockRemainingMs(task.task_id) : 0;
-                  const isDone = task.status === 'done';
-                  const timeLabel = formatScheduleLabel(task.schedule_time);
-                  const isOverdue =
-                    !isDone &&
-                    Boolean(task.scheduled_at) &&
-                    new Date(task.scheduled_at!).getTime() <= now.getTime();
+                  const isDone = task.status === 'done',isPending=task.status==='pending',isSkipped=task.status==='skipped';
+                  const isPrimary=priority.kind==='priority'&&priority.id===task.id;
+                  const phase=loading||error?null:taskPlannedPhase(task,now,prayerTimeZone,resolvePlanClock);
+                  const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':phase==='review'?'Check saved time':formatScheduleLabel(task.schedule_time);
 
                   return (
                     <Pressable
-                      key={task.id}
+                      key={task.id} testID={isPrimary?'home-priority-task':undefined}
                       accessibilityRole="checkbox" aria-checked={isDone}
                       accessibilityState={{ checked: isDone, disabled: busy || task.status === 'skipped' }}
                       disabled={busy || task.status === 'skipped'}
@@ -251,23 +355,27 @@ export default function HomeScreen({
                       style={({ pressed }) => [
                         styles.taskRow,
                         isDone && styles.taskRowDone,
+                        isSkipped && styles.taskRowSkipped,
+                        isPrimary && styles.taskRowPriority,
                         locked && styles.taskRowLocked,
                         pressed && buttonArt.pressed,
                       ]}
                     >
-                      <View style={[styles.checkCircle, isDone && styles.checkCircleDone]}>
-                        {isDone && <Text style={styles.checkMark}>✓</Text>}
+                      <View style={[styles.checkCircle,isDone&&styles.checkCircleDone,isSkipped&&styles.checkCircleSkipped]}>
+                        {isDone&&<Text style={styles.checkMark}>✓</Text>}
+                        {isSkipped&&<Text accessible={false} style={styles.skipMark}>—</Text>}
                       </View>
                       <View style={styles.taskInfo}>
+                        {isPrimary&&<Text style={styles.priorityKicker}>First on your list</Text>}
                         <Text
-                          numberOfLines={2}
                           style={[styles.taskTitle, isDone && styles.taskTitleDone]}
                         >
                           {task.title}
                         </Text>
                         <View style={styles.metaRow}>
-                          {isOverdue && <Text style={styles.urgentTag}>Due</Text>}
-                          {task.important && <Text style={styles.urgentTag}>Urgent</Text>}
+                          <TaskPlannedBadge phase={phase}/>
+                          {isPending&&task.important && <Text style={styles.urgentTag}>Urgent</Text>}
+                          {isSkipped&&<Text style={styles.skippedTag}>Skipped</Text>}
                           {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}
                           {locked && (
                             <Text style={styles.lockedTag}>
@@ -276,7 +384,7 @@ export default function HomeScreen({
                           )}
                           {isDone && (
                             <Text style={styles.rewardText}>
-                              +{task.xp_awarded} XP · +{task.coins_awarded}c
+                              {task.xp_awarded===0&&task.coins_awarded===0?'Done · Progress recorded':`+${task.xp_awarded} XP · +${task.coins_awarded}c`}
                             </Text>
                           )}
                         </View>
@@ -284,10 +392,10 @@ export default function HomeScreen({
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
             )}
 
-            <Pressable
+            {totalCount>0&&<Pressable
               accessibilityRole="button"
               onPress={onOpenAgenda}
               style={({ pressed }) => [styles.agendaLink, pressed && buttonArt.pressed]}
@@ -295,73 +403,38 @@ export default function HomeScreen({
               <Text style={styles.agendaLinkText}>
                 See all in Agenda ({totalCount}) →
               </Text>
-            </Pressable>
+            </Pressable>}
           </View>
+        {!selectedPrayerId&&prayerStrip}
         </View>
+        {SECONDARY_GROUPS.map(group=><View key={group.title} style={styles.destinationGroup}>
+          <View style={styles.groupHeadingRow}><Text accessibilityRole="header" style={styles.groupHeading}>{group.title}</Text><View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.groupRule}/></View>
+          <View style={styles.destinationGrid}>
+            {group.items.filter(item=>!!destinations[item.id]).map(item=><Pressable key={item.id}
+              accessibilityRole="button" accessibilityLabel={item.label}
+              onPress={()=>{destinations[item.id]?.();finishDestinations();}} onPressIn={holdDestinations} onPressOut={releaseDestinations}
+              onTouchStart={holdDestinations} onTouchEnd={releaseDestinations} onTouchCancel={finishDestinations}
+              style={({pressed})=>[styles.destinationTile,compact&&styles.destinationTileCompact,{backgroundColor:meaning[destinationTones[item.id]].surface,borderColor:meaning[destinationTones[item.id]].border},pressed&&buttonArt.pressed]}>
+              <View style={[styles.destinationEmblem,compact&&styles.destinationEmblemCompact,{borderColor:meaning[destinationTones[item.id]].border}]}>{starIcons?<StarlightIcon id={item.id} scale={3} color={meaning[destinationTones[item.id]].ink}/>:<HomeQuestGlyph id={item.id}/>}</View>
+              <Text style={[styles.destinationLabel,compact&&styles.destinationLabelCompact,{color:meaning[destinationTones[item.id]].ink}]}>{item.label}</Text>
+            </Pressable>)}
+          </View>
+        </View>)}
+      </ScrollView>
 
-        {/* Right-side vertical menu rail */}
-        <ScrollView
-          contentContainerStyle={styles.rightRailContent}
-          showsVerticalScrollIndicator={false}
-          style={styles.rightRail}
-        >
-          {RIGHT_MENU_ITEMS.map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityLabel={item.active ? item.label : `${item.label} (coming soon)`}
-              accessibilityRole="button"
-              disabled={!item.active}
-              onPress={
-                item.id === 'agenda'
-                  ? onOpenAgenda
-                  : item.id === 'promises'
-                    ? onOpenPromises
-                    : item.id === 'chat' ? onOpenChat
-                      : item.id === 'daily_gift' ? onOpenGift
-                      : item.id === 'shop' ? onOpenShop : onOpenRoom
-              }
-              style={({ pressed }) => [
-                styles.railItem,
-                !item.active && styles.railItemDisabled,
-                item.id === 'x_room' && styles.roomEntry,
-                pressed && item.active && buttonArt.pressed,
-              ]}
-            >
-              <Text style={[styles.railIcon, !item.active && styles.railTextMuted]}>
-                {item.icon}
-              </Text>
-              <Text
-                numberOfLines={2}
-                style={[styles.railLabel, !item.active && styles.railTextMuted]}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Bottom-left X Companion (icon + bubbles cleanly right above it) */}
-      <XCompanion
-        homeBlueHour
-        bubbles={bubbles}
-        onDismissBubbles={onDismissBubbles}
-        onPoke={onPokeX}
-      />
-
-      {/* Bottom navigation and add-task button */}
-      <View style={styles.bottomBar}>
+      {/* This is a real layout row, not an overlay. X stays reachable when today's list is long. */}
+      <XCompanion homeBlueHour placement="inline" bubbles={bubbles}
+        onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn} onPoke={onPokeX}/>
+      {/* Persistent destinations for the three most frequent activities and one creation action. */}
+      <View testID="home-primary-dock" style={styles.bottomBar}>
         <View style={styles.bottomLinks}>
-          {BOTTOM_LINKS.map((item) => (
-            <Pressable key={item.id} accessibilityLabel={item.label} accessibilityRole="button"
-              onPress={item.id==='cards' ? onOpenCards : item.id==='help' ? onOpenHelp : onOpenAchievements}
-              style={styles.bottomItem}>
-              <Text style={styles.bottomIcon}>{item.icon}</Text>
-              <Text style={styles.bottomLabel}>{item.label}</Text>
-            </Pressable>
-          ))}
+          {PRIMARY_DESTINATIONS.map(item=><Pressable key={item.id} accessibilityRole="button"
+            accessibilityLabel={item.label} onPress={destinations[item.id]}
+            style={({pressed})=>[styles.dockItem,pressed&&buttonArt.pressed]}>
+            {starIcons?<StarlightIcon id={item.id} dock scale={3}/>:<HomeQuestGlyph id={item.id}/>}
+            <Text numberOfLines={1} style={styles.railLabel}>{item.short}</Text>
+          </Pressable>)}
         </View>
-
         <Pressable
           accessibilityLabel="Add task"
           accessibilityRole="button"
@@ -385,7 +458,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     minHeight: 0,
-    justifyContent: 'space-between',
     overflow: 'hidden',
     backgroundColor: blue.night,
   },
@@ -396,14 +468,17 @@ const styles = StyleSheet.create({
     height: '39%',
     maxHeight: 235,
   },
-  skylineImage: { width: '100%', height: '100%' },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: theme.spacing.md,
-    paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xs,
+    marginHorizontal: theme.spacing.md,
+    marginTop: theme.spacing.sm,
+    marginBottom: theme.spacing.xs,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    backgroundColor:blue.tile,
+    borderColor:blue.tileBorder,borderWidth:1,borderBottomWidth:2,borderRadius:10,
     gap: theme.spacing.sm,
   },
   identityBlock: {
@@ -413,8 +488,8 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   levelBadge: {
-    backgroundColor: blue.violet,
-    borderRadius: theme.radii.md,
+    backgroundColor: blue.shadow,
+    borderColor:blue.tileBorder,borderWidth:1,borderRadius: theme.radii.md,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xs,
     minWidth: 52,
@@ -426,6 +501,8 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.bold,
   },
+  identityExtras:{flexDirection:"row",alignItems:"center",gap:5,minWidth:0},companionRow:{flexDirection:"row",alignItems:"center",gap:2,flexShrink:0},companionLabel:{fontSize:10,color:"#e6c992",fontWeight:"700"},
+  playerTitle: {color: '#e6c992',fontSize:11,fontWeight:'700',flexShrink:1},
   nameColumn: {
     flex: 1,
     gap: theme.spacing.xxs,
@@ -437,32 +514,36 @@ const styles = StyleSheet.create({
   },
   statsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs,
+    alignItems: 'center',flexWrap:'wrap',
+    gap: theme.spacing.xxs,
   },
   xpPill: {
-    backgroundColor: '#e6d9bc',
+    backgroundColor: meaning.muted.surface,
+    flexDirection:'row',alignItems:'center',gap:3,
     borderRadius: theme.radii.pill,
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: 2,
   },
   xpPillText: {
-    color: blue.secondary,
+    color: meaning.muted.ink,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.bold,
   },
   coinPill: {
-    backgroundColor: blue.paper,
+    backgroundColor: meaning.prayer.surface,
+    flexDirection:'row',alignItems:'center',gap:3,
     borderRadius: theme.radii.pill,
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: 2,
   },
   coinPillText: {
-    color: theme.colors.coinText,
+    color: meaning.prayer.ink,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.bold,
   },
   signOutBtn: {
+    ...buttonArt.tile,
+    minHeight:44, minWidth:56, alignItems:'center', justifyContent:'center',
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: theme.spacing.xxs,
   },
@@ -498,43 +579,33 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     fontWeight: theme.typography.weight.bold,
   },
-  mainBody: {
-    flex: 1,
-    minHeight: 0,
-    flexDirection: 'row',
-    paddingHorizontal: theme.spacing.md,
-    paddingBottom: theme.layout.xAvatarSize + theme.spacing.md,
-    gap: theme.spacing.sm,
-  },
-  centerColumn: {
-    flex: 1,
-    minHeight: 0,
-    justifyContent: 'flex-start',
-    gap: theme.spacing.xs,
-  },
+  mainBody: {flex:1,minHeight:0},
+  content:{paddingHorizontal:theme.spacing.md,paddingTop:4,paddingBottom:theme.spacing.md,gap:theme.spacing.sm},
+  todayFlow:{gap:theme.spacing.sm,flexShrink:0},
   taskCard: {
-    flexShrink: 1,
-    minHeight: 0,
     backgroundColor: blue.paper,
     borderRadius: theme.radii.lg,
     borderWidth: 1,
     borderBottomWidth: 3,
     borderColor: blue.paperBorder,
-    padding: theme.spacing.md,
-    gap: theme.spacing.sm,
-    maxHeight: '100%',
+    padding: 10,
+    gap: 6,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'space-between',gap:9,
   },
+  todayEmblem:{width:40,height:40,borderRadius:8,backgroundColor:meaning.plan.surface,borderWidth:1,borderColor:meaning.plan.border,alignItems:'center',justifyContent:'center'},
+  cardTitleBlock:{flex:1,gap:2,minWidth:0},
+  cardMeta:{fontSize:12,color:blue.secondary},
   cardTitle: {
     color: blue.ink,
-    fontSize: theme.typography.size.base,
+    fontSize: 23,
     fontWeight: theme.typography.weight.bold,
   },
   refreshBtn: {
+    minHeight:44,justifyContent:"center",
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: theme.spacing.xxs,
   },
@@ -546,11 +617,21 @@ const styles = StyleSheet.create({
   stateBox: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: theme.spacing.xl,
+    paddingVertical: theme.spacing.sm,
     gap: theme.spacing.xs,
   },
+  quietState:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border,borderWidth:1,borderRadius:8,alignItems:'flex-start',padding:10},
+  quietCopy:{color:meaning.care.ink,fontSize:13,lineHeight:19},
+  restPanel:{flexDirection:'row',alignItems:'center',gap:9},
+  restEmblem:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:meaning.care.border,backgroundColor:'#f2f8ee'},
+  restCopy:{flex:1,minWidth:0,gap:3},
+  contextBanner:{gap:4,padding:10,borderRadius:8,borderWidth:1},
+  attentionState:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},
+  attentionTitle:{color:meaning.pending.ink,fontSize:14,fontWeight:'800'},
+  attentionCopy:{color:meaning.pending.ink,fontSize:12,lineHeight:17},
+  priorityKicker:{color:meaning.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.3},
   emptyTitle: {
-    color: blue.ink,
+    color: meaning.care.ink,
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.semibold,
   },
@@ -569,14 +650,14 @@ const styles = StyleSheet.create({
     minHeight: 45,
     paddingVertical: theme.spacing.sm,
     paddingHorizontal: theme.spacing.sm,
-    borderRadius: theme.radii.md,
-    borderWidth: 1,
+    borderBottomWidth: 1,
     borderColor: blue.paperBorder,
     backgroundColor: blue.paper,
   },
-  taskRowDone: {
-    backgroundColor: theme.colors.doneBg,
-  },
+  taskRowDone:{backgroundColor:meaning.done.surface,borderRadius:6,borderColor:meaning.done.border},
+  taskRowSkipped:{backgroundColor:meaning.muted.surface,borderRadius:6,borderColor:meaning.muted.border},
+  taskRowPriority:{backgroundColor:meaning.plan.surface,borderWidth:1,borderLeftWidth:4,borderColor:meaning.plan.border,borderLeftColor:meaning.plan.ink,borderRadius:8},
+  skippedTag:{color:meaning.muted.ink,fontSize:12,fontWeight:'700'},
   taskRowLocked: {
     backgroundColor: theme.colors.lockedBg,
     borderColor: theme.colors.errorBorder,
@@ -592,8 +673,9 @@ const styles = StyleSheet.create({
     backgroundColor: blue.paper,
   },
   checkCircleDone: {
-    backgroundColor: blue.violet,
+    backgroundColor: meaning.done.ink, borderColor:meaning.done.ink,
   },
+  checkCircleSkipped:{backgroundColor:meaning.muted.surface,borderColor:meaning.muted.ink},skipMark:{color:meaning.muted.ink,fontWeight:"800",fontSize:13},
   checkMark: {
     color: theme.colors.textInverse,
     fontSize: theme.typography.size.xs,
@@ -609,7 +691,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.semibold,
   },
   taskTitleDone: {
-    color: theme.colors.doneText,
+    color: meaning.done.ink,
     textDecorationLine: 'line-through',
   },
   metaRow: {
@@ -638,14 +720,12 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
   },
   rewardText: {
-    color: theme.colors.xpText,
+    color: meaning.done.ink,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
   agendaLink: {
-    paddingTop: theme.spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: blue.paperBorder,
+    minHeight:44,justifyContent:"center",
     alignItems: 'center',
   },
   agendaLinkText: {
@@ -653,48 +733,20 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     fontWeight: theme.typography.weight.bold,
   },
-  rightRail: {
-    width: theme.layout.rightRailWidth,
-    flexGrow: 0,
-    minHeight: 0,
-  },
-  rightRailContent: {
-    gap: theme.spacing.xs,
-    alignItems: 'stretch',
-  },
-  railItem: { ...buttonArt.tile,
-    minHeight: 43,
-
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.xxs,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  roomEntry: { backgroundColor: blue.ember },
-  railItemDisabled: {
-    backgroundColor: theme.colors.surfaceDisabled,
-    borderColor: theme.colors.borderSubtle,
-    opacity: 0.65,
-  },
-  railIcon: {
-    color: blue.gold,
-    fontSize: theme.typography.size.base,
-    fontWeight: theme.typography.weight.bold,
-  },
-  railLabel: {
-    color: blue.cream,
-    fontSize: 10,
-    fontWeight: theme.typography.weight.semibold,
-    textAlign: 'center',
-  },
-  railTextMuted: {
-    color: theme.colors.textMuted,
-  },
-  trustRailSlot: {
-    marginTop: theme.spacing.sm,
-    alignItems: 'center',
-  },
+  destinationGroup:{gap:6,marginTop:theme.spacing.sm},
+  groupHeadingRow:{flexDirection:'row',alignItems:'center',gap:10},
+  groupHeading:{color:blue.cream,fontWeight:'700',fontSize:13,letterSpacing:.3},
+  groupRule:{flex:1,height:1,backgroundColor:blue.tileBorder,opacity:.65},
+  destinationGrid:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  destinationTile:{...buttonArt.tile,flexBasis:'48%',flexGrow:1,minHeight:50,borderRadius:8,borderBottomWidth:2,paddingHorizontal:8,paddingVertical:5,
+    flexDirection:'row',alignItems:'center',gap:8},
+  destinationTileCompact:{paddingHorizontal:6,gap:5},
+  destinationEmblem:{width:36,height:36,flexShrink:0,borderRadius:7,borderWidth:1,backgroundColor:'rgba(255,255,255,.48)',alignItems:'center',justifyContent:'center'},
+  destinationEmblemCompact:{width:32,height:32},
+  destinationLabel:{fontSize:13,lineHeight:17,fontWeight:'700',flex:1,minWidth:0},
+  destinationLabelCompact:{fontSize:12,lineHeight:16},
+  railLabel:{color:blue.cream,fontSize:11,fontWeight:'600',textAlign:'center'},
+  dockItem:{...buttonArt.tile,flex:1,minWidth:44,minHeight:46,alignItems:'center',justifyContent:'center',gap:0},
   bottomBar: {
     height: theme.layout.bottomBarHeight,
     flexDirection: 'row',
@@ -707,39 +759,15 @@ const styles = StyleSheet.create({
     borderTopColor: blue.tileBorder,
     gap: theme.spacing.sm,
   },
-  bottomLinks: {
-    flex: 1,
-    minWidth:0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-  },
-  bottomItem: {
-    flex:1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-    minWidth: 44,
-    gap: 2,
-  },
-  bottomIcon: {
-    color: blue.ink,
-    fontSize: theme.typography.size.base,
-  },
-  bottomLabel: {
-    color: blue.ink,
-    textAlign:'center',
-    fontSize: 12,
-    fontWeight: theme.typography.weight.bold,
-  },
+  bottomLinks: {flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:5},
   addButton: { ...buttonArt.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     height: 46,
 
-    paddingHorizontal: theme.spacing.lg,
-
+    paddingHorizontal: theme.spacing.sm,
+    minWidth:82,
     gap: theme.spacing.xs,
   },
   addButtonPlus: {
@@ -753,3 +781,6 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.45 },
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

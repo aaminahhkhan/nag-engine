@@ -1,0 +1,151 @@
+/** Known per-account storage only. An installation may also contain unrelated
+ * guest plans, legacy unknown-owner bytes and auth credentials. Never purge
+ * those on an account deletion. */
+const ownerPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const root='@lifequest/';
+const kinds=new Set([
+ 'agenda-readback','offline-agenda-draft','offline-status-intent','offline-move-intent','focus-reward-retry','agenda-schedule-retry','project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','chat-syllabus-review','desk-focus','onboarding-draft','protected-time','local-ai',
+ 'room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing',
+ 'falling-stars','paper-star-jar','medications','daily-care','chat-voice-history','device-chat-history','promise-creation-review','task-creation-review','one-off-edit-review','account-event-queue','shutdown-recovery','toggle-lock-recovery',
+]);
+const receiptPrefix=root+'deleted-account/v1/';
+export function deletedAccountReceiptKey(owner:string){
+ if(!ownerPattern.test(owner))throw Error('Invalid account identity.');
+ return receiptPrefix+owner;
+}
+export function receiptOwner(key:string):string|null{
+ if(!key.startsWith(receiptPrefix))return null;
+ const owner=key.slice(receiptPrefix.length);
+ return ownerPattern.test(owner)?owner:null;
+}
+export function accountOwnerForStorageKey(key:string):string|null{
+ const match=/^@lifequest\/(.+?)\/v1\/([^/]+)(?:\/(.*))?$/.exec(key);
+ if(!match||!ownerPattern.test(match[2]))return null;
+ if(kinds.has(match[1])&&match[3]===undefined)return match[2];
+ // Achievement proof stores each photo in a separate row. Even unreadable
+ // or malformed child rows are clearly owned by this exact account prefix.
+ if(match[1]==='achievement-proof'&&match[3]!==undefined)return match[2];
+ return null;
+}
+export function accountKeysForDeletion(owner:string,keys:readonly string[]){
+ if(!ownerPattern.test(owner))throw Error('Invalid account identity.');
+ return [...new Set(keys.filter(key=>accountOwnerForStorageKey(key)===owner))].sort();
+}
+export type AccountStorageAdapter={
+ getItem(key:string):Promise<string|null>;setItem(key:string,value:string):Promise<void>;
+ removeItem(key:string):Promise<void>;getAllKeys():Promise<readonly string[]>;
+};
+export type DeletionCleanup={receiptSaved:boolean;removed:number;remaining:number;failed:boolean};
+
+/** One write queue per account, including deletion. A verified remote deletion
+ * immediately rejects any new account writes; cleanup waits behind previously
+ * started writes instead of guessing at timers. Durable receipts are minimal
+ * tombstones, retried before restoring a session on every app launch. */
+export class AccountLocalStorage {
+ private retired=new Set<string>();
+ private unresolved=new Set<string>();
+ private scanFailed=false;
+ private queues=new Map<string,Promise<unknown>>();
+ constructor(private raw:AccountStorageAdapter){}
+ isDeleted(owner:string){return this.retired.has(owner);}
+ isUnavailable(owner:string){return this.scanFailed||this.unresolved.has(owner);}
+ private blocked(owner:string){return this.isDeleted(owner)||this.isUnavailable(owner);}
+ private serial<T>(owner:string,work:()=>Promise<T>):Promise<T>{
+  const next=(this.queues.get(owner)??Promise.resolve()).catch(()=>{}).then(work);
+  this.queues.set(owner,next);
+  const clean=()=>{if(this.queues.get(owner)===next)this.queues.delete(owner);};
+  void next.then(clean,clean);
+  return next;
+ }
+ async getItem(key:string){
+  const owner=accountOwnerForStorageKey(key);
+  if(owner&&this.blocked(owner))return null;
+  const value=await this.raw.getItem(key);
+  return owner&&this.blocked(owner)?null:value;
+ }
+ async setItem(key:string,value:string){
+  const owner=accountOwnerForStorageKey(key);
+  if(!owner)return this.raw.setItem(key,value);
+  if(this.blocked(owner))throw Error('Account records are unavailable or deleted.');
+  return this.serial(owner,async()=>{
+    if(this.blocked(owner))throw Error('Account records are unavailable or deleted.');
+    await this.raw.setItem(key,value);
+  });
+ }
+ /** Compare inside the same account queue as normal writes/deletion. No
+  * stale project-card snapshot can overwrite a newer write in this runtime. */
+ async compareAndSetItem(key:string,expected:string|null,value:string,isCurrent:()=>boolean=()=>true):Promise<boolean>{
+  const owner=accountOwnerForStorageKey(key);
+  if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
+  return this.serial(owner??'unowned:'+key,async()=>{
+   if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
+   if(!isCurrent()||await this.raw.getItem(key)!==expected)return false;
+   if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
+   if(!isCurrent())return false;
+   await this.raw.setItem(key,value);return true;
+  });
+ }
+ async compareAndRemoveItem(key:string,expected:string,isCurrent:()=>boolean=()=>true):Promise<boolean>{
+  const owner=accountOwnerForStorageKey(key);
+  if(owner&&this.blocked(owner))return false;
+  return this.serial(owner??'unowned:'+key,async()=>{
+   if(owner&&this.blocked(owner)||!isCurrent())return false;
+   if(await this.raw.getItem(key)!==expected||owner&&this.blocked(owner)||!isCurrent())return false;
+   await this.raw.removeItem(key);return true;
+  });
+ }
+ async removeItem(key:string){
+  const owner=accountOwnerForStorageKey(key);
+  if(!owner)return this.raw.removeItem(key);
+  return this.serial(owner,()=>this.raw.removeItem(key));
+ }
+ getAllKeys(){return this.raw.getAllKeys();}
+ async multiGet(keys:readonly string[]):Promise<readonly [string,string|null][]>{
+  return Promise.all(keys.map(async key=>[key,await this.getItem(key)] as [string,string|null]));
+ }
+ private async clean(owner:string,writeReceipt:boolean):Promise<DeletionCleanup>{
+  let receiptSaved=!writeReceipt,removed=0,failed=false,remaining=-1;
+  if(writeReceipt){
+   try{await this.raw.setItem(deletedAccountReceiptKey(owner),'confirmed');receiptSaved=true;}
+   catch{failed=true;}
+  }
+  try{
+   for(const key of accountKeysForDeletion(owner,await this.raw.getAllKeys())){
+    try{await this.raw.removeItem(key);removed++;}catch{failed=true;}
+   }
+   remaining=accountKeysForDeletion(owner,await this.raw.getAllKeys()).length;
+   if(remaining)failed=true;
+  }catch{failed=true;}
+  return {receiptSaved,removed,remaining,failed};
+ }
+ /** Call only after an exact server confirmation of permanent deletion. */
+ confirmRemoteDeletion(owner:string):Promise<DeletionCleanup>{
+  const receiptKey=deletedAccountReceiptKey(owner);this.retired.add(owner);
+  // Write the minimal proof immediately, not behind a potentially slow
+  // in-flight photo/room write. The data sweep itself still waits its turn.
+  const receipt=this.raw.setItem(receiptKey,'confirmed').then(()=>true,()=>false);
+  return this.serial(owner,async()=>{
+   const saved=await receipt;
+   return this.clean(owner,!saved);
+  });
+ }
+ async restoreConfirmedDeletions():Promise<{owners:number;failed:boolean}>{
+  let failed=false;
+  this.scanFailed=false;
+  this.unresolved.clear();
+  let keys:readonly string[];
+  try{keys=await this.raw.getAllKeys();}catch{this.scanFailed=true;throw Error('Unable to check local deletion receipts.');}
+  const owners:string[]=[];
+  for(const key of keys){
+   const owner=receiptOwner(key);
+   if(!owner)continue;
+   try{if(await this.raw.getItem(key)!=='confirmed'){this.unresolved.add(owner);failed=true;continue;}}catch{this.unresolved.add(owner);failed=true;continue;}
+   this.retired.add(owner);owners.push(owner);
+  }
+  for(const owner of owners){
+   const result=await this.serial(owner,()=>this.clean(owner,false));
+   failed||=result.failed;
+  }
+  return {owners:owners.length,failed};
+ }
+}

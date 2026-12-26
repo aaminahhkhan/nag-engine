@@ -14,6 +14,31 @@ async function tapArtCenter(page, target) {
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+async function checkAdjacentControls(page) {
+  const controls = [
+    page.getByRole('button', {name:/^Candle,/}),
+    page.getByRole('button', {name:'Read book',exact:true}),
+    page.getByRole('button', {name:"Fold paper airplane on X's desk",exact:true}),
+  ];
+  let previousRight = 0;
+  for (const control of controls) {
+    await control.waitFor();
+    const box = await control.boundingBox();
+    const label = await control.getAttribute('aria-label');
+    assert.ok(box && box.width >= 44 && box.height >= 44, label + ' touch target is smaller than 44×44');
+    assert.ok(box.x >= previousRight - 0.05, label + ' overlaps the adjacent room control');
+    previousRight = box.x + box.width;
+  }
+  const plane = await controls[2].boundingBox();
+  const desk = await page.getByRole('button', {name:'Desk',exact:true}).boundingBox();
+  assert.ok(desk && plane.y + plane.height <= desk.y + 0.05, 'Paper and desk must have distinct tap targets');
+  const candle = controls[0];
+  const box = await candle.boundingBox();
+  // This lower-right region was covered by Read book. Tap it like a player.
+  await page.touchscreen.tap(box.x + box.width - 3, box.y + box.height - 4);
+  await page.getByTestId('room-candle-unlit').waitFor();
+}
+
 async function checkFurniture(browser, width, height) {
   const context = await browser.newContext({ viewport: {width,height}, hasTouch:true, isMobile:true,
     reducedMotion:width===430 ? 'reduce' : 'no-preference' });
@@ -32,10 +57,12 @@ async function checkFurniture(browser, width, height) {
   const speech = page.getByTestId('cupboard-room-speech');
   try {
     await page.goto(url);
+    await checkAdjacentControls(page);
     await button('Drawer').tap();
     await page.getByRole('heading',{name:'The drawer'}).waitFor();
     await drawerArt.waitFor();
     const emptyGeometry = await artSource();
+    assert.equal(await drawerArt.evaluate(e=>getComputedStyle(e).imageRendering),'pixelated','Drawers use crisp pixel-art scaling');
     assert.equal(await note.count(),0);
     await button('Back to room').tap();
     await button('Pick up the folded note').tap();
@@ -52,30 +79,40 @@ async function checkFurniture(browser, width, height) {
       envelope.y>=target.y && envelope.y<=target.y+target.height, 'The painted envelope center must be inside its touch target');
     if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-drawer-geometry.png`)});
     await page.touchscreen.tap(envelope.x,envelope.y);
+    const focusOn=id=>page.waitForFunction(id=>document.activeElement?.getAttribute('data-testid')===id,id);
+    await focusOn('room-open-folded-note');
+    await page.keyboard.press('Escape');
+    await focusOn('room-drawer-note-opener');
+    await page.keyboard.press('Enter');
+    await focusOn('room-open-folded-note');
     await button('Open folded note').tap();
     await page.getByText(/I pretend not to notice when you come back/).waitFor();
+    await focusOn('room-drawer-return');
     await button('Back to drawer').tap();
     await button('Back to room').tap();
 
     await button('Cupboard ›').tap();
     await button("Open X's cupboard doors").tap();
     await page.getByTestId('room-cupboard-open-art').waitFor();
+    assert.equal(await page.getByTestId('room-cupboard-open-art').evaluate(e=>getComputedStyle(e).imageRendering),'pixelated','Cupboard frames use crisp pixel-art scaling');
     assert.equal(await page.getByText('Starter coat · Free',{exact:true}).count(),0,'No shop price printed into the scene');
     for(const [name, response] of [
       ['Old olive coat, free starter outfit',/Free starter outfit/],
       ['Inspect folded scarf',/scarf/i],
       ['Inspect spare blanket',/Spare blanket/],
     ]){
-      const before = await speech.textContent();
+      // Opening the doors can be a quiet action; only the inspection must respond.
+      const before = await speech.count()?await speech.textContent():null;
       await tapArtCenter(page,button(name));
-      await page.waitForFunction(previous=>document.querySelector('[data-testid="cupboard-room-speech"]')?.textContent!==previous,before);
+      await speech.waitFor({state:'visible'});
+      await page.waitForFunction(({previous,pattern})=>{const value=document.querySelector('[data-testid="cupboard-room-speech"]')?.textContent;return !!value&&value!==previous&&new RegExp(pattern,'i').test(value);},{previous:before,pattern:response.source});
       assert.match(await speech.textContent(),response);
     }
     const close = await button('Close cupboard doors').boundingBox();
     assert.ok(close && close.y+close.height<height*.2,'Close action belongs in the room header');
     await button('Close cupboard doors').tap();
     await button("Open X's cupboard doors").waitFor();
-    console.log(`PASS: ${width}×${height} opened drawer, paper note, and three cupboard object centers`);
+    console.log(`PASS: ${width}×${height} separate candle, book and plane controls; drawer and cupboard objects`);
   }finally{
     await context.close();
   }
@@ -83,6 +120,6 @@ async function checkFurniture(browser, width, height) {
 (async()=>{
   const browser=await chromium.launch({headless:true});
   try{
-    for(const [width,height] of [[320,640],[390,844],[430,900]]) await checkFurniture(browser,width,height);
+    for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) await checkFurniture(browser,width,height);
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

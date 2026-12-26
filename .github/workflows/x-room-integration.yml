@@ -6,6 +6,9 @@ on:
     paths:
       - 'apps/mobile/**'
       - 'packages/core/**'
+      - 'supabase/migrations/**'
+      - 'supabase/functions/**'
+      - 'supabase/tests/local/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/x-room-integration.yml'
@@ -13,13 +16,17 @@ on:
     paths:
       - 'apps/mobile/**'
       - 'packages/core/**'
+      - 'supabase/migrations/**'
+      - 'supabase/functions/**'
+      - 'supabase/tests/local/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/x-room-integration.yml'
 jobs:
-  check:
+  core-and-offline:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Keep all existing SQL, core and offline room tests independent of the signed-in shards.
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -30,6 +37,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Verify signed-in shard and aggregate contracts
+        run: python3 apps/mobile/tests/integrationBrowserPhaseTest.py
       - name: Typecheck core
         run: npm run typecheck:core
       - name: Typecheck Expo app
@@ -39,7 +48,83 @@ jobs:
       - name: Room memory and mini-game tests
         run: npm exec --workspace mobile -- vitest run tests/teaMemory.test.ts tests/rainWindowGeometry.test.ts tests/fallingStarsRound.test.ts
       - name: Task and study notification adapter tests
-        run: npm run test:notifications --workspace mobile
+        run: |
+          npm run test:notifications --workspace mobile
+          npm exec --workspace mobile -- vitest run tests/archiveFile.test.ts tests/folderMetadata.test.ts
+          node --experimental-strip-types --test supabase/tests/local/delete-account-handler.test.mjs
+          node --experimental-strip-types --test supabase/tests/local/prayer-timing-provider.test.mjs
+      - name: Test private memory and weekly routines in an isolated PostgreSQL runtime
+        run: |
+          npm install --prefix /tmp/lifequest-db-qa --no-save --no-package-lock @electric-sql/pglite@0.6.4
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/memory-sync-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/routine-week-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/guest-import-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/exact-guest-import-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/chat-task-batch-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/owner-event-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/atomic-toggle-lock-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/safe-x-cooldown-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/account-deletion-cascade-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-prayer-location-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/prayer-promise-window-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-promise-contract-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/promise-recent-evidence-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/historical-one-off-promise-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/historical-repeating-promise-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/historical-prayer-promise-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/saved-task-promise-comparison-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/proof-promise-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/profile-timezone-review-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/calendar-mutation-guard-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/ordered-day-closure-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-streak-goal-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-reward-effort-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/bounded-task-rewards-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/focus-earning-model-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-history-corrections-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-wall-clock-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/server-owned-events-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-routine-clocks-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-routine-stop-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/timezone-application-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/wardrobe-progression-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/confirmed-task-moves-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/evening-review-preference-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/morning-review-preference-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/profile-settings-peer-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-titles-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-companions-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-themes-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/player-styles-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/gift-photo-fragments-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/streak-grace-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/monthly-streak-grace-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/player-look-purchase-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/room-photo-progress-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/x-name-encounter-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/room-ownership-archive-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/memory-archive-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/previous-day-recovery-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/progress-history-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/carry-forward-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/study-slot-snapshot-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-agenda-batch-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-task-creation-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/later-agenda-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/chat-saved-task-lookup-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-one-off-edit-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/passive-nag-claim-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/rhythm-checkin-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/plan-checkin-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/late-completion-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/timed-completion-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/quick-completion-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/calm-return-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/offline-task-status-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/vow-correction-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/achievement-backups-smoke.mjs
+      - name: Test combined timeline and optional local AI adapter
+        run: npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs
       - name: Bundle Expo web without deployment
         env:
           EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
@@ -70,8 +155,12 @@ jobs:
           server_pid=$!
           trap 'kill $server_pid' EXIT
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomRainPointerBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualReviewBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomFurnitureCloseupBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomKeepsakeShelfBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomHideSeekBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomPhotoAlbumBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomKeyboardFocusBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomActivityTouchBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomIdleBrowserSmoke.cjs
@@ -79,27 +168,135 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaTimeZoneBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaAppearanceBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dayCheckInBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/selectedUsageBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingBrowserSmoke.cjs
-      - name: Verify signed-in Blue Hour routes with synthetic responses
+          LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/studyCardsQABrowserSmoke.cjs
+          LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/deadlineReviewBrowserSmoke.cjs
+      - name: Upload offline room QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-room-qa-screenshots
+          path: /tmp/lifequest-room-shots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  signed-in-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Export one exact synthetic signed-in build
         env:
           EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
           EXPO_PUBLIC_SUPABASE_ANON_KEY: local-ci-test-only
           EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW: '1'
           EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '0'
+          EXPO_PUBLIC_OLLAMA_URL: http://127.0.0.1:11434
+          EXPO_PUBLIC_OLLAMA_MODEL: fixture-local-model
           LIFEQUEST_BUILD_VARIANT: internal-preview
         run: |
           npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-signed-in-qa
-          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-qa >/tmp/lifequest-signed-in-server.log 2>&1 &
+          mkdir -p /tmp/lifequest-signed-in-bundle
+          tar -C /tmp/lifequest-signed-in-qa -czf /tmp/lifequest-signed-in-bundle/web.tar.gz .
+          cd /tmp/lifequest-signed-in-bundle
+          sha256sum web.tar.gz > sha256.txt
+          printf '%s\n' "$GITHUB_SHA" > commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-signed-in-bundle
+          path: /tmp/lifequest-signed-in-bundle/
+          if-no-files-found: error
+          retention-days: 3
+
+  signed-in-phase:
+    needs: signed-in-build
+    runs-on: ubuntu-latest
+    # The former combined job timed out after 40 minutes. Eight independent
+    # shards preserve every 3-width script and its original per-script timeout.
+    timeout-minutes: 65
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-signed-in-bundle
+          path: /tmp/lifequest-signed-in-bundle
+      - name: Verify exact checkout and export
+        run: |
+          cd /tmp/lifequest-signed-in-bundle
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          sha256sum -c sha256.txt
+          mkdir -p /tmp/lifequest-signed-in-qa
+          tar -xzf web.tar.gz -C /tmp/lifequest-signed-in-qa
+      - name: Install isolated browser smoke tooling
+        run: |
+          npm install --prefix /tmp/lifequest-browser-qa --no-save --no-package-lock playwright
+          /tmp/lifequest-browser-qa/node_modules/.bin/playwright install --with-deps chromium
+      - name: Run independent signed-in phone journeys
+        env:
+          LIFEQUEST_QA_URL: http://127.0.0.1:8766/
+          LIFEQUEST_QA_SHOTS: /tmp/lifequest-blue-hour-shots
+          NODE_PATH: /tmp/lifequest-browser-qa/node_modules
+          LIFEQUEST_EXPECT_LOCAL_AI: '1'
+        run: |
+          mkdir -p "$LIFEQUEST_QA_SHOTS"
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-qa >"$LIFEQUEST_QA_SHOTS/server.log" 2>&1 &
           server_pid=$!
           trap 'kill $server_pid' EXIT
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/blueHourScreensBrowserSmoke.cjs
-      - name: Upload room QA screenshots
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:8766/ >/dev/null
+          python3 apps/mobile/tests/integrationBrowserPhase.py run ${{ matrix.shard }} /tmp/lifequest-signed-in-bundle "$LIFEQUEST_QA_SHOTS"
+      - name: Upload shard results and screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lifequest-room-qa-screenshots
-          path: |
-            /tmp/lifequest-room-shots/
-            /tmp/lifequest-blue-hour-shots/
-          if-no-files-found: ignore
+          name: lifequest-signed-in-phase-${{ matrix.shard }}
+          path: /tmp/lifequest-blue-hour-shots/
+          if-no-files-found: error
           retention-days: 7
+
+  check:
+    # Preserve the existing required check name; a cancelled, missing, or
+    # mis-attributed phase can never count as complete acceptance.
+    needs: [core-and-offline, signed-in-build, signed-in-phase]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - name: Require successful core, offline, build and all signed-in shards
+        run: |
+          test "${{ needs['core-and-offline'].result }}" = success
+          test "${{ needs['signed-in-build'].result }}" = success
+          test "${{ needs['signed-in-phase'].result }}" = success
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-signed-in-bundle
+          path: /tmp/lifequest-signed-in-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lifequest-signed-in-phase-*
+          path: /tmp/lifequest-signed-in-reports
+      - name: Verify exact complete PASS receipts from every shard
+        run: |
+          (cd /tmp/lifequest-signed-in-bundle && sha256sum -c sha256.txt)
+          python3 apps/mobile/tests/integrationBrowserPhase.py verify /tmp/lifequest-signed-in-bundle /tmp/lifequest-signed-in-reports

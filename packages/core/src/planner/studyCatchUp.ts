@@ -2,7 +2,7 @@ import { validProjectDate, type ProjectCard } from './projects';
 import { updateStudySession, type StudySession, type StudySessionRef } from './studyWeek';
 
 export type CatchUpAvailability = { day: string; minutes: number };
-export type CatchUpMove = StudySessionRef & { title: string; from: string; to: string; minutes: number; reminderTime: string | null };
+export type CatchUpMove = StudySessionRef & { title: string; from: string; to: string; minutes: number; plannedTime?: string | null; reminderTime: string | null };
 export type CatchUpPlan = { moves: CatchUpMove[]; left: number };
 const BUFFER_MINUTES = 5;
 const MAX_PER_DAY = 2;
@@ -62,6 +62,7 @@ export function proposeStudyCatchUp(
     result.push({
       cardId: card.id, sessionId: session.id, title: session.topic || card.title,
       from: session.day, to: day, minutes: session.minutes, reminderTime: session.reminderTime ?? null,
+      ...(session.plannedTime!==undefined?{plannedTime:session.plannedTime}:{}),
     });
   }
   return {moves: result, left: candidates.length - result.length};
@@ -73,7 +74,7 @@ function actionKey(move: Pick<CatchUpMove, 'cardId'|'sessionId'>) {
 
 function matchesReview(previous: CatchUpMove, fresh: CatchUpMove) {
   return previous.from === fresh.from && previous.to === fresh.to && previous.title === fresh.title &&
-    previous.minutes === fresh.minutes && previous.reminderTime === fresh.reminderTime;
+    previous.minutes === fresh.minutes && previous.reminderTime === fresh.reminderTime && previous.plannedTime===fresh.plannedTime;
 }
 
 export function applyStudyCatchUp(
@@ -91,7 +92,7 @@ export function applyStudyCatchUp(
       .find(item => item.id === move.sessionId);
     if (!session) return null;
     const updated = updateStudySession(next,move,{kind:'edit',fields:{
-      day: move.to, minutes: session.minutes, topic: session.topic, onAgenda: session.onAgenda === true, reminderTime: null,
+      day: move.to, minutes: session.minutes, topic: session.topic, onAgenda: session.onAgenda === true, reminderTime: null, ...(session.plannedTime!==undefined?{plannedTime:null}:{}),
     }},today);
     if (updated === next) return null;
     next = updated;

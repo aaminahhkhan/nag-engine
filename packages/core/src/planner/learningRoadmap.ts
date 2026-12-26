@@ -1,0 +1,51 @@
+import {containsUnresolvedChatSchedule,splitChatDuration} from './chatTimeWords';
+import {applyLearningChange,learningKindLabels,parseLearningStep,type LearningKind,type LearningStep} from './learningPath';
+import type {ProjectCard} from './projects';
+
+export type LearningRoadmapRow={kind:LearningKind;title:string;minutes:number|null};
+export type LearningRoadmapSelection=LearningRoadmapRow&{id:string};
+export type LearningRoadmapReview={original:ProjectCard;rows:LearningRoadmapSelection[];chain:boolean;owner:string;day:string;zone:string};
+const titleKey=(title:string)=>title.trim().replace(/\s+/g,' ').toLowerCase();
+
+/** Explicit types and exact durations, no inferred work or time. A list is a
+ * draft, not an instruction to mark progress, schedule a task or start a timer. */
+export function parseLearningRoadmap(text:string):{rows:LearningRoadmapRow[]}|{error:string}{
+  if(text.length>2000)return {error:'Keep the roadmap under 2,000 characters.'};
+  const parts=text.trim().split(/[;\n]+/).map(part=>part.trim()).filter(Boolean);
+  if(parts.length<2||parts.length>8)return {error:'Write two to eight steps, one per line or separated by semicolons.'};
+  const rows:LearningRoadmapRow[]=[],names=new Set<string>();
+  for(const part of parts){
+    const match=/^(skill|lesson|practice|review|milestone)\s*:\s*(.+)$/i.exec(part);
+    if(!match)return {error:'Start each step with Skill:, Lesson:, Practice:, Review: or Milestone:.'};
+    const kind=match[1].toLowerCase() as LearningKind;
+    if(!Object.prototype.hasOwnProperty.call(learningKindLabels,kind))return {error:'Choose a known learning step type.'};
+    const parsed=splitChatDuration(match[2]);
+    const title=parsed.body.trim();
+    if(parsed.invalid||parsed.minutes!==null&&parsed.minutes>240||containsUnresolvedChatSchedule(title)||/\bfor\s+\d+$/i.test(title))
+      return {error:'Use an exact estimate of 1–240 minutes, or leave it out. Choose schedules separately.'};
+    if(!title||title.length>100||names.has(titleKey(title)))return {error:'Give each step a distinct name of up to 100 characters.'};
+    names.add(titleKey(title));rows.push({kind,title,minutes:parsed.minutes});
+  }
+  return {rows};
+}
+
+/** Compile the selected rows in order. The only added prerequisites are the
+ * explicitly selected chain; skipped rows and existing steps are not changed.
+ * Return one candidate card or an error, never a partial append. */
+export function applyLearningRoadmap(card:ProjectCard,rows:readonly LearningRoadmapSelection[],chain:boolean,today:string):{card:ProjectCard;steps:LearningStep[]}|{error:string}{
+  if(!Array.isArray(rows)||rows.length<1||rows.length>8||typeof chain!=='boolean')return {error:'Choose one to eight reviewed learning steps.'};
+  const ids=new Set<string>();
+  const steps:LearningStep[]=[];
+  let next=card;
+  for(const row of rows){
+    if(!row||typeof row.id!=='string'||ids.has(row.id)||typeof row.title!=='string'||row.minutes!==null&&!Number.isInteger(row.minutes))return {error:'The reviewed learning rows changed. Open a new review.'};
+    ids.add(row.id);
+    const parsed=parseLearningStep({id:row.id,kind:row.kind,title:row.title,minutes:row.minutes===null?'':String(row.minutes),
+      prerequisites:chain&&steps.length?[steps[steps.length-1].id]:[]});
+    if('error'in parsed)return parsed;
+    const change=applyLearningChange(next,{kind:'save',expected:null,step:parsed.step},today);
+    if('error'in change)return change;
+    next=change.card;steps.push(parsed.step);
+  }
+  return {card:next,steps};
+}

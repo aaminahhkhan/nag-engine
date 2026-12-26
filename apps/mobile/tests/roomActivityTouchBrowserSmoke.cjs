@@ -1,6 +1,329 @@
 const assert = require('node:assert/strict');
+const {mkdirSync} = require('node:fs');
+const {join} = require('node:path');
 const { chromium } = require('playwright');
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
+
+async function checkSharedStarBest(browser,width,height) {
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+  const key='@lifequest/falling-stars/v1/offline-room-preview';
+  const lock='lifequest:'+key;
+  const page=await context.newPage(), peer=await context.newPage();
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const saved=()=>page.evaluate(key=>localStorage.getItem(key),key);
+  const openStars=async()=>{
+    await page.goto(url);
+    await button('More room actions').tap();
+    await button('Play with X').tap();
+    await button('Watch for falling stars').tap();
+  };
+  try {
+    await Promise.all([openStars(),peer.goto(url)]);
+    await button('Start catching').tap();
+    await button('Catch glowing star').tap();
+    await page.getByText('Caught 1',{exact:true}).waitFor();
+    await peer.evaluate(({key,lock})=>new Promise(ready=>{
+      void navigator.locks.request(lock,()=>new Promise(resolve=>{
+        window.finishPeerScore=()=>{
+          localStorage.setItem(key,'7');
+          resolve();
+        };
+        ready();
+      }));
+    }),{key,lock});
+    await button('Stop round').tap();
+    await page.waitForFunction(async ({key,lock})=>{
+      const state=await navigator.locks.query();
+      return state.pending.some(entry=>entry.name===lock)||localStorage.getItem(key)!==null;
+    },{key,lock});
+    assert.equal(await saved(),null,'A completed round must wait while a peer is saving its score');
+    await peer.evaluate(()=>window.finishPeerScore());
+    await page.getByText('Best 7',{exact:true}).waitFor();
+    assert.equal(await saved(),'7');
+    await openStars();
+    await page.getByText('Best 7',{exact:true}).waitFor();
+
+    await peer.evaluate(key=>localStorage.setItem(key,'damaged'),key);
+    await openStars();
+    await page.getByText('Could not load your best score.',{exact:true}).waitFor();
+    assert.equal(await button('Best score unavailable').isEnabled(),false);
+    assert.equal(await saved(),'damaged','Existing unreadable bytes must stay intact');
+    console.log(width+' px: actual star catch waits for peer score, retains best across reload and preserves unreadable data');
+  }finally{await context.close();}
+}
+
+async function checkSharedTea(browser, width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true,
+    reducedMotion: width === 430 ? 'reduce' : 'no-preference' });
+  const key = '@lifequest/tea-with-x/v1/offline-room-preview';
+  const lock = 'lifequest:' + key;
+  const button = (tab, name) => tab.getByRole('button', { name, exact: true });
+  const share = async (tab, serving) => {
+    await tab.bringToFront();
+    await button(tab, 'Kettle on the side table').tap();
+    await button(tab, serving === 'tea' ? 'Pour tea' : 'Share biscuits').tap();
+    await button(tab, serving === 'tea' ? 'Take your cup' : 'Take your plate').tap();
+  };
+
+  try {
+    const page = await context.newPage();
+    const peer = await context.newPage();
+    await Promise.all([page.goto(url), peer.goto(url)]);
+    await share(page, 'tea');
+    await share(peer, 'snack');
+
+    await peer.evaluate(lock => new Promise(ready => {
+      void navigator.locks.request(lock, () => new Promise(resolve => {
+        window.releaseTeaSaves = resolve;
+        ready();
+      }));
+    }), lock);
+    const read = () => page.evaluate(key => localStorage.getItem(key), key);
+    await page.bringToFront();
+    await button(page, 'Finish the moment').tap();
+    await page.waitForFunction(async ({ key, lock }) =>
+      localStorage.getItem(key) !== null || (await navigator.locks.query()).pending.some(entry => entry.name === lock),
+    { key, lock });
+    assert.equal(await read(), null, 'A completed tea moment must wait for the account’s current save');
+    await peer.bringToFront();
+    await button(peer, 'Finish the moment').tap();
+    await peer.waitForFunction(async lock => (await navigator.locks.query()).pending.filter(entry => entry.name === lock).length === 2, lock);
+    assert.equal(await read(), null);
+    await peer.evaluate(() => window.releaseTeaSaves());
+
+    await page.getByText('Moments shared: 1', { exact: true }).waitFor();
+    await peer.getByText('Moments shared: 2', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), { sessions: 2, lastServed: 'snack' });
+    await page.reload();
+    await share(page, 'tea');
+
+    const peerBytes = await read();
+    await peer.evaluate(key => localStorage.setItem(key, 'unreadable-tea-history'), key);
+    await button(page, 'Finish the moment').tap();
+    await page.getByText('This moment couldn’t be saved. Try again?', { exact: true }).waitFor();
+    assert.equal(await read(), 'unreadable-tea-history', 'A save cannot overwrite unreadable history');
+    await peer.evaluate(({ key, peerBytes }) => localStorage.setItem(key, peerBytes), { key, peerBytes });
+    await button(page, 'Try saving again').tap();
+    await page.getByText('Moments shared: 3', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), { sessions: 3, lastServed: 'tea' });
+
+    await peer.goto(new URL('?fixture=room-photos-other', url).href);
+    await share(peer, 'snack');
+    await button(peer, 'Finish the moment').tap();
+    await peer.getByText('Moments shared: 1', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), { sessions: 3, lastServed: 'tea' });
+    console.log(width + ' px: real tea and biscuits finish in order across tabs, restore after reload, retry without clobbering history and isolate owners');
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkPaperStarJar(browser, width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true,
+    reducedMotion: width === 430 ? 'reduce' : 'no-preference' });
+  const key = '@lifequest/paper-star-jar/v1/offline-room-preview';
+  const lock = 'lifequest:' + key;
+  const peerStar = '2026-12-08:7';
+  const savedStars = { teaserSeen: true, kept: [peerStar, 'fold:2026-12-09'] };
+  try {
+    const page = await context.newPage();
+    const peer = await context.newPage();
+    const button = name => page.getByRole('button', { name, exact: true });
+    const read = () => page.evaluate(key => localStorage.getItem(key), key);
+    const openJar = tab => tab.getByRole('button', { name: 'Paper star jar on the shelf', exact: true }).tap();
+
+    await Promise.all([page.goto(url), peer.goto(url)]);
+    await openJar(page);
+    await button('Fold a paper star with X').tap();
+    await button('Watch him finish').tap();
+    await peer.evaluate(({ key, lock, peerStar }) => new Promise(ready => {
+      void navigator.locks.request(lock, () => new Promise(resolve => {
+        window.finishPeerFold = () => {
+          localStorage.setItem(key, JSON.stringify({ teaserSeen: true, kept: [peerStar] }));
+          resolve();
+        };
+        ready();
+      }));
+    }), { key, lock, peerStar });
+    await page.bringToFront();
+    await button('Keep in the jar').tap();
+    await page.waitForFunction(async ({ key, lock }) =>
+      localStorage.getItem(key) !== null || (await navigator.locks.query()).pending.some(entry => entry.name === lock),
+    { key, lock });
+    assert.equal(await read(), null, 'A fold must wait for an in-progress peer save');
+    assert.equal(await page.getByText('There. It can’t get crushed now.', { exact: true }).count(), 0);
+
+    await peer.evaluate(() => window.finishPeerFold());
+    await page.getByText('There. It can’t get crushed now.', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), savedStars);
+    await page.reload();
+    await openJar(page);
+    await page.getByText('2 stars kept', { exact: true }).waitFor();
+    await page.getByText('You already folded one together today.', { exact: true }).waitFor();
+    assert.equal(await button('Fold a paper star with X').count(), 0);
+
+    await peer.goto(new URL('?fixture=room-photos-other', url).href);
+    await openJar(peer);
+    await peer.getByText('Empty for now. Fold one with X and keep it here.', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), savedStars, 'A separate room owner cannot see or change these stars');
+
+    await peer.evaluate(key => localStorage.setItem(key, 'unreadable-paper-stars'), key);
+    await page.reload();
+    await openJar(page);
+    await page.getByText('Could not read your saved stars. Reopen the room to try again.', { exact: true }).waitFor();
+    assert.equal(await button('Fold a paper star with X').count(), 0);
+    assert.equal(await read(), 'unreadable-paper-stars');
+    console.log(width + ' px: real paper-star fold waits for peer, restores both earned stars, isolates owners and preserves unreadable data');
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkLetterSaves(browser,width,height) {
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
+  const key='@lifequest/future-letters/v1/offline-room-preview';
+  try {
+    const page=await context.newPage(), peer=await context.newPage();
+    const button=(tab,name)=>tab.getByRole('button',{name,exact:true});
+    const read=tab=>tab.evaluate(key=>localStorage.getItem(key),key);
+    async function open(tab) {
+      await tab.goto(url);
+      await button(tab,'More room actions').click();
+      await button(tab,'Letters').click();
+      await button(tab,'Write a future letter').waitFor();
+    }
+    async function compose(tab,message,date) {
+      await button(tab,'Write a future letter').click();
+      await tab.getByLabel('Letter message',{exact:true}).fill(message);
+      await tab.getByLabel('Opening date',{exact:true}).fill(date);
+    }
+    await open(page);
+    assert.equal(await read(page),null,'Opening the letter drawer does not create a save');
+    const date=await page.evaluate(()=>{
+      const day=new Date();
+      day.setDate(day.getDate()+2);
+      return [day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');
+    });
+    await compose(page,'First private test letter',date);
+    await button(page,'Seal my letter').click();
+    await page.getByText('✉ Sealed letter',{exact:true}).waitFor();
+    const first=await read(page);
+    assert.equal(JSON.parse(first).length,1);
+    assert.equal(await page.getByText('First private test letter',{exact:true}).count(),0);
+    await open(peer);
+    assert.equal(await read(peer),first,'Reading a saved drawer leaves its exact bytes alone');
+    await button(peer,'Delete letter').click();
+    await page.bringToFront();
+    await compose(page,'Second private test letter',date);
+    await button(page,'Seal my letter').click();
+    await button(page,'Write a future letter').waitFor();
+    const second=await read(page);
+    assert.equal(JSON.parse(second).length,2);
+    await peer.bringToFront();
+    await button(peer,'Confirm delete').click();
+    await button(peer,'Reload saved letters').waitFor();
+    assert.equal(await read(peer),second,'A stale confirmation cannot erase either letter');
+    await button(peer,'Reload saved letters').click();
+    await button(peer,'Write a future letter').waitFor();
+    assert.equal(await read(peer),second);
+    await open(page);
+    await compose(page,'Draft retained after conflict',date);
+    await compose(peer,'Third private test letter',date);
+    await button(peer,'Seal my letter').click();
+    await button(peer,'Write a future letter').waitFor();
+    await page.bringToFront();
+    await button(page,'Seal my letter').click();
+    await button(page,'Reload saved letters').waitFor();
+    assert.equal(await page.getByLabel('Letter message',{exact:true}).inputValue(),'Draft retained after conflict');
+    assert.equal(await page.getByLabel('Opening date',{exact:true}).inputValue(),date);
+    await button(page,'Reload saved letters').click();
+    await button(page,'Seal my letter').click();
+    await button(page,'Write a future letter').waitFor();
+    await open(page);
+    const saved=JSON.parse(await read(page));
+    assert.deepEqual(saved.map(letter=>letter.message),[
+      'Draft retained after conflict','Third private test letter','Second private test letter','First private test letter',
+    ]);
+    assert.equal(await page.getByRole('button',{name:'Open your letter',exact:true}).count(),0);
+    await page.evaluate(({key,saved})=>localStorage.setItem(key,JSON.stringify([
+      {id:'qa-due-letter',writtenAt:'2000-01-01',openOn:'2000-01-02',message:'An eligible letter still needs opening'},
+      ...saved,
+    ])),{key,saved});
+    await open(page);
+    const dueText=page.getByText('An eligible letter still needs opening',{exact:true});
+    assert.equal(await dueText.count(),0);
+    await button(page,'Open your letter').click();
+    await dueText.waitFor();
+    assert.ok(JSON.parse(await read(page))[0].openedAt);
+    await open(page);
+    await dueText.waitFor();
+    await button(page,'Delete letter').first().click();
+    await button(page,'Confirm delete').click();
+    await dueText.waitFor({state:'detached'});
+    assert.deepEqual(JSON.parse(await read(page)),saved,'A fresh deletion only removes the selected letter');
+    const dialog=page.getByRole('dialog',{name:'Letters to future you'});
+    await dialog.waitFor();
+    assert.equal(await button(page,'More room actions').count(),0,'Room controls stay behind the letter dialog');
+    assert.equal(await button(page,'Chat').count(),0,'Chair footer cannot switch screens behind the letter dialog');
+    assert.equal(await button(page,'‹ Home').count(),0,'Chair header cannot leave the letter dialog');
+    await compose(page,'Unsealed personal draft',date);
+    assert.equal(await page.getByText('✉ Sealed letter',{exact:true}).count(),0,'Saved rows stay out of the writing view');
+    await page.getByLabel('Letter message',{exact:true}).focus();
+    for(const key of ['Tab','Shift+Tab','Shift+Tab','Tab']){
+      await page.keyboard.press(key);
+      assert(await dialog.evaluate(node=>node.contains(document.activeElement)),'Letter dialog contains keyboard focus');
+    }
+    await page.getByLabel('Letter message',{exact:true}).focus();
+    await page.keyboard.press('Escape');
+    await button(page,'Keep writing').waitFor();
+    await button(page,'Keep writing').click();
+    assert.equal(await page.getByLabel('Letter message',{exact:true}).inputValue(),'Unsealed personal draft');
+    await button(page,'Back to letters').click();
+    await button(page,'Continue draft').click();
+    assert.equal(await page.getByLabel('Opening date',{exact:true}).inputValue(),date);
+    await page.getByLabel('Opening date',{exact:true}).focus();
+    await page.keyboard.press('Escape');
+    await button(page,'Keep writing').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByLabel('Opening date',{exact:true}).inputValue(),date);
+    const primary=await button(page,'Seal my letter').boundingBox();
+    assert(primary&&primary.height>=44&&primary.width>=44,'The main letter action is touch-sized');
+    const shots=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-room-shots';
+    mkdirSync(shots,{recursive:true});
+    await dialog.screenshot({path:join(shots,`future-letter-compose-${width}.png`)});
+    await button(page,'Close').click();
+    await button(page,'Discard draft and close').click();
+    await dialog.waitFor({state:'detached'});
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='More room actions');
+    assert.deepEqual(JSON.parse(await read(page)),saved,'Discarding a draft leaves saved letters alone');
+    const damaged='[{"id":"damaged"}]';
+    await page.evaluate(({key,damaged})=>localStorage.setItem(key,damaged),{key,damaged});
+    await page.reload();
+    await button(page,'More room actions').click();
+    await button(page,'Letters').click();
+    await button(page,'Reload saved letters').waitFor();
+    assert.equal(await button(page,'Write a future letter').count(),0);
+    assert.equal(await read(page),damaged,'An unreadable saved drawer stays untouched');
+    if(width===390){
+      await button(page,'Close').click();
+      await button(page,'Cupboard ›').click();
+      await button(page,'‹ Chair').waitFor();
+      await button(page,'More room actions').click();
+      await button(page,'Letters').click();
+      await dialog.getByRole('button',{name:'Reload saved letters'}).waitFor();
+      assert.equal(await button(page,'‹ Chair').count(),0,'The cupboard return stays behind the letter dialog');
+      assert.equal(await button(page,'More room actions').count(),0,'Cupboard actions stay behind the letter dialog');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'detached'});
+      await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='More room actions');
+      await button(page,'‹ Chair').waitFor();
+      assert.equal(await read(page),damaged);
+    }
+    console.log(`PASS: ${width}px future letters preserve saved records and unsent drafts across two tabs`);
+  } finally {
+    await context.close();
+  }
+}
 
 async function checkPlaneResize(browser, from, to) {
   const page = await browser.newPage({
@@ -53,11 +376,73 @@ async function checkPlaneResize(browser, from, to) {
   }
 }
 
+// A real mouse drag immediately after the zoom switch must use the pane's
+// painted bounds even if the browser has not delivered the next onLayout.
+async function checkRainZoomLayout(browser,width,height) {
+  const page=await browser.newPage({viewport:{width,height}});
+  page.setDefaultTimeout(8000);
+  try{
+    await page.addInitScript(()=>{
+      let pending=[];
+      const Original=window.ResizeObserver;
+      window.holdGlassLayout=false;
+      window.releaseGlassLayout=()=>{
+        window.holdGlassLayout=false;
+        const callbacks=pending;pending=[];callbacks.forEach(callback=>callback());
+      };
+      window.ResizeObserver=class extends Original{
+        constructor(callback){
+          super((entries,observer)=>{
+            if(window.holdGlassLayout)pending.push(()=>callback(entries,observer));
+            else callback(entries,observer);
+          });
+        }
+      };
+    });
+    const button=name=>page.getByRole('button',{name,exact:true});
+    const empty=page.getByText('Trace the mist on the glass.',{exact:true});
+    const kept=page.getByText('1 stroke kept',{exact:true});
+    await page.goto(url);
+    await button('More room actions').click();
+    await button('Play with X').click();
+    await button('Draw on the rainy window').click();
+    const glass=page.getByTestId('room-rain-window-glass');
+    await empty.waitFor();
+    for(let i=0;i<3;i++){
+      await glass.focus();
+      await page.getByTestId('rain-keyboard-cursor').waitFor();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await kept.waitFor();
+      await button('Undo').click();
+      await empty.waitFor();
+      await page.evaluate(()=>window.holdGlassLayout=true);
+      await button('Zoom window').click();
+      await page.getByTestId('rain-illustrated-frame').waitFor();
+      const bounds=await glass.boundingBox();
+      await page.mouse.move(bounds.x+bounds.width*.22,bounds.y+bounds.height*.18);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x+bounds.width*.37,bounds.y+bounds.height*.30,{steps:8});
+      await page.mouse.up();
+      await page.evaluate(()=>window.releaseGlassLayout());
+      await kept.waitFor();
+      assert.ok(await page.getByTestId('rain-saved-marks').locator('div').count()>0);
+      await button('Return to window').click();
+      await button('Undo').click();
+      await empty.waitFor();
+    }
+    console.log(width+' px: repeated immediate zoom drags keep one real trace even during a delayed layout');
+  }finally{await page.close();}
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);
+    for(const [width,height] of [[320,640],[390,844],[430,900]])await checkRainZoomLayout(browser,width,height);
     for (const [width, height] of [[320, 640], [390, 844], [430, 900]]) {
       const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });
       page.setDefaultTimeout(8000);
@@ -155,6 +540,10 @@ async function checkPlaneResize(browser, from, to) {
         await drawer.click();
         await drawerTitle.waitFor();
         console.log('PASS: ' + width + '×' + height + ' rain trace, plane flight/retrieval, and caught star stay in their scene');
+        await checkLetterSaves(browser,width,height);
+        await checkSharedStarBest(browser,width,height);
+        await checkPaperStarJar(browser,width,height);
+        await checkSharedTea(browser,width,height);
       } finally {
         await page.close();
       }

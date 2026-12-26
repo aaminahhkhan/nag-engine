@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -17,6 +18,7 @@ export default function StudyStarterReview({plan, today, deadline, saving, onSav
   }|null>(null);
   const [horizon,setHorizon] = useState<StudyHorizon>(7);
   const [notice,setNotice] = useState('');
+  useProjectDraftGuard(open&&(!!review||Object.values(values).some(value=>!!value.trim())||horizon!==7));
   const lock = useRef(false);
   const availableDays = starterStudyDays(today,deadline,14);
   const days = availableDays.slice(0,horizon);

@@ -3,22 +3,26 @@ import { Animated, StyleSheet, View } from 'react-native';
 import { type RoomLivingState } from '@foundation/core';
 
 export const roomDuskColor='#09101f';
-export function roomDuskOpacity(state:RoomLivingState){
-  return state.lampOn ? 0.035 : state.candleOn ? 0.13 : 0.23;
+export function roomDuskOpacity(state:RoomLivingState, daylight:number){
+  const nightShade = state.lampOn ? 0.035 : state.candleOn ? 0.13 : 0.23;
+  const dayShade = state.lampOn ? 0.012 : state.candleOn ? 0.020 : 0.025;
+  return Math.round((nightShade + (dayShade - nightShade) * daylight) * 1000) / 1000;
 }
 
-export function RoomDusk({state}:{state:RoomLivingState}){
+export function RoomDusk({state,daylight}:{state:RoomLivingState;daylight:number}){
   return <View testID="room-world-dusk" pointerEvents="none" accessible={false}
-    style={[styles.dusk,{opacity:roomDuskOpacity(state)}]}/>;
+    style={[styles.dusk,{opacity:roomDuskOpacity(state,daylight)}]}/>;
 }
 
 /** Subtle world effects behind X and furniture. Touches pass through. */
-export default function RoomAtmosphereOverlay({state,side,wateredToday=false,includeDusk=true}:{
-  state:RoomLivingState;wateredToday?:boolean;includeDusk?:boolean;side:'chair'|'cupboard';
+export default function RoomAtmosphereOverlay({state,side,daylight,wateredToday=false,includeDusk=true}:{
+  state:RoomLivingState;daylight:number;wateredToday?:boolean;includeDusk?:boolean;side:'chair'|'cupboard';
 }) {
   return <View style={styles.cover} pointerEvents="none" accessible={false}>
-    {includeDusk&&<RoomDusk state={state}/>}
+    {includeDusk&&<RoomDusk state={state} daylight={daylight}/>}
     {side==='chair'&&<>
+      <View testID="room-window-daylight" style={[styles.windowLight,
+        {opacity:daylight * (state.curtainsOpen ? 0.18 : 0.045)}]}/>
       {state.lampOn
         ? <View testID="room-wall-lamp-lit" style={styles.wallGlow}/>
         : <View testID="room-wall-lamp-unlit" style={styles.darkLantern}/>}
@@ -44,6 +48,8 @@ const styles=StyleSheet.create({
     borderRadius:3,backgroundColor:'rgba(29,30,38,0.88)'},
   darkCandle:{position:'absolute',left:'6.6%',top:'46.15%',width:'2.6%',height:'3.35%',
     borderTopLeftRadius:5,borderBottomRightRadius:4,backgroundColor:'rgba(113,70,38,0.93)'},
+  windowLight:{position:'absolute',left:'10%',top:'16%',width:'24%',height:'25%',
+    borderTopLeftRadius:12,borderTopRightRadius:12,backgroundColor:'#f4d8a5'},
   curtainDim:{position:'absolute',left:'7%',top:'15%',height:'29%',width:'30%',
     backgroundColor:'rgba(32,30,51,0.18)'},
   wetSoil:{position:'absolute',left:'16.65%',top:'36.75%',width:'3.1%',height:'0.45%',

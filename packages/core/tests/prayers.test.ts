@@ -85,7 +85,7 @@ describe('M7 Prayer Tracker — Windows & Section E Rules (E1, E2, E3, E5)', () 
     });
 
     expect(nag?.rule_id).toBe('E1_prayer_early_mark');
-    expect(nag?.beats[0]?.text).toBe('i see what you did.');
+    expect(nag?.beats[0]?.text).toBe('That prayer window hasn’t opened yet.');
   });
 
   it('E2: 2nd early mark fires E2_prayer_repeat_early, 3rd locks the day with E2_prayer_day_locked', () => {
@@ -102,7 +102,7 @@ describe('M7 Prayer Tracker — Windows & Section E Rules (E1, E2, E3, E5)', () 
       tasks: [],
     });
     expect(nag2?.rule_id).toBe('E2_prayer_repeat_early');
-    expect(nag2?.beats[0]?.text).toBe('stop it.');
+    expect(nag2?.beats[0]?.text).toBe('Wait for the actual prayer window.');
 
     const nag3 = controller.recordEarlyPrayerMark({
       prayer: 'isha',
@@ -114,7 +114,7 @@ describe('M7 Prayer Tracker — Windows & Section E Rules (E1, E2, E3, E5)', () 
       tasks: [],
     });
     expect(nag3?.rule_id).toBe('E2_prayer_day_locked');
-    expect(nag3?.beats[0]?.text).toBe('fine. do whatever you want.');
+    expect(nag3?.beats[0]?.text).toBe('Prayer marking is paused. Check the timer; your other tools are open.');
   });
 
   it('E3: fires when a prayer window passed unmarked for >= 15 min, not before, and only once per prayer', () => {
@@ -183,7 +183,7 @@ describe('M7 Prayer Tracker — Windows & Section E Rules (E1, E2, E3, E5)', () 
       context: { current_screen: 'home', tasks: [], rule_history: [] },
     });
     expect(nag?.rule_id).toBe('E5_all_five_at_once');
-    expect(nag?.beats[0]?.text).toBe('all five. at once. hm.');
+    expect(nag?.beats[0]?.text).toBe('Catching up on earlier prayer marks?');
 
     // If marked within_window: true -> E5 does NOT fire
     const onTimeEvents = PRAYER_ORDER.map((prayer, i) => ({

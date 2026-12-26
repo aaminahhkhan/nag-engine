@@ -1,8 +1,9 @@
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../lib/accountStorage';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import {
   addRainStroke, clearRainDrawing, rainDrawingSummary, undoRainStroke,
   type RainDrawing, type RainPoint,
@@ -23,31 +24,41 @@ const glassInsideZoom={
   height:`${100*atticGlass.height/zoomCrop.height}%`,
 } as const;
 
-function safeDrawing(raw: string | null): RainDrawing {
-  if (!raw) return empty;
+function safeDrawing(raw: string | null): RainDrawing | null {
+  if (raw === null) return empty;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return empty;
+    if (!parsed || typeof parsed !== 'object') return null;
     const candidate = parsed as RainDrawing;
     if (!Array.isArray(candidate.strokes) || candidate.strokes.length > 100 ||
-      typeof candidate.updatedAt !== 'number' || !Number.isFinite(candidate.updatedAt)) return empty;
+      typeof candidate.updatedAt !== 'number' || !Number.isFinite(candidate.updatedAt)) return null;
     for (const stroke of candidate.strokes) {
       if (!stroke || !Array.isArray(stroke.points) || stroke.points.length < 2 ||
-        stroke.points.length > 500) return empty;
+        stroke.points.length > 500) return null;
       if (stroke.points.some((point:RainPoint) => !point || !Number.isFinite(point.x) ||
         !Number.isFinite(point.y) || point.x < 0 || point.x > 1 ||
-        point.y < 0 || point.y > 1)) return empty;
+        point.y < 0 || point.y > 1)) return null;
     }
     return candidate;
-  } catch { return empty; }
+  } catch { return null; }
 }
 
-export default function RainWindowCanvas({ ownerKey, onClose }: {
+export default function RainWindowCanvas(props: {
   ownerKey: string; onClose: () => void;
 }) {
-  const [drawing, setDrawing] = useState<RainDrawing>(empty);
+  return <OwnerRainWindow key={props.ownerKey} {...props} />;
+}
+
+function OwnerRainWindow({ ownerKey, onClose }: {
+  ownerKey: string; onClose: () => void;
+}) {
+  const [saved, setSaved] = useState<{ drawing: RainDrawing; raw: string | null } | null>(null);
+  const savedRef = useRef<typeof saved>(null);
+  const [reload, setReload] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const mounted = useRef(false);
   const [preview, setPreview] = useState<readonly RainPoint[]>([]);
-  const [readyKey,setReadyKey] = useState<string|null>(null);
   const [message, setMessage] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
   const [zoomed, setZoomed] = useState(false);
@@ -56,22 +67,29 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
   const [keyboardPreview, setKeyboardPreview] = useState<readonly RainPoint[]>([]);
   const cursorRef = useRef(guideBeads[0]);
   const keyboardStroke = useRef<readonly RainPoint[]>([]);
+  const panel=usePanelKeyboard('rain-window',dismiss,zoomed?'zoomed':'natural');
   const [size, setSize] = useState<Size>({ width: 1, height: 1 });
   const sizeRef = useRef(size);
+  const glassRef = useRef<ComponentRef<typeof View>>(null);
+  const strokeSize = useRef(size);
   const pointsRef = useRef<RainPoint[]>([]);
   const startRef = useRef<RainPoint>({x:0,y:0});
   const readyRef = useRef(false);
   const key = '@lifequest/rain-drawing/v1/' + ownerKey;
-  const ready=readyKey===key;
+  const ready = saved !== null;
+  const drawing = saved?.drawing ?? empty;
   const summary = rainDrawingSummary(drawing);
   const locked = summary.strokes >= 60;
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
-  readyRef.current = ready;
+  readyRef.current = ready && !saving;
 
   useEffect(() => {
     let active = true;
-    setReadyKey(null);
+    mounted.current = true;
+    savedRef.current = null;
+    setSaved(null);
+    setMessage('');
     pointsRef.current=[];
     setPreview([]);
     keyboardStroke.current=[];
@@ -81,37 +99,66 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     setConfirmClear(false);
     AsyncStorage.getItem(key).then(value => {
       if (!active) return;
-      setDrawing(safeDrawing(value));
-      setMessage('');
-      setReadyKey(key);
+      const drawing = safeDrawing(value);
+      if (!drawing) {
+        setMessage('This saved drawing could not be read. It was left untouched.');
+        return;
+      }
+      const snapshot = { drawing, raw: value };
+      savedRef.current = snapshot;
+      setSaved(snapshot);
     }).catch(() => {
       if (!active) return;
       setMessage('Local drawing storage is unavailable.');
-      setReadyKey(null);
     });
-    return () => { active = false; };
-  }, [key]);
+    return () => { active = false; mounted.current = false; };
+  }, [key, reload]);
 
-  useEffect(() => {
-    if (!ready) return;
-    AsyncStorage.setItem(key, JSON.stringify(drawing))
-      .catch(() => setMessage('Could not save this drawing on your device.'));
-  }, [ready, drawing, key]);
+  async function changeDrawing(change: (previous: RainDrawing) => RainDrawing) {
+    const previous = savedRef.current;
+    if (!previous || savingRef.current) return;
+    savingRef.current = true;
+    readyRef.current = false;
+    setSaving(true);
+    setMessage('');
+    try {
+      const drawing = change(previous.drawing);
+      const raw = JSON.stringify(drawing);
+      const commit = () => AsyncStorage.compareAndSetItem(key, previous.raw, raw);
+      const stored = Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.locks
+        ? await navigator.locks.request('lifequest:' + key, commit)
+        : await commit();
+      if (!mounted.current) return;
+      const snapshot = stored ? { drawing, raw } : null;
+      savedRef.current = snapshot;
+      setSaved(snapshot);
+      if (!stored) setMessage('The saved drawing changed in another window. Reload it before drawing again.');
+    } catch {
+      if (mounted.current) setMessage('Could not save the change. Your last saved drawing is still here.');
+    } finally {
+      savingRef.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
 
   function keepStroke(points: readonly RainPoint[]) {
     if (!points.length || !readyRef.current || lockedRef.current) return;
     const stroke = points.length >= 2 ? points : [points[0], points[0]];
     if (!visibleRainSegments(stroke).length) return;
-    setDrawing(previous => {
-      try { return addRainStroke(previous, stroke, Date.now()); }
-      catch { return previous; }
-    });
-    setMessage('');
+    void changeDrawing(previous => addRainStroke(previous, stroke, Date.now()));
   }
 
   function cancelKeyboardStroke() {
     keyboardStroke.current=[];
     setKeyboardPreview([]);
+  }
+
+  function dismiss(){
+    if (savingRef.current) return;
+    if(keyboardStroke.current.length)cancelKeyboardStroke();
+    else if(confirmClear)setConfirmClear(false);
+    else if(zoomed)setZoomed(false);
+    else onClose();
   }
 
   type GlassKeyEvent = Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
@@ -124,12 +171,10 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
       const { key } = event;
       const delta = key === 'ArrowLeft' ? [-1,0] : key === 'ArrowRight' ? [1,0]
         : key === 'ArrowUp' ? [0,-1] : key === 'ArrowDown' ? [0,1] : null;
-      if (!delta && key !== 'Enter' && key !== ' ' && key !== 'Escape') return;
-      if (key === 'Escape' && !keyboardStroke.current.length) return;
+      if (!delta && key !== 'Enter' && key !== ' ') return;
       event.preventDefault();
       event.stopPropagation();
-      if (key === 'Escape') { cancelKeyboardStroke(); return; }
-      if (!ready || locked) return;
+      if (!readyRef.current || locked) return;
       if (delta) {
         const next = tracePoint(cursorRef.current, delta[0], delta[1], 20, 20);
         if (next.x === cursorRef.current.x && next.y === cursorRef.current.y) return;
@@ -157,6 +202,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     onPanResponderGrant: event => {
       const { width, height } = sizeRef.current;
       const { locationX, locationY } = event.nativeEvent;
+      strokeSize.current={width,height};
       const point=tracePoint({x:0,y:0},locationX,locationY,width,height);
       startRef.current=point;
       pointsRef.current = [point];
@@ -164,7 +210,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     },
     onPanResponderMove: (_event,gesture) => {
       if (!pointsRef.current.length || pointsRef.current.length >= 180) return;
-      const { width, height } = sizeRef.current;
+      const { width, height } = strokeSize.current;
       const point=tracePoint(startRef.current,gesture.dx,gesture.dy,width,height);
       const last = pointsRef.current[pointsRef.current.length - 1];
       if (Math.hypot(point.x - last.x, point.y - last.y) < 0.009) return;
@@ -179,6 +225,61 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     },
     onPanResponderTerminate: () => { pointsRef.current = []; setPreview([]); },
   })).current;
+
+  // The browser's mouse/touch pointer stream is not a native RN touch
+  // history. Use real DOM pointer capture and coordinates on web so rapid
+  // zoom/layout and mouse movement cannot leave a stroke without its release.
+  // Installed apps continue using the Android/iOS PanResponder above.
+  useLayoutEffect(()=>{
+    if(Platform.OS!=='web'||typeof HTMLElement==='undefined'||!(glassRef.current instanceof HTMLElement))return;
+    const node=glassRef.current;
+    pointsRef.current=[];setPreview([]);
+    let pointer:number|null=null;
+    let bounds:DOMRect|null=null;
+    const point=(event:PointerEvent)=>bounds
+      ? tracePoint({x:0,y:0},event.clientX-bounds.left,event.clientY-bounds.top,bounds.width,bounds.height):null;
+    const append=(event:PointerEvent)=>{
+      if(pointer!==event.pointerId||pointsRef.current.length>=180)return;
+      const next=point(event),last=pointsRef.current.at(-1);
+      if(next&&last&&Math.hypot(next.x-last.x,next.y-last.y)>=.009){
+        pointsRef.current=[...pointsRef.current,next];setPreview(pointsRef.current);
+      }
+    };
+    const down=(event:PointerEvent)=>{
+      if(pointer!==null||!readyRef.current||lockedRef.current||(event.pointerType==='mouse'&&event.button!==0))return;
+      bounds=node.getBoundingClientRect();
+      if(!bounds.width||!bounds.height)return;
+      const start=point(event);if(!start)return;
+      event.preventDefault();event.stopPropagation();cancelKeyboardStroke();
+      pointer=event.pointerId;pointsRef.current=[start];setPreview([start]);
+      try{node.setPointerCapture(event.pointerId);}catch{/* window listeners also receive same pointer */}
+    };
+    const move=(event:PointerEvent)=>{if(pointer===event.pointerId){event.preventDefault();append(event);}};
+    const finish=(event:PointerEvent,keep:boolean)=>{
+      if(pointer!==event.pointerId)return;
+      if(keep)append(event);
+      const stroke=pointsRef.current;pointer=null;bounds=null;pointsRef.current=[];setPreview([]);
+      if(node.hasPointerCapture(event.pointerId))node.releasePointerCapture(event.pointerId);
+      if(keep)keepStroke(stroke);
+    };
+    const up=(event:PointerEvent)=>finish(event,true);
+    const cancel=(event:PointerEvent)=>finish(event,false);
+    const win=node.ownerDocument.defaultView;
+    node.addEventListener('pointerdown',down);
+    win?.addEventListener('pointermove',move,{passive:false});
+    win?.addEventListener('pointerup',up);
+    win?.addEventListener('pointercancel',cancel);
+    node.addEventListener('lostpointercapture',cancel);
+    return()=>{
+      node.removeEventListener('pointerdown',down);
+      win?.removeEventListener('pointermove',move);
+      win?.removeEventListener('pointerup',up);
+      win?.removeEventListener('pointercancel',cancel);
+      node.removeEventListener('lostpointercapture',cancel);
+      if(pointer!==null&&node.hasPointerCapture(pointer))node.releasePointerCapture(pointer);
+      pointsRef.current=[];
+    };
+  },[key,zoomed]);
 
   function act(label: string, onPress: () => void, disabled = false) {
     return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
@@ -202,12 +303,15 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     });
   }
   const savedMarks=useMemo(()=>marks(kept,'kept-'),[kept,size]);
-  return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Draw on X's rainy window">
+  return <View ref={panel} style={styles.root} pointerEvents="box-none" accessibilityLabel="Draw on X's rainy window"
+    accessibilityViewIsModal onAccessibilityEscape={dismiss}
+    role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
+    tabIndex={Platform.OS==='web'?-1:undefined}>
     <RoomInteractionBackdrop style={zoomed&&styles.scrim}/>
     <View testID={zoomed?"rain-illustrated-frame":undefined} style={[styles.windowFrame,zoomed?styles.windowZoomed:styles.windowNatural]}>
       {zoomed && <Image source={roomArt} resizeMode="stretch" pointerEvents="none"
         accessible={false} style={styles.zoomRoomArt}/>}
-      <View style={[styles.glass,zoomed&&{position:'absolute',...glassInsideZoom}]} testID="room-rain-window-glass"
+      <View ref={glassRef} style={[styles.glass,zoomed&&{position:'absolute',...glassInsideZoom}]} testID="room-rain-window-glass"
         accessibilityLabel={Platform.OS==='web'
           ? 'Rain on X’s window. Arrows move. Enter starts or keeps a trace. Escape cancels.'
           : 'Rain on X’s window. Draw with a finger.'} onLayout={event => {
@@ -215,7 +319,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
         if (width <= 0 || height <= 0) return;
         sizeRef.current = { width, height };
         setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
-      }} {...webGlassProps} {...responder.panHandlers}>
+      }} {...webGlassProps} {...(Platform.OS==='web'?{}:responder.panHandlers)}>
         <View pointerEvents="none" testID="rain-saved-marks" style={StyleSheet.absoluteFill}>{savedMarks}</View>
         {marks(draft,'draft-')}
         {marks(visibleRainSegments(keyboardPreview),'keys-')}
@@ -228,25 +332,26 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     </View>
     <View style={styles.header}>
       <Text style={styles.heading} accessibilityRole="header">Rain at the window</Text>
-      {act(zoomed?'Return to window':'‹ Back',zoomed?()=>setZoomed(false):onClose)}
+      {act(zoomed?'Return to window':'‹ Back',zoomed?()=>setZoomed(false):onClose,saving)}
     </View>
     <View style={styles.dock}>
       <Text accessibilityLiveRegion="polite" style={styles.intro}>
-        {ready ? locked ? 'Window full. Undo or clear to make room.' : summary.empty ? 'Trace the mist on the glass.' : summary.strokes + (summary.strokes===1?' stroke kept':' strokes kept') : message ? 'Drawing unavailable until storage works.' : 'Opening the window…'}
+        {saving ? 'Saving drawing…' : ready ? locked ? 'Window full. Undo or clear to make room.' : summary.empty ? 'Trace the mist on the glass.' : summary.strokes + (summary.strokes===1?' stroke kept':' strokes kept') : message ? 'Drawing unavailable' : 'Opening the window…'}
       </Text>
       {keyboardFocused && <Text style={styles.intro}>Arrows move · Enter starts or keeps · Esc cancels</Text>}
       {!!message && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{message}</Text>}
       <View style={styles.actions}>
+        {!ready && !!message && act('Reload drawing', () => setReload(attempt => attempt + 1))}
         {!zoomed&&act('Zoom window',()=>setZoomed(true))}
         {act('Undo', () => {
-          setDrawing(previous => undoRainStroke(previous, Date.now()));
+          void changeDrawing(previous => undoRainStroke(previous, Date.now()));
           setConfirmClear(false);
-        }, !ready || summary.empty)}
+        }, !ready || saving || summary.empty)}
         {act(confirmClear ? 'Confirm clear' : 'Clear', () => {
           if (!confirmClear) { setConfirmClear(true); return; }
-          setDrawing(clearRainDrawing(Date.now()));
+          void changeDrawing(() => clearRainDrawing(Date.now()));
           setConfirmClear(false);
-        }, !ready || summary.empty)}
+        }, !ready || saving || summary.empty)}
         {confirmClear && act('Keep it', () => setConfirmClear(false))}
       </View>
     </View>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeStudyBlocks, computeStudyReminderPlan, previewAgendaDay, matchMovableTasks, interpretPlannerMessage, type HomeTaskItem, type ProjectCard } from '../src';
+import { activeStudyBlocks, computeStudyReminderPlan, previewAgendaDay, matchMovableTasks,reviewedChatMoveDay, interpretPlannerMessage, type HomeTaskItem, type ProjectCard } from '../src';
 
 describe('study time protected during a task move', () => {
   it('preserves timed future study and a session still in progress; ignores untimed or completed work', () => {
@@ -51,6 +51,17 @@ describe('chat task move review', () => {
     expect(intent).toEqual({kind:'move_task',request:{title:'Draft Grade 10 test',day:'tomorrow',time:'17:30'}});
     if (intent.kind==='move_task') expect(matchMovableTasks([task('one')],intent.request,today))
       .toEqual([{task:task('one'),initialDay:'2026-12-09',initialTime:'17:30'}]);
+  });
+  it('normalizes an explicit afternoon move and resolves only a clear upcoming date',()=>{
+    const intent=interpretPlannerMessage('Move “Draft Grade 10 test” to Friday at 5:30 pm');
+    expect(intent).toEqual({kind:'move_task',request:{title:'Draft Grade 10 test',day:'friday',time:'17:30'}});
+    if(intent.kind==='move_task'){
+      expect(reviewedChatMoveDay(intent.request,today)).toBe('2026-12-11');
+      expect(matchMovableTasks([task('one')],intent.request,today)[0]).toMatchObject({initialDay:'2026-12-11',initialTime:'17:30'});
+    }
+    expect(reviewedChatMoveDay({title:'Draft Grade 10 test',day:'tuesday'},today)).toBeNull();
+    expect(reviewedChatMoveDay({title:'Draft Grade 10 test',day:'2026-12-30'},today)).toBeNull();
+    for(const text of ['Move Draft Grade 10 test to tomorrow at 3','Move Draft Grade 10 test to next Friday at 3pm','Move Draft Grade 10 test to 13pm','Move Draft Grade 10 test to noon','Move Draft Grade 10 test to 2026-02-30 at 3pm'])expect(interpretPlannerMessage(text),text).toEqual({kind:'clarify',reason:'move_clock'});
   });
   it('does not guess a partial title or choose between duplicate matches',()=>{
     expect(matchMovableTasks([task('one')],{title:'Grade 10 test'},today)).toEqual([]);

@@ -1,11 +1,15 @@
-import type { FocusSession } from './focusSession';
+import type {LearningStep} from './learningPath';
+import type { ChapterImport } from './chatSyllabus';
+import type { FocusLogRecord,FocusSession } from './focusSession';
 import type { ProjectFileEvidence } from './fileEvidence';
+import type {ProjectReference} from './projectReferences';
+import type { ExamChapter, RevisionSchedule, RevisionRound } from './revisionPlan';
 import type { StudyPlan, StudySession } from './studyWeek';
 
 export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string };
-export type ProjectProgress = { id: string; date: string; note: string };
-export type RevisionQuestion = { id: string; prompt: string; answer: string };
-export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; revisionQuestions?: RevisionQuestion[]; focusSession?: FocusSession };
+export type ProjectProgress = { id: string; date: string; note: string; revisionRound?: RevisionRound; focusLog?:FocusLogRecord };
+export type RevisionQuestion = { id: string; prompt: string; answer: string; explanation?:string; chapterId?: string; schedule?: RevisionSchedule; choices?: string[]; correctChoice?: number };
+export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; references?:ProjectReference[]; revisionQuestions?: RevisionQuestion[]; chapters?: ExamChapter[]; syllabusImports?: ChapterImport[]; focusSession?: FocusSession;learningPath?:LearningStep[] };
 
 export function validProjectDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -41,6 +45,32 @@ export function formatProjectDate(date: string): string {
     .format(new Date(date + 'T00:00:00Z'));
 }
 
+/** Calendar-only labels for saved card dates, never an estimate of work done.
+ * No relative state is shown when the profile calendar is unavailable. */
+export type ProjectDeadlineState =
+  | {kind:'none'|'review'|'calendar-unavailable'|'completed'}
+  | {kind:'past'|'today'|'upcoming';days:number};
+export function projectDeadlineState(card:Pick<ProjectCard,'dueDate'|'completed'>,today:string|null):ProjectDeadlineState{
+  if(!card.dueDate)return {kind:'none'};
+  if(!validProjectDate(card.dueDate))return {kind:'review'};
+  if(card.completed)return {kind:'completed'};
+  if(!today||!validProjectDate(today))return {kind:'calendar-unavailable'};
+  const days=(Date.parse(card.dueDate+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
+  return {kind:days<0?'past':days===0?'today':'upcoming',days};
+}
+
+/** A progress bar is only a count of explicitly saved reviews/checkmarks,
+ * not a predicted exam score or percentage of the whole project. */
+export function projectChecklistProgress(card:ProjectCard,today:string|null):{kind:'chapters'|'steps';count:number;total:number}|null{
+  if(card.kind==='exam'&&card.chapters?.length)return {
+    kind:'chapters',count:card.chapters.filter(chapter=>chapter.status==='reviewed').length,total:card.chapters.length
+  };
+  if(card.kind==='project'&&card.learningPath?.length&&today&&validProjectDate(today))return {
+    kind:'steps',count:card.learningPath.filter(step=>step.completedOn&&validProjectDate(step.completedOn)&&step.completedOn<=today).length,total:card.learningPath.length
+  };
+  return null;
+}
+
 /** These sessions must be moved explicitly before saving a conflicting exam date. */
 export function studySessionsAfterDeadline(card: ProjectCard | undefined, deadline: string): StudySession[] {
   if (!card || card.kind !== 'exam' || !validProjectDate(deadline) || card.dueDate === deadline) return [];
@@ -50,11 +80,39 @@ export function studySessionsAfterDeadline(card: ProjectCard | undefined, deadli
 }
 
 export function checkProjectEdit(card: ProjectCard, input: ProjectInput): string | null {
-  if (input.kind !== 'exam' && card.studyPlan?.sessions.length) {
+  if(input.kind!=='project'&&(card.learningPath?.length||card.progress.some(p=>p.focusLog?.learningTarget)))return 'Keep this as a project to preserve its learning path.';
+  if (input.kind !== 'exam' && (card.studyPlan?.sessions.length || card.chapters?.length)) {
     return 'This card has study history. Keep it as an exam card to keep that history visible.';
   }
   if (studySessionsAfterDeadline(card, input.dueDate).length) {
     return 'Move the listed sessions before saving the new exam date.';
   }
   return null;
+}
+
+
+/** Build an all-or-none deadline edit. No clock is guessed on a different day;
+ * the caller must explicitly review the removal of existing clocks and alerts. */
+export function reviewDeadlineMoves(card: ProjectCard, input: ProjectInput,
+  dates: Readonly<Record<string,string>>, today: string): {card:ProjectCard} | {error:string} {
+  const result=validateProject(input);
+  if('error' in result)return result;
+  const value=result.value;
+  const conflicts=studySessionsAfterDeadline(card,value.dueDate);
+  if(card.completed||card.kind!=='exam'||value.kind!=='exam'||!conflicts.length||!card.studyPlan)
+    return {error:'This exam no longer has a deadline conflict to review.'};
+  if(!validProjectDate(today)||value.dueDate<today)
+    return {error:'Choose an exam date today or later to reschedule study.'};
+  const ids=new Set(conflicts.map(session=>session.id));
+  if(ids.size!==conflicts.length||Object.keys(dates).length!==ids.size||Object.keys(dates).some(id=>!ids.has(id)))
+    return {error:'Choose a new date for every listed session, and only those sessions.'};
+  for(const session of conflicts){
+    const day=dates[session.id]?.trim();
+    if(!day||!validProjectDate(day)||day<today||day>value.dueDate)
+      return {error:'Choose today or a future date on or before the exam for every session.'};
+  }
+  const moved:ProjectCard={...card,studyPlan:{...card.studyPlan,sessions:card.studyPlan.sessions.map(session=>
+    ids.has(session.id)?{...session,day:dates[session.id].trim(),plannedTime:null,reminderTime:null}:session)}};
+  const blocker=checkProjectEdit(moved,value);
+  return blocker?{error:blocker}:{card:{...moved,...value}};
 }

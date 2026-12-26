@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+if(!process.env.PGLITE_MODULE)throw new Error('Set PGLITE_MODULE');
+const{PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072',I='00000000-0000-4000-8000-000000000073';
+try{
+ await db.exec(`
+  create role anon;create role authenticated;create role service_role;create schema auth;
+  grant usage on schema auth to authenticated;
+  create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+  create table auth.users(id uuid primary key);insert into auth.users values('${A}'),('${B}');
+  create table public.events(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users on delete cascade,client_event_id uuid not null,type text,payload jsonb,screen text,occurred_at timestamptz,unique(user_id,client_event_id));
+  alter table public.events enable row level security;
+  create policy own_events on public.events for select to authenticated using(auth.uid()=user_id);
+  grant select on public.events to authenticated;
+  create function public._now() returns timestamptz language sql as $$select now()$$;
+ `);
+ const whitelist=await readFile(new URL('../../migrations/20261127000000_prayer_tracker_m7_spec.sql',import.meta.url),'utf8');
+ const allowed=whitelist.match(/create or replace function public\.allowed_event_types\(\)[\s\S]*?\$\$;/i)?.[0];
+ assert(allowed);await db.exec(allowed);
+ const logger=await readFile(new URL('../../migrations/20261129000000_dev_clock_t1.sql',import.meta.url),'utf8');
+ const canonical=logger.match(/create or replace function public\.log_event\([\s\S]*?\$function\$;/)?.[0];
+ assert(canonical);await db.exec(canonical);
+ await db.exec('revoke all on function public.log_event(uuid,text,jsonb,text,timestamptz) from public,anon;grant execute on function public.log_event(uuid,text,jsonb,text,timestamptz) to authenticated');
+ await db.exec(await readFile(new URL('../../migrations/20261223091000_owner_scoped_event_queue.sql',import.meta.url),'utf8'));
+ const identify=async(id,role='authenticated')=>{await db.exec('reset role;set role '+role);await db.query("select set_config('test.uid',$1,false)",[id])};
+ const run=async(owner=A,id=I,type='task_created',payload={title:'Private A'})=>(await db.query("select public.log_owned_event($1,$2,$3,$4::jsonb,'chat','2026-12-23T00:00:00Z') as result",[owner,id,type,JSON.stringify(payload)])).rows[0].result;
+ await identify('');await assert.rejects(run(),/Event account/);
+ await identify(A,'anon');await assert.rejects(run(),/permission denied/);
+ await identify(B);await assert.rejects(run(),/Event account/);
+ assert.equal((await db.query('select count(*)::int as n from events')).rows[0].n,0);
+ await identify(A);assert.equal((await run()).logged,true);assert.equal((await run()).logged,false);
+ await assert.rejects(run(A,'00000000-0000-4000-8000-000000000074','invalid'),/Invalid event type/);
+ await identify(B);assert.equal((await db.query('select count(*)::int as n from events')).rows[0].n,0);
+ assert.equal((await run(B,I,'task_created',{title:'Private B'})).logged,true);
+ assert.deepEqual((await db.query('select payload from events')).rows.map(x=>x.payload),[{title:'Private B'}]);
+ await identify(A);assert.deepEqual((await db.query('select payload from events')).rows.map(x=>x.payload),[{title:'Private A'}]);
+ console.log('Owned event RPC: anonymous and wrong account denied, exact retry deduped, existing event validation, and readable history isolated.');
+}finally{await db.close()}

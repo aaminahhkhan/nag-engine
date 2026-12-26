@@ -1,3 +1,5 @@
+import {profileDayKey} from '../clock/profileDay';
+import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyReminders';
 import type { HomeTaskItem } from '../home/taskOrdering';
 import { proposeLifeDay, type LifeItem, type LifeSlot } from './lifeDay';
 
@@ -21,19 +23,22 @@ export function nextLocalDayBoundary(now: Date, timeZone: string): number {
 export function previewAgendaDay(
   tasks: readonly HomeTaskItem[], now: Date, timeZone: string, restMinutes = 0,
   studyBlocks: readonly NamedStudyBlock[] = [], notBefore?: string,
+  explicitEnd?: string, restStartsAt?: string,
 ) {
   const start = now.getTime();
   // Round up so a suggestion never starts in an already elapsed minute.
   const rounded = Math.ceil(start / MINUTE) * MINUTE;
-  const end = nextLocalDayBoundary(now, timeZone);
+  const end = Math.min(nextLocalDayBoundary(now, timeZone),explicitEnd?Date.parse(explicitEnd):Infinity);
+  const restStart = Math.max(rounded, restStartsAt?Math.ceil(Date.parse(restStartsAt)/MINUTE)*MINUTE:rounded);
   const rest = Number.isInteger(restMinutes) && restMinutes > 0
-    ? Math.min(restMinutes, 120, Math.max(0, Math.floor((end - rounded) / MINUTE))) : 0;
+    ? Math.min(restMinutes, 120, Math.max(0, Math.floor((end - restStart) / MINUTE))) : 0;
   let limit = end;
   const items: LifeItem[] = [];
   const unknown: { id: string; title: string; scheduled: boolean }[] = [];
 
+  const today=profileDayKey(now,timeZone);
   for (const task of tasks) {
-    if (task.status !== 'pending') continue;
+    if (task.status !== 'pending'||task.occurrence_date!==today) continue;
     const at = task.scheduled_at ? Date.parse(task.scheduled_at) : NaN;
     const scheduled = Boolean(task.scheduled_at || task.schedule_time);
     if (at >= end) continue;
@@ -56,22 +61,28 @@ export function previewAgendaDay(
   for (const block of studyBlocks) {
     const at = Date.parse(block.starts_at), until = Date.parse(block.ends_at);
     if (!Number.isFinite(at) || !Number.isFinite(until) || until <= Math.max(at, start) || at >= end) continue;
-    items.push({ id: block.id, title: block.title, domain: 'study', priority: 5, flexibility: 'fixed',
+    items.push({ id: block.id, title: block.title, domain: block.domain??'study', priority: 5, flexibility: 'fixed',
       startAt: block.starts_at, durationMinutes: (until - at) / MINUTE });
   }
 
   const iso = (ms: number) => new Date(ms).toISOString();
   const plan = proposeLifeDay(items, iso(start), iso(end), 10, {
-    fitNotBefore: iso(Math.max(rounded + rest * MINUTE, notBefore ? Math.ceil(Date.parse(notBefore) / MINUTE) * MINUTE : rounded)),
+    fitNotBefore: iso(Math.max(restStart + rest * MINUTE, notBefore ? Math.ceil(Date.parse(notBefore) / MINUTE) * MINUTE : rounded)),
     fitNotAfter: iso(limit),
   });
   const titles = new Map(items.map(item => [item.id, item.title]));
+  const fixedSlots=new Map(plan.slots.filter(slot=>slot.fixed).map(slot=>[slot.id,slot]));
   return {
-    slots: plan.slots,
+    slots: plan.slots.filter(slot=>!restStartsAt||!slot.fixed||Date.parse(slot.endAt)>restStart),
     unscheduled: plan.unscheduled.map(id => ({ id, title: titles.get(id)! })),
-    overlaps: plan.conflictDetails.flatMap(detail => detail.kind === 'overlap'
-      ? [{ ids: detail.ids, titles: detail.ids.map(id => titles.get(id)!) }]
-      : []),
+    overlaps: plan.conflictDetails.flatMap(detail => {
+      if(detail.kind!=='overlap')return [];
+      if(restStartsAt){
+        const [a,b]=detail.ids.map(id=>fixedSlots.get(id));
+        if(!a||!b||Math.max(restStart,Date.parse(a.startAt),Date.parse(b.startAt))>=Math.min(end,Date.parse(a.endAt),Date.parse(b.endAt)))return [];
+      }
+      return [{ids:detail.ids,titles:detail.ids.map(id=>titles.get(id)!)}];
+    }),
     needsDetails: unknown,
     restMinutes: rest,
   };
@@ -80,6 +91,21 @@ export function previewAgendaDay(
 
 // A suggestion is local, read-only data. Only eligible one-off Agenda tasks
 // can enter the existing task save flow; routines and fixed events stay put.
+export type AgendaPlanningWindow = { day:string; zone:string; start:string; end:string };
+
+/** A chosen same-day free window. Reject stale, ambiguous, nonexistent and
+ * offset-changing wall times rather than guessing which clock the user means. */
+export function previewAgendaWindow(tasks:readonly HomeTaskItem[], now:Date, zone:string,
+  window:AgendaPlanningWindow,restMinutes=0,studyBlocks:readonly NamedStudyBlock[]=[]):{error:string}|{plan:ReturnType<typeof previewAgendaDay>}{
+  if(window.zone!==zone||window.day!==profileDayKey(now,zone)||!validReminderTime(window.start)||!validReminderTime(window.end))
+    return {error:'Choose start and end times on today’s profile calendar.'} as const;
+  const start=uniqueWallTimeDate(window.day,window.start,zone),end=uniqueWallTimeDate(window.day,window.end,zone);
+  const minutes=(clock:string)=>Number(clock.slice(0,2))*60+Number(clock.slice(3));
+  if(!start||!end||start.getTime()<now.getTime()+MINUTE||end<=start||end.getTime()-start.getTime()!==(minutes(window.end)-minutes(window.start))*MINUTE)
+    return {error:'Choose a future start and a later end, without a clock change.'} as const;
+  return {plan:previewAgendaDay(tasks,now,zone,restMinutes,studyBlocks,start.toISOString(),end.toISOString(),start.toISOString())} as const;
+}
+
 export type AgendaSuggestion = {
   task: HomeTaskItem; startAt: string; endAt: string; day: string; time: string; timeZone: string;
 };

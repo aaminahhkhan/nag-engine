@@ -1,0 +1,50 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-health-focus-shots';fs.mkdirSync(out,{recursive:true});
+const A='00000000-0000-4000-8000-000000000951',B='00000000-0000-4000-8000-000000000952',day='2026-12-24',prior='2026-12-23',zone='Asia/Karachi';
+const key=id=>'@lifequest/medications/v1/'+id,auth=id=>({id,aud:'authenticated',role:'authenticated',email:id.slice(-3)+'@example.invalid',app_metadata:{},user_metadata:{},created_at:day+'T00:00:00Z'});
+const session=id=>({access_token:'fictional-health-'+id,refresh_token:'fixture-only',expires_at:4102444800,expires_in:99999999,token_type:'bearer',user:auth(id)});
+const med=(id,name,over={})=>({id,name,dose:'as written',unit:'sample unit',instructions:'Fictional source only.',source:'Sample label',times:['09:00','21:00'],startDate:prior,endDate:null,active:true,createdAt:prior+'T00:00:00Z',timeZone:zone,...over});
+const row=(id,reminderId,scheduledDate,scheduledTime,outcome='not_sure',correctionOf=null)=>({id,reminderId,scheduledDate,scheduledTime,outcome,recordedAt:scheduledDate+(scheduledDate===day?'T07:05:00Z':'T17:00:00Z'),correctionOf});
+const seed={version:1,reminders:[med('a','Sample active'),med('b','Sample active',{times:['12:00']}),med('paused','Paused sample',{active:false}),med('future','Future sample',{startDate:'2026-12-26'}),med('ended','Ended sample',{endDate:prior})],records:[row('old','a',prior,'21:00'),row('current','b',day,'12:00')]};
+const other={version:1,reminders:[med('other','Other owner sample')],records:[]};
+(async()=>{const browser=await chromium.launch({headless:true});try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+ const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
+ const page=await ctx.newPage(),errors=[],writes=[],network=[];let actor=A;
+ try{
+  await page.clock.install({time:new Date(day+'T16:00:00+05:00')});page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(({s,A,B,seed,other})=>{const key=id=>'@lifequest/medications/v1/'+id;if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));if(!localStorage.getItem(key(A)))localStorage.setItem(key(A),JSON.stringify(seed));if(!localStorage.getItem(key(B)))localStorage.setItem(key(B),JSON.stringify(other));},{s:session(A),A,B,seed,other});
+  await ctx.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());if(u.origin===new URL(url).origin)return route.continue();if(u.hostname!=='lifequest-demo.invalid')return route.abort();const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+   if(req.method()==='OPTIONS')return route.fulfill({status:200,headers});let data=[];if(req.postData())network.push(req.postData());
+   if(u.pathname==='/auth/v1/user')data=auth(actor);
+   if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:actor,display_name:actor===A?'Nora':'Lina',gender:'unset',timezone:zone,onboarded_at:day+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false};
+   if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0};
+   if(u.pathname.includes('/rpc/')){const action=u.pathname.split('/').at(-1),args=req.postDataJSON();data={};if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};else if(/create_task|complete_occurrence|adjust_trust|award|purchase|delete_task/.test(action))writes.push(action);}
+   else if(req.method()==='PATCH'||req.method()==='DELETE')writes.push(u.pathname);return route.fulfill({status:200,headers,json:data});
+  });
+  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),tab=name=>page.getByRole('tab',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),history=page.getByTestId('medication-history');
+  const read=id=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key(id));
+  await page.goto(url+'#/medications');await page.getByRole('heading',{name:'Sample active · reminder 1',exact:true}).waitFor();
+  for(const name of ['Today’s reminders','Saved schedules','Correction history']){const box=await tab(name).boundingBox();assert(box&&box.height>=44&&box.x>=0&&box.x+box.width<=w);}
+  assert.equal(await t('Future sample · Scheduled').count(),0);assert.equal(await history.count(),0);assert.equal(await b('Pause reminder: Sample active · reminder 1').count(),0);
+  const actionBoxes=await Promise.all(['Taken','Skipped','Snoozed','Not sure'].map(label=>b(label+': Sample active · reminder 1 at 09:00').boundingBox()));
+  assert(actionBoxes.every(box=>box&&box.height>=44&&box.width>=44&&Math.abs(box.width-actionBoxes[0].width)<2));assert.equal(actionBoxes[0].y,actionBoxes[1].y);assert.equal(actionBoxes[2].y,actionBoxes[3].y);assert(actionBoxes[2].y>actionBoxes[0].y);
+  await page.screenshot({path:out+'/today-'+w+'.png'});await b('Not sure: Sample active · reminder 1 at 09:00').tap();await t('09:00 · Not sure').waitFor();
+  const recorded=b('Not sure: Sample active · reminder 1 at 09:00');
+  assert.equal(await recorded.getAttribute('aria-pressed'),'true');assert.equal(await b('Taken: Sample active · reminder 1 at 09:00').getAttribute('aria-pressed'),'false');
+  await page.screenshot({path:out+'/today-recorded-'+w+'.png'});
+  const first=await read(A);assert.equal(first.records.at(-1).reminderId,'a');assert.equal(first.records.at(-1).scheduledDate,day);
+  if(w===430){await tab('Saved schedules').focus();await page.keyboard.press('Space');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-selected')==='true'&&document.activeElement?.getAttribute('aria-label')==='Saved schedules');await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Correction history'&&document.activeElement?.getAttribute('aria-selected')==='true');await page.keyboard.press('ArrowLeft');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Saved schedules'&&document.activeElement?.getAttribute('aria-selected')==='true');}
+  else await tab('Saved schedules').tap();
+  await t('Future sample · Scheduled').waitFor();await t('Paused sample · Paused').waitFor();await t('Ended sample · Ended').waitFor();assert.equal(await b('Resume reminder: Ended sample').count(),0);assert.equal(await b('Taken: Sample active · reminder 1 at 09:00').count(),0);
+  await page.screenshot({path:out+'/schedules-'+w+'.png'});await b('Pause reminder: Sample active · reminder 1').tap();await t('Sample active · reminder 1 · Paused').waitFor();assert.deepEqual((await read(A)).records,first.records);
+  await b('Resume reminder: Sample active · reminder 1').tap();await t('Sample active · reminder 1 · Active').waitFor();assert.deepEqual((await read(A)).records,first.records);
+  await tab('Correction history').tap();await history.waitFor();assert.equal(await b('Pause reminder: Sample active · reminder 1').count(),0);await b('Review Sample active · reminder 1 on '+prior+' at 21:00').tap();await t('21:00 · '+prior).waitFor();await t('Schedule timezone: '+zone+' · '+prior).waitFor();assert.equal(await t('Schedule timezone: '+zone+' · '+day).count(),0);assert.equal(await b('Add reminder').count(),0);
+  assert.equal(await b('Taken: Sample active · reminder 1 at 09:00').count(),0);assert.equal(await b('Snoozed: Sample active · reminder 1 at 21:00').count(),0);assert.equal(await history.getByText(/reminder 2/).count(),0);
+  await b('Skipped: Sample active · reminder 1 at 21:00').tap();await t('21:00 · Skipped · corrected').waitFor();assert.equal(await b('Skipped: Sample active · reminder 1 at 21:00').getAttribute('aria-pressed'),'true');assert.equal(await b('Not sure: Sample active · reminder 1 at 21:00').getAttribute('aria-pressed'),'false');const corrected=await read(A);assert.equal(corrected.records.at(-1).correctionOf,'old');assert.equal(corrected.records.at(-1).scheduledDate,prior);await page.screenshot({path:out+'/exact-history-'+w+'.png'});
+  await b('Back to correction history').tap();await history.waitFor();await tab('Today’s reminders').tap();await b('Add reminder').tap();await f('Medication name').fill('Unsent reminder');await f('Dose as written').fill('Unsent instruction');await b('Home').tap();await page.getByTestId('medication-draft-leave').waitFor();await b('Keep editing').tap();assert.equal(await f('Medication name').inputValue(),'Unsent reminder');assert.equal(await f('Dose as written').inputValue(),'Unsent instruction');await b('Home').tap();await b('Discard draft and continue').tap();await page.getByRole('button',{name:'Health log',exact:true}).waitFor();assert.deepEqual(await read(A),corrected);
+  if(w===430){actor=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.goto(url+'#/medications');await page.reload();await page.getByRole('heading',{name:'Other owner sample',exact:true}).waitFor();assert.equal(await page.getByText(/Sample active/).count(),0);assert.deepEqual(await read(A),corrected);assert.deepEqual(await read(B),other);}
+  assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert(!network.some(body=>/Sample active|Unsent reminder|Other owner sample|Sample label/.test(body)));
+  console.log(w+'px focused health: distinct tabs, exact duplicate reminder, pause/resume immutable history, exact older slot and private draft/keyboard/owner isolation PASS');
+ }catch(error){await page.screenshot({path:out+'/fail-'+w+'.png'}).catch(()=>{});console.error(await page.locator('body').innerText().catch(()=>''));throw error;}finally{await ctx.close();}
+}}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAgendaSuggestion, chooseFreeTimeTask, previewAgendaDay, reviewAgendaSlot, type HomeTaskItem } from '../src';
+import { checkAgendaSuggestion, chooseFreeTimeTask, previewAgendaDay, previewAgendaWindow, interpretPlannerMessage, reviewAgendaSlot, type HomeTaskItem } from '../src';
 
 const start = new Date('2026-12-09T16:00:00+05:00');
 const at = (localTime: string) => new Date('2026-12-09T' + localTime + ':00+05:00').toISOString();
@@ -46,6 +46,10 @@ describe('read-only Agenda day preview', () => {
       expect(plan.slots).toEqual([]);
       expect(plan.unscheduled.map(x => x.title)).toEqual(['Exam prep']);
     }
+  });
+  it('ignores stale and future occurrences even when they have no scheduled timestamp',()=>{
+    const plan=previewAgendaDay([task('Yesterday',10,undefined,{occurrence_date:'2026-12-08'}),task('Tomorrow',10,undefined,{occurrence_date:'2026-12-10'}),task('Today',15)],start,pk);
+    expect(plan.slots.map(slot=>slot.title)).toEqual(['Today']);
   });
   it('does not move overdue, skipped or finished tasks into later gaps', () => {
     const plan = previewAgendaDay([task('Old call', 15, '14:30'), task('Skipped', 25, undefined, {status:'skipped'})], start, pk);
@@ -103,4 +107,59 @@ describe('confirm one suggested time without moving the rest of the day', () => 
     const nyPlan=previewAgendaDay([nyTask],new Date('2026-11-01T01:10:00-04:00'),'America/New_York');
     expect(reviewAgendaSlot(nyPlan.slots[0],[nyTask],'America/New_York')).toBeNull();
   });
+});
+
+describe('explicit same-day available window',()=>{
+  const window={day:'2026-12-09',zone:pk,start:'18:00',end:'19:15'};
+  it('keeps the first rest inside the chosen window, preserves fixed commitments and leaves no-fit work unscheduled',()=>{
+    const tasks=[task('Earlier',20,'16:30'),task('Late',20,'20:00'),task('Important',25,undefined,{important:true,kind:'one_off'}),task('Too long',70),task('Unknown',null)];
+    const result=previewAgendaWindow(tasks,start,pk,window,15,[{id:'prayer',title:'Prayer break',domain:'prayer',starts_at:at('18:35'),ends_at:at('18:45')}]);
+    expect('plan' in result).toBe(true);
+    if(!('plan'in result))throw Error('unexpected window');
+    expect(result.plan.slots.map(x=>[x.title,x.startAt,x.endAt])).toEqual([['Prayer break',at('18:35'),at('18:45')]]);
+    expect(result.plan.unscheduled.map(x=>x.title)).toEqual(['Important','Too long']);
+    expect(result.plan.needsDetails.map(x=>x.title)).toContain('Unknown');
+    const smaller=[task('Fits',15,undefined,{kind:'one_off'})];
+    const saved=previewAgendaWindow(smaller,start,pk,window,15);
+    if(!('plan'in saved))throw Error('unexpected window');
+    expect(saved.plan.slots[0]).toMatchObject({startAt:at('18:15'),endAt:at('18:30')});
+    const review=reviewAgendaSlot(saved.plan.slots[0],smaller,pk)!;
+    expect(checkAgendaSuggestion(review,smaller,start,pk)).toBeNull();
+    expect(smaller[0].scheduled_at).toBeNull();
+  });
+  it('rejects invalid, elapsed, stale, wrong-zone, overnight and DST-changing windows',()=>{
+    for(const w of [{...window,start:'16:00'},{...window,start:'25:00'},{...window,end:'17:00'},{...window,end:'00:10'},{...window,day:'2026-12-10'},{...window,zone:'UTC'}]){
+      expect(previewAgendaWindow([],start,pk,w)).toHaveProperty('error');
+    }
+    expect(previewAgendaWindow([],new Date('2026-11-01T00:10:00-04:00'),'America/New_York',{day:'2026-11-01',zone:'America/New_York',start:'00:30',end:'03:30'})).toHaveProperty('error');
+    expect(previewAgendaWindow([],new Date('2026-11-01T00:10:00-04:00'),'America/New_York',{day:'2026-11-01',zone:'America/New_York',start:'01:30',end:'02:30'})).toHaveProperty('error');
+  });
+  it('refuses new work after an unresolved or unestimated timed item and keeps a crossing commitment',()=>{
+    const earlier=task('Earlier class',null,'16:30');
+    const work=task('Work',20,undefined,{kind:'one_off'});
+    const blocked=previewAgendaWindow([earlier,work],start,pk,window);
+    if(!('plan'in blocked))throw Error('unexpected window');
+    expect(blocked.plan.slots).toHaveLength(0);
+    expect(blocked.plan.unscheduled).toEqual([{id:'Work',title:'Work'}]);
+    const crossing=previewAgendaWindow([task('Class',95,'17:00'),work],start,pk,window,0);
+    if(!('plan'in crossing))throw Error('unexpected window');
+    expect(crossing.plan.slots.map(x=>x.title)).toEqual(['Class','Work']);
+    expect(crossing.plan.slots[1].startAt).toBe(at('18:45'));
+    const oldOverlap=previewAgendaWindow([task('Earlier A',40,'16:10'),task('Earlier B',40,'16:25'),work],start,pk,window);
+    if(!('plan'in oldOverlap))throw Error('unexpected window');
+    expect(oldOverlap.plan.overlaps).toEqual([]);
+    const actualOverlap=previewAgendaWindow([task('Meeting A',60,'17:40'),task('Meeting B',30,'18:10')],start,pk,window);
+    if(!('plan'in actualOverlap))throw Error('unexpected window');
+    expect(actualOverlap.plan.overlaps[0].titles).toEqual(['Meeting A','Meeting B']);
+  });
+});
+
+it('interprets only an explicit today window and never flattens vague or tomorrow requests',()=>{
+  expect(interpretPlannerMessage('Plan my day from 18:00 to 19:30')).toEqual({kind:'day_window',start:'18:00',end:'19:30'});
+  expect(interpretPlannerMessage('Please plan my tasks today from 09:00 to 10:45.')).toEqual({kind:'day_window',start:'09:00',end:'10:45'});
+  expect(interpretPlannerMessage('Plan my day from 6pm to 7:30 pm')).toEqual({kind:'day_window',start:'18:00',end:'19:30'});
+  expect(interpretPlannerMessage('Plan my day from 7pm to 6pm').kind).toBe('clarify');
+  for(const text of ['Plan my day tomorrow from 18:00 to 19:30','Plan my day from 6 to 7','Plan my day from 25:00 to 26:30','Plan my day from 18:00 to 19:30 and 20:00 to 21:00']){
+    expect(interpretPlannerMessage(text).kind).toBe('clarify');
+  }
 });

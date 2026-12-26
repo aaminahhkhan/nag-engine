@@ -3,6 +3,7 @@ import {
   computeAllNotificationSchedules,
   computeTaskNotificationSchedule,
   diffNotificationSchedules,
+  uniqueWallTimeDate,
   UserState
 } from '../src/index';
 
@@ -171,6 +172,18 @@ describe('Notification Scheduler', () => {
     ]);
   });
 
+  it('replaces the identical task alarm when the reviewed profile timezone changes its instant',()=>{
+    const day='2026-11-23',clock='11:00',oldZone='Etc/GMT+1',newZone='UTC';
+    const oldAt=uniqueWallTimeDate(day,clock,oldZone)!,newAt=uniqueWallTimeDate(day,clock,newZone)!;
+    expect(oldAt.getTime()-newAt.getTime()).toBe(3600000);
+    const task={id:'qa-zone',occurrence_id:'qa-occurrence',title:'QA profile timezone task',duration_min:null};
+    const [old]=computeAllNotificationSchedules([{...task,scheduled_at:oldAt}],{...baseState,timezone:oldZone},now);
+    const [next]=computeAllNotificationSchedules([{...task,scheduled_at:newAt}],{...baseState,timezone:newZone},now);
+    expect([old.id,old.body,old.title]).toEqual([next.id,next.body,next.title]);
+    const stored={id:old.id,triggerMs:old.triggerTime.getTime(),title:old.title,body:old.body};
+    expect(diffNotificationSchedules([stored],[next])).toEqual({toCancel:[old.id],toSchedule:[next]});
+    expect(diffNotificationSchedules([{...stored,triggerMs:next.triggerTime.getTime()}],[next])).toEqual({toCancel:[],toSchedule:[]});
+  });
   it('keeps an unchanged OS reminder without replacing it', () => {
     const [item] = computeAllNotificationSchedules([
       {id: 'math', title: 'Practice math', scheduled_at: '2026-11-23T11:00:00Z', status: 'pending'},

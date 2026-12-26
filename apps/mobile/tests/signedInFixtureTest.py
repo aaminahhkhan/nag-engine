@@ -1,0 +1,868 @@
+"""Check the fictional loopback contract itself rejects unintended operations."""
+from zoneinfo import ZoneInfo
+import json
+from http.server import ThreadingHTTPServer
+import threading
+import unittest
+import uuid
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+import signedInFixture as fixture
+
+
+class FixtureContract(unittest.TestCase):
+    def setUp(self):
+        fixture.ACCOUNTS.clear()
+        fixture.ACCOUNTS[fixture.EXISTING] = fixture.account(fixture.EXISTING, "Returning River")
+        fixture.TOKENS.clear()
+        fixture.REVOKED.clear()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), fixture.Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def call(self, path, token=None, data=None, method=None, key=fixture.KEY, control=None):
+        headers = {"apikey": key, "Content-Type": "application/json"}
+        if control is not None:
+            headers["X-LifeQuest-QA-Control"] = control
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        body = json.dumps(data).encode() if data is not None else None
+        request = Request(f"http://127.0.0.1:{self.server.server_port}{path}", body, headers, method=method)
+        try:
+            with urlopen(request, timeout=4) as result:
+                return result.status, json.load(result)
+        except HTTPError as err:
+            return err.code, json.load(err)
+
+    def login(self, email):
+        status, result = self.call("/auth/v1/token?grant_type=password",
+                                   data={"email": email, "password": fixture.PASSWORD})
+        self.assertEqual(status, 200)
+        return result["access_token"], result["user"]["id"]
+
+    def test_saved_task_lookup_owner_calendar_and_no_write(self):
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();old=(today-fixture.timedelta(days=12)).isoformat()
+        args={"expected_owner":owner,"expected_today":today.isoformat(),"expected_zone":"UTC","p_title":"Birch archived history","start_day":old,"end_day":old}
+        path="/rest/v1/rpc/chat_saved_task_lookup"
+        before=self.call("/rest/v1/task_occurrences",token)[1]
+        status,result=self.call(path,token,args)
+        self.assertEqual(status,200)
+        self.assertEqual([(r["title"],r["status"],r["archived"]) for r in result["rows"]],[("Birch archived history","done",True)])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"start_day":(today-fixture.timedelta(days=31)).isoformat()})[0],400)
+        self.assertEqual(self.call(path,token,{**args,"p_title":"Birch"} )[1]["rows"],[])
+        self.assertEqual(self.call(path,token,{**args,"p_title":"Birch future routine","end_day":(today+fixture.timedelta(days=365)).isoformat()})[1]["rows"],[])
+        self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
+
+    def test_later_routine_read_is_exact_and_nonmutating(self):
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date()
+        date=(today+fixture.timedelta(days=30)).isoformat()
+        args={"expected_owner":owner,"expected_today":today.isoformat(),"expected_zone":"UTC","selected_day":date,"after_id":None,"expected_fingerprint":None}
+        path="/rest/v1/rpc/later_routine_day"
+        before=self.call("/rest/v1/task_occurrences",token)[1]
+        status,result=self.call(path,token,args)
+        self.assertEqual(status,200)
+        self.assertEqual([(r["title"],r["kind"],r["clock"],r["status"]) for r in result["rows"]],[("Birch future routine","plan","17:00",None)])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"selected_day":today.isoformat()})[0],400)
+        self.assertEqual(self.call(path,token,{**args,"after_id":result["rows"][0]["task_id"],"expected_fingerprint":"bad"})[0],409)
+        self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
+
+    def test_earlier_routine_windows_are_exact_and_read_only(self):
+        token,owner=self.login(fixture.OVERNIGHT_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();day=today+fixture.timedelta(days=31)
+        args={"expected_owner":owner,"expected_today":today.isoformat(),"expected_zone":"UTC","selected_day":day.isoformat(),"after_day":None,"after_id":None,"expected_fingerprint":None}
+        path="/rest/v1/rpc/later_routine_continuations"
+        before=self.call("/rest/v1/task_occurrences",token)[1]
+        code,result=self.call(path,token,args);self.assertEqual(code,200)
+        self.assertEqual([(r["title"],r["day"],r["clock"],r["end_at"]) for r in result["rows"]],[("Rowan late review",(day-fixture.timedelta(days=1)).isoformat(),"23:30",day.isoformat()+"T01:00:00+00:00")])
+        self.assertEqual(self.call(path,token,{**args,"selected_day":(day-fixture.timedelta(days=1)).isoformat()})[1]["rows"],[])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"after_day":day.isoformat(),"after_id":result["rows"][0]["task_id"],"expected_fingerprint":result["fingerprint"]})[0],400)
+        self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
+
+    def test_earlier_one_off_windows_are_actual_and_read_only(self):
+        token,owner=self.login(fixture.OVERNIGHT_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();day=today+fixture.timedelta(days=31)
+        args={"expected_owner":owner,"expected_today":today.isoformat(),"expected_zone":"UTC","selected_day":day.isoformat(),"after_day":None,"after_id":None,"expected_fingerprint":None}
+        path="/rest/v1/rpc/later_one_off_continuations"
+        before=self.call("/rest/v1/task_occurrences",token)[1]
+        code,result=self.call(path,token,args);self.assertEqual(code,200)
+        self.assertEqual([(r["title"],r["kind"],r["status"],r["end_at"]) for r in result["rows"]],[("Rowan one-off late assignment","saved","pending",day.isoformat()+"T01:00:00+00:00")])
+        self.assertEqual(result["unresolved"],1)
+        self.assertEqual(self.call(path,token,{**args,"selected_day":(day-fixture.timedelta(days=1)).isoformat()})[1]["rows"],[])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"after_day":result["rows"][0]["day"],"after_id":result["rows"][0]["task_id"],"expected_fingerprint":"bad"})[0],409)
+        self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
+
+    def test_fictional_gift_claim_once_and_owner_only(self):
+        token,owner=self.login(fixture.GIFT_USER)
+        other,foreign=self.login(fixture.EXISTING)
+        path="/rest/v1/rpc/x_rewards_action"
+        view={"expected_owner":owner,"p_action":"view","p_item":None}
+        claim={**view,"p_action":"gift"}
+        status,initial=self.call(path,token,view)
+        self.assertEqual((status,initial["coins"],initial["gift_day"],initial["gift_photo_pieces"],initial["claimed_today"]),(200,40,5,1,False))
+        self.assertEqual(self.call(path,other,claim)[0],403)
+        self.assertEqual(self.call(path,token,{**view,"p_action":"buy"})[0],404)
+        self.assertEqual(self.call(path,token,{**claim,"p_item":"other"})[0],403)
+        status,first=self.call(path,token,claim)
+        self.assertEqual((status,first["outcome"],first["coins"],first["gift_photo_pieces"]),(200,"gift_claimed",55,2))
+        status,retry=self.call(path,token,claim)
+        self.assertEqual((status,retry["outcome"],retry["coins"],retry["gift_photo_pieces"]),(200,"already_claimed",55,2))
+        retry_token,_=self.login(fixture.GIFT_USER)
+        self.assertTrue(self.call(path,retry_token,view)[1]["claimed_today"])
+        status,separate=self.call(path,other,{**view,"expected_owner":foreign})
+        self.assertEqual((status,separate["coins"],separate["gift_photo_pieces"],separate["claimed_today"]),(200,0,0,False))
+        self.assertEqual(self.call(path,other,{**claim,"expected_owner":foreign})[0],404)
+
+    def test_exact_past_history_owner_calendar_and_bounds(self):
+        from datetime import timedelta
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date()
+        day=(today-timedelta(days=12)).isoformat()
+        payload={"expected_owner":owner,"expected_zone":"UTC","requested_day":day}
+        path="/rest/v1/rpc/recovery_day_snapshot"
+        status,value=self.call(path,token,payload)
+        self.assertEqual(status,200)
+        self.assertEqual(value["day"],day);self.assertTrue(value["closed"])
+        self.assertEqual([r["title"] for r in value["rows"]],["Birch archived history"])
+        self.assertFalse(value["rows"][0]["can_correct"]);self.assertFalse(value["rows"][0]["can_carry"])
+        self.assertEqual(self.call(path,other,payload)[0],403)
+        self.assertEqual(self.call(path,token,{**payload,"expected_zone":"Asia/Karachi"})[0],409)
+        for days in (0,31,-1):
+            self.assertEqual(self.call(path,token,{**payload,"requested_day":(today-timedelta(days=days)).isoformat()})[0],409)
+        self.assertEqual(self.call(path,token,{**payload,"requested_day":(today-timedelta(days=30)).isoformat()})[0],200)
+
+    def test_calendar_recovery_uses_profile_day_not_utc(self):
+        from datetime import datetime, timezone, timedelta
+        from unittest.mock import patch
+        token, owner = self.login(fixture.EXISTING)
+        fixture.ACCOUNTS[fixture.EXISTING]["profile"]["timezone"] = "Asia/Karachi"
+        frozen = datetime(2026, 12, 24, 21, 30, tzinfo=timezone.utc)
+        today = "2026-12-25"
+        expected = {"expected_owner": owner, "expected_today": today, "expected_zone": "Asia/Karachi"}
+        days = [(frozen.date()+timedelta(days=1-i)).isoformat() for i in range(7, 0, -1)]
+        with patch.object(fixture, "now", return_value=frozen):
+            close = "/rest/v1/rpc/close_day"
+            evaluate = "/rest/v1/rpc/evaluate_promises"
+            self.assertEqual(self.call(close, token, {**expected, "expected_zone":"UTC", "p_date":days[0]})[0], 403)
+            self.assertEqual(self.call(close, token, {**expected, "expected_today":"2026-12-24", "p_date":days[0]})[0], 403)
+            self.assertEqual(self.call(evaluate, token, {**expected, "p_date":today})[0], 409)
+            for day in days:
+                self.assertEqual(self.call(close, token, {**expected, "p_date":day})[0], 200)
+            self.assertEqual(self.call(evaluate, token, {**expected, "p_date":today})[0], 200)
+            self.assertEqual(sorted(fixture.ACCOUNTS[fixture.EXISTING]["closures"]), days)
+
+    def test_study_slots_use_exact_profile_calendar(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        token,owner=self.login(fixture.EXISTING)
+        fixture.ACCOUNTS[fixture.EXISTING]["profile"]["timezone"]="Asia/Karachi"
+        frozen=datetime(2026,12,24,21,30,tzinfo=timezone.utc)
+        path="/rest/v1/rpc/study_slot_snapshot"
+        payload={"expected_owner":owner,"expected_zone":"Asia/Karachi","expected_day":"2026-12-25"}
+        with patch.object(fixture,"now",return_value=frozen):
+            self.assertEqual(self.call(path,token,{**payload,"expected_zone":"UTC"})[0],403)
+            self.assertEqual(self.call(path,token,{**payload,"expected_day":"2026-12-24"})[0],403)
+            status,result=self.call(path,token,payload)
+            self.assertEqual(status,200);self.assertEqual((result["owner_id"],result["today"],result["day"],result["zone"]),(owner,"2026-12-25","2026-12-25","Asia/Karachi"))
+            status,batch=self.call("/rest/v1/rpc/multi_day_study_slot_snapshot",token,{**payload,"target_days":["2026-12-25","2026-12-26"]})
+            self.assertEqual(status,200);self.assertEqual([r["zone"] for r in batch["snapshots"]],["Asia/Karachi","Asia/Karachi"])
+
+    def test_chat_routine_read_filters_exact_owner_and_active_series(self):
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+        token,owner=self.login(fixture.AGENDA_USER)
+        _,foreign=self.login(fixture.EXISTING)
+        query="/rest/v1/tasks?kind=eq.routine&archived_at=is.null&user_id=eq."
+        status,rows=self.call(query+owner,token)
+        self.assertEqual(status,200)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["title"],"Birch future routine")
+        self.assertEqual(rows[0]["user_id"],owner)
+        self.assertIsNone(rows[0]["archived_at"])
+        self.assertEqual(self.call(query+foreign,token)[0],403)
+        fixture.ACCOUNTS[fixture.AGENDA_USER]["tasks"][rows[0]["id"]]["archived_at"]="2026-12-24T00:00:00Z"
+        self.assertEqual(self.call(query+owner,token)[1],[])
+
+    def test_reviewed_routine_stop_exact_owner_and_receipt(self):
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+        a=fixture.ACCOUNTS[fixture.AGENDA_USER]
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,foreign=self.login(fixture.EXISTING)
+        task=next(t for t in a["tasks"].values() if t["kind"]=="routine")
+        source=fixture.routine_source(task)
+        day=fixture.now().astimezone(ZoneInfo(a["profile"]["timezone"])).date().isoformat()
+        payload={"expected_owner":owner,"expected_zone":a["profile"]["timezone"],"expected_today":day,"p_request_id":str(uuid.uuid4()),"p_source":source}
+        path="/rest/v1/rpc/stop_reviewed_routine"
+        self.assertEqual(self.call(path,other,payload)[0],403)
+        self.assertEqual(self.call(path,token,{**payload,"expected_owner":foreign})[0],403)
+        stale={**payload,"p_source":{**source,"title":"old title"}}
+        self.assertEqual(self.call(path,token,stale)[1]["outcome"],"series_changed")
+        self.assertFalse(task.get("archived_at"))
+        self.assertNotEqual(self.call(path,token,payload)[0],200)
+        payload["p_request_id"]=str(uuid.uuid4())
+        status,receipt=self.call(path,token,payload)
+        self.assertEqual(status,200);self.assertEqual(receipt["outcome"],"stopped")
+        self.assertTrue(task.get("archived_at"))
+        self.assertEqual(self.call(path,token,payload)[1],receipt)
+        self.assertEqual(len(a["routine_stop_receipts"]),2)
+
+    def test_settings_peer_compare(self):
+        token,owner=self.login(fixture.EXISTING)
+        other,_=self.login(fixture.EXISTING)
+        foreign,_=self.login(fixture.PASSIVE_USER)
+        base="/rest/v1/profiles?user_id=eq."+owner+"&timezone=eq.UTC&select=user_id"
+        path=base+"&quiet_hours_start=is.null&quiet_hours_end=is.null"
+        pair={"quiet_hours_start":"22:00:00","quiet_hours_end":"07:00:00"}
+        self.assertEqual(self.call(path,other,pair,"PATCH")[0],200)
+        self.assertEqual(self.call(base+"&intensity=eq.1",token,{"intensity":3},"PATCH")[0],200)
+        saved=self.call("/rest/v1/profiles",token)[1]
+        self.assertEqual((saved["quiet_hours_start"],saved["quiet_hours_end"],saved["intensity"],saved["nags_enabled"]),("22:00:00","07:00:00",3,False))
+        self.assertEqual(self.call(base+"&intensity=eq.1",other,{"intensity":2},"PATCH")[0],406)
+        self.assertEqual(self.call(path,token,{"quiet_hours_start":None,"quiet_hours_end":None},"PATCH")[0],406)
+        self.assertEqual(self.call(base,foreign,{"intensity":1},"PATCH")[0],403)
+        self.assertEqual(self.call(base,token,{"nags_enabled":True},"PATCH")[0],400)
+        self.assertEqual(self.call(base,token,{"quiet_hours_start":None},"PATCH")[0],400)
+        self.assertEqual(self.call("/rest/v1/profiles",token)[1],saved)
+
+    def test_focus_receipts(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.EXISTING)
+        sid=str(uuid4());action=lambda a,minutes=None:self.call("/rest/v1/rpc/reviewed_focus_reward_action",token,{"expected_owner":owner,"p_action":a,"p_session_id":sid,"p_minutes":minutes})
+        self.assertEqual(action("start",15)[1]["outcome"],"active")
+        self.assertEqual(action("confirm")[1]["outcome"],"too_early")
+        self.assertEqual(action("claim")[1]["outcome"],"needs_confirmation")
+        self.assertEqual(self.call("/qa/advance-focus",data={"email":fixture.EXISTING,"seconds":480})[0],403)
+        with fixture.LOCK:fixture.ACCOUNTS[fixture.EXISTING]["focus_offset"]+=480
+        self.assertEqual(action("confirm")[1]["outcome"],"confirmed")
+        self.assertEqual(action("claim")[1]["outcome"],"too_early")
+        with fixture.LOCK:fixture.ACCOUNTS[fixture.EXISTING]["focus_offset"]+=430
+        self.assertEqual(action("claim")[1]["outcome"],"claimed")
+        self.assertEqual(action("claim")[1]["coins_awarded"],1)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
+        history="/rest/v1/rpc/reviewed_focus_reward_history"
+        other_token,other=self.login(fixture.GIFT_USER)
+        self.assertEqual(self.call(history,other_token,{"expected_owner":owner,"p_limit":20})[0],403)
+        self.assertEqual(self.call(history,token,{"expected_owner":owner,"p_limit":21})[0],400)
+        status,receipt=self.call(history,token,{"expected_owner":owner,"p_limit":20})
+        self.assertEqual(status,200);self.assertEqual(receipt["owner_id"],owner)
+        self.assertEqual([(r["id"],r["status"],r["coins_awarded"]) for r in receipt["rows"]],[(sid,"claimed",1)])
+        self.assertIsNotNone(receipt["rows"][0]["closed_at"])
+        self.assertEqual(self.call(history,other_token,{"expected_owner":other,"p_limit":20})[1]["rows"],[])
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
+
+    def test_late_completion_real_action_claim_contract(self):
+        token,owner=self.login(fixture.LATE_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        a=fixture.ACCOUNTS[fixture.LATE_USER];zone=a["profile"]["timezone"]
+        day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
+        read={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
+        snap="/rest/v1/rpc/late_completion_snapshot";claim="/rest/v1/rpc/claim_late_completion_nag"
+        mark="/rest/v1/rpc/complete_occurrence";undo="/rest/v1/rpc/uncomplete_occurrence"
+        oid=next(iter(a["occurrences"]));event=str(uuid.uuid4())
+        self.assertIsNone(self.call(snap,token,read)[1]["target"])
+        self.assertEqual(self.call(snap,foreign,read)[0],403)
+        self.assertEqual(self.call(mark,foreign,{"p_occurrence_id":oid,"p_client_event_id":event})[0],403)
+        self.assertEqual(self.call(mark,token,{"p_occurrence_id":oid,"p_client_event_id":"fake"})[0],400)
+        self.assertEqual(self.call(mark,token,{"p_occurrence_id":oid,"p_client_event_id":event})[0],200)
+        t=self.call(snap,token,read)[1]["target"]
+        self.assertEqual(t["event_id"],event);self.assertTrue(t["pattern"])
+        r={"owner_id":owner,"claim_id":str(uuid.uuid4()),"zone":zone,"day":day,"rule_id":"D6_late_pattern","reminder_key":"late-completion/"+day,"target":t}
+        self.assertEqual(self.call(claim,foreign,{"p_request":r})[0],403)
+        self.assertEqual(self.call(claim,token,{"p_request":{**r,"target":{**t,"at_ms":t["at_ms"]+1}}})[1]["outcome"],"ineligible")
+        self.assertEqual(self.call(undo,token,{"p_occurrence_id":oid,"p_client_event_id":str(uuid.uuid4())})[0],200)
+        self.assertIsNone(self.call(snap,token,read)[1]["target"])
+        self.assertEqual(self.call(claim,token,{"p_request":r})[1]["outcome"],"ineligible")
+        event2=str(uuid.uuid4())
+        self.assertEqual(self.call(mark,token,{"p_occurrence_id":oid,"p_client_event_id":event2})[0],200)
+        newest=self.call(snap,token,read)[1]["target"];self.assertEqual(newest["event_id"],event2)
+        r={**r,"target":newest}
+        original_state=dict(a["state"])
+        self.assertEqual(self.call(claim,token,{"p_request":r})[1]["outcome"],"claimed")
+        current=self.call(snap,token,read)[1]["target"];self.assertFalse(current["pattern"])
+        duplicate={**r,"claim_id":str(uuid.uuid4()),"rule_id":"D6_late_completion","target":current}
+        self.assertEqual(self.call(claim,token,{"p_request":duplicate})[1]["outcome"],"already_claimed")
+        log="/rest/v1/rpc/log_owned_event"
+        payload={"rule_id":r["rule_id"],"reminder_key":r["reminder_key"],"passive_claim_id":r["claim_id"],"sequence_id":r["claim_id"],"beat_index":0}
+        e={"p_client_event_id":str(uuid.uuid4()),"p_type":"nag_shown","p_payload":payload}
+        self.assertEqual(self.call(log,token,{**e,"p_payload":{**payload,"rule_id":"D6_late_completion"}})[1]["outcome"],"invalid_passive_claim")
+        self.assertTrue(self.call(log,token,e)[1]["logged"])
+        self.assertEqual(self.call(log,token,{**e,"p_client_event_id":str(uuid.uuid4())})[1]["outcome"],"passive_claim_already_logged")
+        diag="/qa/passive-result";d={"email":fixture.LATE_USER}
+        self.assertEqual(self.call(diag,data=d)[0],403)
+        self.assertEqual(self.call(diag,data={**d,"extra":True},control="local-fixture-clock")[0],403)
+        self.assertEqual(self.call(diag,data=d,control="local-fixture-clock")[1]["claims"],1)
+        self.assertEqual(len(a["passive_shown"]),1);self.assertEqual(a["state"],original_state)
+
+    def test_timed_completion_real_action_claim_contract(self):
+        foreign,_=self.login(fixture.EXISTING)
+        for email,mode,rule in [(fixture.EARLY_USER,"early","B4_task_marked_early"),(fixture.ON_TIME_USER,"on_time","B6_task_marked_on_time")]:
+            with self.subTest(mode=mode):
+                token,owner=self.login(email)
+                a=fixture.ACCOUNTS[email];zone=a["profile"]["timezone"]
+                day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
+                read={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
+                snap="/rest/v1/rpc/timed_completion_snapshot";claim="/rest/v1/rpc/claim_timed_completion_nag"
+                mark="/rest/v1/rpc/complete_occurrence";undo="/rest/v1/rpc/uncomplete_occurrence"
+                oid=next(o["id"] for o in a["occurrences"].values() if o["scheduled_at"])
+                event=str(uuid.uuid4());action={"p_occurrence_id":oid,"p_client_event_id":event}
+                self.assertIsNone(self.call(snap,token,read)[1]["target"])
+                self.assertEqual(self.call(snap,foreign,read)[0],403)
+                self.assertEqual(self.call(snap,token,{**read,"expected_today":"2020-01-01"})[0],409)
+                self.assertEqual(self.call(mark,foreign,action)[0],403)
+                self.assertEqual(self.call(mark,token,{**action,"p_client_event_id":"fake"})[0],400)
+                self.assertEqual(self.call(mark,token,action)[0],200)
+                t=self.call(snap,token,read)[1]["target"]
+                self.assertEqual((t["event_id"],t["occurrence_id"],t["mode"]),(event,oid,mode))
+                self.assertEqual(self.call(mark,token,action)[0],200)
+                self.assertEqual(self.call(snap,token,read)[1]["target"],t)
+                self.assertEqual(self.call(undo,token,action)[0],409)
+                r={"owner_id":owner,"claim_id":str(uuid.uuid4()),"zone":zone,"day":day,"rule_id":rule,"reminder_key":"timed-completion/"+day,"target":t}
+                self.assertEqual(self.call(claim,foreign,{"p_request":r})[0],403)
+                self.assertEqual(self.call(claim,token,{"p_request":{**r,"target":{**t,"start_ms":t["start_ms"]+1}}})[1]["outcome"],"ineligible")
+                with fixture.LOCK:
+                    row=a["occurrences"][oid];original=row["offline_revision"];row["offline_revision"]=str(uuid.uuid4())
+                self.assertIsNone(self.call(snap,token,read)[1]["target"])
+                self.assertEqual(self.call(claim,token,{"p_request":r})[1]["outcome"],"ineligible")
+                with fixture.LOCK:row["offline_revision"]=original
+                if mode=="on_time":
+                    with fixture.LOCK:a["state"]["trust"]=74
+                    self.assertIsNone(self.call(snap,token,read)[1]["target"])
+                    with fixture.LOCK:a["state"]["trust"]=75
+                self.assertEqual(self.call(undo,token,{**action,"p_client_event_id":str(uuid.uuid4())})[0],200)
+                self.assertIsNone(self.call(snap,token,read)[1]["target"])
+                self.assertEqual(self.call(claim,token,{"p_request":r})[1]["outcome"],"ineligible")
+                event2=str(uuid.uuid4())
+                self.assertEqual(self.call(mark,token,{**action,"p_client_event_id":event2})[0],200)
+                current=self.call(snap,token,read)[1]["target"];self.assertEqual(current["event_id"],event2)
+                r={**r,"target":current};state=dict(a["state"])
+                self.assertEqual(self.call(claim,token,{"p_request":r})[1]["outcome"],"claimed")
+                new_token,_=self.login(email)
+                self.assertEqual(self.call(claim,new_token,{"p_request":{**r,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+                payload={"rule_id":rule,"reminder_key":r["reminder_key"],"passive_claim_id":r["claim_id"],"sequence_id":r["claim_id"],"beat_index":0}
+                log="/rest/v1/rpc/log_owned_event";e={"p_client_event_id":str(uuid.uuid4()),"p_type":"nag_shown","p_payload":payload}
+                self.assertEqual(self.call(log,token,{**e,"p_payload":{**payload,"passive_claim_id":str(uuid.uuid4())}})[1]["outcome"],"invalid_passive_claim")
+                self.assertTrue(self.call(log,token,e)[1]["logged"])
+                self.assertEqual(self.call(log,token,{**e,"p_client_event_id":str(uuid.uuid4())})[1]["outcome"],"passive_claim_already_logged")
+                self.assertEqual(self.call("/qa/passive-result",data={"email":email},control="local-fixture-clock")[1]["claims"],1)
+                self.assertEqual(a["state"],state)
+
+    def test_quick_mark_distinct_creation_and_exact_claim(self):
+        import time
+        token,owner=self.login(fixture.QUICK_USER)
+        a=fixture.ACCOUNTS[fixture.QUICK_USER];zone=a["profile"]["timezone"]
+        day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
+        read={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
+        snap="/rest/v1/rpc/timed_completion_snapshot";claim="/rest/v1/rpc/claim_timed_completion_nag";mark="/rest/v1/rpc/complete_occurrence";undo="/rest/v1/rpc/uncomplete_occurrence"
+        def add(title):
+            status,r=self.call("/rest/v1/rpc/save_reviewed_task_creation",token,{**read,"p_request_id":str(uuid.uuid4()),"p_review":{"title":title,"kind":"one_off","effort":2,"important":False,"duration":None,"clock":None,"days":None,"conflict_policy":"check"}})
+            self.assertEqual(status,200);self.assertEqual(r["outcome"],"saved")
+            self.assertEqual(self.call(mark,token,{"p_occurrence_id":r["occurrence_id"],"p_client_event_id":str(uuid.uuid4())})[0],200)
+            return r
+        first=add("First exact note");self.assertIsNone(self.call(snap,token,read)[1]["target"])
+        time.sleep(1.1);second=add("Second exact note")
+        t=self.call(snap,token,read)[1]["target"];self.assertEqual((t["mode"],t["occurrence_id"],t["prior_occurrence_id"]),("instant",second["occurrence_id"],first["occurrence_id"]))
+        req={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"D5_quick_checkmarks","reminder_key":"timed-completion/"+day,"target":t}
+        self.assertEqual(self.call(claim,token,{"p_request":{**req,"target":{**t,"created_ms":t["created_ms"]-1}}})[1]["outcome"],"ineligible")
+        self.assertEqual(self.call(claim,token,{"p_request":req})[1]["outcome"],"claimed")
+        self.assertEqual(self.call(claim,token,{"p_request":{**req,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+        payload={"rule_id":req["rule_id"],"reminder_key":req["reminder_key"],"passive_claim_id":req["claim_id"],"sequence_id":req["claim_id"],"beat_index":0}
+        log="/rest/v1/rpc/log_owned_event";e={"p_client_event_id":str(uuid.uuid4()),"p_type":"nag_shown","p_payload":payload}
+        self.assertTrue(self.call(log,token,e)[1]["logged"])
+        self.assertEqual(self.call(log,token,{**e,"p_client_event_id":str(uuid.uuid4())})[1]["outcome"],"passive_claim_already_logged")
+        self.assertEqual(self.call("/qa/passive-result",data={"email":fixture.QUICK_USER},control="local-fixture-clock")[1]["shown"],[payload])
+        self.assertEqual(self.call(undo,token,{"p_occurrence_id":first["occurrence_id"],"p_client_event_id":str(uuid.uuid4())})[0],200)
+        self.assertIsNone(self.call(snap,token,read)[1]["target"])
+
+    def test_return_break_diagnostics_are_read_only_exact_home_poke_receipts(self):
+        token,owner=self.login(fixture.RETURN_USER)
+        other,other_owner=self.login(fixture.EXISTING)
+        endpoint="/qa/return-break-result"
+        self.assertEqual(self.call(endpoint,data={"email":fixture.RETURN_USER})[0],403)
+        self.assertEqual(self.call(endpoint,data={"email":fixture.EXISTING},control="local-fixture-clock")[0],403)
+        self.assertEqual(self.call(endpoint,data={"email":fixture.RETURN_USER,"advance":30},control="local-fixture-clock")[0],403)
+        def read():return self.call(endpoint,data={"email":fixture.RETURN_USER},control="local-fixture-clock")[1]
+        self.assertEqual(read(),{"pokes":0,"span_ms":0,"started":0,"duration_seconds":None})
+        log="/rest/v1/rpc/log_owned_event";now=fixture.now()
+        payload={"p_expected_owner":owner,"p_client_event_id":str(uuid.uuid4()),"p_type":"x_poked","p_payload":{"count":1},"p_screen":"home","p_occurred_at":now.isoformat()}
+        for patch in ({"p_expected_owner":other_owner},{"p_payload":{"count":16}},{"p_screen":"room"}):
+            self.assertEqual(self.call(log,token,{**payload,**patch})[0],403)
+        self.assertEqual(self.call(log,token,payload)[0],200);self.assertEqual(self.call(log,token,payload)[0],200)
+        self.assertEqual(read(),{"pokes":1,"span_ms":0,"started":0,"duration_seconds":None})
+        from datetime import timedelta
+        self.assertEqual(self.call(log,token,{**payload,"p_client_event_id":str(uuid.uuid4()),"p_occurred_at":(now+timedelta(seconds=2)).isoformat()})[0],200)
+        before=dict(fixture.ACCOUNTS[fixture.RETURN_USER]["state"])
+        self.assertEqual(read(),{"pokes":2,"span_ms":2000,"started":0,"duration_seconds":None})
+        self.assertEqual(fixture.ACCOUNTS[fixture.RETURN_USER]["state"],before)
+
+    def test_calm_return_requires_actual_separated_marks_and_one_claim(self):
+        from unittest.mock import patch
+        from datetime import datetime,timezone,timedelta
+        current=datetime(2026,12,26,10,0,tzinfo=timezone.utc)
+        with patch.object(fixture,"now",side_effect=lambda:current):
+            token,owner=self.login(fixture.RETURN_USER);other,_=self.login(fixture.EXISTING)
+            a=fixture.ACCOUNTS[fixture.RETURN_USER];day=current.date().isoformat();zone=a["profile"]["timezone"]
+            args={"expected_owner":owner,"expected_zone":zone,"expected_today":day};snap="/rest/v1/rpc/timed_completion_snapshot"
+            b={"p_expected_owner":owner,"p_request_id":str(uuid.uuid4()),"p_reason":"poke_spam","p_requested_at":current.isoformat()}
+            path="/rest/v1/rpc/apply_owned_shutdown_cooldown";status,receipt=self.call(path,token,b);self.assertEqual(status,200);self.assertEqual(receipt["duration_seconds"],30)
+            self.assertEqual(self.call(path,token,b)[1],receipt)
+            self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
+            current+=timedelta(seconds=60);self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
+            marks=list(a["occurrences"]);mark="/rest/v1/rpc/complete_occurrence"
+            self.assertEqual(self.call(mark,token,{"p_occurrence_id":marks[0],"p_client_event_id":str(uuid.uuid4())})[0],200)
+            self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
+            current+=timedelta(seconds=125)
+            self.assertEqual(self.call(mark,token,{"p_occurrence_id":marks[1],"p_client_event_id":str(uuid.uuid4())})[0],200)
+            target=self.call(snap,token,args)[1]["return_target"];self.assertEqual(target["shutdown_id"],receipt["request_id"])
+            claim="/rest/v1/rpc/claim_calm_return_nag";req={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"F4_back_and_calm","reminder_key":"calm-return/"+target["shutdown_id"],"target":target}
+            self.assertEqual(self.call(claim,other,{"p_request":req})[0],403)
+            self.assertEqual(self.call(claim,token,{"p_request":{**req,"target":{**target,"prior_at_ms":0}}})[1]["outcome"],"ineligible")
+            before=dict(a["state"]);self.assertEqual(self.call(claim,token,{"p_request":req})[1]["outcome"],"claimed")
+            self.assertEqual(self.call(claim,token,{"p_request":{**req,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed");self.assertEqual(a["state"],before)
+            log="/rest/v1/rpc/log_owned_event";payload={"rule_id":req["rule_id"],"reminder_key":req["reminder_key"],"passive_claim_id":req["claim_id"],"sequence_id":req["claim_id"],"beat_index":0}
+            self.assertTrue(self.call(log,token,{"p_client_event_id":str(uuid.uuid4()),"p_type":"nag_shown","p_payload":payload})[1]["logged"])
+            self.assertEqual(self.call("/qa/passive-result",data={"email":fixture.RETURN_USER},control="local-fixture-clock")[1]["shown"],[payload])
+            self.call("/rest/v1/rpc/uncomplete_occurrence",token,{"p_occurrence_id":marks[0],"p_client_event_id":str(uuid.uuid4())})
+            self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
+
+    def test_plan_claim_owner_clock_and_once(self):
+        token,owner=self.login(fixture.PLAN_USER)
+        other,_=self.login(fixture.EXISTING)
+        a=fixture.ACCOUNTS[fixture.PLAN_USER];zone=a["profile"]["timezone"]
+        day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
+        request={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
+        route="/rest/v1/rpc/rhythm_checkin_snapshot"
+        status,result=self.call(route,token,request)
+        self.assertEqual(status,200);self.assertEqual(result["plan_target"],a["plan_target"]);self.assertIsNone(result["target"])
+        self.assertEqual(self.call(route,other,request)[0],403)
+        claim={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"C5_plan_checkin","reminder_key":"plan-checkin/"+day,"target":result["plan_target"]}
+        path="/rest/v1/rpc/claim_passive_nag"
+        self.assertEqual(self.call(path,token,{"p_request":{**claim,"target":{**claim["target"],"clock":"15:00"}}})[1]["outcome"],"ineligible")
+        self.assertEqual(self.call(path,token,{"p_request":claim})[1]["outcome"],"claimed")
+        self.assertEqual(self.call(path,token,{"p_request":{**claim,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+        self.assertEqual(self.call(path,other,{"p_request":claim})[0],403)
+        self.assertEqual(a["state"]["coins"],0)
+        self.assertEqual(len(a["occurrences"]),0)
+        # Native smoke uses the dedicated read-only test control, never a
+        # production endpoint or the ordinary app token.
+        diag="/qa/passive-result"
+        payload={"email":fixture.PLAN_USER}
+        self.assertEqual(self.call(diag,data=payload)[0],403)
+        self.assertEqual(self.call(diag,data=payload,control="wrong")[0],403)
+        status,read=self.call(diag,data=payload,control="local-fixture-clock")
+        self.assertEqual((status,read["claims"],read["shown"]),(200,1,[]))
+        self.assertEqual(self.call(diag,data={"email":fixture.EXISTING},control="local-fixture-clock")[0],403)
+        self.assertEqual(self.call(diag,data={**payload,"other":True},control="local-fixture-clock")[0],403)
+        self.assertEqual(len(a["passive_claims"]),1)
+
+    def test_rhythm_claim_and_snapshot_exact_owner(self):
+        token,owner=self.login(fixture.RHYTHM_USER)
+        other,_=self.login(fixture.EXISTING)
+        a=fixture.ACCOUNTS[fixture.RHYTHM_USER];zone=a["profile"]["timezone"]
+        day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
+        payload={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
+        path="/rest/v1/rpc/rhythm_checkin_snapshot"
+        status,value=self.call(path,token,payload)
+        self.assertEqual(status,200);self.assertEqual(value["target"],a["rhythm_target"])
+        self.assertEqual(self.call(path,other,payload)[0],403)
+        r={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"H1_rhythm_checkin","reminder_key":"rhythm-checkin/"+day,"target":value["target"]}
+        claim="/rest/v1/rpc/claim_passive_nag"
+        self.assertEqual(self.call(claim,token,{"p_request":{**r,"zone":"bad/zone"}})[1]["outcome"],"ineligible")
+        self.assertEqual(self.call(claim,token,{"p_request":r})[1]["outcome"],"claimed")
+        self.assertEqual(self.call(claim,token,{"p_request":{**r,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+        self.assertEqual(self.call(claim,other,{"p_request":r})[0],403)
+        self.assertEqual(a["state"]["coins"],0)
+
+    def test_passive_claim_is_one_shot_and_owner_bound(self):
+        token,owner=self.login(fixture.PASSIVE_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        row=self.call("/rest/v1/task_occurrences",token)[1][0]
+        exact="/rest/v1/task_occurrences?user_id=eq."+owner+"&id=eq."+row["id"]+"&task_id=eq."+row["task_id"]+"&occurrence_date=eq."+row["occurrence_date"]+"&limit=2"
+        self.assertEqual(self.call(exact,token)[1],[row]);self.assertEqual(self.call(exact,foreign)[0],403);self.assertEqual(row["user_id"],owner)
+        start=fixture.datetime.fromisoformat(row["scheduled_at"])
+        key=json.dumps([row["task_id"],row["id"],int(start.timestamp()*1000)],separators=(",",":"))
+        request={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":row["occurrence_date"],"zone":"UTC",
+                 "rule_id":"B1_task_due_at_time","reminder_key":key,
+                 "target":{"kind":"task","task_id":row["task_id"],"occurrence_id":row["id"],"start_ms":int(start.timestamp()*1000),"deferred":False}}
+        path="/rest/v1/rpc/claim_passive_nag"
+        self.assertEqual(self.call(path,foreign,{"p_request":request})[0],403)
+        self.assertEqual(self.call(path,token,{"p_request":request})[1]["outcome"],"claimed")
+        self.assertEqual(self.call(path,token,{"p_request":request})[1]["outcome"],"already_claimed")
+        self.assertEqual(self.call(path,token,{"p_request":{**request,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+        forged={"p_client_event_id":str(uuid.uuid4()),"p_type":"nag_shown","p_payload":{"rule_id":request["rule_id"],"reminder_key":key}}
+        self.assertEqual(self.call("/rest/v1/rpc/log_owned_event",token,forged)[1]["outcome"],"invalid_passive_claim")
+        valid={**forged,"p_payload":{**forged["p_payload"],"passive_claim_id":request["claim_id"],"sequence_id":request["claim_id"],"beat_index":0}}
+        self.assertEqual(self.call("/rest/v1/rpc/log_owned_event",token,valid)[0],200)
+        self.assertEqual(self.call("/rest/v1/rpc/log_owned_event",token,valid)[0],200)
+        self.assertEqual(len(fixture.ACCOUNTS[fixture.PASSIVE_USER]["passive_shown"]),1)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
+    def test_explicit_credentials_and_revocation(self):
+        self.assertEqual(self.call("/rest/v1/profiles")[0], 401)
+        self.assertEqual(self.call("/auth/v1/token?grant_type=password", data={"email": fixture.EXISTING, "password":"wrong"})[0], 400)
+        self.assertEqual(self.call("/auth/v1/token?grant_type=password", key="other", data={"email": fixture.EXISTING, "password":fixture.PASSWORD})[0], 401)
+        token, owner = self.login(fixture.EXISTING)
+        self.assertEqual(self.call("/auth/v1/user", token)[1]["id"], owner)
+        self.assertEqual(self.call("/auth/v1/logout", token, {})[0], 200)
+        self.assertEqual(self.call("/rest/v1/profiles", token)[0], 401)
+
+    def test_offline_status_review_is_exact_owner_bound(self):
+        token,owner=self.login(fixture.EXISTING)
+        foreign,_=self.login(fixture.PASSIVE_USER)
+        with fixture.LOCK:fixture.add_task(fixture.ACCOUNTS[fixture.EXISTING],"Offline check",fixture.now().date().isoformat())
+        today=fixture.now().date().isoformat()
+        source=self.call("/rest/v1/rpc/offline_status_snapshot",token,{"expected_owner":owner,"expected_today":today,"expected_zone":"UTC"})[1]["rows"][0]
+        req={"owner_id":owner,"request_id":str(uuid.uuid4()),"day":today,"zone":"UTC","desired":"done","source":source}
+        path="/rest/v1/rpc/review_offline_task_status"
+        self.assertEqual(self.call(path,foreign,{"p_mode":"check","p_request":req})[0],403)
+        self.assertEqual(self.call(path,token,{"p_mode":"check","p_request":req})[1]["outcome"],"ready")
+        self.assertEqual(self.call("/rest/v1/task_occurrences",token)[1][0]["status"],"pending")
+        result=self.call(path,token,{"p_mode":"apply","p_request":req})
+        self.assertEqual(result[1]["outcome"],"saved")
+        self.assertEqual(self.call(path,token,{"p_mode":"check","p_request":req}),result)
+        self.assertEqual(self.call(path,token,{"p_mode":"cancel","p_request":req}),result)
+        self.assertEqual(self.call("/rest/v1/task_occurrences",token)[1][0]["status"],"done")
+        self.assertEqual(self.call(path,token,{"p_mode":"apply","p_request":{**req,"request_id":str(uuid.uuid4())}})[1]["outcome"],"changed")
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
+    def test_offline_review_batch_is_exact_owner_bound_and_idempotent(self):
+        token, owner = self.login(fixture.EXISTING)
+        payload = {"p_expected_owner": owner, "p_request_id": "00000000-0000-4000-8000-000000000121",
+                   "p_rows": [{"title":"Offline task", "day":fixture.now().date().isoformat(),
+                               "effort":2,"important":False,"durationMinutes":25}]}
+        path = "/rest/v1/rpc/create_chat_task_batch"
+        self.assertEqual(self.call(path, token, {**payload, "p_expected_owner":"wrong"})[0], 403)
+        result = self.call(path, token, payload)
+        self.assertEqual(result[0], 200)
+        self.assertEqual(self.call(path, token, payload),result)
+        self.assertEqual(self.call(path, token, {**payload,"p_rows":[{**payload["p_rows"][0],"title":"Changed"}]})[0],409)
+        self.assertEqual(self.call(path, token, {**payload,"p_request_id":"00000000-0000-4000-8000-000000000122","p_rows":[{**payload["p_rows"][0],"private_extra":"bad"}]})[0],400)
+        self.assertEqual(len(self.call("/rest/v1/tasks",token)[1]),1)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
+
+    def test_starter_batch_accepts_routines_with_exact_days_and_no_partial_write(self):
+        token,owner=self.login(fixture.EXISTING)
+        today=fixture.now().date()
+        next_day=(today.isoweekday()%7)+1
+        one={"title":"Optional first task","kind":"one_off","day":today.isoformat(),"effort":2,"important":False,"durationMinutes":None}
+        routine={"title":"Optional first routine","kind":"routine","day":today.isoformat(),"effort":2,"important":False,"durationMinutes":10,"routineDays":[next_day]}
+        path="/rest/v1/rpc/create_chat_task_batch"
+        payload={"p_expected_owner":owner,"p_request_id":"00000000-0000-4000-8000-000000000123","p_rows":[one,routine]}
+        for bad in [{**routine,"routineDays":[next_day,next_day]},{**routine,"routineDays":[0]},{**routine,"kind":"one_off"},{**routine,"day":(today+fixture.timedelta(days=1)).isoformat()}]:
+            self.assertEqual(self.call(path,token,{**payload,"p_rows":[one,bad]})[0],400)
+            self.assertEqual(self.call("/rest/v1/tasks",token)[1],[])
+        status,result=self.call(path,token,payload)
+        self.assertEqual(status,200)
+        self.assertEqual(len(result["task_ids"]),2)
+        self.assertEqual(self.call(path,token,payload),(status,result))
+        self.assertEqual(self.call(path,token,{**payload,"p_rows":[one,{**routine,"routineDays":[today.isoweekday()]}]})[0],409)
+        tasks=self.call("/rest/v1/tasks",token)[1]
+        saved=next(t for t in tasks if t["kind"]=="routine")
+        self.assertEqual(saved["recurrence"],{"days":[next_day]})
+        self.assertEqual(saved["routine_start_date"],today.isoformat())
+        self.assertIsNone(saved["schedule_time"])
+        self.assertEqual(len(self.call("/rest/v1/task_occurrences",token)[1]),1)
+        guard={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"p_date":today.isoformat()}
+        self.assertEqual(self.call("/rest/v1/rpc/ensure_occurrences",token,guard),(200,0))
+        self.assertEqual(self.call("/rest/v1/rpc/prepare_routine_week",token,guard),(200,1))
+        self.assertEqual(self.call("/rest/v1/rpc/prepare_routine_week",token,guard),(200,0))
+        occurrence=next(o for o in self.call("/rest/v1/task_occurrences",token)[1] if o["task_id"]==saved["id"])
+        self.assertEqual(occurrence["occurrence_date"],(today+fixture.timedelta(days=1)).isoformat())
+        self.assertIsNone(occurrence["scheduled_at"])
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
+    def test_future_prayer_preview_requires_exact_owner_location_and_never_creates_rows(self):
+        fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
+        token,owner=self.login(fixture.PRAYER_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();target=(today+fixture.timedelta(days=10)).isoformat()
+        loc=fixture.ACCOUNTS[fixture.PRAYER_USER]["profile"]["prayer_location"]
+        args={"date":target,"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"future_preview":True,"expected_location":loc}
+        path="/functions/v1/prayer-times";rows="/rest/v1/prayer_occurrences?user_id=eq."+owner+"&occurrence_date=eq."+target
+        self.assertEqual(self.call(rows,token)[1],[])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"expected_location":{**loc,"school":0}})[0],409)
+        self.assertEqual(self.call(path,token,{**args,"date":today.isoformat()})[0],409)
+        code,result=self.call(path,token,args);self.assertEqual(code,200)
+        self.assertEqual((result["date"],result["times"]["Fajr"],result["times"]["NextFajr"]),(target,"05:00","05:00"))
+        self.assertEqual(self.call(rows,token)[1],[])
+        self.assertEqual(fixture.ACCOUNTS[fixture.PRAYER_USER]["state"]["coins"],0)
+
+    def test_prayer_window_and_task_snapshot_are_exact_owner_reads(self):
+        fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
+        token,owner=self.login(fixture.PRAYER_USER)
+        other,other_owner=self.login(fixture.EXISTING)
+        day=fixture.now().date().isoformat()
+        path="/rest/v1/prayer_occurrences?user_id=eq."+owner+"&occurrence_date=eq."+day
+        status,rows=self.call(path,token)
+        self.assertEqual(status,200)
+        self.assertEqual(len(rows),5)
+        self.assertEqual(len({row["prayer"] for row in rows}),5)
+        self.assertTrue(all(r["user_id"]==owner and r["status"]=="pending" for r in rows))
+        self.assertEqual(self.call(path,other)[0],403)
+        chosen=rows[2]
+        self.assertEqual(self.call("/rest/v1/prayer_occurrences?user_id=eq."+owner+"&id=eq."+chosen["id"],token)[1],[chosen])
+        request={"expected_owner":owner,"expected_zone":"UTC","expected_day":day}
+        response=self.call("/rest/v1/rpc/study_slot_snapshot",token,request)[1]
+        self.assertEqual(response["owner_id"],owner)
+        self.assertEqual(response["day"],day)
+        self.assertEqual(response["tasks"],[])
+        self.assertEqual(self.call("/rest/v1/rpc/study_slot_snapshot",other,request)[0],403)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
+    def test_reviewed_agenda_schedule_receipt_is_atomic_and_owner_bound(self):
+        from datetime import timedelta
+        from uuid import uuid4
+        token,owner=self.login(fixture.AGENDA_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();target=today+timedelta(days=1)
+        review={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"target_day":target.isoformat()}
+        path="/rest/v1/rpc/reviewed_agenda_plan_snapshot"
+        self.assertEqual(self.call(path,foreign,review)[0],403)
+        state,source=self.call(path,token,review);self.assertEqual(state,200);self.assertEqual(len(source["rows"]),3)
+        selected={r["title"]:r for r in source["rows"] if r["clock"] is None}
+        def row(title,clock):
+            r=selected[title];at=fixture.utc_clock(target,clock);end=at+timedelta(minutes=r["minutes"])
+            return {"id":r["id"],"task_id":r["task_id"],"title":r["title"],"minutes":r["minutes"],"time":clock,"at":at.isoformat(),"end_at":end.isoformat()}
+        a,b=row("Birch read chapter","09:15"),row("Birch write notes","10:55")
+        req={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"p_request_id":str(uuid4()),"p_plan":{"day":target.isoformat(),"start":"09:00","end":"13:00","rest":15,"rows":[a,b]}}
+        save="/rest/v1/rpc/save_reviewed_agenda_schedule"
+        invalid={**req,"p_request_id":str(uuid4()),"p_plan":{**req["p_plan"],"rows":[a,row("Birch write notes","10:20")]}}
+        self.assertEqual(self.call(save,token,invalid)[1]["outcome"],"changed")
+        self.assertEqual(sum(r["clock"] is None for r in self.call(path,token,review)[1]["rows"]),2)
+        actual=self.call(save,token,req);self.assertEqual(actual[1]["outcome"],"saved");self.assertEqual(self.call(save,token,req),actual)
+        self.assertEqual(self.call(save,foreign,req)[0],403)
+        status=self.call("/rest/v1/rpc/reviewed_agenda_schedule_status",token,{"expected_owner":owner,"p_request_id":req["p_request_id"]})
+        self.assertEqual(status,actual)
+        self.assertEqual(self.call(save,token,{**req,"p_plan":{**req["p_plan"],"rest":16}})[0],409)
+        saved=self.call(path,token,review)[1]["rows"]
+        self.assertEqual({r["title"]:r["clock"] for r in saved},{"Birch read chapter":"09:15","Birch fixed class":"10:00","Birch write notes":"10:55"})
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
+
+    def test_multi_agenda_schedule_parent_receipt_is_atomic(self):
+        from datetime import timedelta
+        from uuid import uuid4
+        token,owner=self.login(fixture.AGENDA_USER);foreign,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();dates=[today+timedelta(days=2),today+timedelta(days=4)]
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat()}
+        snap="/rest/v1/rpc/reviewed_multi_agenda_plan_snapshot";save="/rest/v1/rpc/save_reviewed_multi_agenda_schedule"
+        query={**args,"target_days":[d.isoformat() for d in dates]}
+        self.assertEqual(self.call(snap,foreign,query)[0],403)
+        before=self.call(snap,token,query)[1];self.assertEqual(len(before["snapshots"]),2);self.assertTrue(all(x["at"]==before["at"] for x in before["snapshots"]))
+        plans=[]
+        for day,group,time in zip(dates,before["snapshots"],["09:00","14:00"]):
+            r=next(x for x in group["rows"] if x["day"]==day.isoformat() and x["at"] is None);at=fixture.utc_clock(day,time);until=at+timedelta(minutes=r["minutes"])
+            plan={"day":day.isoformat(),"start":"08:00","end":"17:00","rest":0,"rows":[{"id":r["id"],"task_id":r["task_id"],"title":r["title"],"minutes":r["minutes"],"time":time,"at":at.isoformat(),"end_at":until.isoformat()}]}
+            plans.append({"request_id":str(uuid4()),"plan":plan})
+        req={**args,"p_request_id":str(uuid4()),"p_plans":plans}
+        import copy
+        bad=copy.deepcopy(req);bad["p_plans"][1]["plan"]["rows"][0]["title"]="stale title"
+        self.assertEqual(self.call(save,token,bad)[1]["outcome"],"changed")
+        for group in self.call(snap,token,query)[1]["snapshots"]:self.assertTrue(all(r["at"] is None for r in group["rows"] if r["id"] in {p["plan"]["rows"][0]["id"] for p in plans}))
+        self.assertEqual(self.call(save,foreign,req)[0],403)
+        actual=self.call(save,token,req);self.assertEqual(actual[1]["outcome"],"saved");self.assertEqual(actual,self.call(save,token,req))
+        self.assertEqual(self.call("/rest/v1/rpc/reviewed_agenda_schedule_status",token,{"expected_owner":owner,"p_request_id":req["p_request_id"]}),actual)
+        self.assertEqual(self.call(save,token,{**req,"p_request_id":str(uuid4())})[0],400)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
+
+    def test_series_projection_and_exact_conflict_receipt(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.AGENDA_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        routine=self.call("/rest/v1/tasks?kind=eq.routine",token)[1][0]
+        source=fixture.routine_source(routine)
+        today=fixture.now().date().isoformat()
+        draft={"series":source,"title":source["title"],"kind":"routine","effort":2,"important":False,"duration":20,"clock":"18:25","days":source["days"]}
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_today":today,"p_review":draft}
+        path="/rest/v1/rpc/review_routine_edit_projection"
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        state,projection=self.call(path,token,args)
+        self.assertEqual(state,200);self.assertEqual(projection["rows"][0]["day"],source["start"]);self.assertEqual(len(projection["rows"]),365)
+        save="/rest/v1/rpc/save_reviewed_task_creation"
+        request={**args,"p_request_id":str(uuid4()),"p_review":{**draft,"projection_token":projection["token"],"conflict_policy":"check"}}
+        result=self.call(save,token,request);self.assertEqual(result[1]["outcome"],"conflict");self.assertEqual(self.call(save,token,request),result)
+        apply={**request,"p_request_id":str(uuid4()),"p_review":{**request["p_review"],"conflict_policy":"allow"}}
+        saved=self.call(save,token,apply);self.assertEqual(saved[1]["outcome"],"saved");self.assertEqual(self.call(save,token,apply),saved)
+        self.assertEqual(self.call(path,token,args)[1]["outcome"],"series_changed")
+        self.assertEqual(self.call("/rest/v1/tasks?kind=eq.routine",token)[1][0]["schedule_time"],"18:25:00")
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
+    def test_repeating_promise_exact_older_receipt(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.REPEAT_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        promise=next(p for p in self.call("/rest/v1/promises",token)[1] if p["check_type"]=="task_linked")
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_day":fixture.now().date().isoformat(),"expected_promise":promise["id"]}
+        path="/rest/v1/rpc/list_missed_repeating_promise_dates"
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        dates=self.call(path,token,args)[1]["dates"];self.assertEqual(len(dates),1)
+        review=self.call("/rest/v1/rpc/review_missed_repeating_promise",token,{**args,"p_source_day":dates[0]["source_day"]})[1]["candidate"]
+        self.assertEqual(review["completed"],2)
+        request={**args,"p_request_id":str(uuid4()),"p_evidence":review}
+        confirm="/rest/v1/rpc/confirm_missed_repeating_promise"
+        self.assertEqual(self.call(confirm,token,{**request,"p_evidence":{**review,"target":3}})[1]["outcome"],"changed")
+        result=self.call(confirm,token,request);self.assertEqual(result[1]["outcome"],"saved");self.assertEqual(self.call(confirm,token,request),result)
+        self.assertEqual(self.call(path,token,args)[1]["dates"],[])
+        self.assertEqual(self.call("/rest/v1/promises",token)[1][0]["status"],"active")
+        self.assertEqual(self.call("/rest/v1/promise_results",token)[1][0]["trust_delta"],0)
+        review_args={**args,"expected_result_id":request["p_request_id"],"expected_result":"kept","expected_delta":0}
+        path="/rest/v1/rpc/review_saved_task_promise_records"
+        status,compared=self.call(path,token,review_args);self.assertEqual(status,200)
+        self.assertEqual(compared["original_delta"],0)
+        report=next(row for row in compared["rows"] if row["personal_report"])
+        self.assertEqual(report["canonical_status"],"done")
+        self.assertEqual(report["personal_report"]["reported_status"],"pending")
+        self.assertEqual(self.call(path,foreign,review_args)[0],403)
+        self.assertNotEqual(self.call(path,token,{**review_args,"expected_delta":2})[0],200)
+
+
+    def test_prayer_promise_exact_older_receipt(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.REPEAT_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        promise=next(p for p in self.call("/rest/v1/promises",token)[1] if p["check_type"]=="prayer_linked")
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_day":fixture.now().date().isoformat(),"expected_promise":promise["id"]}
+        path="/rest/v1/rpc/list_missed_prayer_promise_dates"
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        dates=self.call(path,token,args)[1]["dates"];self.assertEqual(len(dates),1)
+        review=self.call("/rest/v1/rpc/review_missed_prayer_promise",token,{**args,"p_source_day":dates[0]["source_day"]})[1]["candidate"]
+        self.assertEqual(review["completed"],1)
+        self.assertFalse(review["marks"][0]["within_window"])
+        request={**args,"p_request_id":str(uuid4()),"p_evidence":review}
+        confirm="/rest/v1/rpc/confirm_missed_prayer_promise"
+        self.assertEqual(self.call(confirm,token,{**request,"p_evidence":{**review,"target":3}})[1]["outcome"],"changed")
+        result=self.call(confirm,token,request);self.assertEqual(result[1]["outcome"],"saved");self.assertEqual(self.call(confirm,token,request),result)
+        self.assertEqual(self.call(path,token,args)[1]["dates"],[])
+        self.assertEqual(self.call("/rest/v1/promises",token)[1][0]["status"],"active")
+        self.assertEqual(self.call("/rest/v1/promise_results",token)[1][0]["trust_delta"],0)
+
+    def test_older_vow_personal_correction(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.REPEAT_USER);foreign,_=self.login(fixture.EXISTING)
+        promise=next(p for p in self.call("/rest/v1/promises",token)[1] if p["check_type"]=="vow")
+        row=self.call("/rest/v1/promise_results?promise_id=eq."+promise["id"],token)[1][0]
+        state=self.call("/rest/v1/user_state",token)[1]
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_day":fixture.now().date().isoformat(),"expected_promise":promise["id"],"expected_result_id":row["id"],"expected_source_day":row["result_date"],"expected_result":row["result"],"expected_delta":row["trust_delta"],"request_id":str(uuid4())}
+        path="/rest/v1/rpc/correct_older_vow_result"
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        self.assertNotEqual(self.call(path,token,{**args,"expected_delta":0})[0],200)
+        receipt=self.call(path,token,args);self.assertEqual(receipt[0],200);self.assertEqual(receipt[1]["trust_delta"],0)
+        self.assertEqual(self.call(path,token,args),receipt)
+        self.assertNotEqual(self.call(path,token,{**args,"request_id":str(uuid4())})[0],200)
+        self.assertEqual(self.call("/rest/v1/promise_results?promise_id=eq."+promise["id"],token)[1],[row])
+        self.assertEqual(self.call("/rest/v1/vow_result_corrections?promise_id=eq."+promise["id"],token)[1],[receipt[1]])
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1],state)
+
+    def test_multi_day_study_snapshot(self):
+        from datetime import timedelta
+        token,owner=self.login(fixture.EXISTING)
+        foreign,_=self.login(fixture.REPEAT_USER)
+        current=fixture.now().date()
+        dates=[(current+timedelta(days=i)).isoformat() for i in (1,3)]
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_day":current.isoformat(),"target_days":dates[::-1]}
+        path="/rest/v1/rpc/multi_day_study_slot_snapshot"
+        status,data=self.call(path,token,args);self.assertEqual(status,200)
+        self.assertEqual([x["day"] for x in data["snapshots"]],dates)
+        self.assertEqual(data["snapshots"][0]["at"],data["snapshots"][1]["at"])
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        self.assertNotEqual(self.call(path,token,{**args,"target_days":[dates[0],dates[0]]})[0],200)
+
+    def test_account_separation_and_unsupported_mutation(self):
+        returning, owner = self.login(fixture.EXISTING)
+        status, result = self.call("/auth/v1/signup", data={"email": fixture.FRESH, "password": fixture.PASSWORD})
+        self.assertEqual(status, 200)
+        fresh, fresh_owner = result["access_token"], result["user"]["id"]
+        self.assertNotEqual(owner, fresh_owner)
+        self.assertEqual(self.call("/rest/v1/profiles?user_id=eq."+owner, fresh)[0], 403)
+        self.assertEqual(self.call("/rest/v1/rpc/unknown_mutation", fresh, {})[0], 404)
+        self.assertEqual(self.call("/rest/v1/rpc/log_owned_event", fresh, {"expected_owner":owner,"p_client_event_id":"x"})[0],403)
+        self.assertEqual(self.call("/rest/v1/profiles", fresh, {"nags_enabled":True,"onboarded_at":"now"}, "PATCH")[0], 400)
+        setup_path="/rest/v1/profiles?user_id=eq."+fresh_owner+"&onboarded_at=is.null&select=user_id,onboarded_at,nags_enabled"
+        setup={"display_name":"Cedar","timezone":"UTC","nags_enabled":False,"onboarded_at":"2026-12-23T12:00:00.000Z"}
+        self.assertEqual(self.call("/rest/v1/profiles",fresh,setup,"PATCH")[0],403)
+        self.assertEqual(self.call(setup_path,fresh,setup,"PATCH")[1],{"user_id":fresh_owner,"onboarded_at":setup["onboarded_at"],"nags_enabled":False})
+        self.assertEqual(self.call(setup_path,fresh,{**setup,"display_name":"Stale","timezone":"Asia/Karachi"},"PATCH"),(200,None))
+        self.assertEqual(self.call("/rest/v1/profiles",fresh)[1]["display_name"],"Cedar")
+        date = fixture.now().date().isoformat()
+        payload = {"expected_owner":fresh_owner,"expected_zone":"UTC","expected_today":date,"p_request_id":str(uuid.uuid4()),
+                   "p_review":{"title":"Private","kind":"one_off","effort":1,"important":False,"clock":None,"duration":15,"days":None}}
+        path="/rest/v1/rpc/save_reviewed_task_creation"
+        first=self.call(path,fresh,payload)
+        self.assertEqual(first[0],200)
+        self.assertEqual(first,self.call(path,fresh,payload))
+        self.assertEqual(self.call(path,returning,payload)[0],403)
+        self.assertEqual(self.call(path,fresh,{**payload,"p_review":{**payload["p_review"],"title":"Changed"}})[0],400)
+        rows = self.call("/rest/v1/task_occurrences?occurrence_date=eq."+date, fresh)[1]
+        self.assertEqual(len(rows),1)
+        tomorrow=(fixture.now().date()+fixture.timedelta(days=1)).isoformat()
+        timed={**payload,"p_request_id":str(uuid.uuid4()),"p_review":{**payload["p_review"],"title":"Future clock","clock":"09:30","target_day":tomorrow}}
+        saved=self.call(path,fresh,timed)
+        self.assertEqual(saved[0],200)
+        self.assertEqual(saved,self.call(path,fresh,timed))
+        future_rows=self.call("/rest/v1/task_occurrences?occurrence_date=eq."+tomorrow,fresh)[1]
+        self.assertEqual(len(future_rows),1)
+        self.assertEqual(future_rows[0]["planned_clock"],"09:30")
+        self.assertEqual(future_rows[0]["scheduled_at"],tomorrow+"T09:30:00+00:00")
+        review_overlap={**timed,"p_request_id":str(uuid.uuid4()),"p_review":{**timed["p_review"],"title":"Overlap fixture","clock":"09:35","conflict_policy":"check"}}
+        rejected=self.call(path,fresh,review_overlap)
+        self.assertEqual(rejected[1]["outcome"],"conflict")
+        self.assertEqual(rejected,self.call(path,fresh,review_overlap))
+        status_path="/rest/v1/rpc/reviewed_task_creation_status"
+        self.assertEqual(rejected,self.call(status_path,fresh,{"expected_owner":fresh_owner,"p_request_id":review_overlap["p_request_id"]}))
+        allowed=self.call(path,fresh,{**review_overlap,"p_request_id":str(uuid.uuid4()),"p_review":{**review_overlap["p_review"],"conflict_policy":"allow"}})
+        self.assertEqual(allowed[1]["outcome"],"saved")
+
+        later=(fixture.now().date()+fixture.timedelta(days=8)).isoformat()
+        saved_later=self.call(path,fresh,{**timed,"p_request_id":str(uuid.uuid4()),"p_review":{**timed["p_review"],"target_day":later,"title":"Later clock"}})
+        self.assertEqual(saved_later[0],200)
+        page_path="/rest/v1/rpc/later_agenda_snapshot"
+        args={"expected_owner":fresh_owner,"expected_today":date,"expected_zone":"UTC","start_day":later,"end_day":later,"after_day":None,"after_id":None}
+        page=self.call(page_path,fresh,args)
+        self.assertEqual(page[0],200)
+        self.assertEqual([row["title"] for row in page[1]["rows"]],["Later clock"])
+        self.assertEqual(self.call(page_path,returning,args)[0],403)
+        later_id=page[1]["rows"][0]["id"]
+        review_path="/rest/v1/rpc/review_one_off_edit"
+        review=self.call(review_path,fresh,{"expected_owner":fresh_owner,"expected_today":date,"expected_zone":"UTC","occurrence_id":later_id})
+        self.assertEqual(review[0],200)
+        edit={**{"expected_owner":fresh_owner,"expected_today":date,"expected_zone":"UTC","p_request_id":str(uuid.uuid4())},
+              "p_source":review[1]["source"],"p_change":{"action":"edit","title":"Later revised","effort":3,"important":True,"minutes":25,"day":later,"clock":"11:45"}}
+        save_path="/rest/v1/rpc/save_reviewed_one_off_edit"
+        result=self.call(save_path,fresh,edit)
+        self.assertEqual(result[0],200);self.assertEqual(result[1]["outcome"],"saved")
+        self.assertEqual(result,self.call(save_path,fresh,edit))
+        self.assertEqual(self.call(save_path,returning,edit)[0],403)
+        self.assertEqual(self.call(page_path,fresh,args)[1]["rows"][0]["title"],"Later revised")
+
+
+        receipt = {"p_occurrence_id":rows[0]["id"],"p_client_event_id":"r1"}
+        self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",returning,receipt)[0],403)
+        self.assertEqual(self.call("/rest/v1/task_occurrences",returning)[1],[])
+        for _ in range(2):
+            self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",fresh,receipt)[0],200)
+        self.assertEqual(self.call("/rest/v1/user_state",fresh)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/user_state",returning)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/rpc/uncomplete_occurrence",fresh,{**receipt,"p_client_event_id":"r2"})[0],200)
+        self.assertEqual(self.call("/rest/v1/user_state",fresh)[1]["coins"],0)
+
+
+if __name__ == "__main__":
+    unittest.main()

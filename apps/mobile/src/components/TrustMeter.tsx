@@ -1,34 +1,47 @@
-import { StyleSheet, Text, View } from 'react-native';
+import {usePaletteStyles} from '../theme/PlayerPalette';
+import {useLayoutEffect,useRef,useState} from 'react';
+import {Animated,Easing,StyleSheet,Text,View} from 'react-native';
+import {useBlueHourMotion} from './BlueHourMotion';
 import { computeTrustCeiling, getTrustTier } from '@foundation/core';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 
 type TrustMeterProps = {
-  trust: number;
-  level: number;
+  trust: number|null;
+  level: number|null;
+  history:{current:number|null};
   streakCurrent?: number;
   streakBest?: number;
 };
 
-/**
- * Milestone 8a plain status bar on Home:
- * Shows the current/best streak and a plain horizontal trust bar
- * (the number and the tier name: sus, wary, grudging, reluctant). No animation.
- */
-export default function TrustMeter({
-  trust,
-  level,
-  streakCurrent = 0,
-  streakBest = 0,
-}: TrustMeterProps) {
-  const clamped = Math.max(0, Math.min(100, trust));
-  const ceiling = computeTrustCeiling(level);
-  const tier = getTrustTier(clamped);
+/** Show authoritative trust changes once, including a change while another
+ * screen was open. The shared history lives only in the signed-in shell. */
+export default function TrustMeter({trust,level,history,streakCurrent=0,streakBest=0}:TrustMeterProps) {
+  const styles=usePaletteStyles(paletteBase_styles);
 
+  const known=typeof trust==='number'&&Number.isFinite(trust)&&typeof level==='number'&&Number.isFinite(level);
+  const clamped=known?Math.max(0,Math.min(100,trust)):null;
+  const ceiling=known?computeTrustCeiling(level):null;
+  const tier=clamped!==null?getTrustTier(clamped):null;
+  const allowed=useBlueHourMotion();
+  const fill=useRef(new Animated.Value(history.current??clamped??0)).current;
+  const [delta,setDelta]=useState<number|null>(null);
+  useLayoutEffect(()=>{
+    if(clamped===null){setDelta(null);fill.setValue(0);return;}
+    const before=history.current;history.current=clamped;
+    if(before===null||before===clamped){setDelta(null);fill.setValue(clamped);return;}
+    setDelta(clamped-before);
+    if(!allowed)fill.setValue(clamped);
+    else fill.setValue(before);
+    const tween=allowed?Animated.timing(fill,{toValue:clamped,duration:520,easing:Easing.out(Easing.cubic),useNativeDriver:false}):null;
+    tween?.start();
+    const clear=setTimeout(()=>setDelta(null),1800);
+    return()=>{clearTimeout(clear);tween?.stop();};
+  },[allowed,clamped,history,fill]);
   return (
     <View
       accessible
-      accessibilityLabel={`Streak ${streakCurrent} days, best ${streakBest}. Trust ${clamped} of ${ceiling}, tier ${tier}`}
+      accessibilityLabel={`Streak ${streakCurrent} days, best ${streakBest}. ${clamped===null?'Trust unavailable':`Trust ${clamped} of ${ceiling}, tier ${tier}`}${delta!==null?`, change ${delta>0?'+':''}${delta}`:''}`}
       style={styles.container}
     >
       <View style={styles.topRow}>
@@ -41,17 +54,19 @@ export default function TrustMeter({
 
         <View style={styles.trustLabelRow}>
           <Text style={styles.trustLabel}>
-            Trust <Text style={styles.trustValue}>{clamped}</Text>/{ceiling}
+            Trust <Text style={styles.trustValue}>{clamped??'—'}</Text>{ceiling!==null?'/'+ceiling:''}
           </Text>
-          <View style={styles.tierBadge}>
-            <Text style={styles.tierText}>{tier}</Text>
-          </View>
+          {tier&&<View style={styles.tierBadge}>
+            <Text accessibilityLiveRegion="polite" testID={delta!==null?'trust-meter-delta':undefined} style={[styles.tierText,delta!==null&&styles.delta,delta!==null&&delta<0&&styles.lossLabel]}>{delta!==null?(delta>0?'+':'−')+Math.abs(delta):tier}</Text>
+          </View>}
         </View>
       </View>
 
-      <View style={styles.barTrack}>
-        <View style={[styles.barFill, { width: `${clamped}%` }]} />
+      <View style={styles.barTrack} testID="trust-meter-track">
+        {clamped!==null&&<Animated.View testID="trust-meter-fill" style={[styles.barFill,{width:allowed?fill.interpolate({inputRange:[0,100],outputRange:['0%','100%']}):`${clamped}%`},delta!==null&&delta<0&&styles.lossFill]}/>}
+        {ceiling!==null&&ceiling<100&&<View accessible={false} testID="trust-meter-cap" style={[styles.cap,{left:`${ceiling}%`}]}/>}
       </View>
+
     </View>
   );
 }
@@ -123,9 +138,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#e5e5dc',
     overflow: 'hidden',
   },
+  cap:{position:'absolute',top:0,bottom:0,width:2,backgroundColor:'#96859c'},
+  delta:{fontWeight:'700',color:'#3d6557'},
+  lossLabel:{color:'#8d4860'},lossFill:{backgroundColor:'#956079'},
   barFill: {
     height: '100%',
     borderRadius: theme.radii.pill,
     backgroundColor: blue.violet,
   },
 });
+
+const paletteBase_styles=styles;

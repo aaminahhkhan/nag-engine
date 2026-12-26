@@ -15,7 +15,7 @@ const toMs = (iso: string): number => {
   if (!Number.isFinite(value)) throw new Error('Invalid ISO date: ' + iso);
   return value;
 };
-export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: string, bufferMinutes = 10, options: { fitNotBefore?: string; fitNotAfter?: string } = {}): LifePlan {
+export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: string, bufferMinutes = 10, options: { fitNotBefore?: string; fitNotAfter?: string; bufferBeforeBusy?: boolean } = {}): LifePlan {
   const start = toMs(dayStart), end = toMs(dayEnd);
   if (end <= start) throw new Error('Day end must follow start');
   if (!Number.isFinite(bufferMinutes) || bufferMinutes < 0) throw new Error('Invalid buffer');
@@ -59,8 +59,9 @@ export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: stri
     const length = item.durationMinutes * minute;
     let cursor = fitStart;
     let found: number | undefined;
-    for (const block of [...occupied, {at:fitEnd,until:fitEnd}]) {
-      if (cursor + length <= Math.min(block.at, fitEnd)) { found = cursor; break; }
+    for (const block of [...occupied, {at:fitEnd,until:fitEnd, boundary:true}]) {
+      const beforeBuffer=options.bufferBeforeBusy&&!('boundary' in block)?bufferMinutes*minute:0;
+      if (cursor + length <= Math.min(block.at-beforeBuffer, fitEnd)) { found = cursor; break; }
       cursor = Math.max(cursor, block.until + bufferMinutes * minute);
     }
     if (found === undefined) { unscheduled.push(item.id); continue; }

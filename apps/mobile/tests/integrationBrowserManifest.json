@@ -1,0 +1,533 @@
+{
+  "shards": 8,
+  "scripts": [
+    {
+      "name": "blueHourScreensBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "focusedHomeBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "homeDelayedNavigationBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "homeVisualStatesBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "taskPlannedWindowBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "achievementProofBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "achievementBackupBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "achievementBackupStaleBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "promiseHistoryBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "historicalOneOffPromiseBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "historicalRepeatingPromiseBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "historicalPrayerPromiseBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "savedTaskPromiseComparisonBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "reviewedPromiseBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "proofPromiseBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "streakGraceBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "localAISettingsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "memoryCloudBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "memoryFocusBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "routineWeekBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatRoutineEditBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "reviewedTaskCreationBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "creationConflictBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "timedChatCreationBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "laterAgendaBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "reviewedOneOffEditBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "onboardingAccountBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "guestOfflineBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "guestTimingBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "offlineAgendaBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "offlineTaskStatusBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "offlineCalendarReviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "offlineMoveIntentBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "shopBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatTaskBatchBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "singleChatTaskBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "accountEventQueueBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "accountArchiveBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "accountDeletionBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "protectedTimeBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "weeklyOverviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatProtectedEditBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "earlyDepartureBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "prayerLocationBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "prayerCarryoverBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "prayerPlanningBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "agendaWindowBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "agendaTaskFilterBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "agendaBatchPlannerBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "multiAgendaBatchPlannerBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatMultiAgendaWindowsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "signedDeadlineReviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatExamDeadlineBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatProjectDeadlineBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatCardNextStepBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatCardProgressBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatRelativeExamBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatProjectCaptureBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "focusEarningBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "dailyCareBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "healthFocusBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "medicationTimezoneBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "privateReminderPlannerBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatPrivateReminderBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatDailyCareBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "profileTimezoneReviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "profileTimezoneApplyBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "taskClockReviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "dailyReviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "boundedTaskRewardsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "taskHistoryCorrectionBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatBreakGameBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatQuickToolsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "deviceChatHistoryBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "promiseChatBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "previousDayRecoveryBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "carryForwardBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "studySlotsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "timelineStudyVisualBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "multiDayStudySlotsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "perDayStudySlotsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatMultiDayStudySlotsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "studyCatchUpBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "studyClockReviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "folderEvidenceBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatTaskStatusBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatSavedTaskLookupBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "nagCorrectnessBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "passiveNagClaimBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "deferredReminderBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "safeCooldownBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "starterPlanBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "helpGuideBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "examSyllabusBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatSyllabusBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "learningPathBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "projectLearningFocusBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "learningRoadmapBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatLearningRoadmapBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatRevisionBatchBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "dueRecallQueueBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "recallWeekBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "revisionLibraryBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "learningTaskDraftBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "projectBriefBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "projectLibraryBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "projectReferencesBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "projectProgressHistoryBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "progressJournalBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "confirmedMoveNagBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "eveningReviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "morningReviewBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "rhythmCheckInBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "planCheckInBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "lateCompletionBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "timedCompletionBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "quickCompletionBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "calmReturnBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "profileSettingsPeerBrowserSmoke.cjs",
+      "timeout_seconds": 270
+    },
+    {
+      "name": "restFollowupBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "chatNaturalAvailabilityBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "playerTitlesBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "playerThemesBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "playerStylesBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "giftPhotoFragmentsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "playerCompanionsBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "playerLookShopBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "roomPhotoCloudBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "xNameEncounterBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "trustMeterBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "xVoiceBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
+      "name": "memoryTopicBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    }
+  ]
+}

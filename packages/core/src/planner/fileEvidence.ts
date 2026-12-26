@@ -34,6 +34,23 @@ export function findFileClues(files: ArrayLike<FileClue>, phrase: string) {
   return {matches: matches.slice(0, 10), limited: files.length > FILE_SCAN_LIMIT || matches.length > 10};
 }
 
+/** An explicit folder's complete listing is required before suggesting a
+ * filename to save. Duplicates, even with equal timestamps, are ambiguous. */
+export function findUniqueFolderClues(files:ArrayLike<FileClue>,phrase:string){
+  if(!Number.isSafeInteger(files.length)||files.length<0||files.length>FILE_SCAN_LIMIT)return {kind:'incomplete' as const};
+  const byName=new Map<string,{file:FileClue;count:number}>();
+  for(let i=0;i<files.length;i++){
+    const entry=files[i];
+    if(!entry||typeof entry.name!=='string')return {kind:'incomplete' as const};
+    const clue=normalizeFileClue(entry.name,entry.modifiedAt);
+    if(!clue||clue.name!==entry.name)continue;
+    const key=clue.name.normalize('NFC').toLowerCase(),prior=byName.get(key);
+    if(prior)prior.count++;else byName.set(key,{file:clue,count:1});
+  }
+  const unique=Array.from(byName.values()).filter(entry=>entry.count===1).map(entry=>entry.file);
+  return {kind:'ok' as const,...findFileClues(unique,phrase),ambiguous:Array.from(byName.values()).some(entry=>entry.count>1)};
+}
+
 export function restoreFileEvidence(value: unknown): ProjectFileEvidence | undefined {
   if (!value || typeof value !== 'object') return;
   const data = value as Partial<ProjectFileEvidence>;

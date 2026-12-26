@@ -1,0 +1,112 @@
+"""Fast QA harness contract test; does not simulate app behavior or Android delivery."""
+import unittest
+import base64
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
+import agendaAndroidSmoke as smoke
+
+
+def tree(height, text="Study start time"):
+    return ET.fromstring(f'<hierarchy><node text="{text}" bounds="[10,100][310,{100+height}]"/></hierarchy>')
+
+
+class ScrollContract(unittest.TestCase):
+    def test_clean_activity_launch_uses_supported_intent_flag_argument(self):
+        foreground=f"mCurrentFocus=Window{{abc u0 {smoke.PACKAGE}/.MainActivity}}".encode()
+        with tempfile.TemporaryDirectory() as folder,patch.object(smoke,"OUTPUT",Path(folder)),patch.object(smoke,"adb",side_effect=[b"",b"",b"",b"Status: ok",foreground,b""]) as adb:
+            smoke.launch_clean_qa()
+            launches=[c.args for c in adb.call_args_list if c.args[:4]==("shell","am","start","-W")]
+            self.assertEqual(launches,[("shell","am","start","-W","-f","0x10008000","-n",smoke.PACKAGE+"/.MainActivity")])
+            self.assertIn(("shell","dumpsys","window"),[c.args for c in adb.call_args_list])
+            self.assertEqual(adb.call_args.args,("shell","dumpsys","activity","exit-info",smoke.PACKAGE))
+
+    def test_ui_tree_never_accepts_stale_dump(self):
+        fresh=b'<hierarchy><node text="Fresh" bounds="[0,0][44,44]"/></hierarchy>'
+        with patch.object(smoke,"adb",side_effect=[b"",b"ERROR: could not get idle state",b"",b"dumped",fresh]) as adb, patch.object(smoke.time,"sleep"):
+            self.assertEqual(next(smoke.ui_tree().iter("node")).get("text"),"Fresh")
+            self.assertEqual(adb.call_args_list[0].args,("shell","rm","-f","/sdcard/lifequest-agenda.xml"))
+            self.assertEqual(adb.call_args_list[2].args,("shell","rm","-f","/sdcard/lifequest-agenda.xml"))
+
+    def test_live_snapshot_requires_exact_foreground_qa_package(self):
+        def response(package):
+            raw=f'<hierarchy source="qa-live"><node package="{package}" text="Focus session running" bounds="[0,0][44,44]"/></hierarchy>'.encode()
+            return b"INSTRUMENTATION_RESULT: lifequest_xml="+base64.b64encode(raw)+b"\nINSTRUMENTATION_CODE: -1\n"
+        with patch.object(smoke,"adb",return_value=response(smoke.PACKAGE)):
+            self.assertEqual(next(smoke.live_qa_tree().iter("node")).get("text"),"Focus session running")
+            self.assertIn(smoke.PACKAGE, smoke.adb.call_args.args)
+        with patch.object(smoke,"adb",return_value=response("com.android.settings")):
+            with self.assertRaises(ET.ParseError):smoke.live_qa_tree()
+        with patch.object(smoke,"adb",return_value=response(smoke.PACKAGE).replace(b"CODE: -1",b"CODE: 0")):
+            with self.assertRaises(ET.ParseError):smoke.live_qa_tree()
+
+    def test_read_can_find_visible_label_without_swiping(self):
+        with patch.object(smoke, "ui_tree", return_value=tree(7)), patch.object(smoke, "swipe_agenda_list") as swipe:
+            self.assertEqual(smoke.scroll_find("Study start time").get("text"), "Study start time")
+            swipe.assert_not_called()
+
+    def test_study_tap_scrolls_clipped_input_then_taps_full_bounds(self):
+        with patch.object(smoke, "ui_tree", side_effect=[tree(7),tree(46)]), patch.object(smoke, "swipe_agenda_list", return_value=True) as swipe, patch.object(smoke,"touch") as touch:
+            smoke.study_tap("Study start time")
+            swipe.assert_called_once()
+            self.assertEqual(smoke.visible_bounds(touch.call_args.args[0]), (10,100,310,146))
+
+    def test_selected_app_tap_uses_same_actionable_path(self):
+        with patch.object(smoke, "ui_tree", side_effect=[tree(3,"Open selected app QA"),tree(44,"Open selected app QA")]), patch.object(smoke, "swipe_agenda_list", return_value=True), patch.object(smoke,"touch") as touch:
+            smoke.scroll_tap("Open selected app QA")
+            self.assertEqual(smoke.visible_bounds(touch.call_args.args[0]), (10,100,310,144))
+
+    def test_another_matching_fully_visible_node_is_not_hidden_by_first_clipped_match(self):
+        root=ET.fromstring('<hierarchy><node text="Add" bounds="[0,0][100,2]"/><node content-desc="Add" bounds="[0,50][100,94]"/></hierarchy>')
+        node=smoke.matching_node(root,"Add",exact=True,checkable=False,min_height=28)
+        self.assertEqual(smoke.visible_bounds(node),(0,50,100,94))
+
+    def test_editable_input_never_returns_static_matching_label(self):
+        root=ET.fromstring('<hierarchy><node class="android.widget.TextView" text="Task date" bounds="[0,0][200,44]"/><node class="android.widget.EditText" content-desc="Task date" text="2026-12-25" enabled="true" bounds="[0,50][200,100]"/></hierarchy>')
+        self.assertEqual(smoke.matching_editable_input(root,"Task date").get("text"),"2026-12-25")
+        with patch.object(smoke,"ui_tree",return_value=root),patch.object(smoke,"swipe_agenda_list") as swipe:
+            self.assertEqual(smoke.editable_input("Task date").get("text"),"2026-12-25")
+            swipe.assert_not_called()
+
+    def test_agenda_search_submits_single_line_without_back_navigation(self):
+        target=ET.fromstring('<node class="android.widget.EditText" bounds="[0,50][200,100]"/>')
+        with patch.object(smoke,"focus_editable_input",return_value=target) as field, patch.object(smoke,"adb") as adb:
+            smoke.agenda_search("Grade 10")
+            field.assert_called_once_with("Search today's tasks")
+            self.assertEqual([c.args for c in adb.call_args_list],[('shell','input','text','Grade%s10'),('shell','input','keyevent','KEYCODE_ENTER')])
+
+    def test_focus_reacquires_new_geometry_before_typing(self):
+        # Native a6bc failures had the wrong field focused after keyboard resize.
+        def input_node(label,top,focused=False,package=None):
+            return ET.Element('node',{'class':'android.widget.EditText','content-desc':label,'package':package or smoke.PACKAGE,'enabled':'true','focused':str(focused).lower(),'bounds':f'[31,{top}][289,{top+48}]'})
+        def tree_with(*nodes):
+            root=ET.Element('hierarchy');root.extend(nodes);return root
+        wrong=tree_with(input_node('Email',75,True),input_node('Password',155))
+        correct=tree_with(input_node('Email',42),input_node('Password',118,True))
+        stale=input_node('Password',391);fresh=input_node('Password',155)
+        with patch.object(smoke,'editable_input',side_effect=[stale,fresh]),patch.object(smoke,'ui_tree',side_effect=[wrong,correct,correct]),patch.object(smoke,'touch') as touch,patch.object(smoke.time,'sleep'),patch.object(smoke,'adb') as adb:
+            focused=smoke.focus_editable_input('Password')
+            self.assertEqual(smoke.visible_bounds(focused),(31,118,289,166))
+            self.assertEqual([c.args[0] for c in touch.call_args_list],[stale,fresh]);adb.assert_not_called()
+
+    def test_focus_does_not_succeed_on_other_app_or_persistently_wrong_target(self):
+        wrong=ET.fromstring(f'<hierarchy><node class="android.widget.EditText" content-desc="Email" package="{smoke.PACKAGE}" enabled="true" focused="true" bounds="[0,50][200,100]"/></hierarchy>')
+        target=ET.fromstring(f'<node class="android.widget.EditText" content-desc="Password" package="{smoke.PACKAGE}" enabled="true" focused="false" bounds="[0,150][200,200]"/>')
+        with patch.object(smoke,'editable_input',return_value=target),patch.object(smoke,'ui_tree',return_value=wrong),patch.object(smoke,'touch') as touch,patch.object(smoke.time,'sleep'),patch.object(smoke,'adb') as adb:
+            with self.assertRaisesRegex(AssertionError,'no text injected'):smoke.focus_editable_input('Password')
+            self.assertEqual(touch.call_count,3);adb.assert_not_called()
+        target.set('package','com.other')
+        with patch.object(smoke,'editable_input',return_value=target),patch.object(smoke,'touch') as touch:
+            with self.assertRaisesRegex(AssertionError,'different app'):smoke.focus_editable_input('Password')
+            touch.assert_not_called()
+
+    def test_missing_action_never_fakes_a_tap(self):
+        with patch.object(smoke,"ui_tree",return_value=tree(2)),patch.object(smoke,"swipe_agenda_list",return_value=False),patch.object(smoke,"touch") as touch:
+            with self.assertRaises(AssertionError):
+                smoke.study_tap("Study start time")
+            touch.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

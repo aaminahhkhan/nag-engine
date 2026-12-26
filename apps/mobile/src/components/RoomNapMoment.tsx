@@ -2,6 +2,9 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomPoseLayout } from './roomPoseLayout';
+import type {WardrobeItemId} from '@foundation/core';
+import OutfittedX from './XOutfitLayer';
+import { observeRoomForeground, readRoomForeground } from './roomForeground';
 
 const sleepingX = require('../../assets/room-moments/nap-back.webp');
 const sittingX = require('../../assets/room-moments/nap-sit-up.webp');
@@ -11,7 +14,9 @@ type Reply = 'comfy' | 'nothing';
 const naturalNapMs = 3800;
 const stirringMs = 1050;
 
-export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean;onEnd:()=>void}) {
+export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit}:{
+  foreground:boolean;reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null;
+}) {
   const [phase, setPhase] = useState<Phase>('asleep');
   const [nudged, setNudged] = useState(false);
   const [letSleep, setLetSleep] = useState(false);
@@ -21,20 +26,39 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
 
   useEffect(()=>{
     if(phase === 'awake') return;
-    const timer = setTimeout(() => setPhase(phase === 'asleep' ? 'stirring' : 'awake'),
-      phase === 'asleep' ? naturalNapMs : stirringMs);
-    return () => clearTimeout(timer);
+    let remaining = phase === 'asleep' ? naturalNapMs : stirringMs;
+    let startedAt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
+    function pause() {
+      if (timer === undefined) return;
+      clearTimeout(timer);
+      timer = undefined;
+      remaining = Math.max(0, remaining - (performance.now() - startedAt));
+    }
+    const stopObserving = observeRoomForeground(visible => {
+      if (!visible) { pause(); return; }
+      if (finished || timer !== undefined) return;
+      startedAt = performance.now();
+      timer = setTimeout(() => {
+        if (!readRoomForeground()) { pause(); return; }
+        timer = undefined;
+        finished = true;
+        setPhase(phase === 'asleep' ? 'stirring' : 'awake');
+      }, remaining);
+    });
+    return () => { stopObserving(); pause(); };
   },[phase]);
 
   useEffect(()=>{
-    if(reduceMotion || phase !== 'asleep') return;
+    if(!foreground || reduceMotion || phase !== 'asleep') return;
     const quiet = Animated.loop(Animated.sequence([
       Animated.timing(breath,{toValue:.92,duration:1150,useNativeDriver:true,isInteraction:false}),
       Animated.timing(breath,{toValue:.38,duration:1400,useNativeDriver:true,isInteraction:false}),
     ]));
     quiet.start();
     return () => quiet.stop();
-  },[breath,phase,reduceMotion]);
+  },[breath,foreground,phase,reduceMotion]);
 
   useEffect(()=>{
     if(phase !== 'awake' || reduceMotion) return;
@@ -45,7 +69,7 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
   },[phase,reduceMotion,rise]);
 
   function nudge() {
-    if(phase !== 'asleep' || letSleep) return;
+    if(phase !== 'asleep' || letSleep || !readRoomForeground()) return;
     setNudged(true);
     setPhase('stirring');
   }
@@ -59,9 +83,9 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
 
   return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">
     {phase !== 'awake' && <View pointerEvents="none" style={styles.groundShadow}/>}
-    {phase === 'awake' ? <Animated.Image source={awakeX} style={[styles.awake,
+    {phase === 'awake' ? <Animated.View style={[styles.awake,
       !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.7,1]})}]}
-      resizeMode="contain" accessible accessibilityLabel="X is awake and standing on the rug"/>
+      accessible accessibilityRole="image" accessibilityLabel="X is awake and standing on the rug"><OutfittedX source={awakeX} outfit={outfit} style={styles.full}/></Animated.View>
       : <Pressable style={styles.figure} accessibilityRole="button"
         accessibilityLabel={phase === 'asleep' ? (letSleep ? 'X is asleep on his back' : 'X is asleep on his back. Wake X gently') : 'X is sitting up on the rug'}
         disabled={phase !== 'asleep' || letSleep} onPress={nudge}>
@@ -94,6 +118,7 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
 }
 
 const styles=StyleSheet.create({
+  full:{width:'100%',height:'100%'},
   layer:{position:'absolute',top:0,right:0,bottom:0,left:0,zIndex:4},
   figure:{position:'absolute',...roomPoseLayout.nap},
   sprite:{width:'100%',height:'100%',transform:[{scaleX:-1}]},
@@ -114,3 +139,4 @@ const styles=StyleSheet.create({
   exit:{ ...buttonArt.primary },
   label:{ ...buttonArt.label, fontSize:13 },
 });
+

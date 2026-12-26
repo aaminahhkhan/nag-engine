@@ -1,50 +1,71 @@
+import {toggleLoopDetector} from '../rules/detectors/toggleLoopDetector';
+import {profileDayKey} from '../clock/profileDay';
+import {mergeEventHistory} from './eventHistory';
 import { getTaskReminderTimes } from '../notifications/taskTiming';
 import { DEFAULT_RULES_CONFIG } from '../rules/config';
 import { isQuietHours, RulesEngine, type EvaluateParams } from '../rules/engine';
 import { idleDetector } from '../rules/detectors/idleDetector';
-import { prayerDetector } from '../rules/detectors/prayerDetector';
+import { prayerDetector,prayerWindowDetector } from '../rules/detectors/prayerDetector';
 import { taskDueDetector, taskReminderKey } from '../rules/detectors/taskDueDetector';
 import { taskOverdueDetector } from '../rules/detectors/taskOverdueDetector';
-import { computeTeaseScore, idleTeasingDetector } from '../rules/detectors/teasingDetectors';
+import { computeTeaseScore, freshShutdownEvidence, idleTeasingDetector } from '../rules/detectors/teasingDetectors';
 import { FIRST_THREE_RULES } from '../rules/rules';
+import {eveningReviewDetector} from '../rules/detectors/eveningReviewDetector';
+import {morningReviewDetector} from '../rules/detectors/morningReviewDetector';
+import {timedCompletionDetector} from '../rules/detectors/timedCompletionDetector';
+import {calmReturnDetector} from '../rules/detectors/calmReturnDetector';
+import {lateCompletionDetector} from '../rules/detectors/lateCompletionDetector';
+import {planCheckInDetector} from '../rules/detectors/planCheckInDetector';
+import {rhythmCheckInDetector} from '../rules/detectors/rhythmCheckInDetector';
+import {taskMoveDetector} from '../rules/detectors/taskMoveDetector';
 import { Event, Nag, PrayerContext, RulesConfig, TaskContext, UserState } from '../rules/types';
-import linesData from '../content/lines.sus.json';
 
 export interface RuleHistoryEntry {
   rule_id: string;
   fired_at: Date;
   line_id?: string;
+  line_ids?:string[];
+  lines?:string[];
+  sequence_id?:string;
   line?: string;
   task_id?: string;
   reminder_key?: string;
   prayer?: string;
+  prayer_date?: string;
 }
 
 /**
  * Rebuilds rule_history from persisted `nag_shown` events (single source of truth).
  */
 export function buildRuleHistoryFromEvents(events: Event[]): RuleHistoryEntry[] {
-  const history: RuleHistoryEntry[] = [];
+  const history: RuleHistoryEntry[] = [], sequences=new Map<string,RuleHistoryEntry>();
   for (const ev of events) {
     if (ev.type !== 'nag_shown') continue;
-    const ruleId = ev.payload?.rule_id;
-    if (typeof ruleId !== 'string' || !ruleId) continue;
-    const firedAt = new Date(ev.occurred_at);
-    if (Number.isNaN(firedAt.getTime())) continue;
-    history.push({
-      rule_id: ruleId,
-      fired_at: firedAt,
-      line_id: typeof ev.payload?.line_id === 'string' ? ev.payload.line_id : undefined,
-      line:
-        typeof ev.payload?.line_text === 'string'
-          ? ev.payload.line_text
-          : typeof ev.payload?.line === 'string'
-            ? ev.payload.line
-            : undefined,
-      task_id: typeof ev.payload?.task_id === 'string' ? ev.payload.task_id : undefined,
-      reminder_key: typeof ev.payload?.reminder_key === 'string' ? ev.payload.reminder_key : undefined,
-      prayer: typeof ev.payload?.prayer === 'string' ? ev.payload.prayer : undefined,
-    });
+    const payload=ev.payload,ruleId=payload?.rule_id;
+    if(typeof ruleId!=='string'||!ruleId)continue;
+    const shownAt=new Date(ev.occurred_at);
+    if(!Number.isFinite(shownAt.getTime()))continue;
+    const sequenceId=typeof payload.sequence_id==='string'&&payload.sequence_id?payload.sequence_id:undefined;
+    const sequenceAt=sequenceId&&typeof payload.sequence_started_at==='string'?new Date(payload.sequence_started_at):shownAt;
+    const firedAt=Number.isFinite(sequenceAt.getTime())&&sequenceAt<=shownAt?sequenceAt:shownAt;
+    const lineId=typeof payload.line_id==='string'?payload.line_id:undefined;
+    const line=typeof payload.line_text==='string'?payload.line_text:typeof payload.line==='string'?payload.line:undefined;
+    const key=sequenceId?ruleId+':'+sequenceId:undefined;
+    const prior=key?sequences.get(key):undefined;
+    if(prior){
+      prior.line_ids=[...new Set([...(prior.line_ids??[]),...(lineId?[lineId]:[])])];
+      prior.lines=[...new Set([...(prior.lines??[]),...(line?[line]:[])])];
+      if(payload.beat_index===0){prior.line_id=lineId;prior.line=line;}
+      continue;
+    }
+    const entry:RuleHistoryEntry={rule_id:ruleId,fired_at:firedAt,line_id:lineId,line,
+      line_ids:lineId?[lineId]:[],lines:line?[line]:[],sequence_id:sequenceId,
+      task_id:typeof payload.task_id==='string'?payload.task_id:undefined,
+      reminder_key:typeof payload.reminder_key==='string'?payload.reminder_key:undefined,
+      prayer:typeof payload.prayer==='string'?payload.prayer:undefined,
+      prayer_date:typeof payload.prayer_date==='string'?payload.prayer_date:undefined,
+    };
+    history.push(entry);if(key)sequences.set(key,entry);
   }
   return history;
 }
@@ -119,6 +140,8 @@ export class XSessionController {
   private events: Event[] = [];
   private roomPokeBoundary: number | undefined;
   private ruleHistory: RuleHistoryEntry[] = [];
+  private provisionalHistory = new WeakMap<Nag,RuleHistoryEntry>();
+  private deliveredHistory = new WeakMap<Nag,RuleHistoryEntry>();
   private lockedTasks = new Map<string, Date>();
   private cooldownUntil: Date | null = null;
   private lastCooldownEndedAt: Date | null = null;
@@ -153,6 +176,12 @@ export class XSessionController {
     return true;
   }
 
+  public clearTaskLock(taskId:string):void{this.lockedTasks.delete(taskId);}
+
+  // The server's durable receipt is authoritative, even when the provisional
+  // client countdown was longer because of network latency or clock skew.
+  public setConfirmedTaskLock(taskId:string,lockedUntil:Date):void{this.lockedTasks.set(taskId,lockedUntil);}
+
   public getTaskLockUntil(taskId: string, now: Date): Date | null {
     return this.isTaskLocked(taskId, now) ? this.lockedTasks.get(taskId) ?? null : null;
   }
@@ -173,6 +202,7 @@ export class XSessionController {
   public getCooldownUntil(now: Date): Date | null {
     if (!this.cooldownUntil) return null;
     if (now.getTime() >= this.cooldownUntil.getTime()) {
+      this.lastCooldownEndedAt=this.cooldownUntil;
       this.cooldownUntil = null;
       return null;
     }
@@ -181,6 +211,12 @@ export class XSessionController {
 
   public setCooldownUntil(until: Date | null): void {
     this.cooldownUntil = until;
+  }
+
+  public recordShutdownReceipt(id:string,occurredAt:string,until:string):void{
+    if(!this.events.some(e=>e.client_event_id===id))this.events.push({
+      type:'shutdown_started',client_event_id:id,screen:'home',occurred_at:occurredAt,payload:{cooldown_until:until},
+    });
   }
 
   /**
@@ -196,38 +232,24 @@ export class XSessionController {
   }): void {
     const { events, ruleHistory, taskLocks, cooldownUntil, now } = params;
 
-    if (events && events.length > 0) {
-      // Merge server events without duplicating already-recorded local events
-      const seen = new Set(
-        this.events.map((e) => `${e.type}:${new Date(e.occurred_at).getTime()}`)
-      );
-      for (const ev of events) {
-        const key = `${ev.type}:${new Date(ev.occurred_at).getTime()}`;
-        if (!seen.has(key)) {
-          this.events.push(ev);
-          seen.add(key);
-        }
-      }
-      this.events.sort(
-        (a, b) => new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime()
-      );
-    }
+    if(events)this.events=mergeEventHistory(this.events,events,now);
 
     const mergedRuleHistory: RuleHistoryEntry[] = [
       ...(events ? buildRuleHistoryFromEvents(events) : []),
       ...(ruleHistory ?? []),
     ];
 
+    this.ruleHistory=this.ruleHistory.filter(entry=>entry.fired_at.getTime()>=now.getTime()-15*86400000);
     if (mergedRuleHistory.length > 0) {
-      const seen = new Set(
-        this.ruleHistory.map((h) => `${h.rule_id}:${h.reminder_key ?? h.fired_at.getTime()}`)
-      );
-      for (const h of mergedRuleHistory) {
-        const key = `${h.rule_id}:${h.reminder_key ?? h.fired_at.getTime()}`;
-        if (!seen.has(key)) {
-          this.ruleHistory.push(h);
-          seen.add(key);
-        }
+      const key=(h:RuleHistoryEntry)=>h.rule_id+':'+(h.sequence_id??h.reminder_key??h.fired_at.getTime());
+      const seen=new Map(this.ruleHistory.map(h=>[key(h),h]));
+      for(const h of mergedRuleHistory){
+        if(!Number.isFinite(h.fired_at.getTime())||h.fired_at.getTime()<now.getTime()-15*86400000)continue;
+        const old=seen.get(key(h));
+        if(old){
+          old.line_ids=[...new Set([...(old.line_ids??(old.line_id?[old.line_id]:[])),...(h.line_ids??(h.line_id?[h.line_id]:[]))])];
+          old.lines=[...new Set([...(old.lines??(old.line?[old.line]:[])),...(h.lines??(h.line?[h.line]:[]))])];
+        }else{this.ruleHistory.push(h);seen.set(key(h),h);}
       }
     }
 
@@ -240,12 +262,12 @@ export class XSessionController {
       }
     }
 
-    if (cooldownUntil) {
-      const until = new Date(cooldownUntil);
-      if (!Number.isNaN(until.getTime()) && until.getTime() > now.getTime()) {
-        this.cooldownUntil = until;
-      } else {
-        this.cooldownUntil = null;
+    if (cooldownUntil!==undefined) {
+      const until = cooldownUntil?new Date(cooldownUntil):null;
+      if (until&&Number.isFinite(until.getTime())&&until>now) this.cooldownUntil=until;
+      else{
+        if(until&&Number.isFinite(until.getTime()))this.lastCooldownEndedAt=until;
+        this.cooldownUntil=null;
       }
     }
   }
@@ -254,30 +276,12 @@ export class XSessionController {
    * Returns true when rolling 60s tease_score reaches the shutdown threshold (10 points).
    */
   public shouldTriggerShutdown(now: Date, tasks?: TaskContext[]): boolean {
-    const breakdown = computeTeaseScore(this.events, now, this.config, { tasks });
+    const breakdown = computeTeaseScore(freshShutdownEvidence(this.events,now), now, this.config, { tasks });
     return breakdown.shouldShutdown;
   }
 
   public getTeaseScore(now: Date, tasks?: TaskContext[]) {
     return computeTeaseScore(this.events, now, this.config, { tasks });
-  }
-
-  public notifyCooldownEnded(now: Date): Nag {
-    this.cooldownUntil = null;
-    this.lastCooldownEndedAt = now;
-    const pool = ((linesData as any).pools?.F1_back_and_calm as string[]) || [
-      '...fine. do your work.',
-    ];
-    const line = pool[0] || '...fine. do your work.';
-    const nag: Nag = {
-      speaker: 'X',
-      rule_id: 'F4_back_and_calm',
-      line_id: 'F1_back_and_calm:0',
-      delivery: 'bubble',
-      beats: [{ text: line, delay_ms: 0 }],
-    };
-    this.recordNagHistory(nag, now);
-    return nag;
   }
 
   private evaluateAction(params: EvaluateParams, allowPokeReply = false): Nag | null {
@@ -322,6 +326,10 @@ export class XSessionController {
       nag,
       shouldShutdown: scoreInfo.shouldShutdown || nag?.rule_id === 'F1_tease_shutdown',
     };
+  }
+
+  public recordScreenViewed(screen:string,now:Date,clientEventId?:string):void {
+    this.events.push({type:'screen_viewed',client_event_id:clientEventId,screen,payload:{screen},occurred_at:now.toISOString()});
   }
 
   public recordAppOpened(params: {
@@ -414,6 +422,7 @@ export class XSessionController {
 
   public recordPokeBurst(params: {
     taps: Date[];
+    tapIds?:string[];
     reply?: boolean;
     now: Date;
     screen: string;
@@ -422,9 +431,9 @@ export class XSessionController {
   }): Nag | null {
     const { taps, now, screen, state, tasks } = params;
     if (!taps.length) return null;
-    for (const tap of taps) {
+    for (const [index,tap] of taps.entries()) {
       this.events.push({
-        type: 'x_poked',
+        type: 'x_poked',client_event_id:params.tapIds?.[index],
         payload: { count: 1 },
         screen,
         occurred_at: tap.toISOString(),
@@ -493,6 +502,7 @@ export class XSessionController {
 
   public recordPrayerMarked(params: {
     prayer: string;
+    prayerDate?:string;
     withinWindow: boolean;
     now: Date;
     screen: string;
@@ -500,10 +510,10 @@ export class XSessionController {
     tasks: TaskContext[];
     prayers?: PrayerContext[];
   }): Nag | null {
-    const { prayer, withinWindow, now, screen, state, tasks, prayers } = params;
+    const { prayer, prayerDate,withinWindow, now, screen, state, tasks, prayers } = params;
     this.events.push({
       type: 'prayer_marked',
-      payload: { prayer, early: false, within_window: withinWindow },
+      payload: { prayer, ...(prayerDate?{occurrence_date:prayerDate}:{}),early: false, within_window: withinWindow },
       screen,
       occurred_at: now.toISOString(),
     });
@@ -586,6 +596,8 @@ export class XSessionController {
     occurrenceId: string;
     taskTitle: string;
     nextStatus: 'done' | 'pending';
+    clientEventId?:string;
+    revertEventId?:string;
     now: Date;
     screen: string;
     state: UserState;
@@ -595,6 +607,7 @@ export class XSessionController {
 
     this.events.push({
       type: nextStatus === 'done' ? 'task_completed' : 'task_uncompleted',
+      client_event_id:params.clientEventId,
       payload: {
         task_id: taskId,
         occurrence_id: occurrenceId,
@@ -618,26 +631,22 @@ export class XSessionController {
     });
 
     let requiresUnmark = false;
-    if (nag) {
-      this.recordNagHistory(nag, now);
-      if (nag.rule_id === 'D1_toggle_loop_lock') {
-        this.lockedTasks.set(taskId, new Date(now.getTime() + TOGGLE_LOCK_DURATION_MS));
-        // 6-flip lock must end with the task UNMARKED and locked.
-        if (nextStatus === 'done') {
-          requiresUnmark = true;
-          this.events.push({
-            type: 'task_uncompleted',
-            payload: {
-              task_id: taskId,
-              occurrence_id: occurrenceId,
-              task_title: taskTitle,
-              title: taskTitle,
-              reason: 'flip_lock_revert',
-            },
-            screen,
-            occurred_at: now.toISOString(),
-          });
-        }
+    if(nag)this.recordNagHistory(nag,now);
+    const currentLoop=toggleLoopDetector(this.events,state,now,this.config,{tasks})[0];
+    // A six-flip lock is a marking safeguard, not a consequence of which
+    // dialogue happened to win. Quiet/off/silence must not bypass it.
+    const directLock=currentLoop?.data.task_id===taskId&&currentLoop.data.tier==='lock';
+    const combinedLock=currentLoop?.data.task_id===taskId&&state.nags_enabled!==false&&
+      computeTeaseScore(this.events,now,this.config,{tasks}).shouldLockMarking;
+    if((directLock||combinedLock)&&!this.isTaskLocked(taskId,now)){
+      this.lockedTasks.set(taskId,new Date(now.getTime()+TOGGLE_LOCK_DURATION_MS));
+      if(nextStatus==='done'){
+        requiresUnmark=true;
+        // With a real server request, wait for the committed reversal event.
+        // Pure in-memory simulations without a request ID retain local behavior.
+        if(!params.revertEventId)this.events.push({type:'task_uncompleted',payload:{
+          task_id:taskId,occurrence_id:occurrenceId,task_title:taskTitle,title:taskTitle,reason:'flip_lock_revert',
+        },screen,occurred_at:now.toISOString()});
       }
     }
 
@@ -658,6 +667,16 @@ export class XSessionController {
     state: UserState;
     tasks: TaskContext[];
     prayers?: PrayerContext[];
+    authoritativeTasks?:boolean;
+    rhythmTarget?:import('../rules/types').ReviewSlotTarget;
+    planTarget?:import('../rules/types').ReviewSlotTarget;
+    timedCompletionTarget?:import('../rules/types').TimedCompletionTarget;
+    calmReturnTarget?:import('../rules/types').CalmReturnTarget;
+    lateCompletionTarget?:import('../rules/types').LateCompletionTarget;
+    rhythmProtectedReady?:boolean;
+    moveTasks?:TaskContext[];
+    deferredTaskReminders?:readonly import('../rules/types').DeferredTaskReminder[];
+    excludedPassiveClaims?:import('../rules/types').EngineContext['excluded_passive_claims'];
   }): Nag | null {
     const { now, screen, state, tasks, prayers } = params;
 
@@ -665,39 +684,22 @@ export class XSessionController {
       events: this.events,
       state,
       now,
-      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerDetector],
+      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector,rhythmCheckInDetector,planCheckInDetector,lateCompletionDetector,timedCompletionDetector,calmReturnDetector],
       context: {
         current_screen: screen,
         tasks,
+        task_snapshot_authoritative:params.authoritativeTasks===true,
+        rhythm_target:params.rhythmTarget,plan_target:params.planTarget,late_completion_target:params.lateCompletionTarget,timed_completion_target:params.timedCompletionTarget,calm_return_target:params.calmReturnTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
+        move_tasks:params.moveTasks,
+        deferred_task_reminders:params.deferredTaskReminders,
+        excluded_passive_claims:params.excludedPassiveClaims,
         prayers,
         last_cooldown_ended_at: this.lastCooldownEndedAt,
         rule_history: this.ruleHistory,
       },
     });
 
-    if (nag) {
-      if (nag.rule_id === 'E3_prayer_window_passed' && prayers) {
-        const passed = prayers.find(
-          (p) =>
-            p.status === 'pending' &&
-            now.getTime() - new Date(p.window_end).getTime() >= 15 * 60 * 1000 &&
-            !this.ruleHistory.some(
-              (h) =>
-                h.rule_id === 'E3_prayer_window_passed' &&
-                h.prayer === p.prayer &&
-                h.fired_at.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)
-            )
-        );
-        this.ruleHistory.push({
-          rule_id: nag.rule_id,
-          fired_at: now,
-          line: nag.beats[0]?.text,
-          prayer: passed?.prayer,
-        });
-      } else {
-        this.recordNagHistory(nag, now);
-      }
-    }
+    if(nag)this.recordNagHistory(nag,now);
 
     return nag;
   }
@@ -716,7 +718,7 @@ export class XSessionController {
     const { now, screen, state, tasks, activeNagRuleId = null, hasPendingBeats = false } = params;
     const atTimeRule = FIRST_THREE_RULES.find((r) => r.id === 'B1_task_due_at_time');
     const unmarkedRule = FIRST_THREE_RULES.find((r) => r.id === 'B1_task_due_unmarked');
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = profileDayKey(now,state.timezone);
 
     return tasks.flatMap((task) => {
       if (!task.scheduled_at) return [];
@@ -775,7 +777,7 @@ export class XSessionController {
           suppressedReason = `another nag active (${activeNagRuleId})`;
         } else if (elapsedMs >= 0 && targetRule) {
           const count = this.ruleHistory.filter(
-            (h) => h.rule_id === targetRule.id && h.fired_at.toISOString().slice(0, 10) === todayStr,
+            (h) => h.rule_id === targetRule.id && profileDayKey(h.fired_at,state.timezone) === todayStr && h.fired_at<=now,
           ).length;
           if (alreadyFired(targetRule.id)) suppressedReason = 'already shown for this reminder';
           else if (targetRule.daily_cap > 0 && count >= targetRule.daily_cap) {
@@ -798,14 +800,39 @@ export class XSessionController {
     });
   }
 
+  public confirmNagDelivered(nag:Nag,sequenceId?:string,actualAt?:Date):Date|undefined {
+    const entry=this.provisionalHistory.get(nag);this.provisionalHistory.delete(nag);
+    if(entry){entry.sequence_id=sequenceId;if(actualAt)entry.fired_at=actualAt;this.deliveredHistory.set(nag,entry);}
+    return entry?.fired_at;
+  }
+  public confirmNagBeatDelivered(nag:Nag,index:number):void{
+    const entry=this.deliveredHistory.get(nag),beat=nag.beats[index];
+    if(!entry||!beat||index===0)return;
+    const id=beat.line_id??nag.line_id;
+    if(id)entry.line_ids=[...new Set([...(entry.line_ids??[]),id])];
+    entry.lines=[...new Set([...(entry.lines??[]),beat.text])];
+  }
+  public discardUndeliveredNag(nag:Nag):void {
+    const entry=this.provisionalHistory.get(nag);
+    if(!entry)return;
+    this.ruleHistory=this.ruleHistory.filter(value=>value!==entry);
+    this.provisionalHistory.delete(nag);
+  }
+
   private recordNagHistory(nag: Nag, now: Date) {
-    this.ruleHistory.push({
+    const entry:RuleHistoryEntry={
       rule_id: nag.rule_id,
       fired_at: now,
       line_id: nag.line_id,
       line: nag.beats[0]?.text,
+      line_ids:nag.line_id?[nag.line_id]:[],
+      lines:nag.beats[0]?[nag.beats[0].text]:[],
       task_id: nag.task_id,
       reminder_key: nag.reminder_key,
-    });
+      prayer:nag.prayer,
+      prayer_date:nag.prayer_date,
+    };
+    this.ruleHistory.push(entry);
+    this.provisionalHistory.set(nag,entry);
   }
 }

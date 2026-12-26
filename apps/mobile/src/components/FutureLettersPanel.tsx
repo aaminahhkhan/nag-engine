@@ -1,7 +1,8 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import AsyncStorage from '../lib/accountStorage';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import {
   canOpenFutureLetter, createFutureLetter, openFutureLetter,
   type FutureLetter,
@@ -19,48 +20,94 @@ function isValidDate(day: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day;
 }
 function readLetters(raw: string | null): FutureLetter[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((entry): entry is FutureLetter =>
+  if (raw === null) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || !parsed.every(entry =>
       typeof entry === 'object' && entry !== null &&
-      typeof entry.id === 'string' && typeof entry.message === 'string' &&
+      typeof entry.id === 'string' && entry.id.trim() && typeof entry.message === 'string' &&
       typeof entry.writtenAt === 'string' && typeof entry.openOn === 'string' &&
       isValidDate(entry.writtenAt) && isValidDate(entry.openOn) && entry.openOn > entry.writtenAt &&
-      entry.message.length <= 10000 && entry.id.length <= 100);
-  } catch { return []; }
+      entry.message.length <= 10000 && entry.id.length <= 100 &&
+      (entry.openedAt === undefined || (typeof entry.openedAt === 'string' &&
+        isValidDate(entry.openedAt) && entry.openedAt >= entry.openOn))) ||
+    new Set(parsed.map(entry => entry.id)).size !== parsed.length) {
+    throw new Error('Invalid saved letters');
+  }
+  return parsed;
 }
-export default function FutureLettersPanel({ ownerKey, onClose }: {
+export default function FutureLettersPanel(props: {
   ownerKey: string; onClose: () => void;
 }) {
-  const [letters, setLetters] = useState<FutureLetter[]>([]);
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  return <OwnerFutureLetters key={props.ownerKey} {...props}/>;
+}
+
+function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void}) {
+  const [snapshot, setSnapshot] = useState<{letters:FutureLetter[];raw:string|null}|null>(null);
+  const [reload, setReload] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
+  const mounted = useRef(false);
   const [message, setMessage] = useState('');
   const [openOn, setOpenOn] = useState('');
   const [error, setError] = useState('');
   const [showComposer, setShowComposer] = useState(false);
+  const [reviewDiscard, setReviewDiscard] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [currentDate, setCurrentDate] = useState(todayLocal);
   const key = '@lifequest/future-letters/v1/' + ownerKey;
-  const loaded = loadedKey === key;
+  const letters = snapshot?.letters ?? [];
+  const hasDraft = Boolean(message.trim() || openOn.trim());
+  function dismiss() {
+    if (inFlight.current) return;
+    if (reviewDiscard) setReviewDiscard(false);
+    else if (confirmDelete) setConfirmDelete(null);
+    else if (hasDraft) setReviewDiscard(true);
+    else onClose();
+  }
+  const panel = usePanelKeyboard('future-letters', dismiss,
+    reviewDiscard ? 'discard' : showComposer ? 'compose' : 'drawer');
 
   useEffect(() => {
     let active = true;
-    setLoadedKey(null);
+    mounted.current = true;
+    setSnapshot(null);
+    setError('');
     AsyncStorage.getItem(key).then(raw => {
       if (!active) return;
-      setLetters(readLetters(raw));
-      setLoadedKey(key);
-    }).catch(() => { if (active) setError('Could not load local letters.'); });
-    return () => { active = false; };
-  }, [key]);
-  useEffect(() => {
-    if (!loaded) return;
-    AsyncStorage.setItem(key, JSON.stringify(letters)).catch(() =>
-      setError('Letter changes could not be saved on this device.'));
-  }, [key, letters, loaded]);
-  function save() {
+      setSnapshot({letters:readLetters(raw),raw});
+    }).catch(() => { if (active) setError('Could not read saved letters. The saved file was left untouched.'); });
+    return () => { active = false; mounted.current = false; };
+  }, [key,reload]);
+
+  async function saveChange(next:FutureLetter[]) {
+    if (!snapshot || inFlight.current) return false;
+    inFlight.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const raw = JSON.stringify(next);
+      const commit = () => AsyncStorage.compareAndSetItem(key,snapshot.raw,raw);
+      const stored = Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.locks
+        ? await navigator.locks.request('lifequest:'+key,commit) : await commit();
+      if (!mounted.current) return false;
+      if (!stored) {
+        setSnapshot(null);
+        setConfirmDelete(null);
+        setError('The drawer changed in another window. Reload saved letters to continue.');
+        return false;
+      }
+      setSnapshot({letters:next,raw});
+      return true;
+    } catch {
+      if (mounted.current) setError('Could not save this change. Your saved letters are still here.');
+      return false;
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
+
+  async function save() {
     const day = todayLocal();
     setCurrentDate(day);
     try {
@@ -68,7 +115,7 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
         id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
         writtenAt: day, openOn: openOn.trim(), message: message.trim(),
       });
-      setLetters(previous => [letter, ...previous]);
+      if (!await saveChange([letter, ...letters])) return;
       setMessage('');
       setOpenOn('');
       setShowComposer(false);
@@ -77,66 +124,77 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
       setError(cause instanceof Error ? cause.message : 'Invalid letter.');
     }
   }
-  function open(id: string) {
-    setCurrentDate(todayLocal());
+  function open(letter: FutureLetter) {
+    const day = todayLocal();
+    setCurrentDate(day);
     try {
-      setLetters(previous => previous.map(letter =>
-        letter.id === id ? openFutureLetter(letter, todayLocal()) : letter));
-      setError('');
+      const opened = openFutureLetter(letter,day);
+      void saveChange(letters.map(item => item.id === letter.id ? opened : item));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Still sealed.');
     }
   }
-  function remove(id: string) {
+  async function remove(id: string) {
     if (confirmDelete !== id) { setConfirmDelete(id); return; }
-    setLetters(previous => previous.filter(letter => letter.id !== id));
-    setConfirmDelete(null);
+    if (await saveChange(letters.filter(letter => letter.id !== id))) setConfirmDelete(null);
   }
-  function action(label: string, onPress: () => void, disabled = false) {
+  function action(label: string, onPress: () => void, disabled = false, primary = false) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled}
-      style={({pressed}) => [styles.button, disabled && styles.disabled, pressed && styles.pressed]}>
-      <Text style={styles.buttonText}>{label}</Text>
+      style={({pressed}) => [styles.button, primary && styles.primary, disabled && styles.disabled, pressed && styles.pressed]}>
+      <Text style={[styles.buttonText,primary && styles.primaryText]}>{label}</Text>
     </Pressable>;
   }
-  return <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Letters to future you">
+  return <View ref={panel} style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Letters to future you"
+    onAccessibilityEscape={dismiss} role={Platform.OS==='web'?'dialog':undefined}
+    aria-modal={Platform.OS==='web'?true:undefined} tabIndex={Platform.OS==='web'?-1:undefined}>
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>Letters to future you</Text>
-      {action('Close', onClose)}
+      {!reviewDiscard && action('Close', dismiss, saving)}
     </View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.help}>Write something today. X will keep it sealed until the day you choose.</Text>
-      <Text style={styles.note}>Letters stay on this device. Back them up yourself before reinstalling.</Text>
+      {reviewDiscard ? <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Leave this draft?</Text>
+        <Text style={styles.paperText}>This letter hasn’t been sealed.</Text>
+        {action('Keep writing',()=>{setShowComposer(true);setReviewDiscard(false);},false,true)}
+        {action('Discard draft and close',onClose)}
+      </View> : <>
+      {!showComposer && <Text style={styles.note}>Saved on this device. Keep a backup before reinstalling.</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-      {!loaded && <Text style={styles.help}>Opening the letter drawer…</Text>}
-      {loaded && <>
-        {!showComposer && action('Write a future letter', () => setShowComposer(true))}
-        {showComposer && <View style={styles.card}>
+      {!snapshot && (error ? action('Reload saved letters',()=>setReload(count=>count+1))
+        : <Text style={styles.help}>Opening the letter drawer…</Text>)}
+      {snapshot && !showComposer && action(hasDraft?'Continue draft':'Write a future letter',
+        () => {setConfirmDelete(null);setShowComposer(true);},false,true)}
+      {showComposer && <View style={styles.card}>
           <Text style={styles.heading}>Dear future me…</Text>
           <TextInput style={[styles.field, styles.message]} value={message} onChangeText={setMessage}
             placeholder="What would you like to remember?" placeholderTextColor="#bcb0a1"
-            multiline maxLength={10000} accessibilityLabel="Letter message" textAlignVertical="top"/>
-          <Text style={styles.help}>Open on (YYYY-MM-DD)</Text>
+            multiline maxLength={10000} editable={!saving} accessibilityLabel="Letter message" textAlignVertical="top"/>
+          <Text style={styles.paperText}>Open on (YYYY-MM-DD)</Text>
           <TextInput style={styles.field} value={openOn} onChangeText={setOpenOn}
             placeholder="2027-01-01" placeholderTextColor="#bcb0a1"
-            autoCapitalize="none" accessibilityLabel="Opening date"/>
-          {action('Seal my letter', save, !message.trim() || !openOn.trim())}
-          {action('Cancel', () => { setShowComposer(false); setError(''); })}
+            autoCapitalize="none" editable={!saving} accessibilityLabel="Opening date"/>
+          {action('Seal my letter', save, !snapshot || saving || !message.trim() || !openOn.trim(),true)}
+          {action('Back to letters', () => { setShowComposer(false); },saving)}
         </View>}
+      {snapshot && !showComposer && <>
         {letters.length === 0 && <Text style={styles.help}>No letters yet. X is keeping the drawer empty for you.</Text>}
         {letters.map(letter => {
           const available = canOpenFutureLetter(letter, currentDate);
           const opened = Boolean(letter.openedAt);
           return <View key={letter.id} style={styles.card}>
-            <Text style={styles.heading}>{opened ? '✉ Opened letter' : '✉ Sealed letter'}</Text>
-            <Text style={styles.note}>Written {letter.writtenAt} · Opens {letter.openOn}</Text>
+            <Text style={[styles.heading,opened?styles.opened:available?styles.readyToOpen:styles.sealed]}>
+              {opened ? '✉ Opened letter' : '✉ Sealed letter'}
+            </Text>
+            <Text style={styles.paperText}>Written {letter.writtenAt} · Opens {letter.openOn}</Text>
             {opened && <Text style={styles.letterText}>{letter.message}</Text>}
-            {!available && <Text style={styles.help}>X: “Not yet. You picked the date.”</Text>}
-            {available && !opened && action('Open your letter', () => open(letter.id))}
-            {confirmDelete === letter.id && <Text style={styles.error}>Delete this letter permanently?</Text>}
-            {action(confirmDelete === letter.id ? 'Confirm delete' : 'Delete letter', () => remove(letter.id))}
-            {confirmDelete === letter.id && action('Keep letter', () => setConfirmDelete(null))}
+            {!available && <Text style={styles.paperText}>X: “Not yet. You picked the date.”</Text>}
+            {available && !opened && action('Open your letter', () => open(letter),saving)}
+            {confirmDelete === letter.id && <Text style={styles.paperWarning}>Delete this letter permanently?</Text>}
+            {action(confirmDelete === letter.id ? 'Confirm delete' : 'Delete letter', () => remove(letter.id),saving)}
+            {confirmDelete === letter.id && action('Keep letter', () => setConfirmDelete(null),saving)}
           </View>;
         })}
+      </>}
       </>}
     </ScrollView>
   </View>;
@@ -151,16 +209,23 @@ const styles = StyleSheet.create({
   help: { color: '#f0dfc4', fontSize: 14, lineHeight: 21 },
   note: { color: '#ccb89a', fontSize: 12, lineHeight: 18 },
   error: { color: '#ffb7a8', fontSize: 13 },
-  card: { borderRadius: 10, borderWidth: 1, borderColor: '#96775b',
-    backgroundColor: '#322923', padding: 12, gap: 9 },
-  heading: { color: '#f4d6a3', fontSize: 16, fontWeight: '800' },
+  card: { borderRadius: 10, borderWidth: 1, borderColor: '#b9a481',
+    backgroundColor: '#f4e7ce', padding: 12, gap: 9 },
+  heading: { color: '#33271e', fontSize: 16, fontWeight: '800' },
+  paperText: { color:'#533d2d', fontSize:14, lineHeight:20 },
+  paperWarning: { color:'#852b38', fontSize:14 },
+  opened: { color:'#365044' },
+  readyToOpen: { color:'#685020' },
+  sealed: { color:'#4d4b64' },
   field: { borderRadius: 8, borderColor: '#96775b', borderWidth: 1, padding: 10,
     minHeight: 44, color: '#fbefdc', fontSize: 15, backgroundColor: '#191b1d' },
   message: { minHeight: 130 },
-  letterText: { color: '#f7e7cc', fontSize: 15, lineHeight: 23 },
+  letterText: { color: '#33271e', fontSize: 15, lineHeight: 23 },
   button: { ...buttonArt.tile, alignItems: 'center', justifyContent: 'center', minHeight: 44,
      padding: 8
   },
   buttonText: { ...buttonArt.label, fontSize: 13 },
+  primary: { backgroundColor:'#61344d', borderColor:'#7c4a68' },
+  primaryText: { color:'#fff3e5' },
   disabled: { opacity: 0.5 }, pressed: { opacity: 0.7 },
 });

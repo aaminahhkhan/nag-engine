@@ -1,3 +1,4 @@
+import {profileDayOrdinal} from '../clock/profileDay';
 export type TrustTier = 'sus' | 'wary' | 'grudging' | 'reluctant';
 
 export type TeaseTier = 'fresh' | 'tired' | 'exhausted' | 'done';
@@ -28,6 +29,8 @@ export interface UserState {
   shutdowns_today?: number;
   gender?: 'male' | 'female' | 'unset' | null;
   timezone?: string;
+  evening_review_time?: string|null;
+  morning_review_time?: string|null;
   intensity?: number; // 1 to 3
   quiet_hours?: {
     start: string; // HH:mm
@@ -47,6 +50,8 @@ export interface TaskContext {
   status?: 'pending' | 'done' | 'skipped';
   important?: boolean;
   duration_min?: number | null;
+  completed_at?: string | null;
+  quick_mark_created_at?:string|null;
 }
 
 export interface PrayerContext {
@@ -58,11 +63,34 @@ export interface PrayerContext {
   status: 'pending' | 'done' | 'skipped';
 }
 
+/** A due phase observed while the app was open but an X bubble was held.
+ * Only canonical occurrence/schedule identity is retained; never task text. */
+export type DeferredTaskReminder={key:string;phase:'at_time'|'unmarked_grace_passed';dueAt:number;expiresAt:number;day:string;zone:string};
+export type ReviewSlotTarget={day:string;zone:string;clock:string;at:number};
+export type EveningReviewTarget=ReviewSlotTarget&{total:number;pending:number};
+export type LateCompletionTarget={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number;clock:string;pattern:boolean};
+type CompletionMarkIdentity={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number};
+export type CalmReturnTarget=CompletionMarkIdentity&{shutdownId:string;endedAt:number;priorTaskId:string;priorOccurrenceId:string;priorEventId:string;priorAt:number};
+export type TimedCompletionTarget=CompletionMarkIdentity&(
+ {startsAt:number;duration:number;mode:'early'|'on_time'}|
+ {mode:'instant';createdAt:number;priorTaskId:string;priorOccurrenceId:string;priorEventId:string;priorAt:number;priorCreatedAt:number});
+export type MoveNagTarget={taskId:string;occurrenceId:string;day:string;scheduledAt:number;at:number};
 export interface EngineContext {
   current_screen?: string;
   allow_poke_reply?: boolean;
   room_poke_boundary?: number;
   tasks?: TaskContext[];
+  task_snapshot_authoritative?: boolean;
+  rhythm_target?:ReviewSlotTarget;
+  plan_target?:ReviewSlotTarget;
+  late_completion_target?:LateCompletionTarget;
+  timed_completion_target?:TimedCompletionTarget;
+  calm_return_target?:CalmReturnTarget;
+  rhythm_protected_ready?:boolean;
+  move_tasks?: TaskContext[];
+  deferred_task_reminders?:readonly DeferredTaskReminder[];
+  /** Canonical phases reserved elsewhere or capped; never dialogue history. */
+  excluded_passive_claims?:ReadonlyArray<{rule_id:string;reminder_key?:string}>;
   prayers?: PrayerContext[];
   random_roll?: number;
   last_cooldown_ended_at?: Date | string | null;
@@ -70,10 +98,13 @@ export interface EngineContext {
     rule_id: string;
     fired_at: Date;
     line_id?: string;
+    line_ids?: string[];
+    lines?: string[];
     line?: string;
     task_id?: string;
     reminder_key?: string;
     prayer?: string;
+    prayer_date?: string;
   }>;
 }
 
@@ -143,6 +174,7 @@ export interface RulesConfig {
 }
 
 export interface NagBeat {
+  line_id?:string;
   text: string;
   delay_ms: number;
 }
@@ -155,6 +187,17 @@ export interface Nag {
   line_id?: string;
   task_id?: string;
   reminder_key?: string;
+  deferred_task_reminder?:DeferredTaskReminder;
+  move_target?:MoveNagTarget;
+  evening_target?:EveningReviewTarget;
+  morning_target?:ReviewSlotTarget;
+  rhythm_target?:ReviewSlotTarget;
+  plan_target?:ReviewSlotTarget;
+  late_completion_target?:LateCompletionTarget;
+  timed_completion_target?:TimedCompletionTarget;
+  calm_return_target?:CalmReturnTarget;
+  prayer?: string;
+  prayer_date?: string;
 }
 
 export interface Rule {
@@ -206,7 +249,8 @@ export function getTrustTier(trust: number): TrustTier {
  */
 export function inspectTeaseFatigue(
   events: Event[],
-  now: Date
+  now: Date,
+  timezone='UTC'
 ): {
   baseTier: TeaseTier;
   effectiveTier: TeaseTier;
@@ -214,15 +258,15 @@ export function inspectTeaseFatigue(
   cleanConsecutiveDays: number;
   recovered: boolean;
 } {
-  const MS_PER_DAY = 86400000;
-  const daysMap = new Map<string, { pokes: number; shutdown: boolean; flipLock: boolean }>();
-  const fourteenDaysAgo = new Date(now.getTime() - 14 * MS_PER_DAY);
+  const daysMap = new Map<number, { pokes: number; shutdown: boolean; flipLock: boolean }>();
+  const today=profileDayOrdinal(now,timezone);
+  const firstDay=(today??0)-13;
 
   for (const ev of events) {
     const evTime = new Date(ev.occurred_at);
-    if (evTime < fourteenDaysAgo || evTime > now) continue;
-
-    const dayKey = evTime.toISOString().slice(0, 10);
+    if (evTime > now || today===null) continue;
+    const dayKey=profileDayOrdinal(evTime,timezone);
+    if(dayKey===null||dayKey<firstDay||dayKey>today)continue;
     let entry = daysMap.get(dayKey);
     if (!entry) {
       entry = { pokes: 0, shutdown: false, flipLock: false };
@@ -265,8 +309,8 @@ export function inspectTeaseFatigue(
 
   let cleanConsecutiveDays = 0;
   for (let d = 1; d <= 14; d++) {
-    const dayDate = new Date(now.getTime() - d * MS_PER_DAY);
-    const dayKey = dayDate.toISOString().slice(0, 10);
+    if(today===null)break;
+    const dayKey=today-d;
     const entry = daysMap.get(dayKey);
     const isTeasing = entry ? entry.shutdown || entry.flipLock || entry.pokes >= 10 : false;
     if (!isTeasing) {
@@ -294,6 +338,6 @@ export function inspectTeaseFatigue(
   };
 }
 
-export function getTeaseTier(events: Event[], now: Date): TeaseTier {
-  return inspectTeaseFatigue(events, now).effectiveTier;
+export function getTeaseTier(events: Event[], now: Date, timezone='UTC'): TeaseTier {
+  return inspectTeaseFatigue(events, now,timezone).effectiveTier;
 }

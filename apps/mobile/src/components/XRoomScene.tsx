@@ -1,22 +1,28 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import AsyncStorage from '../lib/accountStorage';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
+import RoomIdleWalk from './RoomIdleWalk';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import { observeRoomForeground, readRoomForeground } from './roomForeground';
 import {RoomTea,TeaTableProp} from './RoomTea';
-import RoomActivities, { recordRoomAirplaneLanding } from './RoomActivities';
+import RoomActivities, { recordRoomAirplaneLanding, readRoomActivityKeepsakes } from './RoomActivities';
+import RoomHideAndSeek from './RoomHideAndSeek';
+import RoomShelfKeepsakes, {RoomKeepsakeArt} from './RoomShelfKeepsakes';
 import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
 import RoomAtmosphereOverlay, {PlantWatering} from './RoomAtmosphereOverlay';
+import { useRoomDaylight } from '../lib/useRoomDaylight';
+import OutfittedX from './XOutfitLayer';
 import { useRoomLiving } from '../lib/useRoomLiving';
 import { crossingArtWidth } from './roomCrossing';
+import {RoomShopDecoration,PaperStarJarArt,roomShopDecor,type RoomShopItem} from './RoomShopPreview';
 import { roomPoseLayout } from './roomPoseLayout';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -28,6 +34,8 @@ import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
 import RoomDrawerScene from './RoomDrawerScene';
+import RoomPhotoAlbum from './RoomPhotoAlbum';
+import {useRoomPhotos} from '../lib/useRoomPhotos';
 import { worldPalette } from '../theme/worldPalette';
 
 type Detail = 'desk' | 'shelf' | 'decor' | 'drawer' | null;
@@ -54,8 +62,6 @@ type Props = {
   onEquip: (id?: string) => void;
 };
 
-const starJarArt=require('../../assets/room-props/paper-star-jar.png');
-const paperStarArt=require('../../assets/room-moments/paper-star.png');
 const sceneArt = require('../../assets/x-room-attic.webp');
 const roomPanorama = require('../../assets/room-props/x-room-crossing-panorama.webp');
 const xIdle = require('../../assets/room-props/x-attic-idle.png');
@@ -63,28 +69,6 @@ const xWarning = require('../../assets/room-props/x-attic-warning.png');
 const xChairAngry = require('../../assets/room-props/x-attic-chair-angry.png');
 const xChair = require('../../assets/room-props/x-attic-chair.png');
 const xSulk = require('../../assets/room-props/x-attic-sulk.png');
-
-const decorations = {
-  lamp: { art: require('../../assets/room-props/lamp-pixel.png'), location: { left: '19%', top: '47.5%', width: '13%', height: '7.5%' } as ViewStyle },
-  plant: { art: require('../../assets/room-props/plant-pixel.png'), location: { left: '75%', top: '19.4%', width: '13%', height: '7.5%' } as ViewStyle },
-  books: { art: require('../../assets/room-props/books-pixel.png'), location: { left: '26%', top: '48%' } as ViewStyle },
-};
-
-function PaperStarJarArt({kept,position}:{kept:readonly string[];position?:ViewStyle}) {
-  const [size,setSize]=useState({width:0,height:0});
-  // The art uses contain sizing; put the stars in that same fitted 96:108
-  // rectangle, not in the larger shelf target, or they can fall outside.
-  const width=Math.min(size.width,size.height*96/108);
-  return <View pointerEvents="none" testID="room-jar-art" accessible={false} style={[styles.starJar,position]}
-    onLayout={({nativeEvent:{layout}})=>setSize(before=>before.width===layout.width&&before.height===layout.height
-      ? before : {width:layout.width,height:layout.height})}>
-    <View style={{width,height:width*108/96}}>
-      <Image source={starJarArt} style={styles.starJarImage} resizeMode="contain" accessible={false}/>
-      {kept.slice(0,6).map((id,i)=><Image key={id} source={paperStarArt} accessible={false}
-        style={[styles.jarStar,{left:`${29+i%3*14}%`,bottom:`${16+Math.floor(i/3)*13}%`,transform:[{rotate:i%2?'16deg':'-13deg'}]}]}/>)}
-    </View>
-  </View>;
-}
 
 function useRoomForeground() {
   const [visibility, setVisibility] = useState(() => ({ foreground: readRoomForeground() }));
@@ -112,16 +96,47 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [sideEye, setSideEye] = useState(false);
   // Stable callback prevents restarting the airplane's phase effects on every render.
   const [spot, setSpot] = useState<RestingSpot>('chair');
+  const pokeButtonRef = useRef<ComponentRef<typeof Pressable>>(null);
+  const [idleRoomSize, setIdleRoomSize] = useState({width: 0, height: 0});
   const { visibility, latestVisibility } = useRoomForeground();
+  const [idleWalk, setIdleWalk] = useState<{from: RestingSpot; visibility: typeof visibility} | null>(null);
+  const finishIdleWalk = useCallback((destination: RestingSpot) => {
+    if (latestVisibility.current === visibility) setSpot(destination);
+    setIdleWalk(null);
+  }, [latestVisibility, visibility]);
   const foreground = visibility.foreground;
   const [interaction, setInteraction] = useState(0);
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [returnFromGame,setReturnFromGame]=useState(false);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
+  const [activityModalOpen,setActivityModalOpen] = useState(false);
+  const [hideSeekOpen,setHideSeekOpen]=useState<'chair'|'cupboard'|null>(null);
   const [resumeActivity,setResumeActivity]=useState<'hunt'|null>(null);
   const [lettersOpen,setLettersOpen] = useState(false);
   const [livingOpen,setLivingOpen] = useState(false);
   const [planeActive,setPlaneActive] = useState(false);
+  const activityOwner=noteKey.split('/')[0];
+  const photos=useRoomPhotos(activityOwner,state?.level??null,trust);
+  const [photoAlbumOpen,setPhotoAlbumOpen]=useState(false);
+  const [selectedPhoto,setSelectedPhoto]=useState<Parameters<typeof RoomPhotoAlbum>[0]['selected']>(null);
+  const [activityShelf,setActivityShelf]=useState<{owner:string;items:readonly Keepsake[];error:boolean}|null>(null);
+  const [activityShelfRetry,setActivityShelfRetry]=useState(0);
+  const activityKeepsakes=activityShelf?.owner===activityOwner?activityShelf.items:[];
+  const shelfReady=activityShelf?.owner===activityOwner;
+  const shelfError=shelfReady&&activityShelf?.error;
+  // Refresh after room activities or a plane landing, and on close-up open.
+  // The shared storage reader waits for queued game writes; no new inventory.
+  useEffect(()=>{
+    let live=true;
+    if(!activityOwner || activitiesOpen || planeActive)return;
+    void readRoomActivityKeepsakes(activityOwner).then(album=>{
+      if(live)setActivityShelf({owner:activityOwner,items:album.items,error:false});
+    }).catch(()=>{
+      if(live)setActivityShelf(before=>({owner:activityOwner,
+        items:before?.owner===activityOwner?before.items:[],error:true}));
+    });
+    return()=>{live=false;};
+  },[activityOwner,activitiesOpen,planeActive,detail,activityShelfRetry]);
   // Keep the scene free of permanent labels. Existing actions remain available
   // in a compact, accessible menu; labels can be revealed on demand.
   const [duel,setDuel]=useState<DuelPresentation>(null);
@@ -131,21 +146,42 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [showRoomHints,setShowRoomHints] = useState(false);
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
   const {shown, enqueue, finish, clear} = useRoomSpeech();
+  const currentRoomSpeech=useRef(shown);
+  currentRoomSpeech.current=shown;
   const furnitureSpeechId=useRef(0);
+  const roomVoiceRecent=useRef<string[]>([]);
+  const lastFurnitureSpeech=useRef(-Infinity);
+  useEffect(()=>{if(shown)roomVoiceRecent.current=[...roomVoiceRecent.current.slice(-29),shown.text];},[shown]);
   const [plantPour,setPlantPour]=useState(0);
   useEffect(()=>{
     if(!plantPour)return;
     const timer=setTimeout(()=>setPlantPour(0),580);
     return ()=>clearTimeout(timer);
   },[plantPour]);
-  function touchFurniture(action:RoomLivingAction) {
+  async function touchFurniture(action:RoomLivingAction) {
     noteRoomInteraction();
-    const feedback=roomLiving.interact(action);
-    if(!feedback?.line)return;
+    const speakerAvailable=action==='arrive-cupboard'||(!sulking&&!leaving&&!closing.current&&(!crossFrom||cupboardXPresent));
+    const feedback=await roomLiving.interact(action,speakerAvailable);
+    if(!feedback||closing.current)return false;
+    if(!feedback.line)return true;
     if(action==='water-plant'&&feedback.changed)setPlantPour(furnitureSpeechId.current+1);
+    if(!speakerAvailable||closing.current)return true;
     furnitureSpeechId.current+=1;
-    clear();
-    enqueue({id:'furniture-'+furnitureSpeechId.current,text:feedback.line});
+    // A lamp toggling already communicates visually. Do not cut X off or
+    // narrate every rapid switch. Keep the no-more-water warning readable.
+    const spoken=currentRoomSpeech.current;
+    const at=Date.now(),important=!feedback.changed&&action==='water-plant';
+    // Retracting the same switch before its line has been read should not
+    // leave X describing the opposite of the actual room state.
+    if(feedback.changed&&spoken?.id.startsWith('furniture-'+action+'-')&&at-lastFurnitureSpeech.current<2700){
+      clear();
+      return true;
+    }
+    if(roomFurnitureShouldSpeak(at,lastFurnitureSpeech.current,!!spoken,important)){
+      lastFurnitureSpeech.current=at;
+      enqueue({id:'furniture-'+action+'-'+furnitureSpeechId.current,text:feedback.line});
+    }
+    return true;
   }
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
@@ -159,7 +195,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   },[noteKey]);
   const noteRef = useRef<RoomNoteStage>('finished');
   const [notebook, setNotebook] = useState<RoomNotebook>(emptyRoomNotebook);
-  const notebookRef = useRef<RoomNotebook>(emptyRoomNotebook);
+  const notebookSession = useRef<{saving:boolean}|null>(null);
+  const [notebookError, setNotebookError] = useState('');
   const [keepsakeId, setKeepsakeId] = useState<string | null>(null);
   const [drawerPage, setDrawerPage] = useState<RoomNoteId | null>(null);
   const storageKey = '@lifequest/room-notebook/v1/' + noteKey.split('/')[0];
@@ -171,31 +208,65 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const hasNote = note === 'held' || note === 'read';
   const currentPage = nextRoomNote(notebook, noteDay);
   const drawerEntry = roomNotePages.find(page => page.id === drawerPage);
+  const drawerRead = notebook.pages.some(page => page.id === drawerPage && page.read);
   const topDrawerNote = notebook.pages.at(-1);
   const topDrawerTitle = roomNotePages.find(page => page.id === topDrawerNote?.id)?.title;
   useEffect(() => {
-    let active = true;
+    const session = {saving:false};
+    notebookSession.current = session;
     noteRef.current = 'finished';
     setNote('finished');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(noteDay ?? '')) return;
-    void AsyncStorage.getItem(storageKey).then(raw => {
-      if (!active) return;
-      const loaded = readRoomNotebook(raw);
-      notebookRef.current = loaded;
-      setNotebook(loaded);
-      if (nextRoomNote(loaded,noteDay)) {
-        noteRef.current = 'available';
-        setNote('available');
-      }
-    }).catch(() => {}); // Storage failure must not prevent entering the room.
-    return () => { active = false; };
+    setNotebook(emptyRoomNotebook);
+    setNotebookError('');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(noteDay ?? '')) {
+      void AsyncStorage.getItem(storageKey).then(raw => {
+        if (notebookSession.current !== session) return;
+        const loaded = decodeRoomNotebook(raw);
+        setNotebook(loaded);
+        if (nextRoomNote(loaded,noteDay)) {
+          noteRef.current = 'available';
+          setNote('available');
+        }
+      }).catch(() => {
+        if (notebookSession.current === session) setNotebookError('Could not read saved notes. Reopen the room to try again.');
+      });
+    }
+    return () => { if (notebookSession.current === session) notebookSession.current = null; };
   }, [storageKey,noteDay]);
 
-  function archiveNote(id: RoomNoteId, read: boolean, day?: string) {
-    const saved = storeRoomNote(notebookRef.current,id,read,day);
-    notebookRef.current = saved;
-    setNotebook(saved);
-    void AsyncStorage.setItem(storageKey,JSON.stringify(saved)).catch(() => {});
+  async function archiveNote(id: RoomNoteId, read: boolean, day?: string) {
+    const session = notebookSession.current;
+    if (!session || session.saving) return false;
+    session.saving = true;
+    setNotebookError('');
+    const active = () => notebookSession.current === session;
+    try {
+      const save = async () => {
+        const raw = await AsyncStorage.getItem(storageKey);
+        if (!active()) return false;
+        const current = decodeRoomNotebook(raw);
+        const entry = current.pages.find(page => page.id === id);
+        if (!day && !entry) throw Error('Saved note is missing');
+        if (entry && (!read || entry.read) && (!day || current.lastEncounter >= day)) {
+          setNotebook(current);
+          return true;
+        }
+        const saved = storeRoomNote(current,id,read,day);
+        if (!await AsyncStorage.compareAndSetItem(storageKey,raw,JSON.stringify(saved),active)) {
+          throw Error('Room notebook changed before saving');
+        }
+        if (!active()) return false;
+        setNotebook(saved);
+        return true;
+      };
+      return await (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.locks
+        ? navigator.locks.request('lifequest:'+storageKey,save) : save());
+    } catch {
+      if (active()) setNotebookError('Could not save this note. Try again.');
+      return false;
+    } finally {
+      session.saving = false;
+    }
   }
   useEffect(() => {
     if (note !== 'held') return;
@@ -209,10 +280,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     const timer = setTimeout(() => setAside(''), 7000);
     return () => clearTimeout(timer);
   }, [aside]);
-  function handleNote(action: RoomNoteAction) {
+  async function handleNote(action: RoomNoteAction) {
+    if (notebookSession.current?.saving) return;
     noteRoomInteraction();
     const next = advanceRoomNote(noteRef.current, action);
     if (!next.response || !currentPage) return;
+    if (next.stage === 'finished' && !await archiveNote(currentPage.id, next.response === 'corner', noteDay)) return;
     noteRef.current = next.stage;
     setNote(next.stage);
     clear();
@@ -220,7 +293,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     setDetail(null);
     setNoteNudges(0);
     onDismiss();
-    if (next.stage === 'finished') archiveNote(currentPage.id, next.response === 'corner', noteDay);
     if (next.response === 'relieved') setAside('You left it folded. Thanks.');
     if (next.response === 'corner') {
       visit.current = null;
@@ -261,10 +333,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const rain = useRef(new Animated.Value(0)).current;
   const step = useRef(new Animated.Value(0)).current;
   const open = state?.room_open === true;
+  const daylight = useRoomDaylight(open && foreground);
   const jarSupported=state?.star_jar_available===true;
   const ownsJar=jarSupported && state?.owned.includes(paperStarJarItem.id)===true;
   const jar=usePaperStarJar(noteKey.split('/')[0]);
-  const surprise = useRoomSurprise(foreground && open && !crossFrom && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
+  const surprise = useRoomSurprise(foreground && open && !crossFrom && !hideSeekOpen && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready || jar.error),
     noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust:trust ?? undefined});
   function noteRoomInteraction() {
     surprise.yieldToInteraction();
@@ -280,16 +353,25 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }
   function endJarFold(){setInvitedStar(null);surprise.stop();}
   function finishNap(){setSpot('rug');surprise.stop();}
-  const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
+  const starMode=!jarSupported ? 'replay' : jar.error && starOrigin.kind!=='replay' ? 'skip' : paperStarScene(ownsJar,jar.memory,starOrigin);
   // An active scene owns X's only sprite. A cooldown takes precedence.
   const cornerOwnsX = sulking || leaving || !!exitLine;
+  const canHideSeek=open&&!cornerOwnsX&&!focusPresent&&!hasNote&&!detail&&!teaOpen&&!duel&&!livingOpen&&!lettersOpen&&!planeActive&&(!crossFrom||cupboardXPresent);
+  const playingHideSeek=!!hideSeekOpen&&canHideSeek&&((hideSeekOpen==='cupboard')===!!crossFrom);
+  useEffect(()=>{if(hideSeekOpen&&!playingHideSeek)setHideSeekOpen(null);},[hideSeekOpen,playingHideSeek]);
+  useEffect(()=>{setHideSeekOpen(null);},[activityOwner]);
+  function startHideSeek(side:'chair'|'cupboard'){
+    if(!canHideSeek||closing.current||((side==='cupboard')!==!!crossFrom))return;
+    noteRoomInteraction();surprise.stop();clear();setAside('');setSideEye(false);setActivitiesOpen(false);setResumeActivity(null);setHideSeekOpen(side);
+  }
   const canFoldPlane = open && !cornerOwnsX && !focusPresent && !hasNote && !detail &&
-    !teaOpen && !duel && !activitiesOpen && !livingOpen && !lettersOpen;
+    !teaOpen && !duel && !activitiesOpen && !hideSeekOpen && !livingOpen && !lettersOpen;
   const showPlane = planeActive && canFoldPlane;
   useEffect(()=>{
     if(planeActive&&!canFoldPlane)setPlaneActive(false);
   },[planeActive,canFoldPlane]);
-  const momentPlaying = activeMoment && !showPlane && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
+  const momentPlaying = activeMoment && !showPlane && !hideSeekOpen && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
+  const windowReplay = !!momentPlaying && activeMoment === 'window' && surprise.origin?.kind === 'replay';
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
@@ -319,19 +401,29 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     mist.start();
     return () => mist.stop();
   }, [open, rain, reduceMotion]);
-  const canIdle = foreground && open && !cornerOwnsX && !crossFrom && !detail &&
+  const canIdle = (reduceMotion || idleRoomSize.width > 0 && idleRoomSize.height > 0) && foreground && open && !cornerOwnsX && !crossFrom && !detail &&
     !shown && !hasNote && !aside && !activeMoment && !focusPresent && !planeActive &&
-    !teaOpen && !duel && !activitiesOpen && !livingOpen && !lettersOpen && !roomToolsOpen;
+    !teaOpen && !duel && !activitiesOpen && !hideSeekOpen && !livingOpen && !lettersOpen && !roomToolsOpen;
+  const idleActing = canIdle && !reduceMotion && idleWalk?.from === spot && idleWalk.visibility === visibility;
+  useLayoutEffect(() => {
+    if (idleWalk && !idleActing) setIdleWalk(null);
+  }, [idleActing, idleWalk]);
   useEffect(() => {
-    if (!canIdle) return;
+    if (!canIdle || idleWalk) return;
     // Start a fresh quiet interval after every interaction, overlay or return
     // to the app; never catch up on poses while the user wasn't watching.
     const timer = setTimeout(() => {
       if (latestVisibility.current !== visibility || !readRoomForeground()) return;
-      setSpot(before => before === 'chair' ? 'rug' : 'chair');
+      // The walking actor replaces the button. Leave a keyboard user's target in place.
+      if (Platform.OS === 'web') {
+        const button = pokeButtonRef.current as unknown as HTMLElement | null;
+        if (button?.matches?.(':focus-visible')) return;
+      }
+      if (reduceMotion) setSpot(spot === 'chair' ? 'rug' : 'chair');
+      else setIdleWalk({from: spot, visibility});
     }, spot === 'chair' ? 38_000 : 29_000);
     return () => clearTimeout(timer);
-  }, [canIdle, spot, interaction, visibility, latestVisibility]);
+  }, [canIdle, idleWalk, spot, interaction, visibility, latestVisibility, reduceMotion]);
   useEffect(() => {
     if (!sideEye) return;
     const timer = setTimeout(() => setSideEye(false), 1650);
@@ -354,11 +446,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     const next = pokeDuringRoomVisit(visit.current, now);
     visit.current = next.visit;
     const priorExits = recentRoomExits(exitMemory,now);
-    const copy = roomDialogueForVisit(priorExits,intensity);
+    const copy = roomDialogueForVisit(priorExits,intensity,trust??20,roomVoiceRecent.current);
     if (next.visit.taps === 1) {
       if (spot === 'chair' && !reduceMotion) setSideEye(true);
       onDismiss();
-      const line = roomFirstPoke(spot,priorExits,Math.random());
+      const line = roomFirstPoke(spot,priorExits,Math.random(),trust??20,roomVoiceRecent.current);
       enqueue({id:'poke-'+now,text:line});
     } else if (next.visit.taps === 3) {
       enqueue({id:'nudge-'+now,text:copy.nudge});
@@ -381,7 +473,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const roomLine = exitLine
     || (note === 'held' ? ['Hey. Give that back.','Come on. That one’s private.','I mean it. Hand it over.'][Math.min(noteNudges,2)]
       : note === 'read' ? 'You read it? …Give it back.'
-      : aside || shown?.text || null);
+      : aside || shown?.text || roomLiving.error || null);
   const speechSpot = exitLine || sulking ? 'corner' : spot;
 
   function openDetail(item: NonNullable<Detail>) {
@@ -389,6 +481,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     noteRoomInteraction();
     setDetail(item);
     setDrawerPage(null);
+    setPhotoAlbumOpen(false);
+    setSelectedPhoto(null);
     setKeepsakeId(null);
     clear();
     setAside('');
@@ -396,18 +490,37 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }
 
   const closeUp = detail === 'drawer' || detail === 'shelf' ? detail : null;
+  const closeUpLabel = closeUp === 'drawer' ? 'The drawer' : 'Keepsake shelf';
+  const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen : !!keepsakeId;
+  function closeFurniture() {
+    setDetail(null);
+    setDrawerPage(null);
+    setPhotoAlbumOpen(false);
+    setSelectedPhoto(null);
+    setKeepsakeId(null);
+  }
+  function dismissFurnitureLayer() {
+    if (selectedPhoto) setSelectedPhoto(null);
+    else if (photoAlbumOpen) setPhotoAlbumOpen(false);
+    else if (drawerPage) setDrawerPage(null);
+    else if (keepsakeId) setKeepsakeId(null);
+    else closeFurniture();
+  }
+  const closeUpRef = usePanelKeyboard(closeUp ? 'room-closeup' : null, dismissFurnitureLayer);
   // Frame the same room artwork around its actual furniture, not a separate menu backdrop.
   const zoom = closeUp === 'shelf' ? {scale:2.6,left:-152.8,top:-35}
     : {scale:2.25,left:0,top:-97};
   const shelfColors = ['#dca964','#a7beac','#d59d8d'];
   const keepsakes = achievementDefs.filter(item => state?.claimed.includes(item.id));
   const keepsake = keepsakes.find(item => item.id === keepsakeId);
+  const activityKeepsake=activityKeepsakes.find(item=>item.id===keepsakeId);
   const keepsakeLine: Record<string,string> = {
     first_steps: 'The first three count. That’s when it stopped being just a list.',
     showed_up: 'Five days. I’m keeping this even if you take tomorrow off.',
     getting_there: 'Level five looked a long way off at first, didn’t it?',
   };
-  const decor = state?.equipped ? decorations[state.equipped as keyof typeof decorations] : undefined;
+  const decor = state?.equipped&&state.equipped!=='star_jar'&&Object.hasOwn(roomShopDecor,state.equipped)?state.equipped as Exclude<RoomShopItem,'star_jar'>:undefined;
+  const outfit=state?.equipped_outfit;
 
   function control(label: string, onPress: () => void, disabled = false, key?: string, testID?: string) {
     return <Pressable key={key} testID={testID} accessibilityRole="button" disabled={disabled} onPress={()=>{noteRoomInteraction();onPress();}}
@@ -430,18 +543,17 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   // removed while X walks. Hints never change the paper's position.
   const looseDeskPaper=<View pointerEvents="none" testID="room-loose-desk-paper" style={[styles.paperPosition,styles.deskPaperSprite]}/>;
   const chairSideProps = <>
-      {decor && <View pointerEvents="none" style={[styles.decor,decor.location]} accessibilityLabel={`${state?.equipped} displayed`}>
-        <Image accessibilityIgnoresInvertColors source={decor.art} resizeMode={state?.equipped === 'books' ? 'contain' : 'stretch'} style={styles.propArt} />
-      </View>}
+      {decor && <RoomShopDecoration id={decor}/>}
       {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
         <View key={item.id} pointerEvents="none" style={[styles.trophy,{left: `${69 + 9 * index}%` }]}>
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
           <View style={styles.trophyStand} />
         </View> : null)}
-      {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
+      {ownsJar && shelfJar({position:'absolute',...roomShopDecor.star_jar.position})}
+      <RoomShelfKeepsakes items={activityKeepsakes}/>
   </>;
 
-  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen && !planeActive && !teaOpen;
+  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !hideSeekOpen && !lettersOpen && !livingOpen && !planeActive && !teaOpen;
   function goAcross() {
     if(!canCross)return;
     surprise.stop();clear();setSideEye(false);setRoomToolsOpen(false);setCrossFrom(spot);
@@ -463,35 +575,42 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const crossing = connectedRoom && !!crossFrom && open && !sulking && !leaving;
   const crossingScene= crossing && crossFrom ? <View style={styles.crossingScene}>
 
-    <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} reduceMotion={reduceMotion}
+    <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} outfit={outfit} reduceMotion={reduceMotion}
+      hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
+      activityModalOpen={activityModalOpen||lettersOpen}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('rug');setCrossFrom(null);}}
       onArrive={()=>{touchFurniture('arrive-cupboard');if(resumeActivity==='hunt')setActivitiesOpen(true);}}
       requestReturn={returnFromGame} duel={duel} onPresence={setCupboardXPresent}
       onPlay={()=>{setResumeActivity(null);setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
-      onTouchProp={touchFurniture} speech={shown?.text} activitiesOpen={activitiesOpen}
+      onTouchProp={touchFurniture} speech={shown?.text||roomLiving.error} activitiesOpen={activitiesOpen}
+      interactionPaused={lettersOpen||livingOpen} interactionRevision={interaction}
       chairSideProps={<>{chairSideProps}{looseDeskPaper}</>}
       onArtFailure={()=>{setReturnFromGame(false);setResumeActivity(null);setCrossFrom(null);setAside('The other side didn’t load. Try again.');}}
-      living={roomLiving.state} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
+      living={roomLiving.state} daylight={daylight} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
+      onModalVisibility={setActivityModalOpen}
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
+      onStartHideSeek={()=>startHideSeek('cupboard')}
       initialGame={resumeActivity??undefined}
-      onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
+      onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={resume=>{setActivitiesOpen(false);setResumeActivity(resume??null);setReturnFromGame(true);}} />}
+    {playingHideSeek&&hideSeekOpen==='cupboard'&&<RoomHideAndSeek pose="cupboard" reduceMotion={reduceMotion} outfit={outfit}
+      onClose={()=>{setHideSeekOpen(null);noteRoomInteraction();}}/>}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready} wateredToday={roomLiving.wateredToday}
       error={roomLiving.error} line={roomLiving.line} onAction={touchFurniture}
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
-  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen;
+  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || lettersOpen || showPlane || playingHideSeek || activityModalOpen;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
-  const previousSurface = useRef({crossing, closeUp});
+  const previousSurface = useRef({crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId});
   useLayoutEffect(() => {
     const previous = previousSurface.current;
-    previousSurface.current = {crossing, closeUp};
+    previousSurface.current = {crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId};
     if (Platform.OS !== 'web') return;
     // Keep the chair painted while crossing art loads, but never let the
     // retained layer receive keyboard focus through aria-hidden.
@@ -499,6 +618,25 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     (chairPropsRef.current as unknown as HTMLElement | null)?.toggleAttribute('inert', hideWorldControls);
     const chair = chairSceneRef.current as unknown as HTMLElement | null;
     if (!chair || crossing) return;
+    if (closeUp && closeUp === previous.closeUp) {
+      const find = (id:string) => chair.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      let target: HTMLElement | null = null;
+      if (selectedPhoto !== previous.selectedPhoto) {
+        target = selectedPhoto ? find('room-photo-return') : find('room-album-photo-'+previous.selectedPhoto);
+      } else if (photoAlbumOpen !== previous.photoAlbumOpen) {
+        target = photoAlbumOpen ? find('room-album-back')
+          : find('room-drawer-photo-packet') ?? find('room-photo-unlocks');
+      } else if (drawerPage !== previous.drawerPage) {
+        target = drawerPage ? find('room-open-folded-note') ?? find('room-drawer-return') : find('room-drawer-note-opener');
+      } else if (drawerPage && drawerRead && !previous.drawerRead) {
+        target = find('room-drawer-return');
+      } else if (keepsakeId !== previous.keepsakeId) {
+        target = keepsakeId ? find('room-shelf-return')
+          : find('room-shelf-item-'+previous.keepsakeId)?.querySelector<HTMLElement>('[role="button"]') ??
+            find('room-keepsake-'+previous.keepsakeId);
+      }
+      if (target) { target.focus(); return; }
+    }
     const active = chair.ownerDocument.activeElement;
     if (active && active !== chair.ownerDocument.body && !active.closest('[inert]')) return;
     const next = previous.crossing ? '[data-testid="room-crossing-open"]'
@@ -507,15 +645,16 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         ? (previous.closeUp === 'drawer' ? '[aria-label="Drawer"]' : '[aria-label="Keepsakes"]')
         : null;
     if (next) chair.querySelector<HTMLElement>(next)?.focus({preventScroll:true});
-  }, [crossing, hideWorldControls, closeUp]);
-  return <View style={styles.root}>
+  }, [crossing, hideWorldControls, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId]);
+  return <View style={styles.root} onLayout={({nativeEvent: {layout: {width, height}}}) =>
+    setIdleRoomSize(previous => previous.width === width && previous.height === height ? previous : {width, height})}>
     <View ref={chairSceneRef} style={StyleSheet.absoluteFill} pointerEvents={crossing?'none':'auto'}
       accessibilityElementsHidden={crossing} importantForAccessibility={crossing?'no-hide-descendants':'auto'}
       aria-hidden={crossing} {...(canCross&&!crossing ? swipeAcross.panHandlers : {})}>
     {!closeUp && <><View ref={chairPropsRef} style={StyleSheet.absoluteFill} pointerEvents={hideWorldControls ? 'none' : 'box-none'}
       accessibilityElementsHidden={hideWorldControls} importantForAccessibility={hideWorldControls ? 'no-hide-descendants' : 'auto'}
       aria-hidden={hideWorldControls}><Image source={roomPanorama} testID="room-chair-art" resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
-      <RoomAtmosphereOverlay side="chair" state={roomLiving.state} wateredToday={roomLiving.wateredToday}/>
+      <RoomAtmosphereOverlay side="chair" state={roomLiving.state} daylight={daylight} wateredToday={roomLiving.wateredToday}/>
       {plantPour>0&&!reduceMotion&&<PlantWatering pour={plantPour}/>}
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
@@ -525,7 +664,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!teaOpen && !duel && !activitiesOpen && !showPlane && <View style={styles.top}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !windowReplay && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
@@ -548,14 +687,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',ownsJar?{left:'57%',top:'32%',width:'15%',height:'8%'}:{left:'65%',top:'28%',width:'25%',height:'9%'},()=>openDetail('shelf'))}
       {open && roomLiving.ready && !detail && !planeActive && !leaving && !sulking && !momentPlaying && !hasNote &&
         <>
-          {point('Candle',{left:'2%',top:'46%',width:'12%',height:'10%'},()=>touchFurniture('candle'),roomLiving.state.candleOn?'Lit':'Unlit')}
+          {/* Keep candle, book and paper hitboxes separate, including the 44px mobile minimum. */}
+          {point('Candle',{left:'0%',top:'46%',width:'13%',height:'10%'},()=>touchFurniture('candle'),roomLiving.state.candleOn?'Lit':'Unlit')}
           {point('Wall lamp',{left:'75%',top:'13%',width:'15%',height:'11%'},()=>touchFurniture('lamp'),roomLiving.state.lampOn?'Lit':'Unlit')}
           {point('Window plant',{left:'10%',top:'33%',width:'15%',height:'10%'},()=>touchFurniture('water-plant'),roomLiving.wateredToday?'Watered today':'Needs water')}
           {point('Window curtains',{left:'15%',top:'15%',width:'18%',height:'17%'},()=>touchFurniture('curtains'))}
-          {point('Read book',{left:'12%',top:'50.5%',width:'13.5%',height:'7%'},()=>touchFurniture('read-book'))}
+          {point('Read book',{left:'14.6%',top:'50.5%',width:'13.5%',height:'7%'},()=>touchFurniture('read-book'))}
         </>}
       {canFoldPlane && !momentPlaying && !planeActive &&
-        <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
+        <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk" testID="room-plane-opener"
           onPress={()=>{
             if(!canFoldPlane||closing.current)return;
             noteRoomInteraction();clear();setAside('');setSideEye(false);
@@ -569,34 +709,34 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
-      {momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} onEnd={surprise.stop} />
-        : activeMoment === 'star' ? <RoomStarMoment mode={starMode} isReplay={starOrigin.kind==='replay'} onEnd={endJarFold}
+      {momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} outfit={outfit} onEnd={surprise.stop} replay={windowReplay} />
+        : activeMoment === 'star' ? <RoomStarMoment outfit={outfit} mode={starMode} isReplay={starOrigin.kind==='replay'} onEnd={endJarFold}
           onShop={()=>{endJarFold();onShop(true);}}
           onTeaserShown={()=>{void jar.markTeaser(starOrigin).catch(()=>{});}}
           onKeep={async()=>{
             const memory=await jar.keep(ownsJar,starOrigin);
             if(starOrigin.kind==='replay'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
           }} />
-        : activeMoment === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={finishNap} />
-        : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : cornerOwnsX ? <View accessible accessibilityRole="image"
+        : activeMoment === 'nap' ? <RoomNapMoment outfit={outfit} foreground={foreground} reduceMotion={reduceMotion} onEnd={finishNap} />
+        : <RoomMicMoment outfit={outfit} reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : cornerOwnsX ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
-        <Image source={xSulk} style={styles.xSprite} resizeMode="contain" accessible={false} />
+        <OutfittedX source={xSulk} outfit={outfit} pose="seated" style={styles.xSprite} />
       </View> : focusPresent ? <View accessible accessibilityRole="image"
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
-        <Image source={xChair} resizeMode="contain" style={styles.xSprite} accessible={false}/>
-      </View> : planeActive || teaOpen ? null : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
+        <OutfittedX source={xChair} outfit={outfit} pose="seated" style={styles.xSprite}/>
+      </View> : planeActive || teaOpen || playingHideSeek ? null : idleActing ?
+        <RoomIdleWalk from={spot} size={idleRoomSize} outfit={outfit} onArrive={finishIdleWalk}/> : <Pressable ref={pokeButtonRef} accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
+        onBlur={Platform.OS === 'web' ? () => setInteraction(value => value + 1) : undefined}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
         <Animated.View pointerEvents="none" style={[styles.xSprite,{transform:[{translateY:step}]}]}>
-          <Image source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle} style={styles.xSprite} resizeMode="contain" accessible={false} />
+          <OutfittedX source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle}
+            outfit={outfit} pose={spot==='chair'?'seated':'standing'} style={styles.xSprite}/>
           {duel&&<RoomDuelGesture pose={spot} presentation={duel}/>}
           {!duel && spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
       </Pressable>}
-      {showPlane && <InRoomPaperAirplane reduceMotion={reduceMotion}
-        pose={spot} onLanded={onFlightLanding}
-        onClose={()=>setPlaneActive(false)}/>}
       {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
         accessibilityRole="button" accessibilityLabel="Pick up the folded note" onPress={() => handleNote('take')}
         style={({pressed}) => [styles.noteHotspot, pressed && styles.hotspotPressed]}>
@@ -608,7 +748,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         onPress={()=>openDetail('desk')} style={styles.timerBadge}>
         <Text style={styles.timerText}>{focus.seconds===0?'Time’s up':(focus.state.kind==='paused'?'Paused · ':'')+deskClockText(focus.seconds)}</Text>
       </Pressable>}
-      {!detail && !momentPlaying && !deskReading && !activitiesOpen && !planeActive && !teaOpen && roomLine && <View pointerEvents="none" style={[styles.speechAnchor,
+      {!detail && !momentPlaying && !deskReading && !activitiesOpen && !playingHideSeek && !planeActive && !teaOpen && roomLine && <View pointerEvents="none" style={[styles.speechAnchor,
         speechSpot === 'chair' ? styles.chairSpeech : speechSpot === 'corner' ? styles.cornerSpeech : styles.rugSpeech]}>
         <View style={[styles.speech, leaving && styles.speechBoundary]}>
           <Text accessibilityLiveRegion="polite" style={styles.speechText}>{roomLine}</Text>
@@ -628,11 +768,16 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             <Text style={styles.noteActionText}>{note === 'held' ? 'Return unread' : 'Give it back'}</Text>
           </Pressable>
         </View>
+        {!!notebookError && <Text style={styles.noteText} accessibilityLiveRegion="polite">{notebookError}</Text>}
       </View>}
     </>}
     </View>
 
-    {!teaOpen && !duel && !activitiesOpen && <View style={styles.bottom}>
+      {showPlane && <InRoomPaperAirplane reduceMotion={reduceMotion} outfit={outfit}
+        pose={spot} onLanded={onFlightLanding}
+        onClose={()=>setPlaneActive(false)}/>}
+
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen && <View style={styles.bottom}>
       {!!error && <View style={styles.dialog}>
         <Text style={styles.subtitle}>Couldn’t load the room.</Text>{control('Try again',onRefresh,busy)}
       </View>}
@@ -701,19 +846,26 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View>}
     </View>}</>}
     {open && !crossing && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
+      onModalVisibility={setActivityModalOpen}
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={!sulking&&!leaving&&!focusPresent&&!hasNote} xPose={spot}
+      onStartHideSeek={()=>startHideSeek('chair')}
       onOpenTea={()=>{noteRoomInteraction();clear();setActivitiesOpen(false);setTeaOpen(true);}}
       initialGame={resumeActivity??undefined}
-      onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
+      onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
+    {playingHideSeek&&hideSeekOpen==='chair'&&<RoomHideAndSeek pose={spot} reduceMotion={reduceMotion} outfit={outfit}
+      onClose={()=>{setHideSeekOpen(null);setSpot('rug');noteRoomInteraction();}}/>}
     {open && !crossing && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
-      pose={spot} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
+      pose={spot} outfit={outfit} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
     {open && !crossing && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
       onClose={()=>setLettersOpen(false)} />}
     {open && !crossing && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
       ready={roomLiving.ready} wateredToday={roomLiving.wateredToday} error={roomLiving.error} line={roomLiving.line}
       onAction={touchFurniture} onClose={()=>setLivingOpen(false)}/>}
-    {closeUp && <View style={styles.zoomStage}>
+    {closeUp && <View ref={closeUpRef} style={styles.zoomStage}
+      accessibilityLabel={closeUpLabel} accessibilityViewIsModal onAccessibilityEscape={dismissFurnitureLayer}
+      role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
+      tabIndex={Platform.OS==='web'?-1:undefined}>
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
       }}/>
@@ -725,54 +877,81 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]}/><View style={styles.trophyStand}/>
         </View> : null)}
       {closeUp==='shelf' && ownsJar && shelfJar({position:'absolute',left:'42%',top:'39%',width:'15.6%',height:'13%'})}
+      {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
-        onOpen={()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}/>}
+        onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
+        hasPhotos={photos.album.earned.length>0} onPhotos={inCloseUpDetail?undefined:()=>setPhotoAlbumOpen(true)}/>}
       <View style={styles.zoomHeader}>
-        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);},false,undefined,'room-closeup-back')}
+        {control('Back to room',closeFurniture,false,undefined,'room-closeup-back')}
         <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
-          <Text accessibilityRole="header" style={styles.name}>{closeUp==='drawer' ? 'The drawer' : 'Keepsake shelf'}</Text>
+          <Text accessibilityRole="header" style={styles.name}>{closeUpLabel}</Text>
         </View>
       </View>
-      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry) &&
+      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !photos.album.earned.length) &&
       <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
             <Text style={styles.objectPaperText}>“{keepsakeLine[keepsake.id]}” — X</Text>
-            {control('Back to shelf',()=>setKeepsakeId(null))}
+            {control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
+          </View> : activityKeepsake ? <View style={styles.objectCard}>
+            <View style={styles.keepsakeArt}><RoomKeepsakeArt id={activityKeepsake.id}/></View>
+            <Text style={styles.objectTitle}>{activityKeepsake.title}</Text>
+            <Text style={styles.objectPaperText}>{activityKeepsake.note}</Text>
+            {control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
           </View> : <>
             {ownsJar && <View style={styles.objectCard}>
-              {shelfJar()}
               <Text style={styles.objectTitle}>Paper star jar</Text>
-              <Text style={styles.objectPaperText}>{!jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
+              <Text style={styles.objectPaperText}>{jar.error ? 'Could not read your saved stars. Reopen the room to try again.'
+                : !jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
                 ? 'Empty for now. Fold one with X and keep it here.'
                 : jar.memory.kept.length===1 ? '1 star kept' : `${jar.memory.kept.length} stars kept`}</Text>
               {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}
               {jar.ready && !invitation && <Text style={styles.objectPaperText}>You already folded one together today.</Text>}
             </View>}
-            {keepsakes.map(item => <Pressable key={item.id} accessibilityRole="button"
+            {keepsakes.map(item => <Pressable key={item.id} testID={'room-keepsake-'+item.id} accessibilityRole="button"
               onPress={()=>setKeepsakeId(item.id)} style={styles.objectCard}>
               <Text style={styles.objectTitle}>{item.name}</Text>
               <Text style={styles.objectPaperText}>Look closer</Text>
             </Pressable>)}
-            {!ownsJar && !keepsakes.length && <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
+            {activityKeepsakes.map(item=><Pressable key={item.id} testID={'room-keepsake-'+item.id} accessibilityRole="button"
+              accessibilityLabel={'View '+item.title} onPress={()=>setKeepsakeId(item.id)} style={[styles.objectCard,styles.keepsakeRow]}>
+              <View style={styles.keepsakeArt}><RoomKeepsakeArt id={item.id}/></View>
+              <View style={{flex:1}}><Text style={styles.objectTitle}>{item.title}</Text>
+                <Text style={styles.objectPaperText}>Look closer</Text></View>
+            </Pressable>)}
+            {!shelfReady && <Text style={styles.objectText}>Opening your collection…</Text>}
+            {shelfError && <><Text style={styles.objectText}>Could not read saved room keepsakes.</Text>
+              {control('Retry collection',()=>setActivityShelfRetry(n=>n+1))}</>}
+            {!ownsJar && !keepsakes.length && shelfReady && !shelfError && !activityKeepsakes.length &&
+              <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
           </>
-        ) : !notebook.pages.length ? <Text style={styles.objectText}>Empty for now. Notes X puts away will stay here.</Text>
+        ) : photoAlbumOpen ? <RoomPhotoAlbum photos={photos} selected={selectedPhoto} onSelect={setSelectedPhoto}
+          onBack={dismissFurnitureLayer}/>
           : drawerEntry ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{drawerEntry.title}</Text>
-            {notebook.pages.find(page => page.id === drawerEntry.id)?.read
+            {!!notebookError && <Text style={styles.objectPaperText} accessibilityLiveRegion="polite">{notebookError}</Text>}
+            {drawerRead
               ? <Text style={styles.objectPaperText}>“{drawerEntry.text}” — X</Text>
               : <>
                 <FoldedRoomNote recipient={noteRecipient} />
                 <Text style={styles.objectPaperText}>X kept this one folded. Open it, or put it back as it is.</Text>
-                {control('Open folded note',()=>archiveNote(drawerEntry.id,true))}
+                {control('Open folded note',()=>archiveNote(drawerEntry.id,true),false,undefined,'room-open-folded-note')}
               </>}
             {notebook.pages.filter(saved=>saved.id!==drawerEntry.id).map(saved=>{
               const other=roomNotePages.find(page=>page.id===saved.id);
               return other ? control(`Look at ${other.title}`,()=>setDrawerPage(other.id),false,saved.id) : null;
             })}
-            {control('Back to drawer',()=>setDrawerPage(null))}
-          </View> : null}
+            {control('Back to drawer',()=>setDrawerPage(null),false,undefined,'room-drawer-return')}
+          </View> : <>
+            {!!notebookError && <Text style={styles.objectText} accessibilityLiveRegion="polite">{notebookError}</Text>}
+            {!notebook.pages.length&&!notebookError&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
+            {!photos.album.earned.length&&<View style={styles.objectCard}>
+              <Text style={styles.objectTitle}>X’s photo album</Text>
+              <Text style={styles.objectPaperText}>Photos are earned through level and trust, never bought.</Text>
+              {control('View photo unlocks',()=>setPhotoAlbumOpen(true),false,undefined,'room-photo-unlocks')}
+            </View>}
+          </>}
       </ScrollView>}
     </View>}
     </View>
@@ -834,7 +1013,7 @@ const styles=StyleSheet.create({
   // The corner sprite has transparent margins. Match its visible head width
   // to the chair frame, then align the bottom of his boots to the floorboard.
   sulkX:{position:'absolute',zIndex:2,...roomPoseLayout.corner},
-  planePaperHotspot:{position:'absolute',zIndex:5,left:'27%',top:'50.5%',width:'14%',height:'7%',minWidth:44,minHeight:44,
+  planePaperHotspot:{position:'absolute',zIndex:5,left:'29.2%',top:'47.8%',width:'11.8%',height:'7.2%',minWidth:44,minHeight:44,
     alignItems:'center',justifyContent:'flex-start'},
   paperPosition:{position:'absolute',left:'31%',top:'53.5%',zIndex:1},
   deskPaperSprite:{width:23,height:15,backgroundColor:'#f4e3c2',borderColor:'#978365',
@@ -851,8 +1030,6 @@ const styles=StyleSheet.create({
   rainMark:{position:'absolute',width:2,backgroundColor:'#b5d7e9'},
   quiet:{color:worldPalette.cream,backgroundColor:'rgba(31,27,21,0.92)',alignSelf:'center',paddingHorizontal:10,paddingVertical:5,borderRadius:4,fontSize:12},
   xSprite:{width:'100%',height:'100%'},
-  decor:{position:'absolute',zIndex:1,width:'15%',height:'10%'},
-  propArt:{width:'100%',height:'100%'},
   bottom:{position:'absolute',zIndex:4,bottom:0,left:0,right:0,padding:10,gap:7},
   roomActions:{alignSelf:'stretch',gap:6,alignItems:'flex-end'},
   roomPrimaryRow:{flexDirection:'row',gap:7,justifyContent:'flex-end',alignItems:'center'},
@@ -876,12 +1053,11 @@ const styles=StyleSheet.create({
   zoomDetails:{position:'absolute',bottom:0,left:0,right:0,maxHeight:'45%',backgroundColor:'#211b19ed',
     borderTopWidth:1,borderColor:'#91775a'},
   zoomContent:{padding:12,gap:8},
+  keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},
+  keepsakeArt:{width:33,height:33},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},
-  starJar:{width:65,height:72,alignSelf:'center',alignItems:'center',justifyContent:'center'},
   jarHotspot:{position:'absolute',left:'72.5%',top:'26.5%',width:'11%',height:'9%',minWidth:44,minHeight:44,zIndex:6},
   jarLabel:{...buttonArt.label,position:'absolute',top:-14,alignSelf:'center',backgroundColor:'#202e37',paddingHorizontal:4,paddingVertical:2,borderRadius:3,fontSize:11},
-  starJarImage:{width:'100%',height:'100%'},
-  jarStar:{position:'absolute',width:'18%',height:'17%'},
   objectTitle:{color:'#36291f',fontWeight:'800',fontSize:15},
   objectText:{color:'#f8ecd5',fontSize:14,lineHeight:20},
   objectPaperText:{color:'#3d2a23',fontSize:14,lineHeight:20},

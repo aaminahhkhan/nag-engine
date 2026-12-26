@@ -1,30 +1,88 @@
+import {parseChatRoutineEdit,matchingRoutineSources,parseLiveRoutineSources,sameRoutineSources,type ChatRoutineRequest,type ChatRoutineSeed,type ReviewedRoutineSource,type EditableTask} from '@foundation/core';
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
+import PromiseRecapPanel from './PromiseRecapPanel';
+import {promiseChatIntent} from '@foundation/core';
+import XNameEncounterPanel from './XNameEncounterPanel';
+import {xNameIntent,breakGameIntent,startBreakGame,breakRound,breakGameAnswer,answerBreakGame,nextBreakGame,hasNextBreakRound,type BreakGame,type BreakGameKind} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
-import { useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
-import type { CreateTaskInput } from '../lib/useLifeQuestData';
+import XPortrait from './XPortrait';
+import HomeQuestGlyph from './HomeQuestGlyph';
+import BlueHourSkyline from './BlueHourSkyline';
+import ChatQuickTools,{type ChatToolGroup} from './ChatQuickTools';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import AsyncStorage from '../lib/accountStorage';
+import {supabase} from '../lib/supabase';
+import * as Crypto from 'expo-crypto';
+import ChatSyllabusReview from './ChatSyllabusReview';
+import {useChatSyllabusReview} from '../lib/useChatSyllabusReview';
+import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabusStatusQuery,syllabusTargets,chapterStudySummary,type ChapterImport,type ChapterImportOutcome} from '@foundation/core';
+import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
+import DailyReviewPanel from './DailyReviewPanel';
+import WeeklyOverviewPanel from './WeeklyOverviewPanel';
+import ProjectBriefPanel from './ProjectBriefPanel';
+import ProjectHorizonPanel from './ProjectHorizonPanel';
+import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
+import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,verifyRecallNavigationSeed,type RecallNavigationSeed} from '@foundation/core';
+import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
+import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
+import {parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
+import {projectBrief,projectBriefIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
+import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
+import ChatTaskStatusReview from './ChatTaskStatusReview';
+import ChatSavedTaskLookup from './ChatSavedTaskLookup';
+import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
+import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
+import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,historyDays,type DailyReviewStage} from '@foundation/core';
+import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
+import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {isAppForeground} from '../lib/notifications';
+import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
+import EarlyDepartureReview from './EarlyDepartureReview';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
+import { askLocalPlannerAI,askLocalStudyAI,localStudyRequest,type LocalStudyQuiz, localAIConfig, canDraftToday, type LocalAIConfig } from '../lib/localPlannerAI';
+import {useDeviceChatHistory,type DeviceChatHistoryAction} from '../lib/useDeviceChatHistory';
+import {useChatVoiceHistory} from '../lib/useChatVoiceHistory';
+const defaultAIConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
 
-type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[] };
-type TaskDraft = { title: string; durationMinutes: number | null };
+type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[]; topicRecall?: boolean };
+type TaskDraft = {title:string;duration:string;day:string};
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
+  active?: boolean;
+  restCheckInAllowed?:boolean;
+  restQuietHours?:{start:string;end:string};
+  onRefreshRestPlan?:()=>Promise<void>;
+  morningRequest?:{owner:string;day:string;id:string}|null;
+  onMorningRequestHandled?:()=>void;
+  localAI?:LocalAIConfig|null;
+  ownerId: string;
+  voice?:{trust:number;intensity:number};
+  onTaskCreationDraft?:(draft:ChatTaskCreationDraft,onSaved:(request:ReviewedTaskCreation)=>void)=>void;
+  onCreateBatch: (batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;
+  onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
-  restPreference:number;
+  restPreference:number;protectedBlocks?:NamedStudyBlock[];privateReminders?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];prayerSummary?:string;
   upcomingTasks: HomeTaskItem[];
-  onPreviewMove: (draft:ChatTaskMoveDraft,onResult:(notice:string|null)=>void) => void;
+  routines?:EditableTask[];
+  onPreviewRoutineEdit?:(seed:ChatRoutineSeed,onSaved:(saved:ReviewedTaskCreation)=>void)=>boolean;
+  onPreviewReviewedMove: (seed:ChatMoveSeed,onResult:(notice:string)=>void) => void;
   projects: ProjectCard[];
+  onVerifyCards?:(expected:ProjectCard[])=>Promise<boolean>;
   memories: MemoryEntry[];
-  onMemory: () => void;
+  onMemory: (note?:MemoryEntry) => void;
+  onVerifyMemory: (snapshot:string)=>Promise<boolean>;
   onDraftMemory: (draft:MemoryDraft) => void;
   memoryReady: boolean;
   projectsReady: boolean;
-  agendaLoading: boolean;
+  agendaLoading: boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onParkDraft?:(batch:ChatTaskBatch)=>Promise<boolean>;onPromises?:(draft?:string)=>void;
   today: string;
   timeZone: string;
   now: Date;
@@ -32,39 +90,670 @@ type ChatProps = {
   taskError: string | null;
   onHome: () => void;
   onAgenda: () => void;
-  onCreate: (input: CreateTaskInput) => Promise<boolean>;
-  onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
-  onCards: () => void;
-  onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
+  onRecovery?:(day?:string)=>void;
+  onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[])=>void;
+  onDayWindow?:(start:string,end:string)=>void;
+  onFolderReview?:()=>void;
+  onProgress?:()=>void;
+  onFocusEarn?:()=>void;
+  onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[])=>void;
+  onLaterAgenda?:(date?:string,includeCards?:boolean)=>void;
+  onWeeklyTimeline?:(date?:string)=>void;
+  onPrivateReminder?:(intent:ChatPrivateReminderIntent,onSaved:()=>void)=>boolean;
+  onCareReview?:(intent:ChatDailyCareIntent,onSaved:()=>void)=>boolean;
+  onEarlyDeparture?:(seed:EarlyDepartureSeed,guard:()=>boolean)=>Promise<boolean>;
+  onProtectedEdit?:(seed:ChatProtectedEditSeed,reply:(title:string)=>void)=>void;
+  onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
+  onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
+  onCaptureCards: (items: ReviewedCardInput[],guard?:()=>boolean) => Promise<ReviewedCardResult | null>;
+  onCards: (cardId?:string) => void;
+  onCardDeadline?:(seed:ChatCardReviewSeed)=>void;
+  onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
+  onRevisionBatch?:(seed:ChatRevisionBatchSeed)=>void;
+  onDueRecall?:(seed:RecallNavigationSeed)=>void;
+  onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
+  const restAllowedNow=()=>restCheckInAllowed&&!isQuietHours(new Date(),restQuietHours,timeZone);
+  const timedDraftReady=()=>!!onTaskCreationDraft&&batchReady&&syllabus.loaded&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError;
+  const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
+  const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
+  const [nameMoment,setNameMoment]=useState(false);
+  const [promiseRecap,setPromiseRecap]=useState(false);
+  const [breakMenu,setBreakMenu]=useState(false),[breakGame,setBreakGame]=useState<BreakGame|null>(null);
+  const breakRef=useRef<BreakGame|null>(null),breakStarts=useRef({riddles:0,truths:0});
+  useEffect(()=>{breakStarts.current={riddles:0,truths:0};},[ownerId]);
+  const keepBreak=(next:BreakGame|null)=>{breakRef.current=next;setBreakGame(next)};
+  useEffect(()=>{keepBreak(null);setBreakMenu(false);},[ownerId,active]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
+  const history=useDeviceChatHistory(ownerId,messages,parseMemoryTopicIntent(input)?'':privateCareHistoryDraft(privateReminderHistoryDraft(input)),saved=>setInput(current=>current||saved));
+  const [historyOpen,setHistoryOpen]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
+  const [historyReviewNotice,setHistoryReviewNotice]=useState('');
+  const activeHistoryConfirm=historyConfirm&&historyConfirm.epoch===history.reviewEpoch&&
+    (historyConfirm.action==='remove-damaged'?history.mode==='damaged':history.mode==='on')?historyConfirm:null;
+  useEffect(()=>{if(historyConfirm&&!activeHistoryConfirm&&!history.saving){setHistoryConfirm(null);setHistoryReviewNotice('The saved copy changed. Start a new removal review.');}},[historyConfirm,activeHistoryConfirm,history.saving]);
+  const startHistoryReview=(action:Exclude<DeviceChatHistoryAction,'enable'>)=>{
+    if(history.saving)return;setHistoryReviewNotice('');setHistoryConfirm({action,epoch:history.reviewEpoch,summary:history.summary});
+  };
+  const historyTone=history.mode==='on'?semantic.done:history.mode==='off'?semantic.plan:history.mode==='loading'?semantic.muted:semantic.pending;
+  const priorHistory=history.past.slice(-historyCount);
+  const hasConversation=messages.length>0||history.past.length>0;
+  const changeHistory=async(action:DeviceChatHistoryAction)=>{
+    if(action!=='enable'&&(!activeHistoryConfirm||activeHistoryConfirm.action!==action))return;
+    if(await history.change(action,activeHistoryConfirm?.epoch)){setHistoryConfirm(null);setHistoryReviewNotice('');setHistoryCount(20);}
+  };
+  const [aiOffer,setAIOffer]=useState<string|null>(null);
+  const [localQuiz,setLocalQuiz]=useState<LocalStudyQuiz|null>(null),[quizChoice,setQuizChoice]=useState<number|null>(null),[quizChecked,setQuizChecked]=useState(false);
+  const [aiPending,setAIPending]=useState(false);
+  const aiRequest=useRef<AbortController|null>(null);
   const [catchUpOpen, setCatchUpOpen] = useState(false);
-  const [moveChoices,setMoveChoices] = useState<ChatTaskMoveDraft[]>([]);
-  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number} | null>(null);
+  const [moveChoices,setMoveChoices] = useState<ChatMoveSeed[]>([]);
+  const moveSerial=useRef(0),moveIdentity=JSON.stringify([ownerId,today,timeZone,active]),moveIdentityRef=useRef(moveIdentity);
+  moveIdentityRef.current=moveIdentity;
+  useEffect(()=>{++moveSerial.current;setMoveChoices([]);return()=>{++moveSerial.current;};},[moveIdentity]);
+  const [routineReview,setRoutineReview]=useState<{request:ChatRoutineRequest;sources:ReviewedRoutineSource[];selected:string|null}|null>(null);
+  const [routineOpening,setRoutineOpening]=useState(false),routineSerial=useRef(0),routineLock=useRef(false);
+  const routineContext=useRef({routines,ready:false});routineContext.current={routines,ready:active&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
+  const closeRoutineReview=()=>{++routineSerial.current;routineLock.current=false;setRoutineReview(null);setRoutineOpening(false);};
+  useEffect(()=>{closeRoutineReview();return()=>{++routineSerial.current;routineLock.current=false;};},[moveIdentity]);
+  const checkInSerial=useRef(0);
+  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;instance:number;values:CheckInValues;previewNonce:number;released?:boolean} | null>(null);
   const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
     () => ({ day: today, ids: new Set() }),
   );
   const [freeUntil, setFreeUntil] = useState<number | null>(null);
   const [restOfferUntil,setRestOfferUntil] = useState<number|null>(null);
+  const [restOfferEnds,setRestOfferEnds]=useState<number|null>(null);
+  const [restFollowUp,setRestFollowUp]=useState<RestFollowUp|null>(null);
+  const [restFollowUpReady,setRestFollowUpReady]=useState<RestFollowUp|null>(null);
+  const restFollowRef=useRef<RestFollowUp|null>(null);
+  const [restSuggestionPending,setRestSuggestionPending]=useState<RestFollowUp|null>(null);
+  const refreshRestRef=useRef(false),restGeneration=useRef(0);
+  const cancelRestFollow=()=>{++restGeneration.current;restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(null);setRestSuggestionPending(null)};
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
+  const chooseVoice=useChatVoiceHistory(ownerId);
+  const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null}|null>(null);
+  const [statusCheck,setStatusCheck]=useState<{id:string;taskId:string;title:string;desired:'done'|'pending';day:string;zone:string;owner:string}|null>(null);
+  const statusContext=useRef({ownerId,today,timeZone,active});statusContext.current={ownerId,today,timeZone,active};
+  const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
+  const carryoverScope=useRef({dailyReview,ownerId,today,timeZone,active,tasks,ready:false});
+  carryoverScope.current={dailyReview,ownerId,today,timeZone,active,tasks,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
+  const openCheckinDay=(mode:DailyReviewStage):boolean=>{
+    const live=carryoverScope.current;
+    if(!live.active||!live.ready||!projectsReady||live.dailyReview!==dailyReview||live.dailyReview?.mode!==mode||live.dailyReview.day!==live.today||live.ownerId!==ownerId||live.today!==today||live.timeZone!==timeZone||profileDayKey(new Date(),live.timeZone)!==live.today)return false;
+    if(mode==='morning'){
+      const previous=historyDays(live.today)[0];if(!previous||!onRecovery)return false;
+      onRecovery(previous);return true;
+    }
+    const next=datedOverviewIntent('Show my schedule tomorrow',live.today);
+    if(next?.kind!=='day'||!onWeeklyTimeline||!weeklyOverviewContainsDate(live.today,next.day))return false;
+    onWeeklyTimeline(next.day);return true;
+  };
+  const reviewCarryover=async(task:HomeTaskItem):Promise<boolean>=>{
+    const start=carryoverScope.current,client=supabase,serial=++moveSerial.current;
+    const current=()=>{const live=carryoverScope.current;return serial===moveSerial.current&&live.active&&live.ready&&live.dailyReview===start.dailyReview&&live.dailyReview?.mode==='evening'&&live.dailyReview.day===start.today&&live.ownerId===start.ownerId&&live.today===start.today&&live.timeZone===start.timeZone&&profileDayKey(new Date(),live.timeZone)===live.today&&dailyCarryoverTasks(live.tasks,live.today,new Date()).some(row=>sameDailyCarryoverTask(task,row));};
+    if(!client||!current())return false;
+    try{
+      const before=await client.auth.getSession();
+      if(!current()||before.error||before.data.session?.user.id!==start.ownerId)return false;
+      const {data,error}=await client.rpc('review_one_off_edit',{expected_owner:start.ownerId,expected_today:start.today,expected_zone:start.timeZone,occurrence_id:task.id});
+      const after=await client.auth.getSession();
+      if(!current()||error||after.error||after.data.session?.user.id!==start.ownerId)return false;
+      const source=parseOneOffEditReview(data,start.ownerId,start.today,start.timeZone,task.id);
+      if(!source||!matchesDailyCarryoverSource(task,source,start.today))return false;
+      const destination=resolveChatMoveDestination({title:task.title,day:'tomorrow'},start.today);
+      if(!destination?.day)return false;
+      // Explicit untimed proposal, not an assumed available slot. The
+      // canonical editor re-reads the source and uses its usual write guard.
+      openMove({owner:start.ownerId,today:start.today,zone:start.timeZone,source,destination,proposedDetails:{clearClock:true}});
+      return true;
+    }catch{return false;}
+  };
+  const [batchRows,setBatchRows]=useState<ChatTaskReviewRow[]|null>(null);
+  const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
+  const [batchReady,setBatchReady]=useState(false);
+  const [batchError,setBatchError]=useState('');
+  const [batchDismissConfirm,setBatchDismissConfirm]=useState(false);
+  const [batchDamaged,setBatchDamaged]=useState(false),[damagedConfirm,setDamagedConfirm]=useState(false);
+  const batchBytes=useRef<string|null>(null),batchGeneration=useRef(0),batchOwner=useRef(ownerId);batchOwner.current=ownerId;
+  const rowsForBatch=(value:ChatTaskBatch)=>value.rows.map((row,index)=>({...row,key:String(index),selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}));
+  async function reloadBatch(reset=false){
+    const g=++batchGeneration.current;setBatchReady(false);setBatchError('');setBatchDamaged(false);setDamagedConfirm(false);
+    if(reset){sendLock.current=false;setSaving(false);setFrozenBatch(null);setBatchRows(null);setDraft(null);batchBytes.current=null;}
+    try{
+      const raw=await AsyncStorage.getItem(batchKey);
+      if(g!==batchGeneration.current||batchOwner.current!==ownerId)return;
+      if(raw!==null){
+        let value:unknown;
+        try{value=JSON.parse(raw);}catch{value=null;}
+        if(!validateChatTaskBatch(value)){
+          // Keep the exact bytes until the owner explicitly closes this
+          // unreadable technical copy. No request identity can be guessed.
+          batchBytes.current=raw;setBatchDamaged(true);
+          if(frozenBatch)setBatchRows(null);setFrozenBatch(null);
+          setBatchError('The saved task review could not be read. It was left untouched.');return;
+        }
+        setFrozenBatch(value);setBatchRows(rowsForBatch(value));
+      }else{
+        if(frozenBatch)setBatchRows(null);
+        setFrozenBatch(null);
+      }
+      batchBytes.current=raw;setBatchReady(true);
+    }catch{if(g===batchGeneration.current)setBatchError('The saved task review could not be read. It was left untouched.');}
+  }
+  useEffect(()=>{void reloadBatch(true);return()=>{++batchGeneration.current;};},[batchKey]);
+  function batchChanged(sent=false){setBatchReady(false);setBatchDamaged(false);setDamagedConfirm(false);setBatchError(sent?'The local retry copy changed after the request. Check Agenda and reload it; nothing was overwritten.':'The saved task review changed in another window. Reload it before retrying. Nothing new was sent.');}
+  async function replaceBatch(expected:string|null,next:string|null,g:number){
+    const guard=()=>g===batchGeneration.current&&batchOwner.current===ownerId;
+    const write=()=>next===null?expected===null?Promise.resolve(guard()):AsyncStorage.compareAndRemoveItem(batchKey,expected,guard):AsyncStorage.compareAndSetItem(batchKey,expected,next,guard);
+    const ok=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+batchKey,write):await write();
+    if(ok&&guard()){batchBytes.current=next;return true;}return false;
+  }
+  async function closeDamagedReview(){
+    if(!batchDamaged||!damagedConfirm||saving||sendLock.current||batchBytes.current===null||!supabase)return;
+    const g=batchGeneration.current,expected=batchBytes.current,live=()=>g===batchGeneration.current&&batchOwner.current===ownerId;
+    sendLock.current=true;setSaving(true);
+    try{
+      const before=await supabase.auth.getSession();
+      if(!live())return;
+      if(before.error||before.data.session?.user.id!==ownerId)throw Error('Account changed');
+      if(!await replaceBatch(expected,null,g)){if(live())batchChanged();return;}
+      const after=await supabase.auth.getSession();
+      if(!live())return;
+      if(after.error||after.data.session?.user.id!==ownerId){setBatchReady(false);setBatchError('Account changed. Reload the saved task review.');return;}
+      setBatchDamaged(false);setDamagedConfirm(false);setBatchReady(true);setBatchError('');setFrozenBatch(null);
+      say('Closed only the unreadable retry copy. Existing Agenda tasks were not changed.');
+    }catch{if(live())setBatchError('Could not verify and close the exact local copy. Reload before retrying.');}
+    finally{if(live()){sendLock.current=false;setSaving(false);}}
+  }
   const [workload, setWorkload] = useState<WorkloadRow[] | null>(null);
+  const relativeWorkloadScope=useRef<{owner:string;day:string;zone:string;cards:ProjectCard[]}|null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
+  const [taskLookup,setTaskLookup]=useState<{owner:string;day:string;zone:string;query:SavedTaskQuery;serial:number}|null>(null);
+  const lookupSerial=useRef(0);
+  const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string}|null>(null);
+  const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
+  const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
+    [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone,privateReminders]);
+  const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest;verifiedSnapshot?:string}|null>(null);
+  const briefSerial=useRef(0),briefScope=JSON.stringify([ownerId,today,timeZone,active]);
+  const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
+  const briefSnapshot=useMemo(()=>JSON.stringify(projects),[projects]);
+  const latestBriefSnapshot=useRef(briefSnapshot);latestBriefSnapshot.current=briefSnapshot;
+  const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
+  const horizonRows=useMemo(()=>briefContext?.request.range&&!briefStale?projectHorizon(projects,{kind:briefContext.request.kind,range:briefContext.request.range},today,timeZone):null,[briefContext,briefStale,projects,today,timeZone]);
+  const briefRows=useMemo(()=>briefContext&&!briefStale&&!briefContext.request.range?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
+  type CardReviewIntent={kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest};
+  const [deadlineChoices,setDeadlineChoices]=useState<{owner:string;day:string;zone:string;intent:CardReviewIntent;cards:ProjectCard[];selected:string|null}|null>(null);
+  const [deadlineOpening,setDeadlineOpening]=useState<'exam'|'project'|'project-date'|'next-step'|'progress'|'revision'|false>(false);
+  const deadlineSerial=useRef(0),deadlineLock=useRef(false);
+  const deadlineLive=useRef({ownerId,today,timeZone,active,projects,projectsReady});deadlineLive.current={ownerId,today,timeZone,active,projects,projectsReady};
+  const choiceKind=(intent:CardReviewIntent)=>intent.kind==='deadline'?(intent.request.cardKind==='exam'?'exam':'project-date'):intent.kind;
+  const reviewLabel=(kind:'exam'|'project'|'project-date'|'next-step'|'progress'|'revision')=>kind==='revision'?'recall card':kind==='project-date'?'project':kind==='next-step'||kind==='progress'?'card':kind;
+  function seedFor(card:ProjectCard,intent:CardReviewIntent,owner:string,day:string,zone:string):ChatCardReviewSeed|ChatLearningRoadmapSeed|ChatRevisionBatchSeed{
+    return intent.kind==='progress'?{owner,day,zone,original:card,progressNote:intent.request.progressNote}:intent.kind==='next-step'?{owner,day,zone,original:card,nextStep:intent.request.nextStep}:intent.kind==='deadline'?{owner,day,zone,original:card,deadline:intent.request.deadline}:intent.kind==='revision'?{owner,day,zone,original:card,revisionText:intent.request.text}:{owner,day,zone,original:card,text:intent.request.text};
+  }
+  function verifyCardSeed(seed:ChatCardReviewSeed|ChatLearningRoadmapSeed|ChatRevisionBatchSeed,owner:string,day:string,zone:string,cards:readonly ProjectCard[]){
+    return 'progressNote'in seed?verifyChatCardProgressSeed(seed,owner,day,zone,cards):'deadline'in seed||'nextStep'in seed?verifyChatCardReviewSeed(seed,owner,day,zone,cards):'revisionText'in seed?verifyChatRevisionBatchSeed(seed,owner,day,zone,cards):verifyChatLearningRoadmapSeed(seed,owner,day,zone,cards);
+  }
+  const deadlineStale=!!deadlineChoices&&(deadlineChoices.owner!==ownerId||deadlineChoices.day!==today||deadlineChoices.zone!==timeZone||!projectsReady||
+    deadlineChoices.cards.some(card=>!verifyCardSeed(seedFor(card,deadlineChoices.intent,deadlineChoices.owner,deadlineChoices.day,deadlineChoices.zone),ownerId,today,timeZone,projects)));
+  function closeDeadlineChoices(){
+    ++deadlineSerial.current;deadlineLock.current=false;setDeadlineOpening(false);setDeadlineChoices(null);
+  }
+  useEffect(()=>{closeDeadlineChoices();return()=>{++deadlineSerial.current;deadlineLock.current=false;};},[ownerId,active]);
+  async function openCardReview(card:ProjectCard,intent:CardReviewIntent){
+    if(deadlineLock.current||!((intent.kind==='deadline'||intent.kind==='next-step'||intent.kind==='progress')?onCardDeadline:intent.kind==='revision'?onRevisionBatch:onLearningRoadmap)||!onVerifyCards||!projectsReady||busy||agendaLoading||offlineAgenda)return;
+    const kind=choiceKind(intent),subject=kind==='revision'?'card':reviewLabel(kind);
+    const seed=seedFor(card,intent,ownerId,today,timeZone);
+    const exact=()=>{const live=deadlineLive.current;return live.active&&live.projectsReady&&live.ownerId===seed.owner&&live.today===seed.day&&live.timeZone===seed.zone&&
+      profileDayKey(new Date(Date.now()),seed.zone)===seed.day&&!!verifyCardSeed(seed,live.ownerId,live.today,live.timeZone,live.projects);};
+    if(!exact()){say('That '+subject+' or profile date changed. Open a new review. Nothing was saved.');closeDeadlineChoices();return;}
+    const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening(kind);
+    try{
+      const ok=await onVerifyCards(projects);
+      if(serial!==deadlineSerial.current)return;
+      if(!ok||!exact()){say('Your saved '+subject+' or calendar changed. Reload Cards and ask again. Nothing was saved.');setShowCardsLink(true);setDeadlineChoices(null);return;}
+      setDeadlineChoices(null);
+      if('deadline'in seed){
+        if(card.dueDate===seed.deadline){say('That '+subject+' already has '+formatProjectDate(seed.deadline)+' saved. Nothing changed.');return;}
+        say('I’ve opened “'+card.title+'” with '+formatProjectDate(seed.deadline)+' as a draft. '+(subject==='exam'?'Check the exam and any study moves before saving.':'Review the new project date before saving. Other details stay the same.'));
+        onCardDeadline?.(seed);
+      }else if('nextStep'in seed){
+        if(card.nextStep===seed.nextStep){say('That next step is already saved. Nothing changed.');return;}
+        say('Here’s the next step for “'+card.title+'”. Review it before saving. Your deadline and progress stay the same.');
+        onCardDeadline?.(seed);
+      }else if('progressNote'in seed){
+        if(hasSameProgressNote(card,seed.day,seed.progressNote)){say('That progress note is already saved for today. Nothing changed.');return;}
+        say('Here’s your note for “'+card.title+'”. Check it before saving to today’s progress history. It won’t mark anything complete.');
+        onCardDeadline?.(seed);
+      }else if('revisionText'in seed){
+        say('I’ve opened the recall cards for “'+card.title+'”. Review your questions and answers before saving.');
+        onRevisionBatch?.(seed);
+      }else{
+        say('I’ve opened the learning roadmap for “'+card.title+'”. Review the steps and choose what to save.');
+        onLearningRoadmap?.(seed);
+      }
+    }catch{if(serial===deadlineSerial.current){say('I couldn’t check the saved '+subject+'. Nothing was changed.');setDeadlineChoices(null);}}
+    finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}
+  }
+  const [revisionTarget,setRevisionTarget]=useState<RecallNavigationSeed|null>(null),[openingDueRecall,setOpeningDueRecall]=useState(false);
+  const recallTargetCurrent=useMemo(()=>projectsReady&&!!revisionTarget&&verifyRecallNavigationSeed(revisionTarget,ownerId,today,timeZone,projects),[projectsReady,revisionTarget,ownerId,today,timeZone,projects]);
+  async function openDueRecall(){
+    const seed=revisionTarget;
+    if(!seed||openingDueRecall||!projectsReady||!onVerifyCards||!active)return;
+    const exact=()=>{const live=deadlineLive.current;return live.active&&live.projectsReady&&live.ownerId===seed.owner&&live.today===seed.day&&live.timeZone===seed.zone&&
+      profileDayKey(new Date(Date.now()),seed.zone)===seed.day&&verifyRecallNavigationSeed(seed,live.ownerId,live.today,live.timeZone,live.projects);};
+    if(!exact()){setRevisionTarget(null);say('Your saved recall cards changed. Ask me again for what is due.');return;}
+    const serial=++briefSerial.current;setOpeningDueRecall(true);
+    try{
+      const ok=await onVerifyCards(projects);
+      if(serial!==briefSerial.current)return;
+      if(!ok||!exact()){setRevisionTarget(null);say('I couldn’t verify the saved recall cards. Reload Cards and ask again. Nothing was changed.');return;}
+      setRevisionTarget(null);
+      if(onDueRecall)onDueRecall(seed);else onCards(isRecallWeekSeed(seed)?undefined:seed.original.id);
+    }catch{if(serial===briefSerial.current){setRevisionTarget(null);say('I couldn’t open the saved recall cards. Nothing was changed.');}}
+    finally{setOpeningDueRecall(false);}
+  }
   const [showError, setShowError] = useState(false);
   const sendLock = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const utilityScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const composerRef=useRef<ComponentRef<typeof TextInput>>(null);
+  const quickButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
+  const historyButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
+  const [toolsOpen,setToolsOpen]=useState(false),[toolGroup,setToolGroup]=useState('today');
+  const [pendingTemplate,setPendingTemplate]=useState<{text:string;hint?:string}|null>(null);
+  const auxiliaryOpen=toolsOpen||historyOpen;
+  const auxiliaryLive=useRef(auxiliaryOpen);auxiliaryLive.current=auxiliaryOpen;
+  const [atLatest,setAtLatest]=useState(true);
+  const scrollY=useRef(0),beforeTools=useRef({y:0,latest:true}),stickToLatest=useRef(true);
+  const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
+  const latestScrollAttempt=useRef(0);
+  const webJump=useRef<{attempt:number;until:number;remaining:number}|null>(null);
+  // A content-follow intent is separate from the explicit Latest jump. A send
+  // or a confirmed action can land before the browser/native layout catches
+  // up. Never interpret that transient old content range as a reading gesture.
+  type FollowPulse={attempt:number;until:number;remaining:number;explicit:boolean;anchor?:number};
+  const autoFollow=useRef<FollowPulse|null>(null);
+  const scrollActive=useRef(active);scrollActive.current=active;
+  const nativeGeometry=useRef({y:0,height:0,view:0});
 
-  const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
-  const openMove = (move: ChatTaskMoveDraft) => {
+  const webFeed=()=>Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.()??null:null;
+  const maxScroll=(node:HTMLElement)=>Math.max(0,node.scrollHeight-node.clientHeight);
+  const trackWebPosition=(node:HTMLElement)=>{
+    scrollY.current=node.scrollTop;const reached=maxScroll(node)-node.scrollTop<10;
+    stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);
+  };
+  const departed=(node:HTMLElement,anchor:number)=>Math.abs(node.scrollTop-Math.min(anchor,maxScroll(node)))>2&&maxScroll(node)-node.scrollTop>=10;
+  const validFollow=(pulse:FollowPulse|null):pulse is FollowPulse=>!!pulse&&autoFollow.current===pulse&&
+    latestScrollAttempt.current===pulse.attempt&&performance.now()<=pulse.until&&scrollActive.current&&
+    stickToLatest.current&&!auxiliaryLive.current&&!pendingScrollRestore.current;
+  function reconcileWebScroll(node:HTMLElement){
+    if(auxiliaryLive.current){pinHiddenFeed();return;}
+    if(pendingScrollRestore.current)return;
+    const pulse=autoFollow.current;
+    if(validFollow(pulse)){
+      const remaining=maxScroll(node)-node.scrollTop;
+      if(remaining<10){pulse.anchor=node.scrollTop;trackWebPosition(node);return;}
+      // For ordinary content growth, preserve a substantial reading
+      // movement. After an explicit Send/Save the previous compositor
+      // animation can move far without a new gesture, so geometry alone
+      // cannot cancel that short receipt. Actual wheel/touch/key/pointer
+      // input retires both kinds before the scroll event is delivered.
+      if(!pulse.explicit&&pulse.anchor!==undefined&&departed(node,pulse.anchor)&&remaining>Math.min(160,node.clientHeight/3)){stopFollowing(node);return;}
+      if(pulse.remaining>0){pulse.remaining--;scrollLatestNow(true,true);pulse.anchor=node.scrollTop;}
+      return;
+    }
+    // The compositor can deliver a final small residual scroll from the
+    // previous smooth movement after Latest synchronously reached bottom.
+    // A real new wheel/touch/key/scrollbar gesture clears this receipt before
+    // scroll. A large new reading movement clears it by geometry as well.
+    const jump=webJump.current,remaining=maxScroll(node)-node.scrollTop;
+    if(jump){
+      if(jump.attempt!==latestScrollAttempt.current||performance.now()>jump.until||remaining>Math.min(160,node.clientHeight/3))webJump.current=null;
+      else if(remaining>=10&&jump.remaining>0){
+        jump.remaining--;scrollLatestNow(true);return;
+      }
+    }
+    // A grow-only layout notification leaves scrollTop unchanged. Do not
+    // confuse it with a deliberate reading movement away from the bottom.
+    if(stickToLatest.current&&!departed(node,scrollY.current)&&maxScroll(node)-node.scrollTop>=10)return;
+    if(departed(node,scrollY.current))++latestScrollAttempt.current;
+    trackWebPosition(node);
+  }
+  const stopFollowing=(node?:HTMLElement|null)=>{
+    ++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;
+    if(node)trackWebPosition(node);
+  };
+  const startFollowing=(advance=false)=>{
+    ++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;const node=webFeed();
+    if(node)scrollY.current=node.scrollTop;
+    stickToLatest.current=true;setAtLatest(true);
+    if(advance&&scrollActive.current&&!auxiliaryLive.current)beginAutoFollow(true,true);
+  };
+  const pinHiddenFeed=()=>{
+    const node=webFeed();if(!node||!auxiliaryLive.current)return;
+    const target=Math.min(beforeTools.current.y,maxScroll(node));
+    if(Math.abs(node.scrollTop-target)>1)node.scrollTop=target;
+  };
+  function restoreChatScroll(){
+    const saved=beforeTools.current;pendingScrollRestore.current=saved;stickToLatest.current=saved.latest;setAtLatest(saved.latest);
+  }
+  function returnPanelFocus(ref:typeof quickButtonRef){
+    if(Platform.OS==='web')requestAnimationFrame(()=>{(ref.current as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});
+  }
+  function closeQuickTools(restore=true,returnFocus=false){
+    setToolsOpen(false);
+    if(restore)restoreChatScroll();else pendingScrollRestore.current=null;
+    if(returnFocus)returnPanelFocus(quickButtonRef);
+  }
+  function closeChatHistory(restore=true,returnFocus=false){
+    setHistoryOpen(false);setHistoryConfirm(null);setHistoryReviewNotice('');
+    if(restore)restoreChatScroll();else pendingScrollRestore.current=null;
+    if(returnFocus)returnPanelFocus(historyButtonRef);
+  }
+  function prepareAuxiliaryPanel(){
+    ++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;
+    setPendingTemplate(null);if(Platform.OS!=='web')Keyboard.dismiss();
+    // Switching between utilities retains the original conversation offset,
+    // never the temporary utility panel's scroll position.
+    if(auxiliaryOpen)return;
+    const node=webFeed();
+    // Freeze synchronously before React commits the utility viewport. A
+    // throttled scroll/content event must not re-enable follow in that gap.
+    auxiliaryLive.current=true;pendingScrollRestore.current=null;
+    beforeTools.current=node?{y:node.scrollTop,latest:maxScroll(node)-node.scrollTop<10}:{y:scrollY.current,latest:atLatest};
+    scrollY.current=beforeTools.current.y;stickToLatest.current=false;
+  }
+  function openQuickTools(){
+    prepareAuxiliaryPanel();setHistoryOpen(false);setHistoryConfirm(null);setHistoryReviewNotice('');setToolsOpen(true);
+  }
+  function openChatHistory(){
+    prepareAuxiliaryPanel();setToolsOpen(false);setHistoryConfirm(null);setHistoryReviewNotice('');setHistoryOpen(true);
+  }
+  function returnToOpenReview(){
+    // Restore the review after the conversation is actually laid out again;
+    // scrolling the short utility feed before it closes can miss the Save row.
+    if(toolsOpen)closeQuickTools(false);else closeChatHistory(false);
+    ++latestScrollAttempt.current;autoFollow.current=null;pendingScrollRestore.current={y:0,latest:true};stickToLatest.current=true;
+  }
+  function scrollLatestNow(interrupt=false,preserveFollow=false){
+    const node=webFeed();
+    if(node){
+      const target=maxScroll(node);
+      // Even when the current geometry reports the target, Chromium might
+      // still have a compositor smooth scroll headed elsewhere. Force a
+      // distinct instant target before the final instant scroll on explicit
+      // Latest. Both happen in this event, never after the next user gesture.
+      if(interrupt&&target>0)node.scrollTo({top:target-1,behavior:'instant'});
+      node.scrollTo({top:target,behavior:'instant'});
+      if(interrupt||Math.abs(node.scrollTop-target)>1)node.scrollTo({top:target,behavior:'instant'});
+      if(interrupt||Math.abs(node.scrollTop-target)>1)node.scrollTop=target;
+      if(!auxiliaryLive.current){
+        if(preserveFollow){scrollY.current=node.scrollTop;if(target-node.scrollTop<10)setAtLatest(true);}
+        else trackWebPosition(node);
+      }
+      return;
+    }
+    scroll.current?.scrollToEnd({animated:false});
+  }
+  function pulseFollow(pulse:FollowPulse,interrupt=false){
+    if(!validFollow(pulse))return;
+    const node=webFeed();
+    if(node&&!pulse.explicit&&pulse.anchor!==undefined&&departed(node,pulse.anchor)&&maxScroll(node)-node.scrollTop>Math.min(160,node.clientHeight/3)){stopFollowing(node);return;}
+    scrollLatestNow(interrupt,true);
+    if(node)pulse.anchor=node.scrollTop;
+  }
+  function beginAutoFollow(interrupt=false,explicit=false){
+    if(!scrollActive.current||auxiliaryLive.current||pendingScrollRestore.current||!stickToLatest.current)return;
+    const settleMs=explicit?520:260;
+    const pulse:FollowPulse={attempt:latestScrollAttempt.current,until:performance.now()+settleMs,remaining:explicit?5:3,explicit};
+    autoFollow.current=pulse; pulseFollow(pulse,interrupt);
+    // Native scrollToEnd is a command dispatched before the next layout pass.
+    // Bounded retries handle asynchronous layout; the same receipt on web
+    // handles an explicit send interrupting a compositor motion. Nothing wins
+    // over a newer gesture, route or request.
+    requestAnimationFrame(()=>pulseFollow(pulse,true));
+    setTimeout(()=>pulseFollow(pulse,true),60);
+    setTimeout(()=>pulseFollow(pulse,true),160);
+    if(explicit)setTimeout(()=>pulseFollow(pulse,true),320);
+    setTimeout(()=>{
+      if(autoFollow.current!==pulse||latestScrollAttempt.current!==pulse.attempt||!scrollActive.current||auxiliaryLive.current||pendingScrollRestore.current)return;
+      const node=webFeed();
+      // Final bounded reconciliation for explicit send/confirmation only.
+      // A new user gesture or route has already invalidated the receipt.
+      // Never retry once the timer retires it.
+      if(pulse.explicit&&stickToLatest.current&&node&&maxScroll(node)-node.scrollTop>=10)scrollLatestNow(true,true);
+      autoFollow.current=null;
+      if(node){trackWebPosition(node);return;}
+      const g=nativeGeometry.current;
+      if(g.view>0){const reached=g.height-g.view-g.y<10;stickToLatest.current=reached;setAtLatest(reached);}
+    },settleMs);
+  }
+  function latestMessage(){
+    const node=webFeed();
+    if(node&&typeof document!=='undefined'){
+      const focused=document.activeElement as HTMLElement|null;
+      // A removed focused Latest button or previously focused review option
+      // can make the browser restore that element's scroll position.
+      if(focused&&(node.contains(focused)||focused.getAttribute('aria-label')==='Jump to latest message'))focused.blur();
+    }
+    startFollowing();
+    if(auxiliaryLive.current){pendingScrollRestore.current={y:0,latest:true};return;}
+    // Scroll immediately. A late timer must not yank a user who has already
+    // scrolled away, even before React Native Web's throttled event arrives.
+    if(node)webJump.current={attempt:latestScrollAttempt.current,until:performance.now()+150,remaining:2};
+    scrollLatestNow(true);
+    // A real browser scroll container has synchronous geometry even when
+    // requestAnimationFrame is suppressed. No delayed follow-up is needed:
+    // it can collide with a subsequent user scroll in a fast browser.
+    // Native retains bounded settling because its layout is asynchronous.
+    if(node){
+      const exactAttempt=latestScrollAttempt.current;
+      // A browser can coalesce/suppress the only scroll event for a later
+      // reading movement. Re-read geometry once after that event window;
+      // this never sets scrollTop or follows the feed.
+      setTimeout(()=>{
+        if(latestScrollAttempt.current!==exactAttempt||auxiliaryLive.current||pendingScrollRestore.current||webFeed()!==node)return;
+        webJump.current=null;trackWebPosition(node);
+      },180);
+      return;
+    }
+    beginAutoFollow();
+  }
+  useLayoutEffect(()=>{
+    if(!active)return;
+    // Utilities have their own viewport. The conversation remains mounted at
+    // its real height and never borrows the short utility panel's scroll range.
+    if(auxiliaryOpen){pinHiddenFeed();utilityScroll.current?.scrollTo({y:0,animated:false});return;}
+    const saved=pendingScrollRestore.current;
+    if(!saved)return;
+    let anchor:number|undefined;
+    const restore=()=>{
+      if(auxiliaryLive.current||pendingScrollRestore.current!==saved)return;
+      const node=webFeed();
+      if(node){
+        if(anchor!==undefined&&departed(node,anchor)){stopFollowing(node);return;}
+        const target=saved.latest?maxScroll(node):Math.min(saved.y,maxScroll(node));
+        if(Math.abs(node.scrollTop-target)>1)node.scrollTop=target;anchor=node.scrollTop;scrollY.current=anchor;return;
+      }
+      if(saved.latest)scroll.current?.scrollToEnd({animated:false});else scroll.current?.scrollTo({y:saved.y,animated:false});
+    };
+    // As the real feed never collapses, layout-time restore is sufficient on
+    // web; the bounded subsequent correction handles a native layout update.
+    restore();
+    requestAnimationFrame(()=>{
+      restore();requestAnimationFrame(()=>{
+        restore();if(pendingScrollRestore.current===saved&&!auxiliaryLive.current){pendingScrollRestore.current=null;const node=webFeed();if(node)trackWebPosition(node);else{stickToLatest.current=saved.latest;setAtLatest(saved.latest);}}
+      });
+    });
+  },[toolsOpen,historyOpen,active]);
+  useEffect(()=>{
+    if(!active)return;const node=webFeed();if(!node)return;
+    const gesture=()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}};
+    const keyboard=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;if(target?.matches('input,textarea,[contenteditable="true"]'))return;if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))gesture();};
+    // React Native Web intentionally throttles its synthetic onScroll. A
+    // jump followed straight away by another reading movement can therefore
+    // miss the final event. Observe the actual scroll container on web too.
+    const sync=()=>reconcileWebScroll(node);
+    const oldAnchor=node.style.overflowAnchor;node.style.overflowAnchor='none';
+    node.addEventListener('scroll',sync,{passive:true});
+    node.addEventListener('wheel',gesture,{passive:true});node.addEventListener('pointerdown',gesture,{passive:true});node.addEventListener('touchmove',gesture,{passive:true});node.addEventListener('keydown',keyboard);
+    return()=>{node.style.overflowAnchor=oldAnchor;node.removeEventListener('scroll',sync);node.removeEventListener('wheel',gesture);node.removeEventListener('pointerdown',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
+  },[active]);
+  useEffect(()=>{scrollActive.current=active;if(!active){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}return()=>{scrollActive.current=false;autoFollow.current=null;++latestScrollAttempt.current;};},[active]);
+  useEffect(()=>{
+    if(!auxiliaryOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();if(toolsOpen)closeQuickTools(true,true);else closeChatHistory(true,true);}};
+    document.addEventListener('keydown',escape);return()=>document.removeEventListener('keydown',escape);
+  },[toolsOpen,historyOpen,active]);
+  const useTemplate=(text:string,hint?:string)=>{
+    setPendingTemplate(null);setInput(text);if(hint)say(hint);
+    latestMessage();requestAnimationFrame(()=>composerRef.current?.focus());
+  };
+  const fillComposer=(text:string,hint?:string)=>{
+    if(input.trim()&&input!==text){setPendingTemplate({text,hint});return;}
+    useTemplate(text,hint);
+  };
+
+  const openBriefCard=(id:string)=>{
+    if(!briefContext||briefStale||!onVerifyCards||!(briefContext.request.range?horizonRows?.days.some(group=>group.entries.some(entry=>entry.cardId===id)):briefRows.some(row=>row.id===id)))return;
+    const serial=++briefSerial.current,scope=briefScope,verified=briefContext.verifiedSnapshot;
+    void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+      if(ok&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id);}
+      else say('The saved cards changed. Reload Cards before choosing a card.');
+    }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});
+  };
+  const say = (text: string, recall?:MemoryEntry[],topicRecall=false) => setMessages((previous) => [...previous, {from:'x',text,recall,topicRecall}]);
+  const memoryIdentity=JSON.stringify([ownerId,today,timeZone,active,memoryReady,memories]);
+  const memoryIdentityRef=useRef(memoryIdentity);memoryIdentityRef.current=memoryIdentity;
+  const currentRecall=(note:MemoryEntry)=>memoryReady&&profileDayKey(new Date(),timeZone)===today&&memories.some(item=>memoryNoteStatus(item,today)==='chat'&&sameMemoryNote(item,note));
+  const verifyRecall=async(serial:number,identity:string)=>{
+    if(!active||!memoryReady||!ownerId||profileDayKey(new Date(),timeZone)!==today)return false;
+    const ok=await onVerifyMemory(JSON.stringify(memories)).catch(()=>false);
+    return ok&&moveSerial.current===serial&&memoryIdentityRef.current===identity&&profileDayKey(new Date(),timeZone)===today;
+  };
+  const reviewRecalledNote=async(note:MemoryEntry)=>{
+    if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+    const serial=++moveSerial.current,identity=memoryIdentity;
+    if(!currentRecall(note)||!await verifyRecall(serial,identity)){if(serial===moveSerial.current&&moveIdentityRef.current===moveIdentity)say('That note is no longer verified. Open X’s memory to check the current copy.');return;}
+    onMemory(note);
+  };
+  const [chapterTarget,setChapterTarget]=useState<string|null>(null);
+  const syllabus=useChatSyllabusReview(ownerId,projects,projectsReady&&!busy,onCaptureSyllabus,say,setChapterTarget);
+  const learningDraftLive=useRef({projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,blocked:false,input:''});
+  learningDraftLive.current={projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,
+    blocked:!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||deadlineChoices||deadlineLock.current||routineReview||routineLock.current),input};
+
+  const sayAction=(reaction:ChatActionReaction)=>setMessages(previous=>[...previous,{from:'x',text:chatActionReply(reaction,previous.filter(m=>m.from==='x').map(m=>m.text),voice)}]);
+  useEffect(()=>{
+    if(!statusCheck||saving||busy||agendaLoading)return;
+    const check=statusCheck;
+    let cancelled=false;const abort=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    const current=()=>!cancelled&&statusContext.current.active&&statusContext.current.ownerId===check.owner&&
+      statusContext.current.today===check.day&&statusContext.current.timeZone===check.zone&&profileDayKey(new Date(Date.now()),check.zone)===check.day;
+    const finish=(verified:boolean)=>{
+      if(cancelled)return;
+      cancelled=true;clearTimeout(timer);abort.abort();
+      if(!statusContext.current.active||statusContext.current.ownerId!==check.owner){setStatusCheck(null);return;}
+      sayAction(verified?{kind:check.desired==='done'?'task_done':'task_pending',title:check.title}:{kind:'status_unknown'});
+      setStatusCheck(null);
+    };
+    timer=setTimeout(()=>finish(false),10000);
+    void (async()=>{
+      let verified=false;
+      try{
+        if(supabase&&current()){
+          const before=await supabase.auth.getSession();
+          if(!before.error&&before.data.session?.user.id===check.owner&&current()){
+            // A silent whole-Agenda refresh can be superseded by another
+            // refresh. Confirm this exact occurrence from the owner-scoped
+            // canonical source, not a possibly stale rendered list.
+            const {data,error}=await supabase.from('task_occurrences').select('id,user_id,task_id,occurrence_date,status')
+              .eq('user_id',check.owner).eq('id',check.id).eq('task_id',check.taskId).eq('occurrence_date',check.day).limit(2).abortSignal(abort.signal);
+            const after=await supabase.auth.getSession();
+            const row=Array.isArray(data)&&data.length===1?data[0]:null;
+            verified=!error&&!after.error&&after.data.session?.user.id===check.owner&&current()&&
+              row?.id===check.id&&row?.user_id===check.owner&&row?.task_id===check.taskId&&row?.occurrence_date===check.day&&row?.status===check.desired;
+          }
+        }
+      }catch{/* A failed read cannot confirm a change. */}
+      finish(verified);
+    })();
+    return()=>{cancelled=true;clearTimeout(timer);abort.abort();};
+  },[statusCheck,saving,busy,agendaLoading,ownerId,today,timeZone,active]);
+  const cancelAI=()=>{
+    aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
+  };
+  useEffect(()=>{
+    aiRequest.current?.abort();aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
+    return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
+  },[active,aiIdentity]);
+  const useAI=async()=>{
+    if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
+    const controller=new AbortController();
+    aiRequest.current=controller;setAIPending(true);
+    const identity=aiIdentity,message=aiOffer;setAIOffer(null);
+    const studyRequest=localStudyRequest(message);
+    const result=studyRequest?await askLocalStudyAI(aiConfig,message,controller.signal):await askLocalPlannerAI(aiConfig,message,controller.signal);
+    if(aiRequest.current!==controller || controller.signal.aborted||latestAIIdentity.current!==identity)return;
+    aiRequest.current=null;setAIPending(false);
+    if(result.kind==='draft'){
+      setDraft({title:result.title,duration:result.durationMinutes===null?'':String(result.durationMinutes),day:today});setShowError(false);
+      say('Local AI suggested a task for today. Check the title and adjust the duration before saving. Nothing was added.');
+    }else if(result.kind==='explanation'){
+      say('Local AI explanation (unverified; check against your course notes):\n'+result.explanation);
+    }else if(result.kind==='quiz'){
+      setLocalQuiz(result);setQuizChoice(null);setQuizChecked(false);say('Your local model drafted a practice question. Its answer is not verified against your course notes. Nothing is saved or scored in your account.');
+    }else if(result.kind==='unavailable'){
+      say('The local AI could not respond. You can still use every rule-based planner action without it. Nothing was saved.');
+    }else if(studyRequest)say('The local model did not return a valid explanation or practice question. Try again with a specific topic. Nothing was saved.');
+    else say('Local AI could not identify one unscheduled task for today. Try “Add: task name” or use Agenda. Nothing was saved.');
+  };
+  const openMove = (move: ChatMoveSeed) => {
     setMoveChoices([]);
-    onPreviewMove(move,notice=>say(notice ?? 'Kept the old time. Nothing moved.'));
+    if(!active||move.owner!==ownerId||move.today!==today||move.zone!==timeZone){say('Your account or calendar changed. Ask me again for the task.');return;}
+    onPreviewReviewedMove(move,notice=>{if(moveIdentityRef.current===moveIdentity)say(notice);});
+  };
+  const openRoutine=async(request:ChatRoutineRequest,sources:ReviewedRoutineSource[],source:ReviewedRoutineSource)=>{
+    if(routineLock.current)return;
+    if(!active||!routineContext.current.ready||!supabase||!onPreviewRoutineEdit||profileDayKey(new Date(Date.now()),timeZone)!==today){closeRoutineReview();say('I can’t verify the saved routine or calendar right now. Nothing changed.');return;}
+    const serial=++routineSerial.current,identity=moveIdentity,client=supabase;
+    const current=()=>serial===routineSerial.current&&identity===moveIdentityRef.current&&routineContext.current.ready;
+    routineLock.current=true;setRoutineOpening(true);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+    try{
+      const before=await client.auth.getSession();
+      if(!current())return;
+      if(before.error||before.data.session?.user.id!==ownerId)throw Error('account');
+      const {data,error}=await client.from('tasks').select('id,user_id,title,kind,effort,important,schedule_time,duration_min,recurrence,routine_start_date,offline_revision,archived_at')
+        .eq('user_id',ownerId).eq('kind','routine').is('archived_at',null).limit(501).abortSignal(controller.signal);
+      const after=await client.auth.getSession();if(!current())return;
+      if(error||controller.signal.aborted||after.error||after.data.session?.user.id!==ownerId)throw Error('lookup');
+      const live=parseLiveRoutineSources(data,ownerId,today,timeZone,request.title),local=matchingRoutineSources(routineContext.current.routines,request.title,ownerId,today,timeZone);
+      if(!live)throw Error('Unverified routine lookup');
+      if(!local||!sameRoutineSources(sources,live)||!sameRoutineSources(sources,local)||profileDayKey(new Date(Date.now()),timeZone)!==today){
+        closeRoutineReview();say('That routine or its matching choices changed. Refresh Agenda and ask again. Nothing changed.');return;
+      }
+      const seed:ChatRoutineSeed={owner:ownerId,today,zone:timeZone,source,proposal:request.proposal};
+      closeRoutineReview();
+      if(!onPreviewRoutineEdit(seed,saved=>{if(moveIdentityRef.current===identity&&saved.task.series?.id===source.id)say('I’ve saved the reviewed future routine for “'+saved.task.title+'”. Today’s existing entry stays.');})){say('The calendar changed before the editor opened. Nothing changed.');return;}
+      say('Here’s your saved routine. Review its future days and time; nothing changes until you save.');
+    }catch{if(serial===routineSerial.current&&identity===moveIdentityRef.current){closeRoutineReview();say('I couldn’t verify that routine. Refresh Agenda and try again. Nothing changed.');}}
+    finally{clearTimeout(timer);if(serial===routineSerial.current){routineLock.current=false;setRoutineOpening(false);}}
   };
   const suggestWork = (until: number,skipPreference=false) => {
-    setRestOfferUntil(null);
+    setRestOfferUntil(null);setRestOfferEnds(null);
     const current = new Date();
     if (until <= current.getTime()) {
       say('That window has passed. How much time do you have now?');
@@ -72,50 +761,771 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
     }
     // A timed study session can be just as fixed as an Agenda entry.
     // Don't offer work when either source is unavailable or mid-save.
-    if (!projectsReady || agendaLoading || busy || taskError) {
-      say('I can’t check both your Agenda and study plans yet. Try again after they load. Nothing moved.');
+    if (!projectsReady || !protectedReady || agendaLoading || busy || taskError) {
+      say('I can’t check all your commitments yet. Try again after they load. Nothing moved.');
       return;
     }
     const remaining = until - current.getTime();
     const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + remaining), {
       reserveFirstMinutes: skipPreference ? 0 : restPreference,
-      commitments: activeStudyBlocks(projects, now, timeZone),
+      commitments: [...activeStudyBlocks(projects, now, timeZone),...protectedBlocks],timeZone,
     });
-    if(choice.reservedRestMinutes) setRestOfferUntil(until);
+    if(choice.reservedRestMinutes){
+      setRestOfferUntil(until);
+      if(choice.kind==='task')setRestOfferEnds(current.getTime()+choice.reservedRestMinutes*60000);
+    }
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
-    else if (choice.kind === 'task') say((choice.reservedRestMinutes?`After ${choice.reservedRestMinutes} minutes for rest, `:'')+`“${choice.task.title}” fits. About ${choice.task.duration_min} minutes. I haven’t moved anything.`);
+    else if (choice.kind === 'task') sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
     else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
-    else if (choice.kind === 'next_commitment') say('Nothing fits around your scheduled tasks and timed study sessions. You can leave that time free.');
+    else if(choice.kind==='unknown_commitment')say(choice.reason==='time'?'I can’t confirm the time for “'+choice.task.title+'”. Let’s leave the gap free.':'I don’t know when “'+choice.task.title+'” ends. I won’t squeeze anything else in.');
+    else if (choice.kind === 'next_commitment'){
+      const protectedConflict=protectedBlocks.find(block=>Date.parse(block.starts_at)<now.getTime()+remaining&&Date.parse(block.ends_at)>now.getTime());
+      if(protectedConflict)say('You’ve set aside time for “'+protectedConflict.title+'”. Nothing else fits around it right now.');
+      else sayAction({kind:'no_fit'});
+    }
     else say('Nothing on today’s list fits. No need to fill the gap.');
   };
 
+  const requestRestFollow=()=>{
+    if(restOfferUntil===null||restOfferEnds===null||!restAllowedNow()||!active)return;
+    const next=makeRestFollowUp(ownerId,today,timeZone,Date.now(),restOfferUntil,restOfferEnds);
+    if(!next){setRestOfferUntil(null);setRestOfferEnds(null);say('That little window is already ending. Let’s leave it free.');return;}
+    restFollowRef.current=next;setRestFollowUp(next);setRestFollowUpReady(null);setRestOfferUntil(null);setRestOfferEnds(null);
+    say('Alright, I’ll check in when that bit of rest is over, if you keep this chat open. No phone alarm, and nothing gets scheduled.');
+  };
+  useEffect(()=>{
+    if(!active||!restAllowedNow()){cancelRestFollow();return;}
+    if(!restFollowRef.current)return;
+    const advance=()=>{
+      const follow=restFollowRef.current;if(!follow)return;
+      const status=restFollowUpState(follow,ownerId,today,timeZone,Date.now());
+      if(status==='expired'||!restAllowedNow()||!isAppForeground()||(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')){cancelRestFollow();return;}
+      if(status!=='ready'||input.trim()||routineReview||routineOpening||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
+      restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(follow);
+      say('That bit of rest is over. Still free, or would you rather stay put? Your call.');
+    };
+    advance();
+    const id=setInterval(advance,1000);
+    return()=>clearInterval(id);
+  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening]);
+  useEffect(()=>{
+    if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
+  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
+  useEffect(()=>{
+    const sub=AppState.addEventListener('change',state=>{if(state!=='active')cancelRestFollow()});
+    const hidden=()=>{if(document.visibilityState==='hidden')cancelRestFollow()};
+    if(Platform.OS==='web'&&typeof document!=='undefined')document.addEventListener('visibilitychange',hidden);
+    return()=>{sub.remove();if(Platform.OS==='web'&&typeof document!=='undefined')document.removeEventListener('visibilitychange',hidden)};
+  },[]);
+  const refreshRestSuggestion=async(follow:RestFollowUp)=>{
+    if(refreshRestRef.current)return;
+    setRestFollowUpReady(null);
+    if(restFollowUpState(follow,ownerId,today,timeZone,Date.now())!=='ready'||!restAllowedNow()||!onRefreshRestPlan){
+      say('I can’t verify this window now. It’s fine to leave it free.');return;
+    }
+    refreshRestRef.current=true;const generation=++restGeneration.current;
+    try{await onRefreshRestPlan();if(restGeneration.current===generation)setRestSuggestionPending(follow);}
+    catch{if(restGeneration.current===generation)say('Couldn’t check the current plan. Keep the time free for now.');}
+    finally{refreshRestRef.current=false;}
+  };
+  useEffect(()=>{
+    if(!restSuggestionPending)return;
+    const pending=restSuggestionPending;
+    setRestSuggestionPending(null);
+    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
+    suggestWork(pending.until,true);
+  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
     if (preference === 'work') suggestWork(freeUntil);
-    else if (preference === 'rest') say('Take the break. I haven’t moved anything or set a reminder.');
-    else say('Left it open. No task or reminder added.');
+    else if (preference === 'rest') sayAction({kind:'rest'});
+    else sayAction({kind:'leave_open'});
   };
 
+  const openBreak=(kind:BreakGameKind)=>{
+    setBreakMenu(false);keepBreak(startBreakGame(kind,breakStarts.current[kind]++));setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+    say(kind==='riddles'?'Right. No pressure, just a few riddles.':'Alright, I’ll give you three statements. Find the one that’s false.');
+  };
+  const answerBreak=(id:string,choice:number)=>{
+    if(!active||!breakRef.current)return;
+    const current=breakRef.current,round=breakRound(current),next=answerBreakGame(current,id,choice);
+    if(!round||!next)return;
+    keepBreak(next);
+    setMessages(previous=>[...previous,{from:'you',text:round.choices[choice]},{from:'x',text:(choice===round.answer?'You got it. ':'Nice try! ')+round.explanation}]);
+  };
+  const continueBreak=(id:string)=>{
+    if(!active||!breakRef.current)return;
+    const current=breakRef.current;
+    if(breakRound(current)?.id!==id)return;
+    const next=nextBreakGame(current,id);keepBreak(next);
+    if(!next)say('That’s all the rounds for now. Want to do something else?');
+  };
+  const closeBreak=()=>{keepBreak(null);setBreakMenu(false);say('Alright. We can leave it there.')};
   const submit = (message: string) => {
     const trimmed = message.trim();
-    if (!trimmed || saving) return;
+    if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    ++moveSerial.current;setMoveChoices([]);
+    if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
+    cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
+    if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setTaskLookup(null);++briefSerial.current;
     setInput('');
+    const privateIntent=parseChatPrivateReminder(trimmed,today);
+    const careIntent=parseChatDailyCare(trimmed,today,timeZone,new Date());
+    const memoryTopic=parseMemoryTopicIntent(trimmed);
     const support = detectChatSupport(trimmed);
     if (support) {
-      setMessages(previous => [...previous, {from:'you', text:trimmed}]);
+      closeRoutineReview();cancelRestFollow();keepBreak(null);setBreakMenu(false);
+      setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent?'Private reminder request':memoryTopic?'Find a saved memory by topic':trimmed}]);
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
     }
+    if(memoryTopic){
+      setMessages(previous=>[...previous,{from:'you',text:'Find a saved memory by topic'}]);
+      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(memoryTopic.kind==='clarify'){say('Give me a short topic, like “What do you remember about exam prep?” I’ll only look in the notes you allow me to use.');return;}
+      const serial=moveSerial.current,identity=memoryIdentity;
+      void (async()=>{
+        if(!await verifyRecall(serial,identity)){if(serial===moveSerial.current&&moveIdentityRef.current===moveIdentity)say('I can’t verify your saved memories right now. Open X’s memory to reload them.');return;}
+        const result=selectTopicMemory(memories,memoryTopic.query,today);
+        if(!result.notes.length){say('I couldn’t find a current chat-enabled note matching that topic. You can check X’s memory.');return;}
+        say(result.total>result.notes.length?'Here are '+result.notes.length+' of '+result.total+' matching saved notes. You can review each one.':'Here '+(result.total===1?'is the matching saved note.':'are the matching saved notes.'),result.notes,true);
+      })();return;
+    }
+    if(careIntent){
+      // The amount and interval are private local health records, not chat
+      // memories, optional model prompts or an automatically logged task.
+      setMessages(previous=>[...previous,{from:'you',text:careIntent.kind==='open'?'Open private care log':'Private care request'}]);
+      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. No care record was saved.');return;}
+      if(!onCareReview?.(careIntent,()=>say('Your care record is saved privately on this device. I won’t repeat its details in chat.'))){say('I can’t open your private care log just now. Nothing was saved.');return;}
+      say(careIntent.kind==='open'?'Here’s your private care log.':careIntent.kind==='draft'?'Check the actual amount or times in the private review before saving. Nothing was recorded yet.':'Enter the actual measurements and times in the private review. I haven’t guessed any details. Nothing was recorded yet.');return;
+    }
+    if(privateIntent){
+      // Never copy a recognized private command into chat, memory, history,
+      // or the optional local AI prompt. The separate editor owns its details.
+      setMessages(previous=>[...previous,{from:'you',text:privateIntent.kind==='open'?'Open private reminders':'Private reminder request'}]);
+      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. No private reminder was saved.');return;}
+      if(!onPrivateReminder?.(privateIntent,()=>say('Your private reminder is saved on this device. I won’t include its details in chat.'))){say('I can’t open your private reminders just now. Try again from Agenda when they load. Nothing was saved.');return;}
+      say(privateIntent.kind==='open'?'Here are your private reminders.':privateIntent.kind==='draft'?'I opened a private review using only the name and times you entered. Check the exact dose and source there. Nothing was saved.':'Enter the instructions you already have in the private reminder form. Nothing was saved.');return;
+    }
+    if(routineReview||routineLock.current){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(/^(cancel|close|discard|stop)(?: (?:the |my )?routine review)?[.!?]?$/i.test(trimmed)){closeRoutineReview();say('Closed the routine review. Nothing changed.');}
+      else say('Choose or close the routine review before starting another one. Nothing changed.');
+      return;
+    }
+    if(deadlineChoices||deadlineLock.current){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      const kind=deadlineChoices?choiceKind(deadlineChoices.intent):deadlineOpening||'exam',label=reviewLabel(kind);
+      if(/^(cancel|close|discard|stop)(?: (?:the |my )?(?:exam|project|roadmap|revision|recall card|card|next step|progress) review)?[.!?]?$/i.test(trimmed)){closeDeadlineChoices();say('Closed the '+label+' review. Nothing was saved.');}
+      else say('Choose or close the '+label+' review before starting another one. Nothing changed.');
+      return;
+    }
+    if(workload&&/^(?:yes|yeah|yep|ok|okay|sure|confirm|save(?: (?:it|them|the cards))?)[.!?]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Tap Save selected cards when you’re happy with the details. I haven’t saved anything yet.');return;
+    }
+    if(/^(cancel|stop) (my )?rest check-in[.!?]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);cancelRestFollow();say('Okay, no check-in for this break.');return;
+    }
+    const taskLookupIntent=savedTaskLookupIntent(trimmed,today);
+    if(taskLookupIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(taskLookupIntent.kind==='clarify'){say('Tell me one exact saved task name and, if you want, a date in the last 30 or next 365 days. Try “Task status: Read notes yesterday”.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close the open review first. I haven’t changed anything.');return;}
+      if(!active||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today||!supabase){say('I can’t verify your saved task entries now. Try again when Agenda is available.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);setBreakMenu(false);
+      say('Let me check the actual saved entries. I won’t mark anything or guess whether you did it.');
+      setTaskLookup({owner:ownerId,day:today,zone:timeZone,query:taskLookupIntent.query,serial:++lookupSerial.current});return;
+    }
+    const gameRequest=breakGameIntent(trimmed),currentGame=breakRef.current;
+    if(currentGame){
+      const round=breakRound(currentGame),choice=breakGameAnswer(trimmed);
+      if(round&&choice!==null){answerBreak(round.id,choice);return;}
+      if(round&&/^(next( round)?|skip( round)?)[.!?]?$/i.test(trimmed)){continueBreak(round.id);return;}
+      if(/^(stop( game)?|end game|quit( game)?|cancel( game)?)[.!?]?$/i.test(trimmed)){closeBreak();return;}
+      // Unrelated messages leave the optional game and retain normal task handling.
+      keepBreak(null);
+    }
+    setBreakMenu(false);
+    if(gameRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Your review is still open. Finish or close it first; then we can play.');return;}
+      if(gameRequest==='menu'){setBreakMenu(true);say('Sure. Riddles, or two truths and a lie?');}
+      else openBreak(gameRequest);
+      return;
+    }
+    const routineIntent=parseChatRoutineEdit(trimmed);
+    if(routineIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(routineIntent.kind==='clarify'){say('Tell me the exact routine name, like “Edit routine: Read notes” or “Change routine: Read notes to 7 pm”. I won’t guess a clock or change a single entry.');return;}
+      if(!routineContext.current.ready||!onPreviewRoutineEdit||!supabase){say('I can’t verify your routines right now. Refresh Agenda and ask again. Nothing changed.');return;}
+      const request=routineIntent.request,sources=matchingRoutineSources(routines,request.title,ownerId,today,timeZone);
+      if(sources===null){say('I can’t verify all exact matching routines. Open Agenda to review the saved series. Nothing changed.');return;}
+      if(!sources.length){say('I couldn’t find an active routine with that exact name. Check Agenda. I haven’t created or changed anything.');return;}
+      if(sources.length===1){void openRoutine(request,sources,sources[0]);return;}
+      setRoutineReview({request,sources,selected:null});say('There’s more than one routine with that exact name. Choose the saved series you mean.');return;
+    }
+    const protectedEdit=parseChatProtectedEdit(trimmed);
+    if(protectedEdit){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(protectedEdit.kind==='clarify'){say('Try “Edit protected time: Tuition” or “Change protected time: Tuition to 4 pm”. I won’t guess the time or add a new window.');return;}
+      if(!protectedReady||busy||!onProtectedEdit){say('I can’t verify your saved personal time just now. Open Protected time in Agenda and try again. Nothing changed.');return;}
+      const matches=matchingProtectedEditWindows(protectedTimes,protectedEdit.request.title);
+      if(matches===null){say('I couldn’t verify all matching windows. Open Protected time in Agenda. Nothing changed.');return;}
+      if(!matches.length){say('I couldn’t find an editable saved window with that exact name. Prayer breaks must be reviewed from Agenda. Nothing changed.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      say(matches.length>1?'There’s more than one saved window with that name. Choose which one you mean.':'Here’s the saved window. Check the proposed time before you save anything.');
+      onProtectedEdit({owner:ownerId,reviewedDay:today,zone:timeZone,request:protectedEdit.request,rows:protectedTimes},title=>say('Saved “'+title+'”. I’ll use the updated protected window when planning.'));return;
+    }
+    const progressIntent=parseChatCardProgress(trimmed);
+    const stepIntent=progressIntent?null:parseChatCardNextStep(trimmed);
+    const deadlineIntent=progressIntent||stepIntent?null:parseChatCardDeadline(trimmed,today);
+    if(progressIntent||stepIntent||deadlineIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. Nothing changed.');return;
+      }
+      if(progressIntent?.kind==='clarify'){say('Tell me the saved project or exam and your note, like “Log progress for project Portfolio: Finished the outline”. Nothing changed.');return;}
+      if(stepIntent?.kind==='clarify'){say('Tell me the saved card and next step, like “Set project Portfolio next step to Draft the case study”. Nothing changed.');return;}
+      if(deadlineIntent?.kind==='clarify'){const noun=deadlineIntent.cardKind;say('Tell me the exact '+noun+' name and a future date, like “Move my Software testing '+noun+' to 2027-01-20”. Nothing was changed.');return;}
+      const intent:CardReviewIntent|null=progressIntent?.kind==='review'?{kind:'progress',request:progressIntent.request}:stepIntent?.kind==='review'?{kind:'next-step',request:stepIntent.request}:deadlineIntent?.kind==='review'?{kind:'deadline',request:deadlineIntent.request}:null;
+      if(!intent)return;
+      const request=intent.request,noun=request.cardKind;
+      if(!projectsReady||busy||agendaLoading||offlineAgenda||!onCardDeadline||!onVerifyCards||profileDayKey(new Date(Date.now()),timeZone)!==today){
+        say('I can’t verify the saved '+noun+' or calendar right now. Open Cards or try again when it loads.');return;
+      }
+      const matches=chatCardDeadlineMatches(projects,request);
+      if(!matches.length){say('I couldn’t find an active '+noun+' with that exact name. Open Cards to check the name. I haven’t added or changed a card.');setShowCardsLink(true);return;}
+      setShowCardsLink(false);
+      if(matches.length===1){void openCardReview(matches[0],intent);return;}
+      if(matches.length>8){say('There are too many '+noun+'s with that exact name. Open Cards and rename or choose the card there. Nothing was changed.');setShowCardsLink(true);return;}
+      setDeadlineChoices({owner:ownerId,day:today,zone:timeZone,intent,cards:matches,selected:null});
+      say('I found more than one matching '+noun+'. Pick the saved card you mean.');return;
+    }
+    const roadmapIntent=parseChatLearningRoadmap(trimmed);
+    if(roadmapIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. Nothing changed.');return;
+      }
+      if(roadmapIntent.kind==='clarify'){say(roadmapIntent.error+' Nothing was saved.');return;}
+      if(!projectsReady||busy||agendaLoading||offlineAgenda||!onLearningRoadmap||!onVerifyCards||profileDayKey(new Date(Date.now()),timeZone)!==today){
+        say('I can’t verify the saved project or calendar right now. Open Cards or try again when it loads.');return;
+      }
+      const request=roadmapIntent.request,matches=chatLearningRoadmapMatches(projects,request.title);
+      if(!matches.length){say('I couldn’t find an active project with that exact name. Open Cards to check the name. I haven’t added or changed a card.');setShowCardsLink(true);return;}
+      setShowCardsLink(false);
+      if(matches.length===1){void openCardReview(matches[0],{kind:'project',request});return;}
+      if(matches.length>8){say('There are too many projects with that exact name. Rename or choose one in Cards. Nothing was changed.');setShowCardsLink(true);return;}
+      setDeadlineChoices({owner:ownerId,day:today,zone:timeZone,intent:{kind:'project',request},cards:matches,selected:null});
+      say('I found more than one matching project. Pick the saved card you mean.');return;
+    }
+    const revisionIntent=parseChatRevisionBatch(trimmed);
+    if(revisionIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. Nothing changed.');return;
+      }
+      if(revisionIntent.kind==='clarify'){say(revisionIntent.error+' Nothing was saved.');return;}
+      if(!projectsReady||busy||agendaLoading||offlineAgenda||!onRevisionBatch||!onVerifyCards||profileDayKey(new Date(Date.now()),timeZone)!==today){
+        say('I can’t verify your saved cards or calendar right now. Open Cards or try again when it loads.');return;
+      }
+      const request=revisionIntent.request,matches=chatRevisionBatchMatches(projects,request.title);
+      if(!matches.length){say('I couldn’t find an active project or exam with that exact name. Check Cards first. I haven’t changed anything.');setShowCardsLink(true);return;}
+      setShowCardsLink(false);
+      if(matches.length===1){void openCardReview(matches[0],{kind:'revision',request});return;}
+      if(matches.length>8){say('There are too many matching cards. Rename or choose one in Cards. Nothing was changed.');setShowCardsLink(true);return;}
+      setDeadlineChoices({owner:ownerId,day:today,zone:timeZone,intent:{kind:'revision',request},cards:matches,selected:null});
+      say('I found more than one matching card. Pick the saved card you mean.');return;
+    }
+    const promiseRequest=promiseChatIntent(trimmed);
+    if(promiseRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. I won’t replace it with another one.');return;
+      }
+      if(promiseRequest.kind==='clarify'){say('Write the promise in your own words, without instructions about rewards or scoring. Nothing was saved.');return;}
+      if(offlineAgenda||agendaLoading||busy){say('I can’t verify your saved promises right now. Let’s check them when Agenda is available.');return;}
+      if(promiseRequest.kind==='recap'){setPromiseRecap(true);return;}
+      if(!onPromises){say('Open Promises from Home to review the actual saved records.');return;}
+      if(promiseRequest.kind==='draft'){say('Alright. I’ve opened those words as a draft. Choose how you want it checked; nothing is promised until you confirm.');onPromises(promiseRequest.text);}
+      else {say('Here’s your saved promise history. We can look at the actual records.');onPromises();}
+      return;
+    }
+    if(xNameIntent(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      setNameMoment(true);return;
+    }
+    if(/^(?:(?:show|open|view) (?:me )?(?:my )?(?:later tasks|tasks beyond this week|long.range agenda)|what tasks do i have later)[.?!]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Finish or close the current review first. Nothing changed.');return;}
+      if(!onLaterAgenda||offlineAgenda||agendaLoading){say('Open Agenda’s later dates when the saved calendar is available.');return;}
+      say('Let’s look at the tasks you’ve already saved beyond this week. Nothing will be scheduled or changed.');onLaterAgenda();return;
+    }
+    const batchPlanRequest=/^(?:please )?plan (?:several|multiple) tasks(?: (today|tomorrow))?[.?!]?$/i.exec(trimmed);
+    if(batchPlanRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!onAgendaBatch){say('Open Plan several tasks in Agenda when you are ready.');return;}
+      if(offlineAgenda||busy){say('I can’t verify the saved calendar right now. Nothing changed.');return;}
+      say('Pick a day and a free window. We can review the times together before saving anything.');onAgendaBatch(batchPlanRequest[1]?.toLowerCase()==='tomorrow'?1:0);return;
+    }
+    if(/^(?:(?:open|show|view) (?:my |the )?focus(?: and earn| & earn| reward(?:s| session)?)?|(?:start|do) (?:a )?focus reward session|how (?:can|do) i earn coins)[.?!]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!onFocusEarn){say('Open Focus & earn from Home when you are ready.');return;}
+      if(offlineAgenda||busy){say('Let’s check the server when you’re connected. No session was started.');return;}
+      say('Choose a little time for yourself. I won’t start a session or grant a reward until you choose.');onFocusEarn();return;
+    }
+    if(/^(?:open|show|view) (?:my |the )?progress journal[.?!]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review){say('Finish or close your current review first. Nothing changed.');return;}
+      if(onProgress){say('Here’s your saved progress history. It doesn’t change tasks or rewards.');onProgress();}
+      else say('Open the Progress journal from Home.');
+      return;
+    }
+    const pastRead=pastHistoryIntent(trimmed,today);
+    if(pastRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(pastRead.kind==='clarify'){say('Which day? You can say yesterday, 12 days ago, or give me the full date. I won’t guess.');return;}
+      if(pastRead.kind==='outside'){say(pastRead.day>=today?'That day is today or still ahead. Check Agenda for its current plan.':'I can open the last 30 past dates. That one is older, so I won’t guess what you did.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!onRecovery||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify your saved history right now. Try again when the calendar is available.');return;}
+      say('Let’s look at '+formatProjectDate(pastRead.day)+'. I can show what you recorded, not guess what happened.');onRecovery(pastRead.day);return;
+    }
+    const datedRead=datedOverviewIntent(trimmed,today);
+    if(datedRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(datedRead.kind==='clarify'){say('Which exact date do you mean? Try “What do I have on '+today+'?” Nothing moved.');return;}
+      if(datedRead.kind==='later-tasks'||datedRead.kind==='later-plan'){
+        if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close the current review first. Nothing changed.');return;}
+        if(!ownerId||!onLaterAgenda||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify the saved plan right now. Open Agenda when your calendar is available.');return;}
+        setWeekContext(null);setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+        const includeCards=datedRead.kind==='later-plan';
+        say('Here '+(includeCards?'is the saved plan, including tasks, routines, study, deadlines and protected time':'are the saved one-off tasks')+' for '+formatProjectDate(datedRead.day)+'. This isn’t your full schedule, so I won’t assume the day is free.');onLaterAgenda(datedRead.day,includeCards);return;
+      }
+      if(datedRead.kind==='outside'){
+        if(datedRead.day<today&&historyDays(today).includes(datedRead.day)){
+          if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+          if(!onRecovery||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify your saved history right now. Try again when the calendar is available.');return;}
+          say('That date has passed. Here are the saved records for '+formatProjectDate(datedRead.day)+'.');onRecovery(datedRead.day);return;
+        }
+        say(datedRead.day<today?'That date is older than the 30 past days I can open. I won’t guess what happened.':laterAgendaOffset(today,datedRead.day)!==null?'That date is beyond my seven-day planning suggestions. Ask me what you have on that date to see your saved plan.':'That date is beyond the next 365 days I can open here. I won’t guess whether it’s free.');return;
+      }
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close the current review first. Nothing changed.');return;
+      }
+      if(offlineAgenda||profileDayKey(new Date(Date.now()),timeZone)!==today||!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify that day yet. Refresh Agenda or Cards and ask again.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      setWeekContext({owner:ownerId,day:today,zone:timeZone,selectedDay:datedRead.day});
+      say('Here’s what you have saved for '+formatProjectDate(datedRead.day)+'. Take a look before deciding what else fits.');return;
+    }
+    if(weeklyOverviewIntent(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close the current review first. Nothing changed.');return;
+      }
+      if(offlineAgenda||profileDayKey(new Date(Date.now()),timeZone)!==today||!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify the whole week yet. Refresh your Agenda or cards, then ask again.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      setWeekContext({owner:ownerId,day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
+    }
+    const horizonBrief=projectHorizonIntent(trimmed,today);
+    const datedBrief=horizonBrief?null:datedProjectBriefIntent(trimmed,today);
+    if((datedBrief||horizonBrief)&&profileDayKey(new Date(Date.now()),timeZone)!==today){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);say('Your profile day changed. Refresh the calendar before asking for a date.');return;
+    }
+    if(datedBrief&&datedBrief.kind!=='review'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say(datedBrief.kind==='clarify'?'Tell me the exact date for your saved study or deadlines. Nothing changed.':datedBrief.day<today?'That date has passed. Open Cards for saved history.':'That date is beyond the next 365 days I can show here. Open Cards for your saved plans.');return;
+    }
+    const brief:ProjectBriefRequest|null=horizonBrief??(datedBrief?.kind==='review'?datedBrief.request:projectBriefIntent(trimmed));
+    if(brief){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close the current review first. Nothing changed.');return;
+      }
+      if(!projectsReady||busy||!ownerId||!validProjectDate(today)||!onVerifyCards){say('I can’t verify your saved cards right now. Open Cards or try again when they load.');return;}
+      const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date||brief.range?briefSnapshot:undefined;
+      void onVerifyCards(projects).then(ok=>{
+        if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+        if(!ok||verifiedSnapshot!==undefined&&(latestBriefSnapshot.current!==verifiedSnapshot||profileDayKey(new Date(Date.now()),timeZone)!==today)){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
+        setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief,verifiedSnapshot});
+        say(brief.range?'Here are the saved card dates for that period. This is not your full schedule, so I won’t assume you are free.':brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
+      }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved cards. Try again.');});
+      return;
+    }
+    const studyRequest=localStudyRequest(trimmed);
+    if(studyRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. Nothing was sent.');return;
+      }
+      if(!aiConfig){say('Local AI is off or not configured. You can still practise your own saved questions in Cards.');setShowCardsLink(true);return;}
+      setAIOffer(trimmed);say('If you approve, I’ll send only that topic and this study request to your chosen local model. No saved notes, account data or tasks.');return;
+    }
+    const learning=learningChatIntent(trimmed);
+    if(learning){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(learning==='draft'){
+        if(learningDraftLive.current.blocked){say('Finish or close your current review first. Nothing changed.');return;}
+        if(!projectsReady||busy||agendaLoading||taskError||offlineAgenda||!onVerifyCards||profileDayKey(new Date(Date.now()),timeZone)!==today){
+          say('I can’t verify the saved learning path and Agenda right now. Try again after they load. Nothing was added.');return;
+        }
+        const candidate=nextLearningTaskDraft(projects,today,tasks);
+        if(!candidate){say('I couldn’t find a ready saved learning step for today. Open your learning paths to see what is waiting.');setShowCardsLink(true);return;}
+        const serial=briefSerial.current,scope=briefScope;
+        void onVerifyCards(projects).then(ok=>{
+          if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+          const live=learningDraftLive.current;
+          if(!ok||!live.active||live.ownerId!==ownerId||live.today!==today||live.timeZone!==timeZone||!live.projectsReady||
+            live.agendaLoading||live.busy||live.taskError||live.offlineAgenda||live.blocked||profileDayKey(new Date(Date.now()),timeZone)!==today){
+            say('Your saved path or Agenda changed. Reload and ask again. Nothing was added.');setShowCardsLink(true);return;
+          }
+          const current=nextLearningTaskDraft(live.projects,today,live.tasks);
+          if(!current||JSON.stringify(current.card)!==JSON.stringify(candidate.card)||JSON.stringify(current.step)!==JSON.stringify(candidate.step)){
+            say('The next saved learning step changed. Ask again when you’re ready. Nothing was added.');return;
+          }
+          if(current.duplicate){say('You already have “'+current.step.title+'” in today’s Agenda. I won’t draft another copy.');return;}
+          if(live.input.trim()&&live.input.trim()!==trimmed){say('You started another message. I’ve kept it; ask for the learning draft again when you’re ready.');return;}
+          setDraft({title:current.step.title,duration:current.step.minutes===null?'':String(current.step.minutes),day:today});setShowError(false);
+          say('I drafted “'+current.step.title+'” from '+current.card.title+(current.step.minutes===null?' without an estimate': ' for '+current.step.minutes+' min')+'. Edit or add it to Agenda if it suits you. This task is separate from your learning progress.');
+        }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify your saved learning path. Nothing was added.');});
+        return;
+      }
+      if(!projectsReady){say('I can’t open your saved learning paths right now.');return;}
+      const courses=learningForChat(projects);
+      if(!courses.length){say('No active learning path is saved yet. Start one on a project card; you choose the steps.');setShowCardsLink(true);return;}
+      if(learning==='progress')say(courses.slice(0,4).map(c=>c.card.title+': '+c.complete.length+' of '+c.total+' checked, '+c.ready.length+' ready, '+c.blocked.length+' waiting.').join(' '));
+      else {
+        const next=courses.find(c=>c.ready.length);
+        if(next){const s=next.ready[0];say('Next on '+next.card.title+': '+s.title+' ('+learningKindLabels[s.kind]+(s.minutes===null?', no time estimate':', about '+s.minutes+' min')+'). This is the first ready step in your saved path. Nothing moved.');}
+        else say(courses.every(c=>c.blocked.length===0)?'All saved learning steps are checked. Add a new step when you want to continue.':'Your remaining learning steps have prerequisites. Open the path to see what is waiting.');
+      }
+      setShowCardsLink(true);return;
+    }
+    const personal=captureProtectedTime(trimmed,today,timeZone);
+    if(personal){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review){
+        say('Finish or close your current review first. Nothing was added.');return;
+      }
+      if(!batchReady||!syllabus.loaded||!protectedReady||busy||!onProtectedDraft){
+        say('I can’t open your protected time just now. Try again after it loads. Nothing was saved.');return;
+      }
+      if(personal.kind==='clarify'){
+        say('Try an exact day and time, like “Protect time for lunch tomorrow at 1 pm for 30 minutes.” Meal and water alerts are optional. Nothing was added.');return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      say('I put that into a personal-time draft, not a task. Review the time, duration and alert choice before saving.');
+      onProtectedDraft(personal.draft);return;
+    }
+    const syllabusQuery=syllabusStatusQuery(trimmed);
+    if(syllabusQuery){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(!projectsReady){say('I can’t open your saved exam cards right now.');return;}
+      const matches=syllabusTargets(projects,syllabusQuery);
+      if(matches.length!==1){say(matches.length?'More than one active exam has that name. Choose the right card first.':'I can’t find that active exam by its exact name. Check Cards.');return;}
+      const card=matches[0],chapters=card.chapters??[];
+      if(!chapters.length)say('There aren’t any saved chapters for “'+card.title+'” yet. You can draft them here or in Cards.');
+      else {
+        const summary=chapters.map(c=>({chapter:c,s:chapterStudySummary(card,c,today)}));
+        const left=summary.filter(x=>x.chapter.status!=='reviewed');
+        say(card.title+': '+left.length+' of '+chapters.length+' chapters not marked reviewed. '+summary.reduce((n,x)=>n+x.s.studied,0)+' min logged in linked study. '+
+          (left.length?left.slice(0,4).map(x=>x.chapter.subject+' / '+x.chapter.title+' ('+x.s.studied+' min studied; '+x.s.remaining+' min unplanned)'+(x.chapter.confidence?' · '+chapterConfidenceLabels[x.chapter.confidence]:'')+(x.chapter.studyMethod?' · '+chapterStudyMethodLabels[x.chapter.studyMethod]:'')).join(' · ')+(left.length>4?' · and '+(left.length-4)+' more.':'.'):'You marked every chapter reviewed.'));
+      }
+      if(!syllabus.review)setChapterTarget(card.id);
+      return;
+    }
+    const syllabusCapture=captureSyllabus(trimmed);
+    if(syllabus.review){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      const casual=conversationIntent(trimmed);
+      if(casual==='today_plan'||casual==='today_progress')say(offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today?'I can’t see your complete Agenda right now.':todayChatReply(casual,tasks,now,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
+      else if(casual)say(chooseVoice(casual,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
+      else say('Your syllabus review is still open. Use the review below to add or discard the chapters. Nothing was changed.');
+      return;
+    }
+    if(syllabusCapture){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn){
+        say('Finish or close your current review before starting the syllabus. Nothing was added.');return;
+      }
+      if(!syllabus.loaded||!batchReady||!projectsReady||busy||!onCaptureSyllabus){
+        say('I can’t open your exam cards or saved reviews yet. Try again after they load.');return;
+      }
+      if(syllabusCapture.kind==='invalid'){
+        say('Tell me the subject and chapter for each item. Try “Add chapters to January exam: Testing / Regression / 30 min; Maths / Arrays”. I won’t guess missing time or create an exam.');return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      if(syllabus.start(syllabusCapture.capture))say('I pulled out '+syllabusCapture.capture.rows.length+(syllabusCapture.capture.rows.length===1?' chapter.':' chapters.')+' Check the exam, difficulty and estimates before saving. Nothing is scheduled.');
+      return;
+    }
+    const recentReplies=messages.filter(message=>message.from==='x').map(message=>message.text);
+    if(checkIn){
+      const followUp=parseCheckInFollowUp(trimmed,checkIn.stage);
+      if(followUp){
+        setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+        if(followUp.kind==='values'){
+          const values={...checkIn.values,...followUp.values};
+          setCheckIn(current=>current?{...current,values}:null);
+          const missing=[...(checkIn.stage==='leaving'&&!values.travel?['travel']:[]),...(!values.rest?['rest']:[]),...(!values.window?['free time after rest']:[])];
+          say(missing.length?'Got it. I still need '+missing.join(' and ')+'.':'Got it. Check the estimates below, then ask me to see what fits.');
+        }else if(followUp.kind==='preview'){
+          setCheckIn(current=>current?{...current,previewNonce:current.previewNonce+1}:null);
+        }else if(followUp.kind==='rest'){
+          setCheckIn(null);say(checkIn.released?'Take the time to rest. Your confirmed early finish stays saved; no task or reminder changed.':'Take the time to rest. Nothing moved and no reminder was added.');
+        }else if(followUp.kind==='cancel'){
+          setCheckIn(null);say(checkIn.released?'Closed your check-in. Your confirmed early finish stays saved.':'Kept your plan as it is.');
+        }else say('Which minutes are for travel, rest, or free time after rest? I’m keeping your estimates until you tell me.');
+        return;
+      }
+    }
+
+    const choice=freeUntil!==null ? freeWindowAnswer(trimmed) : null;
+    if(freeUntil!==null && /^(yes|yeah|sure|ok|okay|no)[.!?]*$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Rest, a task suggestion, or leave the time open? Your choice.');
+      return;
+    }
+    if(choice){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      resolveWindow(choice);
+      return;
+    }
+    // Small talk and read-only questions should not cancel a review or an open
+    // free-time choice. No task writes or AI requests on these intents.
+    const taskStatus=parseChatTaskStatus(trimmed);
+    if(taskStatus){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn){say('Finish your current review before changing a task. Nothing was marked.');return;}
+      if(agendaLoading||busy||taskError){say('I can’t verify your tasks right now. Refresh Agenda first.');return;}
+      const matches=chatTaskStatusMatches(tasks,taskStatus,today);
+      if(!matches.length){say('I couldn’t find that exact task in today’s Agenda. Tell me its full name. Nothing changed.');return;}
+      if(matches.every(task=>task.status===taskStatus.desired)){say('That task is already '+(taskStatus.desired==='done'?'done':'pending')+'. Nothing changed.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      setStatusReview({request:taskStatus,day:today,choices:matches,selected:matches.length===1?matches[0].id:null});
+      if(matches.length>1)say('I found more than one task with that name. Choose which one you mean.');else sayAction({kind:'task_review',title:matches[0].title});
+      return;
+    }
+    const studySlots=interpretPlannerMessage(trimmed);
+    if(studySlots.kind==='file_folder_review'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
+        say('Finish your open review first. I haven’t touched any files.');return;
+      }
+      if(!onFolderReview){say('Open your project cards to review file clues. Nothing has been checked.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      sayAction({kind:'folder_evidence_review'});onFolderReview();return;
+    }
+    if(studySlots.kind==='agenda_batch_windows'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. Nothing changed.');return;
+      }
+      const windows=studySlots.drafts&&resolveChatStudyWindows(studySlots.drafts,today);
+      if(!windows){say('Choose two to seven different dates in the next seven days, with a clear start and end on each. Nothing was scheduled.');return;}
+      if(!onAgendaBatch){say('Open Plan several tasks in Agenda to review your dates. Nothing was scheduled.');return;}
+      if(offlineAgenda||agendaLoading||taskError||!projectsReady||!protectedReady||busy||profileDayKey(now,timeZone)!==today){
+        say('I can’t verify your saved calendar right now. Nothing was scheduled.');return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      say('I’ll put those dates and hours in your task review. Choose rest and the times you want to keep. Nothing is saved yet.');onAgendaBatch(0,windows);return;
+    }
+    if(studySlots.kind==='day_window'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving){
+        say('Finish the review you already have open. Your saved plan is unchanged.');return;
+      }
+      if(!onDayWindow){say('Open Agenda’s Plan or rest to choose your window. Nothing was saved.');return;}
+      if(agendaLoading||taskError||!projectsReady||!protectedReady||busy){say('I can’t verify all your commitments right now. Your plan is unchanged.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      sayAction({kind:'day_window_review'});onDayWindow(studySlots.start,studySlots.end);return;
+    }
+    if(studySlots.kind==='study_slots'||studySlots.kind==='study_slots_batch'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving){
+        say('Finish your open review first. Your study plan is unchanged.');return;
+      }
+      if(!onStudySlots){say('Open Agenda’s Study tab to choose a study window. Nothing was saved.');return;}
+      if(studySlots.kind==='study_slots_batch'){
+        const windows=resolveChatStudyWindows(studySlots.drafts,today);
+        if(!windows){say('Choose two to seven different dates in the next seven days, with exact hours on each. I haven’t changed the plan.');return;}
+        if(agendaLoading||taskError||!projectsReady||!protectedReady||busy||profileDayKey(now,timeZone)!==today){say('I can’t verify your commitments right now. Your study plan is unchanged.');return;}
+        setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+        say('I’ll put those dates and hours in your study review. Pick the sessions you want to keep. Nothing is saved yet.');onStudySlots(undefined,windows);return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      sayAction({kind:'study_slots_review'});onStudySlots(studySlots.window);return;
+    }
+    if(onRecovery&&previousDayRecoveryIntent(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
+        say('Close your open review first. Your saved plan is unchanged.');return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      onRecovery(historyDays(today)[0]);return;
+    }
+    const daily=dailyReviewIntent(trimmed);
+    if(daily){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
+        say('Finish or close your open review first. I won’t move anything.');
+        return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
+      setDailyReview({mode:daily,day:today});
+      say(daily==='morning'?'Let’s check the real plan before we choose anything. How much energy do you have?':daily==='evening'?'Let’s see what actually got done today. We don’t have to finish everything.':'Here are your private saved check-ins.');
+      return;
+    }
+    if (interpretPlannerMessage(trimmed).kind === 'revision_week') {
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(!projectsReady){say('I can’t open your saved recall dates right now.');return;}
+      const seed=makeRecallWeekSeed(projects,ownerId,today,timeZone);
+      if(!seed){say('No recall cards are saved on active cards yet. Add some inside an exam or project first.');return;}
+      const next=seed.week.slice(1).reduce((n,row)=>n+row.count,0),due=seed.week[0]?.count??0;
+      say(!due&&!next?'Nothing is due in the next seven days. You can leave that time free.':
+        !due?'Nothing due today. '+(next===1?'One recall question is':next+' recall questions are')+' coming up over the next six days. Want to see when?':
+        due+' recall question'+(due===1?'':'s')+' due today, '+next+' on your saved dates over the following six days. That may change after you practise. Want to see the days?');
+      setRevisionTarget(seed);return;
+    }
+    if (interpretPlannerMessage(trimmed).kind === 'revision_due') {
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if (!projectsReady) say('I can’t open your saved revision cards right now.');
+      else {
+        const due=dueRecallQueue(projects,today);
+        if(!due.length) say(projects.some(c=>!c.completed&&c.revisionQuestions?.length)
+          ? 'Nothing is due on your saved recall cards today. You can practise early if you feel like it.'
+          : 'No recall cards are saved on active cards yet. Add your own questions inside an exam or project.');
+        else {
+          const total=due.reduce((n,c)=>n+c.due,0);
+          say(`You have ${total} recall card${total===1?'':'s'} due today. `+
+            due.slice(0,3).map(c=>`${c.title}: ${c.due}`).join(' · ')+
+            (due.length>3?` · and ${due.length-3} more plans.`:'.')+
+            ' Pick a few when you have time; no need to rush.');
+          setRevisionTarget(makeDueRecallSeed(projects,due[0].id,ownerId,today,timeZone));
+        }
+      }
+      return;
+    }
+    const conversational=conversationIntent(trimmed);
+    if(conversational){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(conversational==='today_plan'||conversational==='today_progress'){
+        say(offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
+      }else {
+        say(chooseVoice(conversational,recentReplies,voice));
+        if(conversational==='bored'&&!draft&&!workload&&!batchRows&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&!syllabus.review&&batchReady&&syllabus.loaded)setBreakMenu(true);
+      }
+      return;
+    }
+    if(statusReview||statusCheck){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Use the review below to confirm or keep it unchanged. Saying yes won’t mark another task.');
+      return;
+    }
+    if(dailyReview){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Your check-in is open below. Finish it or close it before starting another plan.');
+      return;
+    }
+    if(batchRows){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Your task review is still open. Check or close it first; I won’t add another draft on top.');
+      return;
+    }
+    const projectCapture=captureProjectDraft(trimmed,today);
+    if(projectCapture){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close your open review first. No card was saved.');return;
+      }
+      if(projectCapture.kind==='clarify'){
+        say('Tell me the project name and, if you know it, a real date today or later. Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. Leave the due part out if you don’t know it. Nothing was saved.');return;
+      }
+      if(!projectsReady||busy||profileDayKey(now,timeZone)!==today){say('I can’t verify your saved cards or calendar right now. Nothing was saved.');return;}
+      const matches=reviewedProjectMatches(projects,projectCapture.item);
+      if(matches.length){
+        say(matches.length>1?'I found more than one project with that name. Choose the saved card in Cards instead; I won’t make another.':
+          'I already have a project card named “'+matches[0].title+'”. Open it to make an exact change. I won’t create another one.');
+        setShowCardsLink(true);return;
+      }
+      relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects};
+      setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);setWorkloadError('');
+      setWorkload([{...projectCapture.item,id:'project-capture',selected:true,projectDraft:true,
+        ...(projectCapture.phrase?{relative:{phrase:projectCapture.phrase,dateChoices:projectCapture.dateChoices,needsTitle:false}}:{})}]);
+      say(projectCapture.dateChoices.length?'Which date did you mean? Pick one below or type the exact date. I haven’t saved the project.':
+        'Here’s a project card to review. You can change the name, deadline or next step. I haven’t added any tasks or reminders.');
+      return;
+    }
+    const timedCreation=parseTimedChatCreation(trimmed,today);
+    if(timedCreation){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Let’s finish the review that is already open. No task was added.');return;}
+      if(timedCreation.kind==='clarify'){
+        say('Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. Nothing was added.');return;
+      }
+      if(!timedDraftReady()||!onTaskCreationDraft){say('I can’t check your saved calendar right now. Nothing was scheduled. Try again when Agenda is ready.');return;}
+      setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
+      say('Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
+      onTaskCreationDraft(timedCreation.draft,saved=>{
+        startFollowing(true);
+        const task=saved.task,day=task.target_day??saved.day;
+        say(task.kind==='routine'
+          ? 'Saved “'+task.title+'” for '+routineDaysLabel(task.days??[])+(task.clock?' at '+task.clock:'')+', starting '+formatProjectDate(day)+'.'
+          : 'Saved “'+task.title+'” for '+formatProjectDate(day)+(task.clock?' at '+task.clock:'')+'.');
+      });
+      return;
+    }
+    const datedTask=parseDatedChatTask(trimmed,today);
+    if(datedTask){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
+      if(datedTask.kind==='clarify'){say('Tell me one exact day, like “Add task: Review notes on Friday for an hour”. If Friday is today or you mean a different week, give the date. Nothing was added.');return;}
+      if(!batchReady||agendaLoading||busy||taskError){say('I can’t verify your profile calendar yet. Refresh Agenda and ask again.');return;}
+      const row=datedTask.row;setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
+      setBatchDismissConfirm(false);setBatchError('');
+      setBatchRows([{...row,key:'0',selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}]);
+      say('I drafted “'+row.title+'” for '+formatProjectDate(row.day)+'. Check the date and effort before saving. No reminder was scheduled.'+((Date.parse(row.day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000>=7?' That date is beyond the current seven-day view.':''));return;
+    }
+    if(/^add\s+(?:these\s+)?tasks\b/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
+      if(!batchReady){say(batchError||'I’m still checking for an existing task review. Try again in a moment.');return;}
+      const list=parseChatTaskList(trimmed);
+      if(!list){say('List two to eight tasks separated by semicolons, like “Add tasks: Read notes for an hour; Check tests”. You can set each date in the review. Send timed or repeating requests one at a time.');return;}
+      setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
+      setBatchDismissConfirm(false);setBatchError('');
+      setBatchRows(list.map((row,index)=>({...row,key:String(index),selected:true,day:today,effort:2,important:false,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
+      say('Here are '+list.length+' separate tasks. Pick what to keep, set the dates and effort, and review before adding them.');
+      return;
+    }
     setRestOfferUntil(null);
     setMoveChoices([]);
     setFreeUntil(null);
-    setCheckIn(null);
     const intent = interpretPlannerMessage(trimmed);
+    if(checkIn && intent.kind==='clarify'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('The check-in is still open. Tell me your travel, rest or free minutes, or say cancel.');
+      return;
+    }
+    setCheckIn(null);
     setMessages(previous=>[...previous,{from:'you',text:intent.kind==='draft_memory'?'Review a memory':trimmed}]);
     if (catchUpOpen && (intent.kind === 'draft' || intent.kind === 'clarify')) { say('Finish or close the catch-up review first. Nothing has moved.'); return; }
+    if(intent.kind==='clarify'&&intent.reason){
+      say(intent.reason==='window_clock'
+        ? 'Tell me both times with AM or PM, or a 24-hour clock. The end needs to be later on the same day, like 4 pm to 7:30 pm. Nothing moved.'
+        : intent.reason==='free_window'
+          ? 'Tell me how much time is actually free right now (up to 4 hours), after your commitments. For later, choose a day and time in Agenda. Nothing moved.'
+          : 'Tell me the exact task name, day and time, like “Move Read notes to tomorrow at 3 pm”. Nothing moved.');return;
+    }
     if (workload?.some(row=>row.kind==='exam')) {
       const subjects = /^(?:my subjects are\s+|subjects\s*:\s*)(.{2,180})$/i.exec(trimmed)?.[1]?.trim();
       if (subjects) {
@@ -124,12 +1534,36 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
         return;
       }
     }
+    const relative = intent.kind === 'clarify' || intent.kind === 'draft' ? captureRelativeExam(trimmed,today) : null;
+    if(relative){
+      if(workload||draft){say('There’s a review open. Save or discard it first.');return;}
+      if(!projectsReady){say('I can’t check your saved exams right now. Refresh Cards and tell me again. Nothing was saved.');return;}
+      const matches=relative.needsTitle?[]:reviewedExamMatches(projects,relative.item);
+      if(matches.length>1){say('I found more than one exam with that name. Open Cards and choose which one you mean; I won’t create another.');setShowCardsLink(true);return;}
+      const existing=matches[0];
+      if(existing?.completed){say('That exam card is already closed. Give this exam a different name or term so I don’t change the old record.');return;}
+      if(existing?.dueDate){
+        say('I already have “'+existing.title+'” saved for '+formatProjectDate(existing.dueDate)+'. If the date changed, ask me to move that exam. I won’t create another one.');
+        setShowCardsLink(true);return;
+      }
+      relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects};
+      setWorkloadError('');
+      setWorkload([{...relative.item,title:existing?.title??relative.item.title,id:'relative-exam',selected:true,
+        dateTargetId:existing?.id,relative:{phrase:relative.phrase,dateChoices:relative.dateChoices,needsTitle:relative.needsTitle}}]);
+      say(relative.dateChoices.length?'Which date did you mean? I’ve put the possible dates below, and you can type your own. Nothing is saved.':
+        'I’ve put '+formatProjectDate(relative.item.dueDate)+' in an exam draft. '+(existing?'It’ll fill the missing date on your existing card if you confirm.':relative.needsTitle?'What subject is it?':'Check the details before saving.'));
+      return;
+    }
     const capture = intent.kind === 'clarify' || intent.kind === 'draft' ? captureWorkload(trimmed) : null;
     if (capture && (intent.kind==='clarify' || capture.items.length>1)) {
       if (workload || draft) { say('There’s a review open. Save or discard it before starting another.'); return; }
+      relativeWorkloadScope.current=null;
       setWorkloadError('');
-      const rows=capture.items.map((item,index)=>({...item,id:String(index),selected:true,
-        dateTargetId:missingExamDateTarget(projects,item)}));
+      const rows=capture.items.map((item,index)=>{
+        const dateTargetId=missingExamDateTarget(projects,item);
+        const existing=dateTargetId?projects.find(card=>card.id===dateTargetId):undefined;
+        return {...item,title:existing?.title??item.title,id:String(index),selected:true,dateTargetId};
+      });
       setWorkload(rows);
       if (rows.length===1 && rows[0].dateTargetId) {
         say('You already have that exam card. Review the missing date below. I haven’t changed the card.');
@@ -151,15 +1585,26 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
     } else if (intent.kind === 'move_task') {
       if (workload || draft || catchUpOpen) {say('Finish or close the open review first. Nothing moved.');return;}
       if (busy) {say('Agenda is saving another change. Try again in a moment.');return;}
-      const matches=matchMovableTasks([...tasks,...upcomingTasks],intent.request,today);
-      if (!matches.length) say('I couldn’t find an unfinished one-off task with that exact name in Today or Coming up. Check the name in Agenda. Nothing moved.');
-      else if (matches.length===1) {
-        say('Check the day and time before saving. I haven’t moved it.');
-        openMove(matches[0]);
-      } else {
-        setMoveChoices(matches);
-        say('More than one task has that name. Pick the one you mean. Nothing has moved.');
-      }
+      const destination=resolveChatMoveDestination(intent.request,today);
+      if(!destination){say('Choose today, tomorrow, or an exact date within the next 365 days. Nothing moved.');return;}
+      if(offlineAgenda||agendaLoading||taskError||!supabase){say('I can’t verify your saved tasks right now. Try again after Agenda refreshes. Nothing moved.');return;}
+      const client=supabase,serial=moveSerial.current,identity=moveIdentity,requested=intent.request.title;
+      const guard=()=>moveSerial.current===serial&&moveIdentityRef.current===identity;
+      say('Let me check the exact saved task, including later dates.');
+      void (async()=>{
+        const auth=await client.auth.getSession();
+        if(!guard()||auth.error||auth.data.session?.user.id!==ownerId)throw Error('Account changed');
+        const {data,error}=await client.rpc('review_chat_move_sources',{expected_owner:ownerId,expected_zone:timeZone,expected_today:today,p_title:requested});
+        const after=await client.auth.getSession();
+        if(!guard()||error||after.error||after.data.session?.user.id!==ownerId)throw Error('Review changed');
+        const result=parseChatMoveLookup(data,ownerId,today,timeZone,requested);
+        if(!result)throw Error('Invalid review');
+        if(result.outcome==='too_many'){say('There are too many saved tasks with that name to choose safely. Open the exact one in Agenda. Nothing moved.');return;}
+        const matches=result.sources.map(source=>({owner:ownerId,today,zone:timeZone,source,destination}));
+        if(!matches.length){say('I couldn’t find an unfinished one-off task with that exact name. Check the name in Agenda. Nothing moved.');return;}
+        if(matches.length===1){say('Check the date and time before saving. Nothing moved yet.');openMove(matches[0]);}
+        else{setMoveChoices(matches);say('More than one task has that name. Pick the exact date and time you mean. Nothing moved.');}
+      })().catch(()=>{if(guard())say('I couldn’t verify your saved tasks just now. Nothing moved.');});
     } else if (intent.kind === 'study_catch_up') {
       if (!projectsReady) say('I can’t read your study plans right now.');
       else if (workload || draft) say('Save or discard the review you’ve already opened first.');
@@ -169,7 +1614,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
         say('Let’s move only what fits. How much time can you spare over the next few days? I’ll show you the moves before saving anything.');
       }
     } else if (intent.kind === 'day_check_in') {
-      setCheckIn({stage:intent.stage, at:Date.now()});
+      setCheckIn({stage:intent.stage, at:Date.now(),instance:++checkInSerial.current,values:{travel:intent.stage==='home'?'0':'',rest:restPreference?String(restPreference):'',window:''},previewNonce:0});
       say(intent.stage === 'tentative' ? 'Let’s keep your plan until you know.' :
         intent.stage === 'home' ? 'You’re home. Want to leave room to rest first?' : 'How long to get home, and how much time do you want to rest?');
     } else if (intent.kind === 'draft') {
@@ -178,23 +1623,27 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
         return;
       }
       setShowError(false);
-      setDraft(intent);
+      setDraft({title:intent.title,duration:intent.durationMinutes===null?'':String(intent.durationMinutes),day:today});
       say('I drafted a task for today. Check it before I put it on your list.');
     } else if (intent.kind === 'free_time') {
+      cancelRestFollow();
       const until = Date.now() + intent.minutes * 60_000;
       if (intent.preference === 'rest') {
-        say('Take the break. I haven’t moved anything or set a reminder.');
+        sayAction({kind:'rest'});
       } else if (intent.preference === 'work') {
         suggestWork(until);
       } else {
         setFreeUntil(until);
-        say('Want to rest, see one thing you could do, or leave the time open?');
+        sayAction({kind:'choose_free_time'});
       }
     } else if (intent.kind === 'recall_memory') {
       if (!memoryReady) {say('I can’t open your saved memories right now.');return;}
-      const notes = selectMemory(memories, intent.scope, today);
-      say(notes.length ? 'From your saved notes: ' + notes.map(item => item.text).join(' · ')
-        : 'No current notes are enabled for chat in that selection.',notes.length ? notes : undefined);
+      const serial=moveSerial.current,identity=memoryIdentity;
+      void (async()=>{
+        if(!await verifyRecall(serial,identity)){if(serial===moveSerial.current&&moveIdentityRef.current===moveIdentity)say('I can’t verify your saved memories right now.');return;}
+        const notes=selectMemory(memories,intent.scope,today);
+        say(notes.length?'From your saved notes: '+notes.map(item=>item.text).join(' · '):'No current notes are enabled for chat in that selection.',notes.length?notes:undefined);
+      })();
     } else if (intent.kind === 'file_clue') {
       if (!projectsReady) say('I can’t read your saved cards right now.');
       else {
@@ -215,7 +1664,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
       else {
         const { next, missed } = nextStudyForChat(projects, today);
         const primary = next ? 'Next up: ' + (next.session.topic ? next.session.topic + ' for ' : '') + next.title
-          + ' · ' + next.session.minutes + ' min · ' + (next.session.day === today ? 'today.' : formatProjectDate(next.session.day) + '.')
+          + ' · ' + next.session.minutes + ' min · ' + (next.session.day === today ? 'today' : formatProjectDate(next.session.day)) + (studySessionClock(next.session) ? ' at '+studySessionClock(next.session)+'.' : ', no time chosen yet.')
           : 'No upcoming study sessions are planned.';
         const followup = missed ? ' ' + missed + (missed === 1 ? ' older session was missed' : ' older sessions were missed') +
           '. You can move them if they still matter.' : '';
@@ -235,16 +1684,38 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
       else if (!card) say(`No upcoming ${intent.examOnly ? 'exam' : 'deadline'} is saved in your cards on this device.`);
       else say(`“${card.title}” is on ${formatProjectDate(card.dueDate)}.${card.nextStep ? ' Next: ' + card.nextStep : ''}`);
     } else if (intent.kind === 'rest') {
-      say('Take a break. I’m not moving anything on your list.');
+      say(chooseVoice('tired',recentReplies,voice)+' Your plan stays as it is.');
     } else {
-      say('I’m not sure what would help here. Want to make a plan, add something to your list, or leave it for now? I haven’t saved anything.');
+      const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
+      const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
+      say([...options].sort((a,b)=>replies.lastIndexOf(a)-replies.lastIndexOf(b))[0]);
+      if(aiConfig && canDraftToday(trimmed) && !draft && !workload && !batchRows && !dailyReview && !statusReview && !catchUpOpen)setAIOffer(trimmed);
     }
   };
 
+  const handledMorning=useRef<string|null>(null);
+  useEffect(()=>{
+    if(!active||!morningRequest||handledMorning.current===morningRequest.id)return;
+    if(morningRequest.owner!==ownerId||morningRequest.day!==today){handledMorning.current=morningRequest.id;onMorningRequestHandled?.();return;}
+    if(!batchReady||!syllabus.loaded||saving||syllabus.saving)return;
+    handledMorning.current=morningRequest.id;
+    onMorningRequestHandled?.();
+    // Use the exact typed intent so any existing review is protected.
+    submit('Morning check-in');
+  },[active,morningRequest,ownerId,today,batchReady,syllabus.loaded,saving,syllabus.saving]);
   async function saveWorkload() {
     if (sendLock.current || !workload || !projectsReady) return;
+    const scope=relativeWorkloadScope.current;
+    const guard=()=>{const live=deadlineLive.current;return !scope||live.active&&live.projectsReady&&live.ownerId===scope.owner&&live.today===scope.day&&live.timeZone===scope.zone&&live.projects===scope.cards&&profileDayKey(new Date(),scope.zone)===scope.day;};
+    if(!guard()){setWorkloadError('Your saved cards or profile calendar changed. Discard this review and ask again. Nothing was saved.');return;}
     const rows: ReviewedCardInput[] = [];
     for (const row of workload.filter(item=>item.selected)) {
+      if(row.relative){
+        if(row.relative.needsTitle&&/^(?:my )?(?:exam|exams|final|finals)$/i.test(row.title.trim())){setWorkloadError('Give your exam a subject or name first.');return;}
+        if(!row.dueDate&&!row.relative.dateUnknown){setWorkloadError('Choose an exact date or explicitly leave it unknown.');return;}
+        if(row.dueDate&&scope&&row.dueDate<scope.day){setWorkloadError(row.kind==='project'?'Choose today or a future date for this project.':'Choose today or a future date for this upcoming exam.');return;}
+      }
+      if(row.projectDraft&&row.dueDate&&scope&&row.dueDate<scope.day){setWorkloadError('Choose today or a future date for this project.');return;}
       const parsed = validateProject(row);
       if ('error' in parsed) {setWorkloadError(parsed.error);return;}
       if (row.dateTargetId && !parsed.value.dueDate) {setWorkloadError('Enter a date or unselect that exam.');return;}
@@ -255,97 +1726,383 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
     setSaving(true);
     setWorkloadError('');
     try {
-      const result = await onCaptureCards(rows);
+      const result = await onCaptureCards(rows,guard);
       if (result === null) {setWorkloadError('Could not save the cards. The draft is still here.');return;}
-      setWorkload(null);
+      setWorkload(null);relativeWorkloadScope.current=null;
       setShowCardsLink(true);
       const notes: string[] = [];
       if (result.added) notes.push('Saved '+result.added+(result.added===1?' new card.':' new cards.'));
       if (result.dated) notes.push(result.dated===1?'Filled in the date on your existing exam card.':'Filled in '+result.dated+' missing exam dates.');
       if (result.skipped) notes.push('I left matching cards unchanged if they already had a date, had conflicting study dates, or couldn’t be matched safely.');
       if (result.added || result.dated) notes.push('No tasks moved or reminders were scheduled.');
-      say(notes.join(' '));
+      startFollowing(true);say(notes.join(' '));
     } finally {setSaving(false);sendLock.current=false;}
   }
 
-  const saveDraft = async () => {
-    if (sendLock.current || !draft?.title.trim() || busy) return;
-    sendLock.current = true;
-    setSaving(true);
-    setShowError(false);
-    try {
-      const title = draft.title.trim();
-      const ok = await onCreate({ title, kind: 'one_off', effort: 2, important: false, scheduleTime: '', durationMinutes: draft.durationMinutes });
-      if (ok) {
-        setDraft(null);
-        say(`Added “${title}” to today’s Agenda. No reminder set.`);
-      } else {
-        setShowError(true);
-      }
-    } finally {
-      sendLock.current = false;
-      setSaving(false);
+  async function confirmTaskStatus(){
+    if(sendLock.current||busy||saving||agendaLoading||taskError||statusCheck||!statusReview?.selected)return;
+    const review=statusReview,task=tasks.find(item=>item.id===review.selected);
+    const expected=review.choices.find(item=>item.id===review.selected);
+    if(!task||!expected||today!==review.day||task.occurrence_date!==review.day||task.status!==expected.status||task.title!==expected.title){
+      setStatusReview(null);say('That task or day changed. Refresh Agenda and open a new review. Nothing was marked.');return;
     }
+    if(task.status===review.request.desired){setStatusReview(null);say('It already has that status. Nothing changed.');return;}
+    sendLock.current=true;setSaving(true);
+    try{
+      const auth=await supabase?.auth.getSession();
+      const context=statusContext.current;
+      if(!auth||auth.error||auth.data.session?.user.id!==ownerId||context.ownerId!==ownerId||!context.active||
+        context.today!==review.day||context.timeZone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==review.day){
+        setStatusReview(null);say('That account or day changed. Open a new review. Nothing was marked.');return;
+      }
+      await onToggleTask(task);
+      setStatusReview(null);setStatusCheck({id:task.id,taskId:task.task_id,title:task.title,desired:review.request.desired,day:review.day,zone:timeZone,owner:ownerId});
+    }catch{setStatusReview(null);say('I couldn’t confirm the change. Check Agenda before trying again.');}
+    finally{sendLock.current=false;setSaving(false);}
+  }
+
+  async function commitReviewedBatch(batch:ChatTaskBatch,alreadyFrozen:boolean,singleTitle?:string){
+    if(sendLock.current||busy||saving||!batchReady||offlineAgenda)return;
+    const g=batchGeneration.current,live=()=>g===batchGeneration.current&&batchOwner.current===ownerId;
+    sendLock.current=true;setSaving(true);setBatchError('');setBatchDismissConfirm(false);setShowError(false);
+    try{
+      if(await AsyncStorage.getItem(batchKey)!==batchBytes.current||!live()){if(live())batchChanged();return;}
+      if(!alreadyFrozen){
+        if(batchBytes.current!==null){batchChanged();return;}
+        try{if(!await replaceBatch(null,JSON.stringify(batch),g)){if(live())batchChanged();return;}}
+        catch{if(live()){setBatchError('Could not save the recovery copy on this device. Nothing was sent.');if(singleTitle)setShowError(true);}return;}
+        setFrozenBatch(batch);setBatchRows(rowsForBatch(batch));if(singleTitle)setDraft(null);
+      }else if(batchBytes.current===null){batchChanged();return;}
+      if(!live())return;
+      const result=await onCreateBatch(batch);
+      if(!live())return;
+      if(result==='unconfirmed'){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');return;}
+      try{if(!await replaceBatch(batchBytes.current,null,g)){if(live())batchChanged(true);return;}}
+      catch{if(live())setBatchError(result==='saved'?'The tasks were confirmed, but the recovery copy could not be cleared. Retry to confirm and clear it safely.':'Nothing was added, but the retry copy could not be cleared. Retry to clear it safely.');return;}
+      if(!live())return;
+      setFrozenBatch(null);
+      if(result==='stale'){setBatchError('Those dates are no longer valid. Review the dates and send again. Nothing was added.');return;}
+      setBatchRows(null);sayAction(singleTitle?{kind:'task_created',title:singleTitle}:{kind:'batch_saved',count:batch.rows.length});
+    }catch{if(live()){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');if(singleTitle&&!batchBytes.current)setShowError(true);}}
+    finally{if(live()){sendLock.current=false;setSaving(false);}}
+  }
+  async function parkReview(batch:ChatTaskBatch,single:boolean){
+    if(!onParkDraft||sendLock.current||saving||busy||!batchReady||frozenBatch)return;
+    if(!validateChatTaskBatch(batch)){setBatchError('Check the title, date and whole minutes (1–1440).');if(single)setShowError(true);return;}
+    const g=batchGeneration.current,live=()=>g===batchGeneration.current&&batchOwner.current===ownerId;
+    sendLock.current=true;setSaving(true);setBatchError('');setShowError(false);
+    try{
+      if(await AsyncStorage.getItem(batchKey)!==batchBytes.current||!live()){if(live())batchChanged();return;}
+      if(batchBytes.current!==null){batchChanged();return;}
+      const saved=await onParkDraft(batch);
+      if(!live())return;
+      if(!saved){setBatchError('Could not keep these tasks. Check saved drafts, their dates and the eight-task limit. Your current draft is unchanged.');if(single)setShowError(true);return;}
+      if(single)setDraft(null);else setBatchRows(null);
+      say('Kept your tasks on this device. Nothing was added to Agenda. Open saved task drafts when you’re ready.');
+    }catch{if(live()){setBatchError('Could not keep these tasks. Your current draft is unchanged.');if(single)setShowError(true);}}
+    finally{if(live()){sendLock.current=false;setSaving(false);}}
+  }
+  function parkSingle(){
+    if(!draft||draft.day!==today||batchRows)return;
+    const minutes=draft.duration.trim();
+    if(minutes!==''&&!/^\d{1,4}$/.test(minutes)){setShowError(true);setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
+    void parkReview({id:Crypto.randomUUID(),rows:[{title:draft.title.trim(),day:draft.day,effort:2,important:false,durationMinutes:minutes===''?null:Number(minutes)}]},true);
+  }
+  function parkBatch(){
+    if(!batchRows||frozenBatch)return;
+    const selected=batchRows.filter(row=>row.selected);
+    if(selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
+    void parkReview({id:Crypto.randomUUID(),rows:selected.map(row=>({title:row.title.trim(),day:row.day.trim(),effort:row.effort,important:row.important,durationMinutes:row.duration===''?null:Number(row.duration)}))},false);
+  }
+  async function saveBatch(){
+    if(offlineAgenda){setBatchError('Connect to review this request. You can open the local task draft queue instead.');return;}
+    if(sendLock.current||busy||saving||!batchRows||!batchReady)return;
+    const selected=batchRows.filter(row=>row.selected);
+    if(!selected.length)return;
+    if(!frozenBatch && selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){
+      setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;
+    }
+    const batch:ChatTaskBatch=frozenBatch??{id:Crypto.randomUUID(),rows:selected.map(row=>({
+      title:row.title.trim(),day:row.day.trim(),effort:row.effort,important:row.important,
+      durationMinutes:row.duration===''?null:Number(row.duration)
+    }))};
+    if(!validateChatTaskBatch(batch)){setBatchError('Check each title, date, effort, and minutes (1–1440).');return;}
+    const latest=new Date(new Date(today+'T00:00:00Z').getTime()+365*86400000).toISOString().slice(0,10);
+    if(!frozenBatch && batch.rows.some(row=>row.day<today||row.day>latest)){
+      setBatchError('Choose a date from today through the next year.');return;
+    }
+    await commitReviewedBatch(batch,!!frozenBatch);
+  }
+  async function discardBatch(){
+    if(sendLock.current||saving||!batchReady)return;
+    if(frozenBatch && !batchDismissConfirm){
+      setBatchDismissConfirm(true);
+      setBatchError('The result might already be saved. Check Agenda before closing recovery. Press the close button again only if you want to discard this device’s retry copy.');
+      return;
+    }
+    if(frozenBatch){
+      const g=batchGeneration.current;sendLock.current=true;setSaving(true);
+      try{if(!await replaceBatch(batchBytes.current,null,g)){batchChanged();return;}}
+      catch{setBatchError('The recovery copy could not be removed.');return;}
+      finally{sendLock.current=false;setSaving(false);}
+    }
+    say(frozenBatch?'Closed the local recovery copy. I did not delete any tasks from Agenda.':'Discarded the review. Nothing was sent.');
+    setFrozenBatch(null);setBatchRows(null);setBatchError('');setBatchDismissConfirm(false);
+  }
+
+  const saveDraft=async()=>{
+    if(offlineAgenda){say('Live Agenda is unavailable. Your text is still here; open local task drafts to save a task on this device.');return;}
+    if(sendLock.current||!draft||!draft.title.trim()||busy||!batchReady||batchRows||draft.day!==today)return;
+    const minutes=draft.duration.trim();
+    if(minutes!==''&&!/^\d{1,4}$/.test(minutes)){setShowError(true);setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
+    const batch:ChatTaskBatch={id:Crypto.randomUUID(),rows:[{title:draft.title.trim(),day:draft.day,effort:2,important:false,durationMinutes:minutes===''?null:Number(minutes)}]};
+    if(!validateChatTaskBatch(batch)){setShowError(true);setBatchError('Check the title and whole minutes (1–1440).');return;}
+    await commitReviewedBatch(batch,false,batch.rows[0].title);
   };
 
+  // Tapping a direct prompt sends just that chosen command. Keep any
+  // unrelated draft the user was writing; only an explicit template review
+  // can replace its original text.
+  const quickSubmit=(text:string)=>{
+    const prior=input;
+    submit(text);
+    if(prior.trim()&&prior.trim()!==text.trim())setInput(prior);
+  };
+  const toolGroups:ChatToolGroup[]=[
+    {id:'today',label:'Today',description:'Make sense of this day.',tools:[
+      {label:'What’s left today?',action:()=>quickSubmit('What’s left today?')},
+      {label:'I have 25 minutes free',action:()=>quickSubmit('I have 25 minutes free')},
+      ...(onCareReview?[{label:'Water & sleep log',action:()=>quickSubmit('Open daily care')},{label:'Record water',action:()=>fillComposer('Log water: ','Enter the measured amount, date and time, for example 250 mL at 09:00 today.')},{label:'Record sleep',action:()=>fillComposer('Log sleep: ','Enter both actual dates and times, for example yesterday 23:00 to today 07:00.')}]:[]),
+      ...(onPrivateReminder?[{label:'Private reminders',action:()=>quickSubmit('Open private reminders')},{label:'Add private reminder',action:()=>quickSubmit('Add private reminder')}]:[]),
+      {label:'Leaving uni now',action:()=>quickSubmit('Leaving uni now')},
+      ...(onRecovery?[{label:'Review yesterday',action:()=>quickSubmit('Review yesterday')}]:[]),
+      ...(onWeeklyTimeline?[{label:'Show my week',action:()=>quickSubmit('Show my week')}]:[]),
+      ...(onLaterAgenda?[{label:'Show my later tasks',action:()=>quickSubmit('Show my later tasks')}]:[]),
+    ]},
+    {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
+      {label:'Find a saved task',disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Find task: ','Type the exact saved name. You can add today, yesterday or an exact date.')},
+      {label:'Draft a task',action:()=>fillComposer('Add: ')},
+      ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
+        {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
+      ...(onProtectedEdit?[{label:'Edit protected time',disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
+      {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ')},
+      ...(onAgendaBatch?[{label:'Plan several tasks',action:()=>quickSubmit('Plan several tasks')}]:[]),
+      ...(!offlineAgenda&&onOfflineDrafts?[{label:'Open saved task drafts',action:onOfflineDrafts}]:[]),
+    ]},
+    {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
+      {label:'Catch up on study',action:()=>quickSubmit('Help me catch up on study')},
+      ...(onFocusEarn?[{label:'Focus & earn',action:()=>quickSubmit('Open focus & earn')}]:[]),
+      ...(onStudySlots?[{label:'Plan quiet study time',action:()=>quickSubmit('Plan quiet study time')}]:[]),
+      ...(onCaptureSyllabus?[{label:'Draft exam chapters',action:()=>fillComposer('Add chapters: ')}]:[]),
+      {label:'Show my exams',action:()=>quickSubmit('What exams do I have?')},
+      ...(onCardDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{label:'Log card progress',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{label:'Change next step',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{label:'Change project date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),
+      {label:'Draft a project',disabled:!projectsReady||busy,action:()=>fillComposer('Add project: ','Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. The date and next step are optional.')},
+      {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
+      {label:'Review due recall',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
+      {label:'Recall this week',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise this week?')},
+      {label:'Draft next learning task',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!!taskError||!batchReady,action:()=>quickSubmit('Draft my next learning task')},
+      ...(onRevisionBatch?[{label:'Draft recall cards',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add recall cards to ','Try “Add recall cards to Software testing: Q: What is regression? | A: Rechecking existing behavior”. You can edit the list before saving.')}]:[]),
+      ...(onLearningRoadmap?[{label:'Draft learning roadmap',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add learning steps to ','Try “Add learning steps to Kotlin course: Lesson: Collections; Practice: Build a list”. Nothing is saved until you review.')}]:[]),
+    ]},
+    {id:'checkins',label:'Check-ins',description:'A private pause or a look back at your day.',tools:[
+      {label:'Morning check-in',action:()=>quickSubmit('Morning check-in')},
+      {label:'Evening review',action:()=>quickSubmit('Evening review')},
+      {label:'Check-in history',action:()=>quickSubmit('Daily review history')},
+    ]},
+    {id:'x',label:'X & me',description:'Take a break, chat, or review what X knows.',tools:[
+      {label:'X’s real name',action:()=>quickSubmit('What’s your real name?')},
+      {label:'Play a game',action:()=>quickSubmit('Play a game')},
+      {label:'Tell me a joke',action:()=>quickSubmit('Tell me a joke')},
+      {label:'What did I promise?',action:()=>quickSubmit('What did I promise?')},
+      ...(aiConfig?[{label:'Ask local AI to explain',action:()=>fillComposer('Explain with local AI: ')},
+        {label:'Practice with local AI',action:()=>fillComposer('Quiz me with local AI: ')}]:[]),
+    ],note:aiConfig?'Local AI is optional. X asks before sending only your current message to the selected local model. Saved notes and account data stay here.':'Core chat and the planner work without AI.'},
+  ];
+
   return (
-    <View style={styles.root}>
+    <View style={styles.root} testID="x-chat-screen">
+      <View style={[styles.chatSurface,dailyReview&&styles.threadHidden]} pointerEvents={dailyReview?'none':'auto'} accessibilityElementsHidden={!!dailyReview} importantForAccessibility={dailyReview?'no-hide-descendants':'auto'} aria-hidden={!!dailyReview}>
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
-        <Text style={styles.chatKicker}>A MOMENT WITH X</Text>
-        <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
-          <Text style={styles.linkText}>X’s memory</Text>
-        </Pressable>
+        <View style={styles.railMode}><View style={styles.modeDot}/><Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text></View>
+        <View style={styles.railActions}>
+          <Pressable ref={quickButtonRef} accessibilityRole="button" accessibilityLabel={toolsOpen?'Close quick actions':'Quick actions'}
+            accessibilityState={{expanded:toolsOpen}} aria-expanded={toolsOpen} style={({pressed})=>[styles.railButton,toolsOpen&&buttonArt.selected,pressed&&buttonArt.pressed]}
+            onPress={()=>{toolsOpen?closeQuickTools(true,true):openQuickTools();}}>
+            <Text style={styles.railPrimaryText}>{toolsOpen?'Close actions':'Quick actions'}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="X’s memory" style={({pressed})=>[styles.railUtility,pressed&&styles.utilityPressed]} onPress={()=>onMemory()}>
+            <Text style={styles.railUtilityText}>X’s memory</Text>
+          </Pressable>
+          <Pressable ref={historyButtonRef} accessibilityRole="button" accessibilityLabel="Chat history" accessibilityState={{expanded:historyOpen}} aria-expanded={historyOpen}
+            style={({pressed})=>[styles.railUtility,historyOpen&&styles.utilitySelected,pressed&&styles.utilityPressed]}
+            onPress={()=>{historyOpen?closeChatHistory(true,true):openChatHistory();}}>
+            <Text style={styles.railUtilityText}>{historyOpen?'Close history':('History'+(history.mode==='stale'||history.mode==='damaged'?' !':history.mode==='on'?' ✓':''))}</Text>
+          </Pressable>
+        </View>
       </View>
-      <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
-        keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
-        {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
-        {!messages.length && <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('I have 25 minutes free')}>
-            <Text style={styles.linkText}>I have 25 minutes free</Text>
+      <View style={styles.feedStage}>
+      <BlueHourSkyline style={styles.chatSkyline}/>
+      <ScrollView ref={scroll} testID="chat-conversation-feed" style={[styles.feed,auxiliaryOpen&&styles.threadHidden]} contentContainerStyle={styles.feedContent}
+        pointerEvents={auxiliaryOpen?'none':'auto'} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}
+        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onLayout={event=>{if(Platform.OS!=='web')nativeGeometry.current.view=event.nativeEvent.layout.height;}}
+        onScrollBeginDrag={()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}}}
+        onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;
+          if(Platform.OS!=='web')nativeGeometry.current={y:contentOffset.y,height:contentSize.height,view:layoutMeasurement.height};
+          if(auxiliaryLive.current){pinHiddenFeed();return;}
+          if(pendingScrollRestore.current)return;
+          const node=webFeed();
+          if(node){reconcileWebScroll(node);return;}
+          const remaining=contentSize.height-layoutMeasurement.height-contentOffset.y;
+          if(validFollow(autoFollow.current)){scrollY.current=contentOffset.y;if(remaining<10)setAtLatest(true);return;}
+          if(stickToLatest.current&&remaining>=10&&Math.abs(contentOffset.y-Math.min(scrollY.current,Math.max(0,contentSize.height-layoutMeasurement.height)))<=2)return;
+          scrollY.current=contentOffset.y;
+          const reached=remaining<10;stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);}}
+        onContentSizeChange={(_width,height)=>{
+          if(Platform.OS!=='web')nativeGeometry.current.height=height;
+          if(auxiliaryLive.current){pinHiddenFeed();return;}
+          if(pendingScrollRestore.current||!stickToLatest.current)return;
+          const pulse=autoFollow.current;if(validFollow(pulse)){pulseFollow(pulse,true);return;}
+          const node=webFeed();if(node&&departed(node,scrollY.current)){stopFollowing(node);return;}
+          beginAutoFollow();
+        }}>
+        <View testID="chat-thread-content" style={styles.threadContent} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}>
+        {history.past.length>0&&<View style={styles.savedDivider}><Text style={styles.chatKicker}>Earlier saved messages · read-only</Text>
+          {historyCount<history.past.length&&<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{stickToLatest.current=false;setHistoryCount(n=>n+20);}}><Text style={styles.linkText}>Show older messages</Text></Pressable>}
+        </View>}
+        {priorHistory.map(message=><View key={message.id} testID={'chat-message-'+message.from} style={[styles.message,message.from==='you'?styles.you:styles.x]}>
+          <View style={styles.messageByRow}>{message.from==='x'&&<XPortrait size={22} testID="chat-reply-portrait"/>}<Text style={[styles.by,message.from==='x'&&styles.xText]}>{message.from==='you'?'You':'X'} · {new Date(message.at).toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone})}</Text></View>
+          <Text selectable style={[styles.copy,message.from==='x'&&styles.xText]}>{message.text}</Text>
+        </View>)}
+        {history.past.length>0&&messages.length>0&&<Text style={styles.chatKicker}>This conversation</Text>}
+        {!hasConversation&&<View style={styles.welcome} testID="chat-empty-welcome">
+          <XPortrait size={54} testID="chat-x-portrait"/>
+          <View style={styles.welcomeCopy}>
+            <Text style={styles.welcomeTitle}>Hey. What’s on your plate?</Text>
+            <Text style={styles.intro}>Talk or ask me to plan. You approve changes first.</Text>
+          </View>
+        </View>}
+        {!hasConversation&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
+          <Text style={styles.starterTitle}>A few ways to start</Text>
+          <View style={styles.starterList}>
+          <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,styles.starterCare,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
+            <View style={styles.starterEmblem}><HomeQuestGlyph id="rest"/></View><View style={styles.starterCopy}><Text style={styles.starterLabel}>I have 25 minutes free</Text><Text style={styles.starterHint}>Plan something small, or rest.</Text></View>
+            <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Leaving uni now')}>
-            <Text style={styles.linkText}>Leaving uni now</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="What’s left today?" accessibilityHint="See your actual Agenda." style={({pressed})=>[styles.starter,styles.starterPlan,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('What’s left today?')}>
+            <View style={styles.starterEmblem}><HomeQuestGlyph id="agenda"/></View><View style={styles.starterCopy}><Text style={styles.starterLabel}>What’s left today?</Text><Text style={styles.starterHint}>See your actual Agenda.</Text></View>
+            <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Help me catch up on study')}>
-            <Text style={styles.linkText}>Catch up on study</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Play a game" accessibilityHint="A little break with X." style={({pressed})=>[styles.starter,styles.starterPlay,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('Play a game')}>
+            <View style={styles.starterEmblem}><HomeQuestGlyph id="chat"/></View><View style={styles.starterCopy}><Text style={styles.starterLabel}>Play a game</Text><Text style={styles.starterHint}>A little break with X.</Text></View>
+            <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
-            <Text style={styles.linkText}>Draft a task</Text>
-          </Pressable>
+          </View>
         </View>}
         {messages.map((message, index) => (
-          <View key={index} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
-            <Text style={[styles.by, message.from === 'x' && styles.xText]}>{message.from === 'you' ? 'You' : 'X'}</Text>
-            <Text selectable style={[styles.copy, message.from === 'x' && styles.xText]}>{message.recall?.some(saved=>!memories.some(now=>now.id===saved.id && now.useInChat &&
-              now.text===saved.text && now.updatedAt===saved.updatedAt &&
-              (now.kind!=='temporary' || (!!now.expiresOn && now.expiresOn>=today))))
+          <View key={index} testID={'chat-message-'+message.from} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
+            <View style={styles.messageByRow}>{message.from==='x'&&<XPortrait size={22} testID="chat-reply-portrait"/>}<Text style={[styles.by, message.from === 'x' && styles.xText]}>{message.from === 'you' ? 'You' : 'X'}</Text></View>
+            <Text selectable style={[styles.copy, message.from === 'x' && styles.xText]}>{message.recall?.some(saved=>!currentRecall(saved))
                 ? 'This reply used a note that is no longer available to chat.' : message.text}</Text>
+            {message.topicRecall&&message.recall?.length&&message.recall.every(currentRecall)?<View testID="x-topic-memory-results" style={styles.topicMemoryResults}>
+              {message.recall.map((note,i)=><View key={note.id} style={styles.topicMemoryRow}>
+                <Text style={styles.topicMemoryKicker}>{note.scope==='study'?'Study':note.scope==='routine'?'Routine':'Rest'} · {note.kind==='temporary'?'Temporary':note.kind==='commitment'?'Commitment':'Preference'}</Text>
+                <Text selectable style={styles.topicMemoryText}>{note.text}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={'Review memory note '+(i+1)} onPress={()=>void reviewRecalledNote(note)} style={styles.topicMemoryLink}><Text style={styles.topicMemoryLinkText}>Review saved note →</Text></Pressable>
+              </View>)}
+            </View>:null}
           </View>
         ))}
+        {breakMenu&&<View style={styles.aiPanel} testID="x-break-menu">
+          <Text accessibilityRole="header" style={styles.draftInfo}>A little break</Text>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>submit('Play riddles')}><Text style={styles.linkText}>Play riddles</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>submit('Two truths and a lie')}><Text style={styles.linkText}>Two truths and a lie</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>submit('Tell me a joke')}><Text style={styles.linkText}>Tell me a joke</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>setBreakMenu(false)}><Text style={styles.linkText}>Not now</Text></Pressable>
+        </View>}
+        {breakGame&&breakRound(breakGame)&&(()=>{const r=breakRound(breakGame)!;return <View style={styles.aiPanel} testID="x-break-game">
+          <Text accessibilityRole="header" style={styles.draftInfo}>{breakGame.kind==='riddles'?'Riddle':'Two truths and a lie'} · Round {breakGame.index+1}</Text>
+          <Text style={styles.draftInfo}>{r.prompt}</Text>
+          {r.choices.map((choice,index)=><Pressable key={r.id+index} accessibilityRole="button" accessibilityLabel={'Option '+(index+1)+': '+choice}
+            disabled={breakGame.choice!==null} accessibilityState={{disabled:breakGame.choice!==null}}
+            style={[styles.link,breakGame.choice===index&&styles.primary]} onPress={()=>answerBreak(r.id,index)}><Text style={styles.linkText}>{index+1}. {choice}</Text></Pressable>)}
+          {breakGame.choice!==null&&<Text accessibilityLiveRegion="polite" style={styles.draftInfo}>{breakGame.choice===r.answer?'Correct!':'The answer was '+r.choices[r.answer]+'.'}</Text>}
+          <Pressable accessibilityRole="button" style={styles.primary} onPress={()=>continueBreak(r.id)}><Text style={styles.primaryText}>{hasNextBreakRound(breakGame)?breakGame.choice===null?'Skip round':'Next round':'Finish game'}</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={closeBreak}><Text style={styles.linkText}>Stop game</Text></Pressable>
+        </View>})()}
+        {(aiOffer || aiPending) && <View style={styles.aiPanel} accessibilityLiveRegion="polite">
+          <Text style={styles.draftInfo}>{aiPending?'Waiting for local AI…':'Send only your last message to '+(aiConfig?.model??'the selected model')+' at '+(aiConfig?.origin??'the local server')+'? Saved memory and account data stay here.'}</Text>
+          <View style={styles.examples}>
+            {!aiPending && <Pressable accessibilityRole="button" onPress={()=>void useAI()} style={styles.primary}>
+              <Text style={styles.primaryText}>Ask local AI</Text>
+            </Pressable>}
+            <Pressable accessibilityRole="button" onPress={cancelAI} style={styles.link}>
+              <Text style={styles.linkText}>{aiPending?'Cancel AI request':'Stay rule-based'}</Text>
+            </Pressable>
+          </View>
+        </View>}
+        {!!localQuiz&&<View style={styles.aiPanel} testID="local-ai-practice-question">
+          <Text accessibilityRole="header" style={styles.draftInfo}>Local AI practice · unverified</Text>
+          <Text style={styles.draftInfo}>{localQuiz.question}</Text>
+          {localQuiz.choices.map((choice,index)=><Pressable key={index} accessibilityRole="radio" accessibilityLabel={'Option '+(index+1)+': '+choice}
+            aria-checked={quizChoice===index} accessibilityState={{checked:quizChoice===index,disabled:quizChecked}} disabled={quizChecked} style={quizChoice===index?styles.primary:styles.link} onPress={()=>setQuizChoice(index)}>
+            <Text style={quizChoice===index?styles.primaryText:styles.linkText}>{quizChoice===index?'✓ ':''}{choice}</Text></Pressable>)}
+          {!quizChecked?<Pressable accessibilityRole="button" disabled={quizChoice===null} accessibilityState={{disabled:quizChoice===null}} style={[styles.primary,quizChoice===null&&{opacity:.5}]} onPress={()=>setQuizChecked(true)}><Text style={styles.primaryText}>Check local AI answer</Text></Pressable>:
+            <View><Text accessibilityLiveRegion="polite" style={styles.draftInfo}>{quizChoice===localQuiz.correctChoice?'Matched the model’s answer.':'The model expected a different answer.'}</Text>
+              <Text style={styles.draftInfo}>Model answer: {localQuiz.choices[localQuiz.correctChoice]}</Text><Text style={styles.draftInfo}>{localQuiz.explanation}</Text><Text style={styles.draftInfo}>Check against your course notes. Not saved to your study history.</Text></View>}
+          <Pressable accessibilityRole="button" onPress={()=>{setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);}} style={styles.link}><Text style={styles.linkText}>Close practice question</Text></Pressable>
+        </View>}
+        {(routineReview||routineOpening)&&<View style={styles.draft} testID="chat-routine-review">
+          <Text accessibilityRole="header" style={styles.draftInfo}>{routineOpening?'Checking saved routine…':'Choose the routine to review'}</Text>
+          {routineReview?.sources.map((source,i)=><Pressable key={source.id} accessibilityRole="radio" accessibilityState={{checked:routineReview.selected===source.id,disabled:routineOpening}} aria-checked={routineReview.selected===source.id} disabled={routineOpening} style={routineReview.selected===source.id?styles.primary:styles.link} onPress={()=>setRoutineReview(previous=>previous?{...previous,selected:source.id}:null)}>
+            <Text style={routineReview.selected===source.id?styles.primaryText:styles.linkText}>{i+1}. {source.title} · {routineDaysLabel(source.days)} · {source.clock?.slice(0,5)??'No fixed time'} · {source.duration===null?'No length':source.duration+' min'}{source.start?' · Starts '+formatProjectDate(source.start):''}</Text>
+          </Pressable>)}
+          {routineReview&&<Pressable accessibilityRole="button" disabled={!routineReview.selected||routineOpening} accessibilityState={{disabled:!routineReview.selected||routineOpening}} onPress={()=>{const source=routineReview.sources.find(item=>item.id===routineReview.selected);if(source)void openRoutine(routineReview.request,routineReview.sources,source);}} style={[styles.primary,(!routineReview.selected||routineOpening)&&{opacity:.5}]}><Text style={styles.primaryText}>Review selected routine</Text></Pressable>}
+          <Pressable accessibilityRole="button" onPress={()=>{closeRoutineReview();say('Closed the routine review. Nothing changed.');}} style={styles.link}><Text style={styles.linkText}>Cancel routine review</Text></Pressable>
+        </View>}
         {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
-          <Pressable key={move.task.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>
-            <Text style={styles.linkText}>{move.task.title} · {formatProjectDate(move.task.occurrence_date)} · {move.task.schedule_time?.slice(0,5) || 'No time set'}</Text>
+          <Pressable key={move.source.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>
+            <Text style={styles.linkText}>{move.source.title} · {formatProjectDate(move.source.day)} · {move.source.clock?.slice(0,5) || 'No time set'}</Text>
           </Pressable>
-        ))}</View>}
-        {restOfferUntil!==null && !!restPreference && <Pressable accessibilityRole="button" style={styles.link}
-          onPress={()=>suggestWork(restOfferUntil,true)}><Text style={styles.linkText}>Skip rest this time</Text></Pressable>}
-        {freeUntil !== null && <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('rest')}>
-            <Text style={styles.linkText}>Rest</Text>
+        ))}<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{++moveSerial.current;setMoveChoices([]);say('Okay. Nothing moved.')}}><Text style={styles.linkText}>Cancel task search</Text></Pressable></View>}
+        {restOfferUntil!==null && !!restPreference && <View style={styles.examples}>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>suggestWork(restOfferUntil,true)}><Text style={styles.linkText}>Skip rest this time</Text></Pressable>
+          {restOfferEnds!==null&&restAllowedNow()&&makeRestFollowUp(ownerId,today,timeZone,Date.now(),restOfferUntil,restOfferEnds)&&<Pressable accessibilityRole="button" style={styles.link} onPress={requestRestFollow}><Text style={styles.linkText}>Check in after my rest</Text></Pressable>}
+        </View>}
+        {!!restFollowUp&&<View testID="rest-followup-waiting" style={styles.aiPanel}>
+          <Text style={styles.draftInfo}>{remainingReservedRest(restFollowUp.restEndsAt,Date.now())?`Rest check-in in about ${remainingReservedRest(restFollowUp.restEndsAt,Date.now())} min.`:'Waiting for a quiet moment.'}</Text>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{cancelRestFollow();say('No more check-in for this break.')}}><Text style={styles.linkText}>Cancel rest check-in</Text></Pressable>
+        </View>}
+        {!!restFollowUpReady&&<View testID="rest-followup-ready" style={styles.aiPanel}>
+          <Text style={styles.draftInfo}>Still have time? You decide what to do next.</Text>
+          <Pressable accessibilityRole="button" style={styles.primary} onPress={()=>void refreshRestSuggestion(restFollowUpReady)}>
+            <Text style={styles.primaryText}>Suggest a task after rest</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('work')}>
-            <Text style={styles.linkText}>Suggest a task</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('leave')}>
-            <Text style={styles.linkText}>Leave it open</Text>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setRestFollowUpReady(null);say('Okay. Keep the rest of the time for yourself.')}}><Text style={styles.linkText}>Keep resting</Text></Pressable>
+        </View>}
+        {freeUntil !== null && <View testID="chat-free-time-choice" style={styles.freeChoicePanel}>
+          <Text accessibilityRole="header" style={styles.freeChoiceHeading}>Your free time</Text>
+          <Text style={styles.freeChoiceHint}>A suggestion won’t change your plan.</Text>
+          <View style={styles.freeChoiceRow}>
+            <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceRest,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('rest')}>
+              <Text style={styles.freeChoiceRestLabel}>Rest</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceWork,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('work')}>
+              <Text style={styles.freeChoiceWorkLabel}>Suggest a task</Text>
+            </Pressable>
+          </View>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('leave')}>
+            <Text style={styles.freeChoiceLeaveLabel}>Leave it open</Text>
           </Pressable>
         </View>}
-        {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference}
-          tasks={tasks} timeZone={timeZone} ready={projectsReady && !agendaLoading && !busy && !taskError}
-          studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at),timeZone)} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
+        {checkIn && <DayCheckIn key={checkIn.instance} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
+          protectedChanged={checkIn.released}
+          departureReview={checkIn.stage==='leaving'&&onEarlyDeparture?<EarlyDepartureReview key={checkIn.instance} owner={ownerId} day={today} zone={timeZone} at={checkIn.at} rows={protectedTimes} ready={protectedReady&&!busy&&!agendaLoading&&!taskError} active={active} onSave={onEarlyDeparture} onSaved={title=>{setCheckIn(current=>current?.instance===checkIn.instance?{...current,released:true}:current);say('Saved your early finish for “'+title+'” for this date only. Future days stay the same. Let’s leave time for getting home and resting.');}}/>:undefined}
+          onValues={patch=>setCheckIn(current=>current?{...current,values:{...current.values,...patch}}:null)}
+          tasks={tasks} timeZone={timeZone} ready={projectsReady && protectedReady && !agendaLoading && !busy && !taskError}
+          studyBlocks={[...activeStudyBlocks(projects,new Date(checkIn.at),timeZone),...protectedBlocks]} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
           onLeaving={() => submit('Leaving now')}
-          onClose={() => {setCheckIn(null); say('Kept your plan as it is.');}}
+          onClose={() => {setCheckIn(null); say(checkIn.released?'Closed your check-in. Your confirmed early finish stays saved.':'Kept your plan as it is.');}}
           onResult={(text, id) => {
             if (id) setRecentCheckInSuggestions(previous => previous.day > today ? previous : {
               day: today,
@@ -353,73 +2110,263 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
             });
             setCheckIn(null); say(text);
           }} />}
-        {catchUpOpen && <StudyCatchUpReview today={today} cards={projects}
+        {catchUpOpen && <StudyCatchUpReview owner={ownerId} today={today} zone={timeZone} cards={projects}
           onClose={() => {setCatchUpOpen(false);say('Kept your original study plan.');}}
           onSave={async (availability,moves,horizon) => {
             const result=await onSaveCatchUp(availability,moves,horizon);
             if(result==='saved'){setCatchUpOpen(false);say(moves.length===1?'Moved one study session. Your other plans stayed put.':'Moved '+moves.length+' study sessions. Your other plans stayed put.');}
             return result;
           }} />}
-        {workload && <WorkloadReview rows={workload} saving={saving} error={workloadError || (!projectsReady?'Opening your cards…':'')}
-          onChange={(id,update)=>setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null)}
-          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);say('Discarded the review. Nothing was saved.');}}/>}
-        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onCards}>
+        {workload && <WorkloadReview rows={workload} saving={saving} ready={projectsReady} error={workloadError || (!projectsReady?'Opening your cards…':'')}
+          onChange={(id,update)=>{setWorkloadError('');setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null);}}
+          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);relativeWorkloadScope.current=null;say('Discarded the review. Nothing was saved.');}}/>}
+        {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!deadlineChoices&&!deadlineOpening&&
+          recallTargetCurrent&&
+          <Pressable accessibilityRole="button" accessibilityLabel={isRecallWeekSeed(revisionTarget)?"Open recall week":"Open due revision card"} disabled={openingDueRecall||busy||saving}
+            style={({pressed})=>[styles.link,pressed&&buttonArt.pressed,(openingDueRecall||busy||saving)&&{opacity:.5}]} onPress={()=>void openDueRecall()}>
+            <Text style={styles.linkText}>{openingDueRecall?'Checking saved cards…':isRecallWeekSeed(revisionTarget)?'Open recall week':'Review '+revisionTarget.original.title}</Text>
+          </Pressable>}
+        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
+        {chapterTarget&&projects.some(c=>c.id===chapterTarget)&&<Pressable accessibilityRole="button" accessibilityLabel="Open saved syllabus" style={styles.link} onPress={()=>{onCards(chapterTarget);setChapterTarget(null)}}><Text style={styles.linkText}>Open saved syllabus</Text></Pressable>}
+        {syllabus.review&&<ChatSyllabusReview targets={syllabus.targets} targetId={syllabus.review.targetId} rows={syllabus.review.rows}
+          frozen={!!syllabus.frozen} saving={syllabus.saving} error={syllabus.error} onSelect={syllabus.select} onChange={syllabus.change}
+          onSave={()=>void syllabus.save()} onDiscard={()=>void syllabus.discard()} onCards={()=>onCards(syllabus.review?.targetId??undefined)}/>}
+        {!syllabus.review&&!syllabus.loaded&&!!syllabus.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{syllabus.error}</Text>}
+        {!batchReady && !!batchError && <View style={styles.draft}>
+          <Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text>
+          <Pressable accessibilityRole="button" disabled={saving} onPress={()=>void reloadBatch()} style={styles.link}><Text style={styles.linkText}>Reload saved task review</Text></Pressable>
+          {batchDamaged&&<>
+            <Text style={styles.draftInfo}>This device's retry copy is unreadable. A previous task save might already have reached Agenda. Check your tasks before closing only this local copy.</Text>
+            <Pressable accessibilityRole="button" disabled={saving} onPress={onAgenda} style={styles.link}><Text style={styles.linkText}>Check Agenda before closing</Text></Pressable>
+            {!damagedConfirm?<Pressable accessibilityRole="button" disabled={saving} onPress={()=>setDamagedConfirm(true)} style={styles.link}><Text style={styles.linkText}>Close damaged retry copy</Text></Pressable>:<>
+             <Text style={styles.draftInfo}>Close this exact local copy? No saved task will be removed or automatically added. Review any missing task manually.</Text>
+             <Pressable accessibilityRole="button" disabled={saving} onPress={()=>void closeDamagedReview()} style={styles.primary}><Text style={styles.primaryText}>Confirm close damaged copy</Text></Pressable>
+             <Pressable accessibilityRole="button" disabled={saving} onPress={()=>setDamagedConfirm(false)} style={styles.link}><Text style={styles.linkText}>Keep damaged copy</Text></Pressable>
+            </>}
+          </>}
+        </View>}
+        {deadlineOpening&&!deadlineChoices&&<View style={styles.draft}>
+          <Text accessibilityLiveRegion="polite" style={styles.draftInfo}>Checking the saved {deadlineOpening==='revision'?'card':reviewLabel(deadlineOpening)}…</Text>
+          <Pressable accessibilityRole="button" onPress={()=>{closeDeadlineChoices();say('Closed the '+(reviewLabel(deadlineOpening))+' review. Nothing was saved.');}} style={styles.link}><Text style={styles.linkText}>Close {reviewLabel(deadlineOpening)} review</Text></Pressable>
+        </View>}
+        {deadlineChoices&&deadlineChoices.owner===ownerId&&<ChatExamDeadlineChoices cards={deadlineChoices.cards} kind={choiceKind(deadlineChoices.intent)} deadline={deadlineChoices.intent.kind==='deadline'?deadlineChoices.intent.request.deadline:undefined} nextStep={deadlineChoices.intent.kind==='next-step'?deadlineChoices.intent.request.nextStep:undefined} progressNote={deadlineChoices.intent.kind==='progress'?deadlineChoices.intent.request.progressNote:undefined}
+          selected={deadlineChoices.selected} disabled={!!deadlineOpening||busy||agendaLoading||offlineAgenda} stale={deadlineStale}
+          onSelect={id=>setDeadlineChoices(current=>current?{...current,selected:id}:null)}
+          onOpen={()=>{const card=deadlineChoices.cards.find(item=>item.id===deadlineChoices.selected);if(card&&!deadlineStale){
+            void openCardReview(card,deadlineChoices.intent);
+          }}}
+          onClose={()=>{closeDeadlineChoices();say('Closed the '+(reviewLabel(choiceKind(deadlineChoices.intent)))+' review. Nothing was saved.');}}/>}
+        {taskLookup&&active&&<ChatSavedTaskLookup key={taskLookup.serial} owner={taskLookup.owner} today={taskLookup.day} zone={taskLookup.zone} query={taskLookup.query}
+          ready={taskLookup.owner===ownerId&&taskLookup.day===today&&taskLookup.zone===timeZone&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError}
+          canOpen={day=>day<today?!!onRecovery:weeklyOverviewContainsDate(today,day)?!!onWeeklyTimeline:laterAgendaOffset(today,day)!==null&&!!onLaterAgenda}
+          onClose={()=>setTaskLookup(null)} onOpen={day=>{
+            if(taskLookup.owner!==ownerId||taskLookup.day!==today||taskLookup.zone!==timeZone||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today)return;
+            setTaskLookup(null);if(day<today)onRecovery?.(day);else if(weeklyOverviewContainsDate(today,day))onWeeklyTimeline?.(day);else if(laterAgendaOffset(today,day)!==null)onLaterAgenda?.(day,true);
+          }}/>}
+        {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
+          disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
+          onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
+        {promiseRecap&&active&&<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>}
+        {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
+        {briefContext&&(briefContext.request.range?<ProjectHorizonPanel key={JSON.stringify(briefContext.request)} range={briefContext.request.range} summary={horizonRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>:
+          <ProjectBriefPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={briefRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>)}
+        {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
+          zone={weekContext.zone} stale={weekStale}
+          onClose={()=>setWeekContext(null)} onTimeline={date=>{if(weekStale||date&&!weekRows.some(row=>row.day===date))return;if(!date||!onWeeklyTimeline)setWeekContext(null);if(onWeeklyTimeline)onWeeklyTimeline(date);else onAgenda();}} onCards={()=>{if(!weekStale){setWeekContext(null);onCards();}}}/>}
+
+        {offlineAgenda&&!!onOfflineDrafts&&<View style={styles.draft}>
+          <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>
+          <Pressable accessibilityRole="button" onPress={onOfflineDrafts} style={styles.primary}><Text style={styles.primaryText}>Open offline task drafts</Text></Pressable>
+        </View>}
+        {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving} blocked={!batchReady} error={batchError} today={today}
+          onChange={(key,patch)=>setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null)}
+          onPark={!frozenBatch&&onParkDraft?parkBatch:undefined} onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>
           <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
-            editable={!saving} onChangeText={(title) => setDraft({ ...draft, title })} style={styles.input} />
-          <Text style={styles.draftInfo}>Today · {draft.durationMinutes ? `${draft.durationMinutes} min · ` : ''}No reminder</Text>
-          {showError && <Text accessibilityLiveRegion="polite" style={styles.error}>{taskError || 'Could not save. Your draft is still here.'}</Text>}
+            editable={!saving&&!syllabus.saving} onChangeText={(title) => setDraft({ ...draft, title })} style={styles.input} />
+          <Text style={styles.draftInfo}>Estimated minutes (optional)</Text>
+          <TextInput accessibilityLabel="Draft task minutes" value={draft.duration} maxLength={4} keyboardType="number-pad" placeholder="Leave blank" editable={!saving&&!syllabus.saving} onChangeText={duration=>{setDraft({...draft,duration});setShowError(false);}} style={styles.input}/>
+          <Text style={styles.draftInfo}>{draft.day===today?'Today':formatProjectDate(draft.day)} · No reminder</Text>
+          {draft.day!==today&&<Text style={styles.error}>Your profile day changed. Discard and request a new draft for today.</Text>}
+          {(!batchReady||!!batchRows)&&<Text style={styles.draftInfo}>Finish the saved task review above before adding this draft.</Text>}
+          {showError && <Text accessibilityLiveRegion="polite" style={styles.error}>{batchError||taskError || 'Could not save. Your draft is still here.'}</Text>}
           <View style={styles.examples}>
-            <Pressable accessibilityRole="button" disabled={saving || busy || !draft.title.trim()}
-              style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => void saveDraft()}>
+            <Pressable accessibilityRole="button" disabled={saving || busy || !draft.title.trim() || !batchReady || !!batchRows || draft.day!==today}
+              accessibilityState={{disabled:saving || busy || !draft.title.trim() || !batchReady || !!batchRows || draft.day!==today}}
+              style={({pressed})=>[styles.primary,(saving||busy||!draft.title.trim()||!batchReady||!!batchRows||draft.day!==today)&&{opacity:.5},pressed&&buttonArt.pressed]} onPress={() => void saveDraft()}>
               <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Add to Agenda'}</Text>
             </Pressable>
+            {!!onParkDraft&&<Pressable accessibilityRole="button" disabled={saving||busy||!draft.title.trim()||!batchReady||!!batchRows||draft.day!==today}
+              style={[styles.link,(saving||busy||!batchReady||!!batchRows||draft.day!==today)&&{opacity:.5}]} onPress={parkSingle}><Text style={styles.linkText}>Keep draft on device</Text></Pressable>}
             <Pressable accessibilityRole="button" disabled={saving} style={styles.link}
-              onPress={() => { setDraft(null); setShowError(false); say('Draft discarded. Nothing added.'); }}>
+              onPress={() => { setDraft(null); setShowError(false); sayAction({kind:'draft_discarded'}); }}>
               <Text style={styles.linkText}>Discard draft</Text>
             </Pressable>
           </View>
         </View>}
+        </View>
       </ScrollView>
-      <View style={styles.composer}>
-        <TextInput accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
-          placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
-          value={input} onChangeText={setInput} maxLength={1500} returnKeyType="send"
-          onSubmitEditing={() => submit(input)} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving}
-          style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
+      {auxiliaryOpen&&<ScrollView ref={utilityScroll} testID="chat-utility-feed" style={styles.utilityFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">
+        {auxiliaryOpen&&!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
+        {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
+          onAction={action=>{closeQuickTools(false);startFollowing();action();}}/>}
+        {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
+          <Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>
+          {!activeHistoryConfirm&&<Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out.</Text>}
+          <Text accessibilityLiveRegion="polite" style={[styles.historyStatus,{backgroundColor:historyTone.surface,color:historyTone.ink,borderColor:historyTone.border}]}>{history.mode==='on'?(history.saving?'Saving on this device…':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
+          {history.mode==='on'&&!activeHistoryConfirm&&history.summary&&<View testID="chat-saved-summary" style={styles.historySummary}><Text style={styles.historySummaryText}>{history.summary.messages} saved message{history.summary.messages===1?'':'s'} · {history.summary.hasDraft?'Saved draft':'No saved draft'}</Text></View>}
+          {!!history.notice&&<Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.notice}</Text>}
+          {!!historyReviewNotice&&<Text accessibilityLiveRegion="polite" style={styles.historyReviewNotice}>{historyReviewNotice}</Text>}
+          {history.mode==='off'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory('enable')} style={styles.primary}><Text style={styles.primaryText}>Keep future messages</Text></Pressable>}
+          {history.mode==='on'&&!activeHistoryConfirm&&<>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('clear')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Clear saved messages</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('disable')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Turn off and delete saved chat</Text></Pressable>
+          </>}
+          {history.mode==='damaged'&&!activeHistoryConfirm&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('remove-damaged')} style={styles.link}><Text style={styles.linkText}>Remove unreadable saved copy</Text></Pressable>}
+          {history.mode==='stale'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={history.reload} style={styles.link}><Text style={styles.linkText}>Reload saved chat</Text></Pressable>}
+          {activeHistoryConfirm&&<View testID="chat-history-removal-review" style={styles.historyReview}>
+            <Text accessibilityRole="header" style={styles.historyReviewHeading}>{activeHistoryConfirm.action==='clear'?'Clear saved messages?':activeHistoryConfirm.action==='disable'?'Turn off saved chat?':'Remove unreadable copy?'}</Text>
+            {activeHistoryConfirm.summary&&<Text style={styles.historyReviewCopy}>{activeHistoryConfirm.summary.messages} saved message{activeHistoryConfirm.summary.messages===1?'':'s'} · {activeHistoryConfirm.summary.hasDraft?'Saved draft':'No saved draft'}</Text>}
+            <Text style={styles.historyReviewCopy}>{activeHistoryConfirm.action==='clear'?'Delete the saved messages, but keep your saved unsent draft and leave history on?':activeHistoryConfirm.action==='remove-damaged'?'This copy cannot be read. Removing it deletes the unreadable bytes.':'Delete the saved messages and draft on this device?'}</Text>
+            <Text style={styles.historyCopy}>Your current conversation stays open, and saved memory notes are not affected.</Text>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory(activeHistoryConfirm.action)} style={styles.historyDanger}><Text style={styles.historyDangerText}>Confirm remove saved copy</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>{setHistoryConfirm(null);setHistoryReviewNotice('');}} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Keep saved copy</Text></Pressable>
+          </View>}
+          <Pressable accessibilityRole="button" onPress={()=>closeChatHistory(true,true)} style={history.mode==='on'&&!activeHistoryConfirm?styles.link:styles.historySecondary}><Text style={history.mode==='on'&&!activeHistoryConfirm?styles.linkText:styles.historySecondaryText}>Back to chat</Text></Pressable>
+        </View>}
+      </ScrollView>}
       </View>
+      {!!pendingTemplate&&<View style={styles.templateReview} testID="chat-template-review">
+        <Text accessibilityLiveRegion="polite" style={styles.linkText}>You have unsent text. Replace it with this template?</Text>
+        <View style={styles.examples}>
+          <Pressable accessibilityRole="button" style={styles.primary} onPress={()=>useTemplate(pendingTemplate.text,pendingTemplate.hint)}><Text style={styles.primaryText}>Use template</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setPendingTemplate(null);requestAnimationFrame(()=>composerRef.current?.focus());}}><Text style={styles.linkText}>Keep writing</Text></Pressable>
+        </View>
+      </View>}
+      {(isPrivateReminderText(input)||isPrivateCareText(input))&&<View style={styles.templateReview}><Text accessibilityLiveRegion="polite" style={styles.linkText}>Private request. Details stay out of the saved chat draft and open separately for review.</Text></View>}
+      <View style={styles.composer}>
+        <TextInput ref={composerRef} accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
+          placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
+          value={input} onChangeText={text=>{setPendingTemplate(null);setInput(text);}} editable={!saving&&!syllabus.saving&&history.mode!=='loading'} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
+          onSubmitEditing={event => submit(event.nativeEvent.text)} />
+        {/* Keep the feed height fixed when the scroll threshold changes. A
+            late scroll event must not move an in-flight review button. */}
+        {!auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
+          style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving || history.mode==='loading'}
+          accessibilityState={{disabled:!input.trim() || saving || syllabus.saving || history.mode==='loading'}}
+          style={({pressed})=>[styles.primary,(!input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabled,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={[styles.primaryText,(!input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabledText]}>Send</Text></Pressable>
+      </View>
+      </View>
+      {/* Keep Chat mounted, but remove it from the visible and accessible
+          surface while one personal check-in is being reviewed. */}
+      {dailyReview&&<View style={styles.focusedReviewSurface}>
+        <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
+          timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
+          prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
+          onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined} onCarryOver={reviewCarryover}
+          onYesterday={onRecovery?()=>openCheckinDay('morning'):undefined} onTomorrow={onWeeklyTimeline?()=>openCheckinDay('evening'):undefined}
+          onClose={()=>{setDailyReview(null);startFollowing();say('Closed the check-in. Your Agenda stays as it is.');if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}} onAgenda={onAgenda} onCards={onCards}
+          onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />
+      </View>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, backgroundColor: blue.night },
-  memoryRail:{minHeight:54,flexDirection:'row',alignItems:'center',justifyContent:'space-between',
-    flexWrap:'wrap',gap:8,paddingVertical:5,paddingHorizontal:14,borderBottomWidth:1,borderBottomColor:blue.tileBorder},
-  chatKicker:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},
+  chatSurface:{flex:1,minHeight:0},focusedReviewSurface:{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:blue.night},
+  topicMemoryResults:{gap:8,marginTop:8},
+  topicMemoryRow:{borderRadius:8,padding:10,gap:5,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},
+  topicMemoryKicker:{fontSize:11,fontWeight:'800',color:semantic.plan.ink},
+  topicMemoryText:{fontSize:14,lineHeight:20,color:semantic.plan.ink},
+  topicMemoryLink:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingRight:10},
+  topicMemoryLinkText:{fontWeight:'800',fontSize:13,color:semantic.paperLink},
+  memoryRail:{gap:3,paddingVertical:5,paddingHorizontal:12,borderBottomWidth:1,borderBottomColor:blue.tileBorder,backgroundColor:blue.night},
+  railMode:{flexDirection:'row',alignItems:'center',gap:6},
+  modeDot:{width:6,height:6,borderRadius:3,backgroundColor:blue.gold},
+  chatKicker:{color:blue.gold,fontSize:11,fontWeight:'800'},
+  railActions:{flexDirection:'row',gap:5,alignItems:'center'},
+  railButton:{...buttonArt.tile,minHeight:44,paddingHorizontal:8,flex:1.2,minWidth:0,justifyContent:'center',alignItems:'center'},
+  railPrimaryText:{...buttonArt.label,fontSize:12,textAlign:'center'},
+  railUtility:{minHeight:44,minWidth:44,flex:1,paddingHorizontal:3,justifyContent:'center',alignItems:'center',borderRadius:5},
+  railUtilityText:{color:semantic.secondaryLink,fontSize:12,fontWeight:'700',textAlign:'center'},
+  utilitySelected:{backgroundColor:blue.tile,borderWidth:1,borderColor:blue.gold},
+  utilityPressed:{opacity:.82,backgroundColor:blue.tile},
+  threadContent:{gap:10},
+  threadHidden:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{})},
+  feedStage:{flex:1,minHeight:0,position:'relative'},
+  chatSkyline:{position:'absolute',bottom:0,width:'100%',height:'38%',maxHeight:190,opacity:.48},
+  utilityFeed:{position:'absolute',top:0,right:0,bottom:0,left:0,backgroundColor:blue.night},
+  reviewNotice:{borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:4,backgroundColor:blue.tile},
+  reviewNoticeText:{color:blue.cream,fontSize:13,lineHeight:18},
+  reviewNoticeAction:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:6},
+  historyPanel:{backgroundColor:blue.paper,borderRadius:12,padding:12,gap:8,borderWidth:1,borderColor:blue.tileBorder},
+  historyHeading:{color:blue.ink,fontWeight:'800',fontSize:17},historyCopy:{color:blue.ink,fontSize:13,lineHeight:18},
+  historyStatus:{color:blue.ink,fontSize:13,fontWeight:'800',lineHeight:18,padding:9,borderWidth:1,borderRadius:8},
+  historySummary:{padding:8,borderRadius:7,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border},
+  historySummaryText:{color:semantic.plan.ink,fontSize:12,fontWeight:'700'},
+  historyReview:{gap:8,padding:10,borderRadius:8,backgroundColor:semantic.deadline.surface,borderWidth:1,borderColor:semantic.deadline.border},
+  historyReviewHeading:{color:semantic.deadline.ink,fontSize:16,fontWeight:'800'},
+  historyReviewCopy:{color:semantic.deadline.ink,fontSize:13,lineHeight:18,fontWeight:'600'},
+  historyReviewNotice:{color:semantic.pending.ink,backgroundColor:semantic.pending.surface,borderWidth:1,borderColor:semantic.pending.border,padding:8,borderRadius:7,lineHeight:18,fontSize:13},
+  historyDanger:{...buttonArt.danger,minHeight:44,justifyContent:'center',paddingHorizontal:10},historyDangerText:{...buttonArt.dangerLabel},
+  historySecondary:{minHeight:44,paddingHorizontal:6,justifyContent:'center',borderBottomWidth:1,borderBottomColor:blue.paperBorder},historySecondaryText:{color:blue.secondary,fontSize:13,fontWeight:'700'},
+  savedDivider:{gap:5,paddingVertical:5},
+  welcome:{flexDirection:'row',gap:10,alignItems:'center',padding:12,borderRadius:12,backgroundColor:blue.paper,borderWidth:1,borderColor:blue.paperBorder},
+  welcomeCopy:{flex:1,minWidth:0,gap:4},
+  welcomeTitle:{color:blue.ink,fontSize:17,lineHeight:22,fontWeight:'800'},
+  starters:{gap:6},
+  starterTitle:{color:blue.gold,fontSize:12,fontWeight:'800'},
+  starterList:{gap:6},
+  starter:{minHeight:48,paddingHorizontal:11,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:10,borderWidth:1,borderRadius:8,borderLeftWidth:4},
+  starterCare:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderLeftColor:semantic.care.ink},
+  starterPlan:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderLeftColor:semantic.plan.ink},
+  starterPlay:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderLeftColor:semantic.pending.ink},
+  starterPressed:{opacity:.84},
+  starterEmblem:{width:36,height:36,borderRadius:7,backgroundColor:'rgba(255,255,255,.5)',borderWidth:1,borderColor:blue.paperBorder,alignItems:'center',justifyContent:'center',flexShrink:0},
+  starterCopy:{flex:1,minWidth:0,gap:2},rowChevron:{width:7,height:7,borderRightWidth:2,borderTopWidth:2,borderColor:blue.secondary,transform:[{rotate:'45deg'}],flexShrink:0,marginRight:3},
+  starterLabel:{color:blue.ink,fontSize:14,fontWeight:'700'},
+  starterHint:{color:blue.secondary,fontSize:12,lineHeight:17},
+  templateReview:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:7,marginHorizontal:12,marginBottom:5},
+  jumpLatest:{...buttonArt.tile,minHeight:44,minWidth:56,paddingHorizontal:7,alignItems:'center',justifyContent:'center'},
+  jumpLabel:{...buttonArt.label,fontSize:12},
   heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
   feed: { flex: 1 },
   feedContent: { padding: 14, gap: 10 },
-  intro: { color: blue.paper, fontSize: 14, lineHeight: 21 },
+  intro: { color: blue.secondary, fontSize: 14, lineHeight: 21 },
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  freeChoicePanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10,gap:7},
+  freeChoiceHeading:{color:blue.ink,fontSize:15,fontWeight:'800'},freeChoiceHint:{color:blue.secondary,fontSize:12,lineHeight:17},
+  freeChoiceRow:{flexDirection:'row',gap:7},
+  freeChoiceButton:{...buttonArt.tile,minHeight:44,minWidth:0,paddingHorizontal:8,paddingVertical:6,justifyContent:'center',alignItems:'center'},
+  freeChoiceRest:{flex:1,backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},freeChoiceRestLabel:{color:semantic.care.ink,fontWeight:'800',textAlign:'center'},
+  freeChoiceWork:{flex:1,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},freeChoiceWorkLabel:{color:semantic.plan.ink,fontWeight:'800',textAlign:'center'},
+  freeChoiceLeave:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.ink},freeChoiceLeaveLabel:{color:semantic.muted.ink,fontWeight:'700',textAlign:'center'},
   link: { ...buttonArt.tile, paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
   linkText: { ...buttonArt.label },
-  by: { color: theme.colors.textSecondary, fontSize: 12, fontWeight: '700' },
-  copy: { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 22 },
+  messageByRow:{flexDirection:'row',alignItems:'center',gap:6},
+  by: { color: blue.secondary, fontSize: 12, fontWeight: '700',flexShrink:1 },
+  copy: { color: blue.ink, fontSize: 15, lineHeight: 22 },
   message: { maxWidth: '89%', padding: 12, borderRadius: 10, gap: 3 },
   you: { alignSelf: 'flex-end', backgroundColor: blue.paper, borderWidth: 1, borderColor: blue.paperBorder, borderBottomRightRadius: 3 },
-  xText: { color: blue.cream },
-  x: { alignSelf: 'flex-start', backgroundColor: blue.tile, borderWidth: 1, borderColor: blue.tileBorder, borderBottomLeftRadius: 3 },
+  xText: { color: semantic.care.ink },
+  x: { alignSelf: 'flex-start', backgroundColor: semantic.care.surface, borderWidth: 1, borderColor: semantic.care.border, borderBottomLeftRadius: 3 },
+  aiPanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},
   draft: { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
   flex: { flex: 1, minWidth: 0 },
   composer: { backgroundColor:blue.tile, flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
   primary: { ...buttonArt.primary, minHeight: 44,   paddingHorizontal: 12, justifyContent: 'center' },
   primaryText: { ...buttonArt.label },
+  sendDisabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},
+  sendDisabledText:{color:semantic.muted.ink},
   draftInfo:{color:blue.secondary,fontSize:14,lineHeight:21},
   error: { color: theme.colors.errorText },
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

@@ -3,21 +3,22 @@ import { reviewAgendaSlot, type AgendaSuggestion, type HomeTaskItem, type previe
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export default function AgendaDayPreview({ blueHourReview = false, plan, timeZone, tasks, onReview }: {
+export default function AgendaDayPreview({ blueHourReview = false, plan, timeZone, tasks, onReview, windowLabel }: {
   blueHourReview?: boolean;
   plan: ReturnType<typeof previewAgendaDay>;
   timeZone: string;
   tasks: HomeTaskItem[];
   onReview?: (suggestion: AgendaSuggestion)=>void;
+  windowLabel?:string;
 }) {
   const clock = new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' });
   const time = (iso: string) => clock.format(new Date(iso));
   const hasDetails = plan.slots.length || plan.overlaps.length || plan.unscheduled.length || plan.needsDetails.length;
   return (
     <View testID="agenda-day-preview" style={[styles.preview, blueHourReview && review.proposal]} accessibilityLiveRegion="polite">
-      <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Rest of today</Text>
-      <Text style={[styles.body, blueHourReview && review.body]}>Based on your Agenda and timed study sessions. Nothing moves until you confirm a suggestion.</Text>
-      {!!plan.restMinutes && <Text style={[styles.body, blueHourReview && review.body]}>First {plan.restMinutes} min kept free of new suggestions.</Text>}
+      <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>{windowLabel??'Rest of today'}</Text>
+      <Text style={[styles.body, blueHourReview && review.body]}>Based on your Agenda, protected time and timed study sessions. Nothing moves until you confirm a suggestion.</Text>
+      {!!plan.restMinutes && <Text style={[styles.body, blueHourReview && review.body]}>First {plan.restMinutes} min {windowLabel?'of this window ':''}kept free of new suggestions.</Text>}
       {!hasDetails && <Text style={[styles.body, blueHourReview && review.body]}>Nothing to plan right now. You can leave the time open.</Text>}
       {!!plan.overlaps.length && <View style={styles.group}>
         <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Times overlap</Text>
@@ -31,7 +32,7 @@ export default function AgendaDayPreview({ blueHourReview = false, plan, timeZon
           return (
           <View key={slot.id} style={[styles.row, blueHourReview && review.planRow]}>
             <Text style={[styles.heading, blueHourReview && review.heading]}>{slot.title}</Text>
-            <Text style={[styles.body, blueHourReview && (slot.fixed ? review.fixed : review.suggested)]}>{time(slot.startAt)} – {time(slot.endAt)} · {slot.fixed ? 'Already scheduled' : 'Suggestion'}</Text>
+            <Text style={[styles.body, blueHourReview && (slot.fixed ? review.fixed : review.suggested)]}>{slot.domain==='medication'?time(slot.startAt)+' · Fixed reminder (not a duration)':time(slot.startAt)+' – '+time(slot.endAt)+' · '+(slot.fixed?'Already scheduled':'Suggestion')}</Text>
             {suggestion && onReview && <Pressable accessibilityRole="button"
               accessibilityLabel={`Review time for ${slot.title}`} onPress={()=>onReview(suggestion)} style={[styles.review, blueHourReview && review.lightLink]}>
               <Text style={[styles.reviewText, blueHourReview && review.actionText]}>Review time</Text>
@@ -40,7 +41,7 @@ export default function AgendaDayPreview({ blueHourReview = false, plan, timeZon
         );})}
       </View>}
       {!!plan.unscheduled.length && <View style={styles.group}>
-        <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Doesn’t fit today</Text>
+        <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>{windowLabel?'Doesn’t fit this window':'Doesn’t fit today'}</Text>
         {plan.unscheduled.map(task => <Text key={task.id} style={[styles.body, blueHourReview && review.body]}>{task.title}</Text>)}
       </View>}
       {!!plan.needsDetails.length && <View style={styles.group}>

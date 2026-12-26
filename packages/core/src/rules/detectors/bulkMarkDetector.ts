@@ -61,7 +61,7 @@ export function evaluateBulkMarkWindow(
 
   const totalTasksToday = context?.tasks?.length ?? 0;
   const isSmallDayAllDone =
-    (totalTasksToday > 0 &&
+    (totalTasksToday >= 2 &&
       totalTasksToday <= config.bulk_mark.small_day_max_tasks &&
       distinct5s.size >= totalTasksToday) ||
     (totalTasksToday === 0 && distinct5s.size === 3);

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { type RoomLivingAction, type RoomLivingState } from '@foundation/core';
@@ -11,7 +12,7 @@ type Props = {
   wateredToday: boolean;
   error: string;
   line: string;
-  onAction: (action: RoomLivingAction) => void;
+  onAction: (action: RoomLivingAction) => Promise<boolean>;
   onClose: () => void;
 };
 const chairActions = [
@@ -32,13 +33,18 @@ const cupboardActions = [
  * Never build a second fake room or a separate furniture currency here.
  */
 export default function RoomLivingPanel({ side, state, ready, error, wateredToday: watered, onAction, onClose }: Props) {
+  const mounted=useRef(false);
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
   const entries = side === 'chair' ? chairActions : cupboardActions;
   const status: Record<RoomLivingAction,string> = {
     lamp: state.lampOn ? 'Lit' : 'Unlit',
     candle: state.candleOn ? 'Lit' : 'Unlit',
     curtains: state.curtainsOpen ? 'Open' : 'Closed',
     'water-plant': watered ? 'Watered today' : 'Needs water',
-    'read-book': state.bookPage + ' pages read',
+    'read-book': state.bookPage === 1 ? '1 page read' : state.bookPage + ' pages read',
     'make-bed': state.bedMade ? 'Folded' : 'Unfolded',
     'tidy-desk': state.tidyDesk ? 'Tidy' : 'Untidy',
     mirror: String(state.mirrorChecks) + ' visits',
@@ -46,10 +52,9 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
     'arrive-cupboard': '',
     visit: '',
   };
-  function perform(action: RoomLivingAction) {
+  async function perform(action: RoomLivingAction) {
     if (!ready || (action === 'water-plant' && watered)) return;
-    onAction(action);
-    onClose();
+    if(await onAction(action)&&mounted.current)onClose();
   }
   return <View pointerEvents="box-none" style={styles.root}>
     <Pressable accessible={false} accessibilityRole="button" accessibilityLabel="Close room actions"
@@ -61,7 +66,7 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
           onPress={onClose} style={styles.close}><Text style={styles.closeText}>✕</Text></Pressable>
       </View>
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-      {!ready && <Text style={styles.detail}>Loading room…</Text>}
+      {!ready && !error && <Text style={styles.detail}>Loading room…</Text>}
       <ScrollView contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         {entries.map(entry => {

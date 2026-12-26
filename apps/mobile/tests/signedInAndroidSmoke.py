@@ -1,0 +1,1900 @@
+import re
+"""Actual app entry/auth/navigation through a loopback fictional backend.
+
+No fixture switch or injected auth token in the app. Only QA APK, emulator and
+synthetic account data. Canonical reward/owner database behavior is separately
+proven by the PostgreSQL workflow, not by this HTTP contract.
+"""
+import os
+import sys
+import subprocess
+import shlex
+import time
+from pathlib import Path
+from datetime import datetime, timezone, timedelta
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT
+from urllib.request import Request, urlopen
+from urllib.parse import urlencode
+import json
+from xml.etree import ElementTree as ET
+import agendaAndroidSmoke as ui
+
+ui.PACKAGE = "com.aaminahhkhan.lifequest.authqa"
+ui.OUTPUT = Path("/tmp/lifequest-signed-in-android")
+# Use the standalone, package-whitelisted QA snapshot only during the
+# focus timer stage; authentication screens use ordinary native hierarchy.
+focus_live_enabled=os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT", None)
+
+
+def fill(label, value, clear=False, dismiss=True, verify_focus=False):
+    if verify_focus:ui.focus_editable_input(label)
+    else:ui.study_tap(label)
+    if clear:
+        ui.adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+        ui.adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 64))
+        time.sleep(.25)
+        if verify_focus and ui.focused_editable_input(ui.ui_tree(),label) is None:
+            raise AssertionError(f"Focus changed while clearing {label!r}; no replacement text injected")
+    for ch in value:
+        if ch == ";":
+            ui.adb("shell", "input", "keyevent", "KEYCODE_SEMICOLON")
+        elif ch == "|":
+            ui.adb("shell", "input", "text", r"\|")
+        else:
+            ui.adb("shell", "input", "text", "%s" if ch == " " else shlex.quote(ch))
+        # Secure Android IME events must settle between ordinary keystrokes.
+        # One contiguous input regressed all three installed phase runs.
+        time.sleep(.18 if label=="Password" and verify_focus else .06)
+    # The credential/clock paths use the explicit Next/Go IME action.
+    # They do not dismiss the keyboard, so an unused input_method dump
+    # is neither an assertion nor useful evidence (92492e9 ADB offline).
+    # Actual focus and submission assertions still follow immediately.
+    if dismiss:
+        ime = ui.adb("shell", "dumpsys", "input_method").decode(errors="replace")
+        if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+            ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+
+def button(label, scroll=False):
+    # Sign-in has both a heading and a submit button with the same text.
+    # Require an actual enabled clickable target, not merely matching text.
+    deadline = time.monotonic() + 35
+    attempts = 0
+    while time.monotonic()<deadline:
+        tree = ui.ui_tree()
+        parents = {child:parent for parent in tree.iter("node") for child in parent}
+        for node in tree.iter("node"):
+            if label not in (node.get("text", ""), node.get("content-desc", "")):
+                continue
+            target = node
+            while target is not None and target.get("clickable") != "true":
+                target = parents.get(target)
+            if target is not None and target.get("enabled") == "true" and ui.visible_bounds(target):
+                if ui.visible_bounds(target)[3]-ui.visible_bounds(target)[1]>=28:
+                    ui.touch(target)
+                    return
+        if scroll and attempts < 12:
+            ui.swipe_agenda_list(tree, down=attempts<6)
+            attempts += 1
+        time.sleep(.2)
+    raise AssertionError(f"No enabled actionable {label!r} button")
+
+
+def credentials(email, password):
+    # Use the real password field's submit action. A stale IME visibility
+    # flag can cause an injected Back to leave the app (022d native artifact).
+    # No Back, relaunch, or auth injection in this path.
+    fill("Email", email, clear=True, dismiss=False, verify_focus=True)
+    # Read the actual native input before using its IME action. A masked
+    # password can only reveal length; never print its value. The fixture
+    # still independently requires exact credentials.
+    time.sleep(.25)
+    assert ui.editable_input("Email").get("text")==email,"Synthetic email input did not settle to the expected value"
+    # Exercise the real Email keyboard Next action, not a coordinate underneath
+    # the keyboard. The 6e394da screenshot showed Gboard's Clipboard panel
+    # covering Password even though its old accessibility bounds remained.
+    ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+    fill("Password", password, clear=True, dismiss=False, verify_focus=True)
+    time.sleep(.35)
+    node=ui.focused_editable_input(ui.ui_tree(),"Password")
+    if node is None:
+        raise AssertionError("Password lost focus before native sign-in submit")
+    masked=node.get("text") or ""
+    if masked and len(masked)!=len(password):
+        raise AssertionError("Synthetic masked password length did not match before IME submit")
+    ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+
+
+def sign_out():
+    button("Settings")
+    button("Sign out",scroll=True)
+    ui.find("Sign in")
+
+
+def checked(label, expected):
+    end = time.monotonic() + 35
+    while time.monotonic() < end:
+        node = ui.find(label, exact=False, checkable=True, timeout=5)
+        if node.get("checked") == str(expected).lower():
+            return node
+        time.sleep(.2)
+    raise AssertionError(f"{label} did not have checked={expected}")
+
+
+def absent(label):
+    assert not ui.matching_node(ui.ui_tree(), label, exact=False, checkable=False), f"Different account's text appeared: {label}"
+
+
+def profile_settings_peer():
+    # A distinct authenticated fictional client updates the same account while
+    # the installed app has a real Settings sheet open. No production or OS alert.
+    def call(path, body=None, token=None, method=None):
+        headers={"apikey":KEY,"Content-Type":"application/json"}
+        if token:headers["Authorization"]="Bearer "+token
+        req=Request(f"http://127.0.0.1:{PORT}"+path,
+                    json.dumps(body).encode() if body is not None else None,headers,method=method)
+        with urlopen(req,timeout=5) as response:return json.load(response)
+    peer=call("/auth/v1/token?grant_type=password",{"email":EXISTING,"password":"fixturepass123"})
+    token=peer["access_token"];owner=peer["user"]["id"]
+    current=lambda:call("/rest/v1/profiles",token=token)
+    def peer_edit(changes):
+        saved=current()
+        q={"user_id":"eq."+owner,"timezone":"eq."+saved["timezone"],"select":"user_id"}
+        for key in changes:q[key]="is.null" if saved.get(key) is None else "eq."+str(saved[key])
+        receipt=call("/rest/v1/profiles?"+urlencode(q),changes,token,"PATCH")
+        assert receipt=={"user_id":owner}
+    button("Settings");ui.find("Profile & Settings")
+    button("Reminder settings",scroll=True);button("Direct",scroll=True)
+    button("Prayer and calendar settings",scroll=True);button("Reminder settings",scroll=True)
+    ui.capture("settings-grouped-draft-retained")
+    peer_edit({"quiet_hours_start":"22:00:00","quiet_hours_end":"07:00:00"})
+    button("Save changes",scroll=True);ui.find("Returning River")
+    saved=current();assert saved["intensity"]==3 and saved["nags_enabled"] is False
+    assert saved["quiet_hours_start"]=="22:00:00" and saved["quiet_hours_end"]=="07:00:00"
+    ui.launch_clean_qa();ui.find("Returning River");button("Settings");button("Reminder settings",scroll=True)
+    # Check the real restored clock fields without toggling anything.
+    start=ui.study_find("Quiet hours start",actionable=False)
+    end=ui.study_find("Quiet hours end",actionable=False)
+    assert start.get("text")=="22:00" and end.get("text")=="07:00"
+    ui.capture("settings-peer-preserved")
+    ui.scroll_find("9h quiet time · overnight",exact=False)
+    fill("Quiet hours end","22:00",clear=True,verify_focus=True)
+    ui.scroll_find("No quiet time · identical clocks",exact=False)
+    button("Save changes",scroll=True)
+    ui.find("Quiet hours need different start and end times.",exact=False)
+    assert current()["quiet_hours_end"]=="07:00:00"
+    fill("Quiet hours end","07:00",clear=True,verify_focus=True)
+    ui.scroll_find("9h quiet time · overnight",exact=False)
+    button("Gentle",scroll=True)
+    peer_edit({"intensity":2})
+    button("Save changes",scroll=True)
+    ui.find("These settings changed on another device.",exact=False)
+    assert current()["intensity"]==2
+    ui.capture("settings-stale-field-refused");button("Close settings");button("Discard changes and continue")
+    # Isolated installed QA app: exercise the real Android runtime grant,
+    # independently of the account's saved reminders-off choice.
+    permission="android.permission.POST_NOTIFICATIONS"
+    package_dump=ui.adb("shell","dumpsys","package",ui.PACKAGE).decode(errors="replace")
+    originally_granted=bool(re.search(r"android\.permission\.POST_NOTIFICATIONS: granted=true",package_dump))
+    snapshot=current()
+    try:
+        ui.adb("shell","pm","revoke",ui.PACKAGE,permission)
+        ui.launch_clean_qa();ui.find("Returning River");button("Settings");button("Reminder settings",scroll=True)
+        # The exact API36 failure artifact 17909784813 contained the correct
+        # denied heading with clipped, inverted bounds above the ScrollView.
+        # Make the actual heading visible; do not accept the wrong status.
+        ui.wait_scrolled_either(["Phone permission needed","Phone alerts blocked"])
+        ui.capture("settings-alerts-denied-heading")
+        ui.scroll_find("Saved X reminders: Off")
+        assert current()==snapshot,"Reading denied device status must not change profile"
+        ui.capture("settings-alerts-denied")
+        ui.adb("shell","pm","grant",ui.PACKAGE,permission)
+        button("Check phone alerts",scroll=True)
+        ui.wait_scrolled_either(["Phone permission allowed"])
+        ui.capture("settings-alerts-granted-heading")
+        ui.scroll_find("Saved X reminders: Off")
+        ui.scroll_find("Task, study & care windows: Allowed by channel")
+        ui.scroll_find("Medication: Allowed by channel")
+        assert current()==snapshot,"Grant readback must not enable X or alter the account"
+        ui.capture("settings-alerts-granted")
+        button("Close settings")
+    finally:
+        if not originally_granted:ui.adb("shell","pm","revoke",ui.PACKAGE,permission)
+    peer_edit({"intensity":1,"quiet_hours_start":None,"quiet_hours_end":None})
+    call("/auth/v1/logout",{},token)
+    ui.launch_clean_qa();ui.find("Returning River")
+    print("PASS: native Settings saved only the edited intensity, preserved peer quiet clocks after restart and refused a conflicting intensity.",flush=True)
+
+
+def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar notes", allow_rollover_retry=True):
+    captured_day=datetime.now(timezone.utc).date()
+    # Remove only the synthetic service's adb tunnel, not the emulator's
+    # actual Wi-Fi or unrelated connections. The installed APK still opens.
+    time.sleep(3)
+    ui.adb("reverse", "--remove", "tcp:18765")
+    try:
+        ui.launch_clean_qa()
+        ui.find("Agenda unavailable", timeout=90)
+        ui.find(task_title, timeout=35)
+        assert not ui.matching_node(ui.ui_tree(), task_title, exact=False, checkable=True), "Cached task is read-only"
+        ui.capture("offline-confirmed-agenda")
+        move_day=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+        button("Record edit note for "+task_title,scroll=True)
+        fill("Proposed task date",move_day,clear=True)
+        button("Change task details",scroll=True)
+        fill("Proposed task title","Cedar revised notes",clear=True,verify_focus=True)
+        fill("Proposed work minutes","35",clear=True,verify_focus=True)
+        ui.capture("offline-edit-details")
+        button("Record edit note",scroll=True)
+        ui.scroll_find("Edit note saved on this device.",exact=False)
+        ui.capture("offline-move-note")
+        button("Record completion intention for "+task_title,scroll=True)
+        ui.scroll_find("Intention recorded on this device.",exact=False)
+        assert not ui.matching_node(ui.ui_tree(),task_title,exact=False,checkable=True),"Offline intention cannot create a false checkmark"
+        ui.capture("offline-status-intention")
+        button("New task draft", scroll=True)
+        fill("Task 1 title", draft_title, clear=True)
+        fill("Task 1 date", datetime.now(timezone.utc).date().isoformat(), clear=True)
+        fill("Task 1 minutes", "20", clear=True)
+        button("Save drafts on this device", scroll=True)
+        ui.scroll_find("Saved on this device. Nothing was sent, scheduled or rewarded.")
+        ui.capture("offline-draft-saved")
+        ui.launch_clean_qa()
+        ui.find("Agenda unavailable", timeout=90)
+        ui.scroll_find("Complete: "+task_title)
+        title=ui.study_find("Task 1 title", actionable=False)
+        assert title.get("text")==draft_title, "Offline task title must survive process restart"
+        ui.capture("offline-draft-restored")
+    finally:
+        ui.adb("reverse", "tcp:18765", "tcp:18765")
+    button("Refresh")
+    ui.find("Fresh Cedar", timeout=90)
+    button("Review offline checks", scroll=True)
+    ui.find("Saved offline work")
+    # A genuine midnight may occur while the installed process is offline
+    # (9cfc8d9 artifact). Old notes must not enter an actionable new-day
+    # editor. Exercise the refusal and a freshly captured positive journey.
+    if datetime.now(timezone.utc).date()!=captured_day:
+        assert allow_rollover_retry,"Unexpected second calendar change during one QA stage"
+        current_day=datetime.now(timezone.utc).date()
+        # Require the installed app's own verified new profile calendar,
+        # not just the runner's UTC clock (subsecond device skew exists).
+        ui.scroll_find("Current calendar: "+str(current_day.day)+" "+current_day.strftime("%b %Y")+" · UTC",exact=False)
+        button("Review live edit for "+task_title,scroll=True)
+        ui.scroll_find("The profile day or time zone changed. Discard this note and review the current task.")
+        assert not ui.matching_node(ui.ui_tree(),"Save reviewed changes",exact=True,checkable=False), "Older note opened an actionable editor"
+        ui.capture("offline-rollover-edit-refused")
+        button("Check live task "+task_title,scroll=True)
+        ui.scroll_find("The original profile day or time zone has changed.",exact=False)
+        assert not ui.matching_node(ui.ui_tree(),"Apply completion for "+task_title,exact=True,checkable=False), "Older check exposed Apply"
+        ui.capture("offline-rollover-check-refused")
+        button("Discard edit note for "+task_title,scroll=True)
+        button("Discard intention for "+task_title,scroll=True)
+        # The unsent draft is editable, unlike the exact saved old check.
+        draft_date=ui.editable_input("Task 1 date").get("text")
+        current_day=datetime.now(timezone.utc).date().isoformat()
+        if draft_date!=current_day:
+            button("Review and add selected tasks",scroll=True)
+            ui.scroll_find("Review each date in the current profile calendar.",exact=False)
+            fill("Task 1 date",current_day,clear=True,verify_focus=True)
+        button("Review and add selected tasks",scroll=True)
+        ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
+        button("Home");ui.find("0 Coins");button("Agenda");checked(draft_title,False);button("← Home")
+        fresh="Fresh rollover reading"
+        button("Add task");fill("Task title",fresh);button("Add task",scroll=True)
+        ui.find(fresh,exact=False);button("Agenda");checked(fresh,False);button("← Home")
+        print("PASS: installed older move and check refused, unsent draft explicitly reviewed on current calendar; retrying fresh task",flush=True)
+        return offline_agenda(fresh,"Offline current notes",False)
+    button("Review live edit for "+task_title,scroll=True)
+    ui.find("Review saved task")
+    # The label and editable field share the words Task date. Target the
+    # actual input, not its preceding TextView (see exact d74425f artifact).
+    proposed=ui.editable_input("Task date")
+    ui.capture("offline-move-live-review")
+    assert proposed.get("text")==move_day,f"Offline edit note date: {proposed.get('text')!r}, expected {move_day!r}"
+    assert ui.editable_input("Task title").get("text")=="Cedar revised notes", "Offline title is proposed on real editor"
+    assert ui.editable_input("Work time in minutes").get("text")=="35", "Offline duration is proposed on real editor"
+    button("Close")
+    button("Discard edit note for "+task_title,scroll=True)
+    ui.scroll_find("The local edit note is closed.",exact=False)
+    button("Check live task "+task_title,scroll=True)
+    ui.scroll_find("The live task still matches. You decide whether to apply this check.")
+    button("Apply completion for "+task_title,scroll=True)
+    ui.scroll_find("The exact task update was confirmed in your account.",exact=False)
+    button("Review and add selected tasks", scroll=True)
+    ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
+    button("Home")
+    ui.find("0 Coins")
+    button("Agenda")
+    checked(draft_title, False)
+    checked(task_title,True)
+    ui.capture("offline-draft-reconciled")
+    print("PASS: installed offline cache recorded a local intention, cold restarted, explicitly checked and applied on reconnect without rewards.",flush=True)
+    button("← Home")
+
+
+def reviewed_agenda_schedule():
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");ui.find("0 Coins")
+    button("Agenda");button("Plan several tasks",scroll=True);ui.find("Plan several tasks")
+    button("Next day",scroll=True);ui.scroll_find("Tomorrow",exact=False)
+    # b2be258's Agenda and 1f458b7's installed domain artifacts both
+    # recorded a pending IME showing transition and BACK closing the activity.
+    # These are single-line clock/minutes inputs: submit the field, not Back.
+    for label,value in (("Window start","09:00"),("Window end","13:00"),("Rest minutes at start","15")):
+        fill(label,value,clear=True,dismiss=False,verify_focus=True)
+        ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+    button("Review available task times",scroll=True)
+    ui.scroll_find("Select suggested time for Birch read chapter · 09:15 – 09:45 · 30 min",exact=False)
+    second=ui.study_find("Select suggested time for Birch write notes · 10:55 – 11:25 · 30 min",exact=False,actionable=True)
+    assert second.get("checkable")=="true" and second.get("checked")=="true","Suggested task must be a selected accessible checkbox"
+    ui.touch(second);ui.scroll_find("Save 1 selected task time")
+    ui.study_tap("Select suggested time for Birch write notes · 10:55 – 11:25 · 30 min",exact=False);ui.scroll_find("Save 2 selected task times")
+    ui.capture("reviewed-agenda-batch-times")
+    button("Save 2 selected task times",scroll=True);ui.scroll_find("2 task times saved together.")
+    ui.capture("reviewed-agenda-batch-receipt");button("View Agenda",scroll=True)
+    ui.scroll_find("Birch read chapter");ui.scroll_find("09:15",exact=False)
+    ui.scroll_find("Birch write notes");ui.scroll_find("10:55",exact=False)
+    button("← Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up")
+    ui.scroll_find("Birch read chapter");ui.scroll_find("09:15",exact=False)
+    ui.scroll_find("Birch write notes");ui.scroll_find("10:55",exact=False)
+    ui.capture("reviewed-agenda-batch-restart")
+    button("Routines");ui.scroll_find("Your routines");ui.capture("agenda-routines-focused");button("Edit routine Birch future routine",scroll=True)
+    fill("Schedule time","18:25",clear=True)
+    button("Save changes",scroll=True)
+    ui.find("Agenda time overlap")
+    ui.scroll_find("This time overlaps a saved scheduled task or routine near",exact=False)
+    ui.capture("routine-year-overlap-review")
+    button("Keep overlapping time",scroll=True)
+    ui.scroll_find("Birch future routine");ui.scroll_find("18:25",exact=False)
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up");button("Routines")
+    ui.scroll_find("Birch future routine");ui.scroll_find("18:25",exact=False)
+    ui.capture("routine-series-edit-restart")
+    print("PASS: installed signed-in future-start routine edit, later conflict review and explicit keep, cold restart.",flush=True)
+    button("← Home");button("Chat with X",scroll=True)
+    fill("Message X","Change routine: Birch future routine to 7:15 pm",clear=True);button("Send message")
+    ui.scroll_find("Routine review from X.",exact=False)
+    assert ui.editable_input("Schedule time").get("text")=="19:15"
+    ui.scroll_find("Saved clock: 18:25",exact=False)
+    ui.capture("chat-routine-series-review")
+    button("Close");ui.find("Message X")
+    fill("Message X","Change routine: Birch future routine to 7:15 pm",clear=True);button("Send message")
+    ui.scroll_find("Routine review from X.",exact=False)
+    button("Save changes",scroll=True)
+    ui.scroll_find("I’ve saved the reviewed future routine",exact=False)
+    ui.capture("chat-routine-series-saved")
+    fill("Message X","Protect time for rest tomorrow at 8 pm for 30 minutes",clear=True);button("Send message")
+    ui.scroll_find("Review personal time")
+    assert ui.editable_input("Window start").get("text")=="20:00"
+    ui.capture("protected-time-fixed-action");button("Save window");button("Chat",scroll=True);ui.find("Message X")
+    fill("Message X","Change protected time: Rest to 8:30 pm",clear=True);button("Send message")
+    ui.scroll_find("Edit window");assert ui.editable_input("Window start").get("text")=="20:30"
+    assert ui.editable_input("Window minutes").get("text")=="30"
+    ui.capture("chat-protected-window-review");button("Chat");ui.find("Leave this window without saving?");button("Keep editing");assert ui.editable_input("Window start").get("text")=="20:30"
+    button("Cancel");ui.find("Message X")
+    fill("Message X","Edit protected time: Rest",clear=True);button("Send message")
+    ui.scroll_find("Edit window");assert ui.editable_input("Window start").get("text")=="20:00"
+    button("Cancel",scroll=True);ui.find("Message X")
+    fill("Message X","Change protected time: Rest to 8:30 pm",clear=True);button("Send message")
+    ui.scroll_find("Edit window");button("Save window",scroll=True)
+    ui.scroll_find("Saved “Rest”. I’ll use the updated protected window when planning.")
+    ui.capture("chat-protected-window-saved")
+    # Open the actual selected day from the recap, not a full week then scroll.
+    tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")
+    fill("Message X","What do I have tomorrow?",clear=True);button("Send message")
+    ui.scroll_find("Your plan for "+tomorrow_label);button("Open Agenda timeline",scroll=True)
+    ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("chat-exact-agenda-date")
+    button("Add task on selected date");ui.scroll_find("New task for "+tomorrow_label)
+    tomorrow_iso=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    assert ui.editable_input("Task date").get("text")==tomorrow_iso
+    ui.capture("selected-date-task-prefill");button("Close")
+
+    button("Show all dates",scroll=True);ui.scroll_find("Today and ahead")
+    button("← Chat");ui.scroll_find("Your plan for "+tomorrow_label);button("Close day overview",scroll=True);ui.find("Message X")
+    print("PASS: installed exact selected date -> Agenda filter -> all dates -> return to recap.",flush=True)
+    print("PASS: installed direct protected-time edit from X, explicit cancel, exactly preserved duration and confirmed save.",flush=True)
+    active_now=datetime.now(timezone.utc);active_clock=active_now.strftime("%H:%M");active_day=active_now.date().isoformat()
+    fill("Message X",f"Protect time for university today at {active_clock} for 90 minutes",clear=True);button("Send message")
+    ui.scroll_find("Review personal time");button("Save window",scroll=True);button("Chat",scroll=True);ui.find("Message X")
+    fill("Message X","I am leaving uni right now",clear=True);button("Send message")
+    ui.scroll_find("Leaving a saved window early?");ui.study_tap("Review early finish: University",exact=False)
+    ui.scroll_find("Review early finish");ui.capture("leaving-early-protected-review")
+    button("Keep original time",scroll=True);ui.scroll_find("Leaving a saved window early?")
+    ui.study_tap("Review early finish: University",exact=False);button("Confirm early finish",scroll=True)
+    ui.scroll_find("Saved your early finish for “University” for this date only.",exact=False);ui.capture("leaving-early-protected-saved")
+    button("Cancel check-in",scroll=True);ui.scroll_find("Closed your check-in. Your confirmed early finish stays saved.")
+    button("Agenda");button("Timeline");button("Manage protected time",scroll=True)
+    button("Review restore for "+active_day,scroll=True);ui.scroll_find("Restore the original finish for this date?",exact=False)
+    button("Keep early finish",scroll=True);button("Review restore for "+active_day,scroll=True)
+    button("Restore original finish",scroll=True);ui.scroll_find("Original finish restored for "+active_day+".",exact=False)
+    ui.capture("leaving-early-protected-restored")
+    button("Remove University",scroll=True);button("Confirm remove window",scroll=True)
+    button("Agenda");button("← Home");button("Chat with X",scroll=True)
+    print("PASS: installed leaving check-in explicitly reviewed/released only the active class window, then independently restored its original finish.",flush=True)
+    today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
+    first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
+    fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")
+    ui.scroll_find("2 dates selected")
+    for label,value in [("Window start for "+first,"08:00"),("Window end for "+first,"12:00"),("Window start for "+later,"14:00"),("Window end for "+later,"16:00")]:
+        assert ui.editable_input(label).get("text")==value,f"Chat task window prefill {label}"
+    ui.capture("multi-date-agenda-chat-prefill")
+    fill("Rest minutes for "+first,"10",clear=True);fill("Rest minutes for "+later,"20",clear=True)
+    button("Review available task times",scroll=True)
+    ui.scroll_find("Select suggested time for Birch prepare lesson · 08:10 – 08:40 · 30 min",exact=False)
+    ui.scroll_find("Select suggested time for Birch review homework · 14:20 – 14:45 · 25 min",exact=False)
+    ui.capture("multi-date-agenda-reviewed")
+    button("Save 2 selected task times",scroll=True);ui.scroll_find("2 task times saved together.")
+    ui.capture("multi-date-agenda-receipt");button("View Agenda for "+later,scroll=True)
+    ui.scroll_find("Birch review homework");ui.scroll_find("14:20",exact=False)
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up")
+    ui.scroll_find("Birch prepare lesson");ui.scroll_find("08:10",exact=False);ui.scroll_find("Birch review homework");ui.scroll_find("14:20",exact=False)
+    ui.capture("multi-date-agenda-restart")
+    print("PASS: installed explicit X chat multi-date Agenda windows, grouped review and persisted canonical times after restart.",flush=True)
+    button("← Home");button("Chat with X",scroll=True)
+    fill("Message X","Mark Birch chat check done",clear=True);button("Send message");button("Confirm completion",scroll=True)
+    ui.scroll_find("Nice, “Birch chat check” is marked done in Agenda.")
+    ui.capture("chat-owner-bound-task-confirmed")
+    fill("Message X","Undo completion of Birch chat check",clear=True);button("Send message");button("Confirm undo",scroll=True)
+    ui.scroll_find("“Birch chat check” is back on your pending list.")
+    ui.capture("chat-owner-bound-task-undone")
+    fill("Message X","Did I finish Birch chat check?",clear=True);button("Send message")
+    ui.scroll_find("SAVED TASKS · READ ONLY");ui.scroll_find("Pending · One-off")
+    ui.capture("native-chat-saved-task-status");button("Close task lookup",scroll=True)
+    fill("Message X","Find task: Birch archived history",clear=True);button("Send message")
+    ui.scroll_find("Checked off · One-off · Archived")
+    ui.capture("native-chat-saved-task-history");button("Close task lookup",scroll=True)
+    routine_date=(datetime.now(timezone.utc).date()+timedelta(days=31)).strftime("%b %d, %Y")
+    fill("Message X","What do I have on "+routine_date,clear=True);button("Send message")
+    button("Jump to plan section");button("Go to Routine plans");ui.find("Routine plans");ui.scroll_find("Birch future routine");ui.scroll_find("19:15",exact=False);ui.capture("native-later-routine-plan")
+    button("Chat");button("Home");ui.find("0 Coins");button("Agenda");button("Coming up");button("Routines")
+    button("Stop routine Birch future routine",scroll=True);ui.scroll_find("Stop this routine?")
+    ui.scroll_find("19:15",exact=False);ui.capture("reviewed-routine-stop")
+    button("Keep routine",scroll=True);ui.scroll_find("Birch future routine")
+    button("Stop routine Birch future routine",scroll=True);button("Stop routine",scroll=True)
+    ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stopped")
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up");button("Routines");ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stop-restart")
+    button("← Home");ui.find("0 Coins");sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
+    print("PASS: installed exact reviewed routine cancel, stop, cold restart and unchanged wallet.",flush=True)
+
+
+def historical_repeating_promise():
+    credentials(REPEAT_USER,"fixturepass123");ui.find("Promise Willow");ui.find("0 Coins")
+    button("Promises",scroll=True);ui.scroll_find("Willow daily work")
+    button("Check older completed promise periods",scroll=True)
+    ui.scroll_find("Older work, still worth remembering")
+    source=(datetime.now(timezone.utc).date()-timedelta(days=4)).isoformat()
+    button("Review period ending "+source,scroll=True)
+    ui.scroll_find("Past reading");ui.scroll_find("Past notes")
+    ui.capture("older-repeat-promise-reviewed")
+    button("Record older period as kept",scroll=True);ui.scroll_find("Your promise continues",exact=False)
+    button("Close older period review",scroll=True);button("View saved results for Willow daily work",scroll=True)
+    ui.scroll_find("Reviewed later from 2 verified task completions",exact=False);ui.scroll_find("Recorded trust change: 0")
+    ui.capture("older-repeat-promise-saved")
+    ui.launch_clean_qa();ui.find("Promise Willow");button("Promises",scroll=True)
+    button("View saved results for Willow daily work",scroll=True);ui.scroll_find("Recorded trust change: 0")
+    ui.capture("older-repeat-promise-restart")
+    button("Compare saved task records for "+source,scroll=True)
+    ui.scroll_find("Current saved status: Completed",exact=False)
+    ui.scroll_find("Reported: Pending · originally Completed")
+    ui.scroll_find("For your own history only; no game result or reward change.")
+    ui.capture("saved-task-promise-personal-report");button("Close task history comparison",scroll=True)
+    button("Check older saved prayer marks",scroll=True)
+    button("Review period ending "+source,scroll=True)
+    ui.scroll_find("Isha · Marked late")
+    ui.scroll_find("Saved mark:",exact=False)
+    ui.capture("older-prayer-promise-reviewed")
+    button("Record older period as kept",scroll=True);ui.scroll_find("Your promise continues",exact=False)
+    button("Close older period review",scroll=True);button("View saved results for Willow Isha mark",scroll=True)
+    ui.scroll_find("Reviewed later from 1 saved prayer mark",exact=False);ui.scroll_find("Recorded trust change: 0")
+    ui.launch_clean_qa();ui.find("Promise Willow");button("Promises",scroll=True)
+    button("View saved results for Willow Isha mark",scroll=True);ui.scroll_find("Reviewed later from 1 saved prayer mark",exact=False)
+    ui.capture("older-prayer-promise-restart")
+    print("PASS: installed older saved Isha mark review and cold restart without retroactive Trust.",flush=True)
+    older=(datetime.now(timezone.utc).date()-timedelta(days=5)).isoformat()
+    button("Past promises");button("View saved results for Willow quiet promise",scroll=True)
+    button("Correct older personal check-in for "+older,scroll=True)
+    ui.scroll_find("No Trust, XP, Coins or streak change",exact=False)
+    ui.capture("older-personal-vow-review")
+    button("Keep original result",scroll=True);button("Correct older personal check-in for "+older,scroll=True)
+    button("Confirm correction",scroll=True);ui.scroll_find("Personal correction: Broken")
+    ui.capture("older-personal-vow-saved")
+    ui.launch_clean_qa();ui.find("Promise Willow");button("Promises",scroll=True)
+    button("Past promises");button("View saved results for Willow quiet promise",scroll=True);ui.scroll_find("Personal correction: Broken")
+    ui.scroll_find("Original result and rewards unchanged",exact=False)
+    ui.capture("older-personal-vow-restart")
+    print("PASS: installed ended vow personal correction, cancel and actual saved history after restart without reward change.",flush=True)
+    button("Home");ui.find("0 Coins");sign_out();ui.launch_clean_qa();ui.find("Sign in")
+    print("PASS: installed signed-in older repeating promise review, factual zero-Trust result and active contract after restart.",flush=True)
+
+
+def prayer_break():
+    credentials(PRAYER_USER, "fixturepass123")
+    ui.find("Prayer Willow")
+    ui.find("0 Coins")
+    button("Agenda")
+    button("Timeline")
+    now = datetime.now(timezone.utc)
+    # Use the fictional fixture window, never infer a real prayer time.
+    earliest = now.replace(second=0,microsecond=0)+timedelta(minutes=3)
+    chosen = None
+    for row in prayer_day_rows("qa-owner",now.date()):
+        start=max(earliest,datetime.fromisoformat(row["window_start"]))
+        if start+timedelta(minutes=10)<=datetime.fromisoformat(row["window_end"]):
+            chosen=(row["prayer"].capitalize(),start)
+            break
+    assert chosen is not None, "A synthetic future window must exist"
+    name,start=chosen
+    button("Plan time for "+name,scroll=True)
+    ui.find("Prayer break")
+    fill("Prayer break date",start.date().isoformat(),clear=True)
+    fill("Prayer break start",start.strftime("%H:%M"),clear=True)
+    fill("Prayer break minutes","10",clear=True)
+    button("Review prayer break",scroll=True)
+    ui.scroll_find("Review your protected time")
+    ui.capture("reviewed-prayer-reservation")
+    button("Reserve this break",scroll=True)
+    ui.scroll_find("Prayer break reserved in protected time. No prayer was marked and no alert was created.")
+    button("Agenda")
+    ui.scroll_find(name+" prayer break")
+    assert not ui.matching_node(ui.ui_tree(),name+" prayer break",exact=False,checkable=True), "Prayer break is not a checkable reward task"
+    ui.capture("saved-prayer-reservation")
+    button("← Home")
+    ui.find("0 Coins")
+    button("Chat with X",scroll=True);fill("Message X","Evening review",clear=True);button("Send message")
+    ui.find("Evening wrap-up");button("Show personal day",scroll=True);ui.scroll_find("0/5 prayers")
+    if start.date()==now.date():ui.scroll_find("1 window planned today")
+    ui.scroll_find("No water logged");ui.capture("private-prayer-day-review")
+    button("Hide personal day",scroll=True);button("Close check-in");button("Home");ui.find("0 Coins")
+    button("Chat with X",scroll=True)
+    future=(now.date()+timedelta(days=10)).strftime("%b %d, %Y")
+    fill("Message X","Show my saved plan on "+future,clear=True);button("Send message")
+    ui.scroll_find("Prayer windows");button("Check saved prayer windows",scroll=True)
+    ui.scroll_find("No saved prayer windows for this date.",exact=False)
+    button("Preview calculated prayer windows",scroll=True)
+    ui.scroll_find("Calculated preview · not saved");ui.scroll_find("05:00 – 06:30")
+    assert not ui.matching_node(ui.ui_tree(),"Fajr",exact=True,checkable=True)
+    ui.capture("native-future-prayer-preview");button("Chat");button("Home");ui.find("0 Coins")
+    sign_out()
+    ui.launch_clean_qa()
+    ui.find("Sign in")
+
+
+def focus_earning():
+    credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
+    button("Focus & earn",scroll=True)
+    button("15 min",scroll=True);button("Start focus session",scroll=True)
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+30
+    ui.scroll_find("SERVER-TIMED SESSION",exact=False)
+    ui.capture("focus-reward-started")
+    # Cold process restart, then reopen with the saved exact owner session.
+    ui.launch_clean_qa();ui.find("Returning River");button("Focus & earn",scroll=True)
+    ui.scroll_find("SERVER-TIMED SESSION",exact=False)
+    def advance(seconds):
+        req=Request(f"http://127.0.0.1:{PORT}/qa/advance-focus",json.dumps({"email":EXISTING,"seconds":seconds}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:assert json.load(resp)["advanced"]==seconds
+    advance(480);button("Check");button("Confirm halfway check-in",scroll=True)
+    ui.scroll_find("Halfway check-in saved. Finish at your own pace.")
+    advance(430);button("Check");button("Claim focus reward",scroll=True)
+    ui.scroll_find("Reward received");ui.scroll_find("+15 XP · +1 Coin")
+    ui.capture("focus-reward-claimed")
+    ui.launch_clean_qa();ui.find("Returning River");ui.find("1 Coins");button("Focus & earn",scroll=True)
+    ui.scroll_find("Reward received");ui.scroll_find("+15 XP · +1 Coin")
+    button("Show focus history",scroll=True);ui.scroll_find("15 minutes · Claimed")
+    ui.scroll_find("Halfway check-in saved · +15 XP · +1 Coin");ui.capture("focus-reward-history")
+    button("Close focus history",scroll=True);ui.scroll_find("Reward received")
+    button("Home");ui.find("1 Coins");os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0;sign_out();ui.find("Sign in")
+
+
+def quick_chat_tools():
+    # Use the normal installed Home → Chat entry while the fictional account
+    # is signed in. No incidental task or private data is saved while browsing utilities.
+    button("Chat with X",scroll=True);ui.find("Chat with X")
+    button("Quick actions");ui.find("Quick actions")
+    button("Tasks");ui.scroll_find("Draft a task")
+    ui.capture("chat-quick-tools-tasks")
+    button("Draft a task",scroll=True)
+    field=ui.study_find("Message X",actionable=False)
+    assert field.get("text","").rstrip()=="Add:", "Selecting a task template must only fill the composer"
+    fill("Message X","Hey X",clear=True);button("Send message")
+    ui.find("Hey X",exact=True)
+    button("Quick actions");button("Check-ins")
+    ui.scroll_find("Morning check-in");ui.capture("chat-quick-tools-after-message")
+    button("Close quick actions")
+    # A real unsubmitted review stays intact while action browsing and privacy
+    # occupy their own reading surface. No mutation controls are behind them.
+    fill("Message X","Add: Cedar unsent review",clear=True);button("Send message")
+    fill("Draft task title","Cedar exact unsaved review",clear=True)
+    fill("Message X","Native pending thought",clear=True)
+    button("Quick actions");ui.find("Return to review")
+    assert ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False) is None
+    button("Chat history");ui.find("Your chat, your choice");button("Return to review")
+    assert ui.editable_input("Draft task title").get("text")=="Cedar exact unsaved review"
+    assert ui.editable_input("Message X").get("text")=="Native pending thought"
+    button("Discard draft",scroll=True);ui.find("Message X")
+    ui.capture("chat-focused-review-restored")
+    fill("Message X","Add task: Cedar native tea tomorrow at 3 pm for an hour",clear=True);button("Send message")
+    # Real typed natural time opens the canonical reviewed editor, not a
+    # guess or a date-only task. The user can inspect and cancel first.
+    for label,value in [("Task title","Cedar native tea"),("Task date",(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()),("Schedule time","15:00"),("Work time in minutes","60")]:
+        node=ui.editable_input(label)
+        assert node.get("text")==value,f"Natural clock review {label}: {node.get('text')!r}"
+    ui.capture("chat-natural-time-reviewed")
+    button("Close");ui.find("Message X")
+    fill("Message X","Add task: Cedar native tea tomorrow at 3 pm for an hour",clear=True);button("Send message")
+    ui.study_find("Task title",actionable=False);button("Add task",scroll=True)
+    ui.find("Saved “Cedar native tea”",exact=False)
+    button("Agenda");button("Coming up");ui.scroll_find("Cedar native tea");ui.scroll_find("15:00",exact=False)
+    ui.capture("chat-natural-time-saved");button("← Home");ui.find("Fresh Cedar")
+    print("PASS: installed native chat quick actions, editable unsent template, explicit AM/PM and hour duration review/cancel/save, exact Agenda.",flush=True)
+    button("Chat with X",scroll=True);button("Chat history");ui.find("History is off")
+    button("Keep future messages",scroll=True);ui.scroll_find("History is on · Saved on this device")
+    button("Back to chat",scroll=True)
+    fill("Message X","Hello X",clear=True);button("Send message");ui.scroll_find("Hello X")
+    fill("Message X","I am bored",clear=True);button("Send message");button("Not now",scroll=True);ui.scroll_find("I am bored")
+    fill("Message X","Native unsent draft",clear=True)
+    button("Chat history");ui.scroll_find("History is on · Saved on this device")
+    ui.capture("chat-local-history-enabled")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    ui.scroll_find("Earlier saved messages · read-only")
+    ui.scroll_find("Hello X");ui.scroll_find("I am bored")
+    assert ui.editable_input("Message X").get("text")=="Native unsent draft"
+    ui.capture("chat-local-history-restart")
+    button("Chat history");button("Turn off and delete saved chat",scroll=True)
+    ui.scroll_find("Turn off saved chat?");ui.scroll_find("saved messages",exact=False);ui.capture("chat-exact-removal-review")
+    button("Keep saved copy",scroll=True);ui.scroll_find("History is on · Saved on this device")
+    button("Turn off and delete saved chat",scroll=True);button("Confirm remove saved copy",scroll=True)
+    ui.scroll_find("History is off")
+    button("Back to chat",scroll=True)
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    assert ui.editable_input("Message X").get("text","") in ("","Tell X what’s on your plate")
+    tree=ui.ui_tree()
+    for label in ("Hello X","I am bored","Earlier saved messages · read-only"):
+        assert ui.matching_node(tree,label,exact=True,checkable=False) is None
+    ui.capture("chat-local-history-deleted-restart")
+    button("Home")
+    print("PASS: installed local chat opt-in, cold-restored saved text and unsent draft, explicit delete and opt-out.",flush=True)
+
+
+def multi_day_study():
+    # Genuine installed local card/session authoring followed by one exact
+    # synthetic remote snapshot of two days; no fixture-injected local plan.
+    current=datetime.now(timezone.utc).date()
+    dates=[(current+timedelta(days=i)).isoformat() for i in (1,2)]
+    button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("New card");button("Exam",scroll=True);fill("Card name","Cedar study week",clear=True);button("Save card",scroll=True)
+    ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+    button("Study tomorrow",scroll=True);fill("Study topic","Cedar arrays",clear=True);button("Show in Agenda",scroll=True);button("Add study session",scroll=True)
+    button("Add another session",scroll=True);fill("Study day",dates[1],clear=True);fill("Study topic","Cedar graphs",clear=True)
+    assert ui.editable_input("Study day").get("text")==dates[1]
+    # Show-in-Agenda stays selected after the previous save.
+    button("Add study session",scroll=True);ui.scroll_find("Cedar graphs")
+    button("Home");button("Chat with X",scroll=True)
+    fill("Message X","Plan study tomorrow from 6 am to 7:30 am and on "+dates[1]+" from 7:15 am to 8:30 am",clear=True);button("Send message")
+    assert ui.editable_input("Free window start for "+dates[0]).get("text")=="06:00"
+    assert ui.editable_input("Free window end for "+dates[0]).get("text")=="07:30"
+    assert ui.editable_input("Free window start for "+dates[1]).get("text")=="07:15"
+    assert ui.editable_input("Free window end for "+dates[1]).get("text")=="08:30"
+    ui.capture("multi-day-study-chat-prefill")
+    button("Review study times",scroll=True);ui.scroll_find("Choose Cedar arrays at 06:00 on "+dates[0]);ui.scroll_find("Choose Cedar graphs at 07:15 on "+dates[1])
+    ui.capture("multi-day-study-reviewed");button("Save selected study times",scroll=True);ui.scroll_find("Study times saved. No reminders were enabled.")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True);button("Open card: Cedar study week",scroll=True);ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+    ui.scroll_find("Cedar arrays");ui.scroll_find("Study time: 06:00 · No alert");ui.scroll_find("Cedar graphs");ui.scroll_find("Study time: 07:15 · No alert")
+    ui.capture("multi-day-study-restarted");button("Home");ui.find("0 Coins")
+    print("PASS: installed authored multi-day study chat handoff with different hours by date, explicit review and cold-restored quiet clocks without reminders.",flush=True)
+
+    # X's explicit exam date request must open the actual existing card as
+    # an unsaved draft and reuse the atomic displaced-study review.
+    def open_exam_move():
+        fill("Message X","Move my Cedar study week exam to "+dates[0],clear=True);button("Send message")
+        ui.scroll_find("Review exam date from Chat")
+        assert ui.editable_input("Deadline").get("text")==dates[0]
+        ui.scroll_find("Cedar study week")
+        button("Use exam date for Cedar graphs",scroll=True)
+        button("Review exam and study moves",scroll=True)
+        ui.scroll_find("Review exam and study changes")
+        ui.scroll_find("Old planned time removed.")
+    button("Chat with X",scroll=True);open_exam_move()
+    ui.capture("chat-exam-deadline-review")
+    button("Cancel",scroll=True);ui.scroll_find("No deadline set")
+    button("Chat");open_exam_move()
+    button("Confirm exam and study moves",scroll=True)
+    date_label=datetime.fromisoformat(dates[0]).strftime("%-d %b %Y")
+    ui.scroll_find("Deadline: "+date_label)
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("Open card: Cedar study week",scroll=True);ui.scroll_find("Deadline: "+date_label);ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+    ui.scroll_find("Study time: 06:00 · No alert")
+    button("Edit study session Cedar graphs",scroll=True)
+    assert ui.editable_input("Study day").get("text")==dates[0]
+    ui.scroll_find("Choose a study start time")
+    assert ui.find("Choose a study start time",checkable=True).get("checked")=="false"
+    ui.scroll_find("Set a reminder")
+    assert ui.find("Set a reminder",checkable=True).get("checked")=="false"
+    button("Cancel edit",scroll=True);ui.capture("chat-exam-deadline-restored")
+    print("PASS: installed Chat existing-exam date handoff, cancel retained original, exact atomic moves and cold restore, no new reward.",flush=True)
+
+    # Author a real short study block from the installed form, then follow
+    # Agenda straight to its private timer. No seeded focus or accelerated clock.
+    button("Study today",scroll=True);fill("Study minutes","1",clear=True);fill("Study topic","Cedar direct focus",clear=True)
+    ui.scroll_find("Show in Agenda")
+    if ui.find("Show in Agenda",checkable=True).get("checked")!="true":
+        button("Show in Agenda",scroll=True)
+    button("Add study session",scroll=True);ui.scroll_find("Cedar direct focus")
+    button("Open Agenda",scroll=True);button("Study");button("Focus study: Cedar direct focus",scroll=True)
+    ui.scroll_find("Study focus")
+    # A running countdown refreshes a visual TextView, so the platform's
+    # idle-only dump can never return. Use the already-installed isolated
+    # instrumentation's real foreground accessibility tree only here.
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+30
+    try:
+        button("Start planned study focus",scroll=True);button("Pause focus",scroll=True)
+        ui.capture("agenda-exact-focus-paused")
+        ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Focus study: Cedar direct focus",scroll=True)
+        if focus_live_enabled=="1":ui._live_snapshot_until=time.monotonic()+30
+        button("Resume focus",scroll=True);time.sleep(61)
+    finally:
+        os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
+    button("Log focus session",scroll=True);ui.scroll_find("Credit planned: Cedar direct focus · 1 min · No start time")
+    checked("Credit planned: Cedar direct focus",True)
+    # The default exact choice and confirmation are visible without a long
+    # list; alternate credit is still available and does not auto-submit.
+    ui.find("Confirm focus log")
+    assert ui.matching_node(ui.ui_tree(),"Log focus only",exact=True,checkable=False) is None
+    button("Change how to log focus",scroll=True);button("Log focus only",scroll=True);checked("Log focus only",True)
+    button("Change how to log focus",scroll=True);button("Credit planned: Cedar direct focus · 1 min · No start time",scroll=True)
+    checked("Credit planned: Cedar direct focus",True);ui.capture("agenda-exact-focus-credit")
+    button("Confirm focus log",scroll=True);ui.scroll_find("Focus session saved. The reviewed study block is marked studied.")
+    button("Return to study agenda",scroll=True);ui.scroll_find("Studied: Cedar direct focus");checked("Studied: Cedar direct focus",True)
+    button("← Home");ui.find("0 Coins")
+    print("PASS: installed Agenda exact focus duration, paused cold restoration and explicit credit of only the owned planned block, no reward.",flush=True)
+
+    # The normal signed-in route must prefill the existing project roadmap,
+    # not just a fixture panel. No step is checked or written before review.
+    button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("New card");button("Project",scroll=True);fill("Card name","Cedar roadmap",clear=True);button("Save card",scroll=True)
+    ui.scroll_find("Cedar roadmap");button("Home");button("Chat with X",scroll=True)
+    roadmap="Lesson: Arrays; Practice: Lists"
+    def open_roadmap():
+        fill("Message X","Add learning steps to Cedar roadmap: "+roadmap,clear=True);button("Send message")
+        ui.scroll_find("Learning roadmap from X")
+        assert ui.editable_input("Learning roadmap text").get("text")==roadmap
+        button("Review learning steps",scroll=True);ui.scroll_find("Review learning roadmap")
+    open_roadmap();button("Cancel learning roadmap",scroll=True);ui.scroll_find("Roadmap closed. Nothing was saved.")
+    button("Chat");open_roadmap()
+    button("Require each selected step in order",scroll=True);ui.scroll_find("Requires Arrays")
+    ui.capture("chat-roadmap-reviewed");button("Save selected learning steps",scroll=True)
+    ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");ui.study_card_section("Plan");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
+    ui.scroll_find("Lists");ui.scroll_find("Arrays")
+    ui.capture("chat-roadmap-restored");button("Home");ui.find("0 Coins")
+    print("PASS: installed Chat learning roadmap prefilled exact text, cancel/review/explicit chain and cold restore, no new reward.",flush=True)
+
+    # Existing ready learning step opens the canonical ordinary task draft.
+    button("Chat with X",scroll=True);fill("Message X","Draft my next learning task",clear=True);button("Send message")
+    assert ui.editable_input("Draft task title").get("text")=="Arrays"
+    assert ui.editable_input("Draft task minutes").get("text","") in ("","Leave blank")
+    ui.capture("learning-task-draft");button("Discard draft",scroll=True);button("Home");ui.find("0 Coins")
+    print("PASS: installed ready learning step task draft uses exact title and no invented estimate; cancelled without reward.",flush=True)
+    # Recall batch is opened from normal X chat and saved into an active
+    # project, without inventing an answer or adding any game reward.
+    recall="Q: Array? | A: Ordered items"
+    def open_recall():
+        fill("Message X","Add recall cards to Cedar roadmap: "+recall,clear=True);button("Send message")
+        ui.scroll_find("Recall cards from X")
+        actual=ui.editable_input("Recall card list").get("text")
+        assert actual==recall, f"Recall capture changed authored text: {actual!r} != {recall!r}"
+        button("Review recall cards",scroll=True);ui.scroll_find("Answer: Ordered items")
+    button("Chat with X",scroll=True);open_recall()
+    button("Cancel recall card review",scroll=True);ui.scroll_find("Recall card review closed. Nothing was saved.")
+    button("Chat");open_recall();ui.capture("chat-recall-reviewed")
+    button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved. Start a practice round whenever you like.")
+    ui.scroll_find("1 due · 1 total");ui.scroll_find("Array?")
+    button("Chat");button("Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True);open_recall()
+    button("Save selected recall cards",scroll=True);ui.scroll_find("A question or card ID is already saved, repeated, or invalid. Edit the list before saving.")
+    button("Cancel recall card review",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed X recall-card review, cancel, exact save, duplicate refusal after cold restore, no reward.",flush=True)
+    # Reach the actual saved due practice directly from X, without navigating
+    # through unrelated project controls or auto-starting an assessment.
+    button("Chat with X",scroll=True);fill("Message X","What should I revise today?",clear=True);button("Send message")
+    ui.scroll_find("You have 1 recall card due today.",exact=False);button("Open due revision card",scroll=True)
+    ui.scroll_find("Cedar roadmap");ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True)
+    fill("Search recall questions","unmatched private phrase",clear=True);ui.scroll_find("No matching recall cards.")
+    button("Clear recall filters",scroll=True);ui.scroll_find("1 due · 1 total")
+    fill("Search recall questions","Array?",clear=True);ui.scroll_find("1 due · 1 total");ui.capture("due-recall-filtered")
+    button("Choose questions",scroll=True)
+    button("Select question: Array?",scroll=True);ui.scroll_find("1 selected")
+    ui.capture("due-recall-selected")
+    button("Start selected practice",scroll=True)
+    ui.scroll_find("Array?");button("Reveal answer",scroll=True);ui.scroll_find("Ordered items");button("I remembered",scroll=True)
+    ui.capture("due-recall-result");button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
+    button("Back to questions",scroll=True);ui.scroll_find("0 due · 1 total");button("Back to recall queue",scroll=True)
+    ui.scroll_find("Nothing is due on active cards today.");ui.capture("due-recall-empty")
+    button("Chat");button("Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    fill("Message X","What should I revise today?",clear=True);button("Send message")
+    ui.scroll_find("Nothing is due on your saved recall cards today.",exact=False)
+    fill("Message X","What should I revise this week?",clear=True);button("Send message")
+    ui.scroll_find("Nothing due today. One recall question is coming up",exact=False);button("Open recall week",scroll=True)
+    ui.scroll_find("Recall over the next 7 days")
+    tomorrow=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    button(tomorrow+": 1 question",scroll=True);ui.scroll_find("Cedar roadmap")
+    ui.capture("recall-week-tomorrow")
+    button("Practise early 1: Cedar roadmap",scroll=True);ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True)
+    ui.scroll_find("Selected date recall");ui.scroll_find("0 due · 1 total")
+    ui.scroll_find("Questions scheduled for",exact=False)
+    assert not ui.matching_node(ui.ui_tree(),"Add question",exact=True,checkable=False),"Selected date practice must not open the whole card editor"
+    ui.capture("recall-week-early-detail")
+    button("Back to recall week",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed X due recall handoff, explicit chosen question, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
+
+
+
+
+
+
+
+def passive_nag_claim():
+    credentials(PASSIVE_USER,"fixturepass123");ui.find("Reminder Birch");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":PASSIVE_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError("Actual native passive nag did not produce its claimed display receipt")
+    assert state["claims"]==1 and "Birch timed stretch" in state["shown"][0]["line_text"]
+    assert state["shown"][0]["sequence_id"]==state["shown"][0]["passive_claim_id"]
+    ui.find("Dismiss X messages",exact=True);ui.capture("passive-claim-first-visible")
+    ui.launch_clean_qa();ui.find("Reminder Birch");ui.find("0 Coins")
+    # Fixture event history intentionally does not replay the displayed row.
+    # The independent server claim must still prevent another display on restart.
+    deadline=time.monotonic()+30
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not re-check the due phase")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    ui.capture("passive-claim-restart");sign_out()
+    print("PASS: installed native app displays one claimed passive task phase across cold restart, no reward.",flush=True)
+
+
+def rhythm_checkin():
+    credentials(RHYTHM_USER,"fixturepass123");ui.find("Rhythm Willow");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":RHYTHM_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.3)
+    else:raise AssertionError("Installed H1 did not produce its exact claimed display receipt")
+    assert state["claims"]==1 and state["shown"][0]["rule_id"]=="H1_rhythm_checkin"
+    ui.find("A little check-in");ui.find("Dismiss X messages",exact=True);ui.capture("native-rhythm-care-cue")
+    ui.launch_clean_qa();ui.find("Rhythm Willow");ui.find("0 Coins")
+    deadline=time.monotonic()+30
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not recheck rhythm claim")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    ui.capture("native-rhythm-restart-one-cue");sign_out()
+    print("PASS: installed H1 care cue on actual Home and account-bound one-shot cold restart.",flush=True)
+
+
+def relative_exam_review():
+    # A named day with two plausible weeks must show exact candidates and
+    # save only the one the person selects, with no task/notification/reward.
+    now_day=datetime.now(timezone.utc).date()
+    delta=(3-now_day.weekday())%7 or 7
+    chosen=now_day+timedelta(days=delta+7)
+    button("Chat with X",scroll=True)
+    fill("Message X","I have an exam next Thursday",clear=True);button("Send message")
+    ui.scroll_find("Which date did you mean?",exact=False)
+    fill("Card title 1","Cedar relative exam",clear=True)
+    button("Use "+chosen.isoformat(),scroll=True)
+    assert ui.editable_input("Exact exam date").get("text")==chosen.isoformat()
+    ui.capture("relative-exam-date-review");button("Save selected cards",scroll=True)
+    ui.scroll_find("Saved 1 new card.",exact=False);button("Open project cards",scroll=True)
+    ui.scroll_find("Cedar relative exam")
+    ui.scroll_find("Deadline: "+str(chosen.day)+" "+chosen.strftime("%b %Y"),exact=False)
+    ui.capture("relative-exam-saved");button("Home");ui.find("0 Coins")
+    print("PASS: installed X ambiguous exam date choice, exact named card save, no reward.",flush=True)
+
+
+def project_chat_capture():
+    # Explicit project details belong in a reviewed card, not in Agenda or
+    # an alarm. Fresh Cedar's verified profile calendar is UTC.
+    due_day=datetime.now(timezone.utc).date()+timedelta(days=3)
+    due=due_day.isoformat()
+    button("Chat with X",scroll=True)
+    fill("Message X","Add project: Cedar QA due "+due_day.strftime("%b %d, %Y")+"; next: Review",clear=True);button("Send message")
+    ui.scroll_find("Review what’s on your plate")
+    assert ui.editable_input("Card title 1").get("text")=="Cedar QA"
+    assert ui.editable_input("Exact project date").get("text")==due
+    assert ui.editable_input("Project next step").get("text")=="Review"
+    ui.capture("native-project-chat-review");button("Save selected cards",scroll=True)
+    ui.scroll_find("Saved 1 new card.",exact=False);button("Open project cards",scroll=True)
+    button("Open card: Cedar QA",scroll=True);ui.scroll_find("Next: Review")
+    ui.capture("native-project-chat-saved");button("Home");ui.find("0 Coins")
+    revised=(datetime.now(timezone.utc).date()+timedelta(days=5))
+    button("Chat with X",scroll=True)
+    fill("Message X","Move project Cedar QA to "+revised.strftime("%d %b %Y"),clear=True);button("Send message")
+    ui.scroll_find("Review project date from Chat");ui.scroll_find("Next: Review")
+    assert ui.editable_input("Deadline").get("text")==revised.isoformat()
+    ui.capture("native-project-date-review");button("Save project date",scroll=True)
+    ui.scroll_find("Deadline: "+str(revised.day)+" "+revised.strftime("%b %Y"),exact=False)
+    remaining=(revised-datetime.now(timezone.utc).date()).days
+    assert remaining>0
+    ui.scroll_find(str(remaining)+(" day" if remaining==1 else " days")+" left")
+    ui.capture("native-project-date-saved");button("Chat")
+    fill("Message X","Show my project deadlines on "+revised.strftime("%b %d, %Y"),clear=True);button("Send message")
+    ui.scroll_find("Saved deadlines · "+str(revised.day)+" "+revised.strftime("%b %Y"))
+    ui.scroll_find("Only your saved card dates. This is not your full schedule.",exact=False)
+    ui.scroll_find("Project deadline");ui.scroll_find("Cedar QA")
+    ui.capture("native-exact-card-date-read");button("Close card overview",scroll=True)
+    fill("Message X","Show my project deadlines over the next 30 days",clear=True);button("Send message")
+    ui.scroll_find("Saved deadlines · Next 30 days");ui.scroll_find("Project deadline");ui.scroll_find("Cedar QA")
+    ui.capture("native-card-calendar")
+    open_label="Open Cedar QA · deadline · "+str(revised.day)+" "+revised.strftime("%b %Y")
+    button(open_label,scroll=True);button("Show all cards",scroll=True);button("Open card calendar",scroll=True)
+    ui.scroll_find("Study & deadlines · Next 30 days");button("Calendar filters",scroll=True);button("Show: Deadlines",scroll=True);button("Card type: Projects",scroll=True);button("Calendar filters",scroll=True)
+    ui.scroll_find("Saved deadlines · Next 30 days");ui.capture("native-direct-card-calendar")
+    button(open_label,scroll=True);button("Back to card calendar",scroll=True);ui.scroll_find("Saved deadlines · Next 30 days")
+    button("Cards");button("Home");button("Chat with X",scroll=True)
+    fill("Message X","Set project Cedar QA next step to Review the evidence",clear=True);button("Send message")
+    ui.scroll_find("Review next step from Chat");ui.scroll_find("Current next step: Review")
+    assert ui.editable_input("Next step").get("text")=="Review the evidence"
+    ui.capture("native-project-next-step-review");button("Save next step",scroll=True)
+    ui.scroll_find("Next: Review the evidence");ui.scroll_find("Deadline: "+str(revised.day)+" "+revised.strftime("%b %Y"),exact=False)
+    ui.capture("native-project-next-step-saved");button("Chat")
+    fill("Message X","Log progress for project Cedar QA: Reviewed the report outline.",clear=True);button("Send message")
+    ui.scroll_find("Review progress note from Chat")
+    assert ui.editable_input("Progress note").get("text")=="Reviewed the report outline."
+    ui.capture("native-project-progress-review");button("Save progress",scroll=True)
+    ui.scroll_find("Progress note saved for ",exact=False);ui.scroll_find("Reviewed the report outline.")
+    ui.capture("native-project-progress-saved")
+    button("Log progress",scroll=True);fill("Progress note","QA working note");button("Save progress",scroll=True);ui.scroll_find("QA working note")
+    button("Edit progress note: QA working note",scroll=True);fill("Edit saved progress note","QA corrected note",clear=True);button("Save edited progress note",scroll=True)
+    ui.scroll_find("QA corrected note");ui.capture("native-project-progress-edited")
+    button("Remove progress note: QA corrected note",scroll=True);button("Keep progress note",scroll=True);ui.scroll_find("QA corrected note")
+    button("Remove progress note: QA corrected note",scroll=True);button("Confirm remove progress note",scroll=True)
+    ui.scroll_find("Progress note removed. Focus and recall records are unchanged.");ui.scroll_find("Reviewed the report outline.")
+    button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed X project name, authored deadline and next step, reviewed deadline and next-step change, reviewed dated progress note, no reward.",flush=True)
+    # User-authored HTTPS reference in the same actual saved card, not a
+    # folder check or task completion. Never open the external resource here.
+    def open_refs():
+        button("Cards",scroll=True);button("Open card: Cedar QA",scroll=True);ui.study_card_section("Records")
+        button("Open reference links",scroll=True)
+    open_refs();button("Add reference link",scroll=True);fill("Reference name","QA rubric")
+    fill("Reference HTTPS address","https://course.example.invalid/rubric")
+    button("Review reference",scroll=True);ui.scroll_find("Review reference",exact=True)
+    button("Confirm reference",scroll=True);ui.scroll_find("Reference saved on this device.")
+    ui.capture("native-project-reference-saved");ui.launch_clean_qa();ui.find("Fresh Cedar");open_refs()
+    ui.scroll_find("QA rubric");ui.scroll_find("https://course.example.invalid/rubric");ui.capture("native-project-reference-restored")
+    button("Remove reference: QA rubric",scroll=True);button("Confirm remove reference",scroll=True)
+    ui.scroll_find("Reference removed.");ui.scroll_find("Reviewed the report outline.");button("Home");ui.find("0 Coins")
+    print("PASS: installed explicit local reference save, cold restore and remove, progress preserved, no external open or reward.",flush=True)
+
+
+
+def document_overflow_open(tree):
+    """The actual API 36 failure hierarchy was an isolated overflow menu.
+    Only dismiss this known DocumentsUI menu, never the picker or app itself.
+    """
+    nodes=list(tree.iter("node"))
+    return (any(n.get("package","").lower().endswith("documentsui")
+                and n.get("class")=="android.widget.ListView" for n in nodes)
+            and any(n.get("package","").lower().endswith("documentsui")
+                    and n.get("resource-id","").endswith(":id/title")
+                    and n.get("text","").casefold() in {"show hidden files","hide hidden files"}
+                    for n in nodes)
+            and not any(n.get("resource-id","").endswith(":id/dir_list") for n in nodes))
+
+
+def document_picker_directory(tree):
+    """Only the system directory list, never an app list or overflow menu."""
+    return next((node for node in tree.iter("node")
+                 if "documentsui" in node.get("package","").lower()
+                 and node.get("resource-id","").endswith(":id/dir_list")
+                 and ui.visible_bounds(node)), None)
+
+
+def document_picker_footer(tree):
+    parents={child:parent for parent in tree.iter("node") for child in parent}
+    footer=next((node for node in tree.iter("node")
+                 if "documentsui" in node.get("package","").lower()
+                 and "use this folder" in (node.get("text","").casefold(),node.get("content-desc","").casefold())
+                 and ui.visible_bounds(node)),None)
+    while footer is not None and footer.get("clickable")!="true" and parents.get(footer) is not None:
+        parent=parents[footer]
+        if not ui.visible_bounds(parent) or ui.visible_bounds(parent)[3]-ui.visible_bounds(parent)[1]>86:break
+        footer=parent
+    return ui.visible_bounds(footer)[1] if footer is not None else None
+
+
+def document_picker_target(tree, labels, *, directory_only=False):
+    """A unique enabled exact label; duplicate tree nodes at the same bounds
+    are the same control. For folder rows require the actual directory ancestry
+    and a center visibly above the pinned footer.
+    """
+    wanted={label.casefold() for label in labels}
+    parents={child:parent for parent in tree.iter("node") for child in parent}
+    directory=document_picker_directory(tree) if directory_only else None
+    if directory_only and directory is None:return None
+    allowed=set(directory.iter("node")) if directory is not None else None
+    footer_top=document_picker_footer(tree) if directory_only else None
+    candidates={}
+    for node in tree.iter("node"):
+        if "documentsui" not in node.get("package","").lower():continue
+        if allowed is not None and node not in allowed:continue
+        if not wanted.intersection({node.get("text","").casefold(),node.get("content-desc","").casefold()}):continue
+        target=node
+        while target is not None and target.get("clickable")!="true":
+            target=parents.get(target)
+        if target is None or "documentsui" not in target.get("package","").lower() or target.get("enabled")!="true":continue
+        if allowed is not None and target not in allowed:continue
+        bounds=ui.visible_bounds(target)
+        if not bounds:continue
+        left,top,right,bottom=bounds;center=(top+bottom)//2
+        if directory_only and (bottom-top<28 or (footer_top is not None and center>=footer_top-10)):continue
+        candidates[bounds]=target
+    return next(iter(candidates.values())) if len(candidates)==1 else None
+
+
+def compressed_document_picker_tree():
+    """Fresh independent UiAutomator dump; API36 may omit visible grid rows
+    from an uncompressed tree. Never use cached paths or an app window.
+    """
+    path="/sdcard/lifequest-documents-compressed.xml"
+    try:
+        ui.adb("shell","rm","-f",path)
+        out=ui.adb("shell","uiautomator","dump","--compressed",path)
+        if b"error" in out.lower():return None
+        tree=ET.fromstring(ui.adb("shell","cat",path))
+    except (ET.ParseError,subprocess.CalledProcessError):return None
+    return tree if document_picker_directory(tree) is not None else None
+
+
+def native_folder_evidence():
+    # Only synthetic emulator files. The actual DocumentsUI activity is used,
+    # not injected metadata, app state, broad storage permission or a fake picker.
+    folder="/sdcard/Download/LifeQuestFolderQA"
+    ui.adb("shell","mkdir","-p",folder+"/nested")
+    fixture=ui.OUTPUT/"folder-fixture-content.txt"
+    fixture.write_text("FICTIONAL FILE: must never be read by LifeQuest",encoding="utf-8")
+    candidate=folder+"/nested/Cedar relative exam notes.txt"
+    ui.adb("push",str(fixture),candidate)
+    ui.adb("push",str(fixture),folder+"/unrelated fixture.txt")
+
+    def document_node(labels,timeout=25,scroll=False):
+        end=time.monotonic()+timeout;moves=0;keyboard_steps=0
+        while time.monotonic()<end:
+            tree=ui.ui_tree()
+            if document_overflow_open(tree):
+                ui.capture("native-folder-overflow-visible")
+                ui.adb("shell","input","keyevent","KEYCODE_BACK")
+                time.sleep(.3)
+                continue
+            target=document_picker_target(tree,labels,directory_only=scroll)
+            if target is not None:return target
+            directory=document_picker_directory(tree) if scroll else None
+            if directory is not None:
+                # The real aa2f881 screen showed Download but the default
+                # dump omitted it, with duplicate grid rows and overlapping
+                # toolbar coordinates. Try a fresh compressed dump before
+                # scrolling. Never guess a row or choose the toolbar by XY.
+                compressed=compressed_document_picker_tree()
+                if compressed is not None:
+                    target=document_picker_target(compressed,labels,directory_only=True)
+                    if target is not None:return target
+                if moves<4 and directory.get("scrollable")=="true":
+                    footer_top=document_picker_footer(tree)
+                    left,top,right,bottom=ui.visible_bounds(directory)
+                    safe_bottom=min(bottom,footer_top-10) if footer_top is not None else bottom
+                    x=(left+right)//2;y1=top+(safe_bottom-top)*9//10;y2=top+(safe_bottom-top)*2//5
+                    if moves>=2:y1,y2=y2,y1
+                    ui.adb("shell","input","swipe",str(x),str(y1),str(x),str(y2),"400");moves+=1
+                elif keyboard_steps<12:
+                    # Tab only navigates focus within the confirmed picker;
+                    # it cannot grant the folder. A subsequent fresh tree
+                    # must expose the exact enabled target above the footer.
+                    ui.adb("shell","input","keyevent","KEYCODE_TAB");keyboard_steps+=1
+            time.sleep(.2)
+        raise AssertionError("System folder picker did not expose "+str(labels))
+
+    button("Agenda");button("Study");button("Open project cards",scroll=True);button("Check project files")
+    button("Choose a folder")
+    # Require the real system picker before cancelling.
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
+        time.sleep(.2)
+    else:raise AssertionError("Native folder action did not open Android DocumentsUI")
+    ui.adb("shell","input","keyevent","KEYCODE_BACK")
+    ui.find("Folder selection cancelled. Nothing was changed.")
+    button("Choose a folder")
+    try:
+        qa_folder=document_node(["LifeQuestFolderQA"],timeout=5,scroll=True)
+    except AssertionError:
+        # API 36 can reopen at the internal-storage root with no navigation
+        # drawer button at all. The actual root grid already has Download.
+        # Do not toggle layouts: the ae52fc0 artifact showed the overflow
+        # menu, not the list, after the optional toggle intercepted navigation.
+        try:
+            downloads=document_node(["Download","Downloads"],timeout=60,scroll=True)
+        except AssertionError:
+            ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
+            downloads=document_node(["Downloads","Download"],timeout=15)
+        ui.capture("native-folder-root-visible-download")
+        ui.touch(downloads)
+        qa_folder=document_node(["LifeQuestFolderQA"],timeout=60,scroll=True)
+    ui.capture("native-folder-visible-fixture")
+    ui.touch(qa_folder)
+    ui.touch(document_node(["Use this folder"]))
+    ui.touch(document_node(["Allow"]))
+    ui.find("Review before saving")
+    ui.find("2 files selected",exact=False)
+    ui.scroll_find("Cedar relative exam")
+    # Exact display name from a nested provider row, not an opaque URI ID.
+    ui.scroll_find("Select Cedar relative exam notes.txt for Cedar relative exam",exact=False)
+    ui.touch(checked("Select Cedar relative exam notes.txt for Cedar relative exam",False))
+    ui.find("1 selected · only these filename clues will change.")
+    ui.capture("native-folder-reviewed")
+    button("Save selected file clues")
+    ui.find("Saved 1 file clue. No card was marked complete.")
+    button("Close folder review");button("Open card: Cedar relative exam",scroll=True)
+    ui.study_card_section("Records");ui.scroll_find("File clue: Cedar relative exam notes.txt. This does not mark Cedar relative exam complete.")
+    ui.capture("native-folder-saved")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("Open card: Cedar relative exam",scroll=True)
+    ui.study_card_section("Records");ui.scroll_find("File clue: Cedar relative exam notes.txt. This does not mark Cedar relative exam complete.")
+    assert ui.adb("shell","cat",shlex.quote(candidate)).decode(errors="replace")==fixture.read_text(encoding="utf-8")
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed system folder chooser cancel, nested filename metadata, explicit selected save and cold restore; no reward or fixture modification.",flush=True)
+
+
+def setup_native():
+    ui.adb("install", "-r", sys.argv[1])
+    cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
+    assert "Success" in cleared, "Could not clear the isolated signed-in QA app: "+cleared
+    ui.adb("reverse", "tcp:18765", "tcp:18765")
+    ui.launch_clean_qa()
+    ui.find("Sign in")
+
+
+def submit_fresh_signup():
+    # Exact 69e9e28 hosted artifact: the isolated known email arrived with a
+    # same-length but incorrect password. Preserve that refusal in evidence,
+    # permit one fresh focused entry only for this known-correct signup, and
+    # still require real signup and onboarding (never inject an account).
+    credentials("fresh@example.invalid", "fixturepass123")
+    outcome=ui.wait_either(["What X should call you","Invalid login credentials"])
+    if outcome=="Invalid login credentials":
+        ui.capture("fresh-signup-first-credential-refusal")
+        credentials("fresh@example.invalid", "fixturepass123")
+        ui.find("What X should call you")
+
+
+def fresh_cedar():
+    # The evidence phase uses a genuinely new fictional owner and the same
+    # installed signup/onboarding UI as the account phase, not injected data.
+    button("Create an account")
+    submit_fresh_signup()
+    fill("What X should call you", "Fresh Cedar", clear=True)
+    button("Next")
+    button("Next")
+    ui.find("No — Tasks only for now")
+    button("No — Tasks only for now")
+    button("Next")
+    fill("LifeQuest time zone", "UTC", clear=True)
+    ui.scroll_find("Keep reminders off")
+    button("Quiet hours (optional)",scroll=True)
+    ui.scroll_find("Setup quiet hours start")
+    button("Quiet hours (optional)",scroll=True)
+    ui.find("Start")
+    ui.capture("fresh-onboarding")
+    button("Start",scroll=True)
+    ui.find("Fresh Cedar")
+    absent("PRAYERS")
+    ui.find("Make first plan");ui.find("First promise");ui.find("Not now");ui.capture("home-first-plan-choices")
+    button("Not now")
+    absent("River private task")
+    # Dismissing first-plan choices may leave Home's scroll position below
+    # Today. c49a7bb evidence captured the exact empty label with clipped
+    # bounds [83,150][284,56]; scroll it into view rather than loosening the
+    # visibility assertion or accepting an offscreen hierarchy node.
+    ui.scroll_find("No tasks today");ui.capture("home-compact-empty")
+
+
+def account_phase():
+    credentials("returning@example.invalid", "incorrect123")
+    ui.find("Invalid login credentials")
+    credentials("returning@example.invalid", "fixturepass123")
+    ui.find("Returning River")
+    ui.find("River private task", exact=False)
+    ui.capture("returning-first-sign-in")
+    button("Chat with X",scroll=True);fill("Message X","Wrap up my day",clear=True);button("Send message")
+    ui.find("Evening wrap-up")
+    button("Open tomorrow’s saved Agenda",scroll=True)
+    tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")
+    ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("native-evening-tomorrow-timeline")
+    button("← Chat");ui.find("Evening wrap-up");button("Review unfinished tasks",scroll=True)
+    button("Review tomorrow: River private task · Any time · item 1",scroll=True)
+    assert ui.editable_input("Task title").get("text")=="River private task"
+    assert ui.editable_input("Task date").get("text")== (datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    assert ui.editable_input("Schedule time").get("text") in ("","HH:MM or leave blank")
+    ui.capture("native-evening-carryover-preview");button("Close")
+    button("Close check-in");button("Home");ui.find("River private task",exact=False)
+    ui.launch_clean_qa()
+    ui.find("Returning River")
+    ui.find("River private task", exact=False)
+    profile_settings_peer()
+    sign_out()
+    fresh_cedar()
+    # Home's primary destinations and X remain visible without a swipe.
+    for label in ("Agenda", "Chat with X", "X's room", "Add task", "Poke X"):
+        assert ui.visible_bounds(ui.find(label)), f"Missing visible Home destination: {label}"
+    ui.capture("focused-home-dock")
+    button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
+    button("Home");ui.find("Fresh Cedar");ui.find("Add task")
+    print("PASS: installed Home exposes the primary dock and reaches grouped Help without losing navigation.",flush=True)
+    button("Add task")
+    fill("Task title", "Cedar private task")
+    button("Add task",scroll=True)
+    ui.find("Cedar private task", exact=False)
+    ui.scroll_find("First on your list",exact=False);ui.capture("home-first-pending-priority")
+    button("Agenda")
+    ui.touch(checked("Cedar private task", False))
+    checked("Cedar private task", True)
+    ui.capture("fresh-completed-task")
+    button("← Home");ui.scroll_find("No pending tasks");ui.capture("home-no-pending-done")
+    button("Agenda")
+    button("Add task")
+    fill("Task title", "Cedar future clock")
+    button("Tomorrow",scroll=True)
+    fill("Schedule time","09:30",clear=True)
+    fill("Work time in minutes","25",clear=True)
+    ui.capture("future-task-editor")
+    button("Add task",scroll=True)
+    button("Coming up")
+    ui.scroll_find("Cedar future clock",exact=False)
+    ui.scroll_find("09:30",exact=False)
+    ui.capture("future-task-saved")
+    button("Add task")
+    fill("Task title","Cedar reviewed overlap")
+    button("Tomorrow",scroll=True)
+    fill("Schedule time","09:35",clear=True)
+    fill("Work time in minutes","10",clear=True)
+    button("Add task",scroll=True)
+    ui.find("Agenda time overlap")
+    ui.capture("future-task-overlap-review")
+    button("Keep overlapping time",scroll=True)
+    ui.scroll_find("Cedar reviewed overlap")
+    ui.capture("future-task-overlap-confirmed")
+    button("Add task")
+    fill("Task title","Cedar later clock")
+    fill("Task date",(datetime.now(timezone.utc).date()+timedelta(days=8)).isoformat(),clear=True)
+    fill("Schedule time","11:15",clear=True)
+    button("Add task",scroll=True)
+    button("See later dates",scroll=True)
+    ui.scroll_find("Cedar later clock")
+    ui.scroll_find("11:15",exact=False)
+    ui.capture("later-task-saved")
+    button("Review task Cedar later clock",scroll=True)
+    fill("Task title","Cedar later revised",clear=True)
+    exact_later_date=datetime.now(timezone.utc).date()+timedelta(days=10)
+    fill("Task date",exact_later_date.isoformat(),clear=True)
+    fill("Schedule time","11:45",clear=True)
+    ui.capture("later-task-reviewed-edit")
+    button("Save reviewed changes",scroll=True)
+    ui.scroll_find("Cedar later revised")
+    ui.scroll_find("11:45",exact=False)
+    ui.capture("later-task-moved")
+    button("Agenda")
+    ui.launch_clean_qa()
+    ui.find("Fresh Cedar")
+    ui.find("0 Coins")
+    button("Agenda")
+    checked("Cedar private task", True)
+    button("Coming up")
+    ui.scroll_find("Cedar future clock",exact=False)
+    ui.scroll_find("09:30",exact=False)
+    ui.capture("future-task-restart")
+    button("See later dates",scroll=True)
+    ui.scroll_find("Cedar later revised")
+    ui.scroll_find("11:45",exact=False)
+    ui.capture("later-task-edit-restart")
+    button("Agenda")
+    button("← Home")
+    button("Chat with X",scroll=True)
+    fill("Message X","Show my tasks on "+exact_later_date.strftime("%b %d, %Y"),clear=True)
+    button("Send message")
+    ui.find("Selected date")
+    ui.find("Only tasks saved for this exact date. This is not your full schedule.")
+    # Date and profile zone are now separate, visible nodes inside the calendar navigator.
+    ui.find(str(exact_later_date.day)+" "+exact_later_date.strftime("%b %Y"))
+    ui.find("UTC")
+    ui.scroll_find("Cedar later revised");ui.scroll_find("11:45",exact=False)
+    ui.capture("native-later-exact-chat-date")
+    button("Saved plan",scroll=True)
+    ui.find("Saved plan")
+    ui.scroll_find("Study & deadlines")
+    ui.scroll_find("No saved active-card study or deadlines on this date.")
+    ui.scroll_find("Protected time")
+    ui.scroll_find("No saved personal windows for this date.")
+    ui.scroll_find("Cedar later revised")
+    ui.scroll_find("Routine plans");ui.scroll_find("No verified routine starts on this date.")
+    ui.capture("native-later-combined-date")
+    button("Add task on selected date",scroll=True)
+    assert ui.editable_input("Task date").get("text")==exact_later_date.isoformat()
+    ui.capture("native-later-date-task-prefill");button("Close")
+    ui.scroll_find("Cedar later revised")
+
+    button("Chat");button("Home")
+    sign_out()
+    credentials("returning@example.invalid", "fixturepass123")
+    ui.find("Returning River")
+    ui.find("River private task", exact=False)
+    ui.find("0 Coins")
+    absent("Cedar private task")
+    ui.capture("different-account-isolated")
+    sign_out()
+    credentials("fresh@example.invalid", "fixturepass123")
+    ui.find("Fresh Cedar")
+    ui.find("0 Coins")
+    button("Agenda")
+    ui.touch(checked("Cedar private task", True))
+    checked("Cedar private task", False)
+    button("← Home")
+    ui.find("0 Coins")
+    offline_agenda()
+    quick_chat_tools()
+    sign_out()
+    ui.launch_clean_qa()
+    ui.find("Sign in")
+    ui.capture("signed-out-after-restart")
+    print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and logout", flush=True)
+
+
+def learning_phase(existing=False):
+    # The account matrix exceeded 35 minutes after its recall-card duplicate
+    # stage (run 51912663506). These study and project journeys still use
+    # real local card authoring and the same isolated signed-in service.
+    # A standalone emulator does genuine signup; local all mode reuses the
+    # account it just created and preserves the original journey order.
+    if existing:
+        credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
+    else:
+        fresh_cedar()
+    multi_day_study()
+    sign_out()
+    ui.launch_clean_qa()
+    ui.find("Sign in")
+    ui.capture("learning-signed-out-after-restart")
+    print("PASS: learning phase, authored study/exam, exact focus, roadmap and recall reviews, logout",flush=True)
+
+
+def focused_gift_keepsakes():
+    # Real installed navigation, server-owned fifth-step fixture and actual
+    # secure sign-in. Separate owner keeps existing fixture tests untouched.
+    credentials(GIFT_USER,"fixturepass123");ui.find("Gift Rowan");ui.find("40 Coins")
+    button("Daily gift",scroll=True);ui.scroll_find("A photo piece is tucked inside today’s gift.")
+    ui.capture("gift-ready-post");button("Open keepsakes",scroll=True)
+    ui.scroll_find("Things you kept");ui.scroll_find("1/3 pieces");ui.capture("gift-keepsake-before")
+    button("← Back to today’s post",scroll=True)
+    button("Open gift · 15 Coins",scroll=True)
+    ui.scroll_find("Today’s gift is collected.");ui.scroll_find("55 Coins · Lv. 5")
+    button("Open keepsakes",scroll=True);ui.scroll_find("2/3 pieces")
+    ui.capture("gift-keepsake-earned");button("← Back to today’s post",scroll=True)
+    ui.scroll_find("Today’s gift is collected.");ui.capture("gift-collected-post")
+    ui.launch_clean_qa();ui.find("Gift Rowan");ui.find("55 Coins")
+    button("Daily gift",scroll=True);ui.scroll_find("Today’s gift is collected.")
+    button("Open keepsakes",scroll=True);ui.scroll_find("2/3 pieces");button("← Back to today’s post",scroll=True)
+    button("Home");sign_out()
+    credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
+    button("Daily gift",scroll=True);button("Open keepsakes",scroll=True);ui.scroll_find("0/3 pieces")
+    ui.capture("gift-other-account-isolated");button("← Back to today’s post",scroll=True);button("Home");sign_out()
+    print("PASS: installed focused Daily Gift and keepsake entry, exact fifth-step photo reward, restart receipt and different-owner collection isolation.",flush=True)
+
+
+def focused_plan_checkin():
+    # The fixture chooses a legal IANA fixed offset to put the real device at
+    # 16:xx. Near the very end of that hour, wait before login rather than
+    # weakening the exact 16:00-17:00 production window assertion.
+    while datetime.now(timezone.utc).minute>=57:time.sleep(2)
+    credentials(PLAN_USER,"fixturepass123");ui.find("Planning Maple");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":PLAN_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.3)
+    else:raise AssertionError("Installed C5 did not produce its exact claimed display receipt")
+    assert state["claims"]==1 and state["shown"][0]["rule_id"]=="C5_plan_checkin"
+    ui.find("A little planning nudge");ui.find("No tasks today");ui.capture("native-plan-nudge-empty-agenda")
+    ui.launch_clean_qa();ui.find("Planning Maple");ui.find("0 Coins")
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not recheck plan claim")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    ui.capture("native-plan-nudge-restart");sign_out()
+    print("PASS: installed C5 on an empty actual Home, exact one-shot claim and cold restart without rewards.",flush=True)
+
+
+def focused_late_completion_checkin():
+    # Actual mark in Agenda, not a pre-seeded cue or injected app state.
+    credentials(LATE_USER,"fixturepass123");ui.find("Night Cedar");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":LATE_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    before=result();assert before=={"attempts":0,"claims":0,"shown":[]}
+    button("Agenda")
+    ui.touch(checked("Night notes",False));checked("Night notes",True)
+    # Diagnose device/server skew without altering either clock or the eligibility window.
+    before_clock=time.time();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=time.time()
+    print(f"D6 fictional device-host clock delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError(f"Installed D6 did not produce an exact late mark receipt: attempts={state['attempts']}, claims={state['claims']}, shown_count={len(state['shown'])}")
+    assert state["claims"]==1 and state["shown"][0]["rule_id"]=="D6_late_pattern"
+    assert "?" in state["shown"][0]["line_text"]
+    ui.find("A late-night check-in");ui.capture("native-late-completion-checkin")
+    ui.launch_clean_qa();ui.find("Night Cedar");ui.find("0 Coins")
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not exercise fresh late claim refusal")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    ui.capture("native-late-completion-restart");button("Agenda");ui.touch(checked("Night notes",True));checked("Night notes",False)
+    assert result()["shown"]==state["shown"]
+    ui.capture("native-late-completion-undo");button("← Home");ui.find("0 Coins");sign_out()
+    print("PASS: actual installed late task tap, exact pattern cue, cold restart cross-rule duplicate refusal, undo and no extra rewards.",flush=True)
+
+
+
+def focused_quick_completion_checkin():
+    # True installed creation and ordinary checkbox actions. The fixture
+    # stamps real server time; do not advance clocks to force eligibility.
+    credentials(QUICK_USER,"fixturepass123");ui.find("Quick Rowan");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":QUICK_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    assert result()=={"attempts":0,"claims":0,"shown":[]}
+    button("Agenda")
+    for idx,title in enumerate(("Read one note","Put notes away")):
+        button("Add task",scroll=True);fill("Task title",title);button("Add task",scroll=True)
+        ui.touch(checked(title,False));checked(title,True)
+        if idx==0:
+            assert result()["claims"]==0,"Single quick mark must be silent"
+            time.sleep(16)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError(f"Installed D5 exact two quick marks did not resolve: attempts={state['attempts']}, claims={state['claims']}")
+    shown=state["shown"][0]
+    assert state["claims"]==1 and shown["rule_id"]=="D5_quick_checkmarks"
+    assert shown["sequence_id"]==shown["passive_claim_id"] and shown["beat_index"]==0
+    assert re.search("quick|checked|earlier",shown["line_text"],re.I)
+    ui.find("A little acknowledgment");ui.find("0 Coins");ui.capture("native-quick-checkmark")
+    ui.launch_clean_qa();ui.find("Quick Rowan");ui.find("0 Coins")
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not re-check exact quick mark reservation")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    absent("A little acknowledgment");ui.capture("native-quick-restart")
+    button("Agenda");ui.touch(checked("Put notes away",True));checked("Put notes away",False)
+    assert result()["shown"]==state["shown"];ui.find("0 Coins");ui.capture("native-quick-undo")
+    button("← Home");sign_out()
+    print("PASS: installed D5 actual creation, two rapid marks, exact claim, cold duplicate refusal and undo without reward",flush=True)
+
+def focused_calm_return_checkin():
+    # Actual signed-in poke break, two ordinary distinct checkbox actions and
+    # real elapsed time. No test clock or injected app state.
+    credentials(RETURN_USER,"fixturepass123");ui.find("Returning Hazel");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":RETURN_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    assert result()=={"attempts":0,"claims":0,"shown":[]}
+    # A native full hierarchy dump before every tap took over 60 seconds
+    # in run 51888670395; it was not one rolling-window burst. Read the
+    # actual enabled target once (the Home companion is dock-anchored)
+    # and issue exactly 16 ordinary physical input taps. No injected state,
+    # artificial timestamps or change to the actual shutdown threshold.
+    def break_result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/return-break-result",json.dumps({"email":RETURN_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    assert break_result()=={"pokes":0,"span_ms":0,"started":0,"duration_seconds":None}
+    node=ui.find("Poke X")
+    assert node.get("package")==ui.PACKAGE and node.get("enabled")=="true" and node.get("clickable")=="true"
+    left,top,right,bottom=ui.visible_bounds(node)
+    assert right-left>=44 and bottom-top>=44
+    x,y=(left+right)//2,(top+bottom)//2
+    before=time.monotonic()
+    ui.adb("shell",f"for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do input tap {x} {y}; sleep 0.08; done")
+    assert time.monotonic()-before<60,"Physical taps exceeded the real 60-second window"
+    # The countdown changes every second, so normal uiautomator's idle
+    # requirement can miss a genuine 30-second break. Use the same installed
+    # package-whitelisted live tree as the focus timer ONLY for this stage.
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+30
+    try:
+        ui.find("X is taking a break ·",exact=False,timeout=20)
+        ui.capture("native-calm-return-break")
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            evidence=break_result()
+            if evidence["pokes"]==16 and evidence["started"]==1:break
+            time.sleep(.25)
+        else:raise AssertionError(f"Actual Home poke receipts did not match: {evidence}")
+        assert evidence["span_ms"]<60000 and evidence["duration_seconds"]==30
+        print(f"Native F4 actual Home poke evidence: {evidence}",flush=True)
+        button("Agenda")
+    finally:
+        os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
+    ui.find("Poke X",timeout=60)
+    assert result()["claims"]==0
+    ui.touch(checked("Review lecture notes",False));checked("Review lecture notes",True)
+    assert result()["claims"]==0,"One actual mark must remain silent"
+    time.sleep(125)
+    assert result()["claims"]==0,"Elapsed time alone cannot create a return cue"
+    ui.touch(checked("Put away books",False));checked("Put away books",True)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError(f"Installed F4 exact return did not resolve: attempts={state['attempts']}, claims={state['claims']}")
+    shown=state["shown"][0]
+    assert state["claims"]==1 and shown["rule_id"]=="F4_back_and_calm"
+    assert shown["sequence_id"]==shown["passive_claim_id"] and shown["beat_index"]==0
+    ui.find("A fresh start");ui.find("0 Coins");ui.capture("native-calm-return")
+    ui.launch_clean_qa();ui.find("Returning Hazel");ui.find("0 Coins")
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not re-check exact return claim")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    absent("A fresh start");button("Agenda");ui.touch(checked("Put away books",True));checked("Put away books",False)
+    assert result()["shown"]==state["shown"];ui.find("0 Coins");ui.capture("native-calm-return-undo")
+    button("← Home");sign_out()
+    print("PASS: installed F4 actual poke break, separated real marks, one claim/cold duplicate/undo, no additional reward",flush=True)
+
+
+def focused_timed_completion_checkin():
+    # Same actual installed login/mark/restart flows for both independent
+    # fictional owners. Each receives only its own exact acknowledged mark.
+    for email,name,label,rule in [
+        (EARLY_USER,"Early Alder","Early notes","B4_task_marked_early"),
+        (ON_TIME_USER,"On-time Ash","Scheduled notes","B6_task_marked_on_time"),
+    ]:
+        credentials(email,"fixturepass123");ui.find(name);ui.find("0 Coins")
+        def result():
+            req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":email}).encode(),
+                        {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+            with urlopen(req,timeout=5) as resp:return json.load(resp)
+        assert result()=={"attempts":0,"claims":0,"shown":[]}
+        button("Agenda")
+        other="Scheduled notes" if email==EARLY_USER else "Early notes"
+        absent(other)
+        ui.touch(checked(label,False));checked(label,True)
+        before_clock=time.time();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=time.time()
+        print(f"Timed fictional device-host delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
+        deadline=time.monotonic()+35
+        while time.monotonic()<deadline:
+            state=result()
+            if len(state["shown"])==1:break
+            time.sleep(.25)
+        else:raise AssertionError(f"Installed {rule} missing exact mark receipt: attempts={state['attempts']}, claims={state['claims']}, shown_count={len(state['shown'])}")
+        assert state["claims"]==1 and state["shown"][0]["rule_id"]==rule
+        shown=state["shown"][0];assert shown["sequence_id"]==shown["passive_claim_id"] and shown["beat_index"]==0
+        assert re.search("early|ahead" if email==EARLY_USER else "time|schedule",shown["line_text"],re.I)
+        ui.find("A little acknowledgment");ui.find("0 Coins");ui.capture("native-timed-"+rule)
+        ui.launch_clean_qa();ui.find(name);ui.find("0 Coins")
+        deadline=time.monotonic()+35
+        while time.monotonic()<deadline:
+            restarted=result()
+            if restarted["attempts"]>state["attempts"]:break
+            time.sleep(.25)
+        else:raise AssertionError(f"Cold restart did not re-check {rule} reservation")
+        assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+        absent("A little acknowledgment")
+        ui.capture("native-timed-restart-"+rule)
+        button("Agenda");ui.touch(checked(label,True));checked(label,False)
+        assert result()["shown"]==state["shown"];ui.find("0 Coins")
+        ui.capture("native-timed-undo-"+rule);button("← Home");ui.find("0 Coins");sign_out()
+        print(f"PASS: installed {rule}, real mark, separate owner, exact claim and cold duplicate refusal, undo without reward.",flush=True)
+
+
+def evidence_phase(existing=False):
+    # Separate slow real picker and reviewed card journeys from the long
+    # account/Agenda chain. The aggregate hosted check still requires all
+    # phases; no assertion is bypassed. When the local "all" path is selected
+    # the prior account phase already created this fictional owner.
+    if existing:
+        credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
+    else:
+        fresh_cedar()
+    relative_exam_review()
+    native_folder_evidence()
+    project_chat_capture()
+    sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
+    ui.capture("evidence-signed-out-after-restart")
+    focused_gift_keepsakes()
+    focused_plan_checkin()
+    focused_late_completion_checkin()
+    print("PASS: evidence phase, installed exam/project reviews, real folder picker and selected metadata persistence, logout",flush=True)
+
+
+def private_reminder_chat():
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Chat with X",scroll=True)
+    command="Private reminder: Synthetic private reminder tomorrow at 9 am"
+    fill("Message X",command,clear=True);button("Send message")
+    ui.scroll_find("Private review from X.",exact=False)
+    assert ui.editable_input("Medication name").get("text")=="Synthetic private reminder"
+    assert ui.editable_input("Medication reminder time").get("text")=="09:00"
+    assert not ui.editable_input("Dose as written").get("text"),"X must not infer a dose"
+    ui.capture("private-reminder-chat-review");button("Cancel reminder",scroll=True);ui.find("Message X")
+    fill("Message X",command,clear=True);button("Send message");ui.scroll_find("Private review from X.",exact=False)
+    fill("Dose as written","1",clear=True);fill("Dose unit","sample unit",clear=True)
+    fill("Medication instruction source","Fictional test label",clear=True)
+    ui.adb("shell","pm","grant",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
+    button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
+    ui.capture("private-reminder-redacted-chat-receipt")
+    # Actual owner creates a distinct far-dated reminder, then explicitly
+    # discloses only its time inside the future Saved Plan.
+    future=(datetime.now(timezone.utc).date()+timedelta(days=10))
+    fill("Message X","Private reminder: Synthetic future private label on "+future.isoformat()+" at 8:15 am",clear=True);button("Send message")
+    ui.scroll_find("Private review from X.",exact=False)
+    assert ui.editable_input("Medication reminder time").get("text")=="08:15"
+    fill("Dose as written","1",clear=True);fill("Dose unit","sample unit",clear=True)
+    fill("Medication instruction source","Fictional test label",clear=True)
+    button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
+    fill("Message X","Show my saved plan on "+future.strftime("%b %d, %Y"),clear=True);button("Send message")
+    ui.scroll_find("Private reminders");button("Show private reminder times",scroll=True)
+    ui.scroll_find("08:15");ui.scroll_find("Private reminder")
+    assert not ui.matching_node(ui.ui_tree(),"Synthetic future private label",exact=False,checkable=False)
+    ui.capture("native-later-private-reminder-time");button("Hide private reminder times",scroll=True)
+    assert not ui.matching_node(ui.ui_tree(),"08:15",exact=True,checkable=False)
+    button("Chat");ui.find("Message X")
+    fill("Message X","Open private reminders",clear=True);button("Send message")
+    button("Saved schedules");ui.scroll_find("Synthetic private reminder · Scheduled");ui.capture("private-reminder-saved-list")
+    button("Paused & ended",scroll=True);ui.scroll_find("No reminders match this filter.")
+    assert not ui.matching_node(ui.ui_tree(),"Synthetic private reminder · Scheduled",exact=True,checkable=False)
+    button("Active & future",scroll=True);ui.scroll_find("Synthetic private reminder · Scheduled")
+    ui.capture("private-reminder-current-filter");button("All",scroll=True)
+    button("Today’s reminders");button("Water & sleep log",scroll=True);ui.find("Daily care")
+    ui.scroll_find("0 mL");button("Record water",scroll=True)
+    assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Water time").get("text","")),"Actual water clock was not prefilled"
+    button("250 mL",scroll=True);button("Save care record",scroll=True);ui.scroll_find("250 mL")
+    ui.capture("private-daily-care-water")
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Health log",scroll=True);button("Water & sleep log",scroll=True)
+    ui.scroll_find("250 mL");button("Water",scroll=True);ui.scroll_find("Water · 250 mL")
+    ui.capture("private-daily-care-restart")
+    button("7-day history",scroll=True);ui.scroll_find("Your 7-day history")
+    ui.scroll_find("250 mL");ui.scroll_find("1 of 7 dates");ui.scroll_find("Not logged")
+    assert not ui.matching_node(ui.ui_tree(),"Record water",exact=True,checkable=False),"Day actions must not crowd the private history"
+    ui.capture("private-daily-care-week-history")
+    button("Earlier 7 days",scroll=True);ui.scroll_find("0 of 7 dates")
+    assert not ui.matching_node(ui.ui_tree(),"250 mL",exact=True,checkable=False),"Earlier empty week must not display the current week's amount"
+    button("Latest 7 days",scroll=True);ui.scroll_find("250 mL")
+    button("Day",scroll=True);ui.scroll_find("Water · 250 mL")
+    ui.capture("private-daily-care-week-return")
+    button("Health log");button("Home");button("Help",scroll=True);button("Water & sleep log",scroll=True);ui.find("Daily care");ui.scroll_find("250 mL");ui.capture("private-daily-care-help-route");button("Help");ui.find("Help");button("Home");button("Chat with X",scroll=True)
+    fill("Message X","Log water: 125 mL now",clear=True);button("Send message")
+    ui.scroll_find("Private review from Chat.",exact=False)
+    assert ui.editable_input("Amount (mL)").get("text")=="125"
+    ui.capture("private-care-chat-review");button("Save care record",scroll=True)
+    ui.scroll_find("Water · 125 mL");ui.capture("private-care-chat-saved")
+    button("Chat");ui.scroll_find("Your care record is saved privately on this device.",exact=False)
+    fill("Message X","Morning check-in",clear=True);button("Send message");ui.find("Morning check-in")
+    ui.find("Save private check-in");assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
+    button("Energy low",scroll=True);fill("Private check-in note","Need quiet time",clear=True)
+    button("Review yesterday in Day history",scroll=True);ui.scroll_find("Saved Agenda history")
+    ui.capture("morning-yesterday-history");button("← Chat")
+    assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
+    button("Show personal day",scroll=True);ui.scroll_find("375 mL logged");ui.scroll_find("Prayer location needed")
+    button("Open water & sleep log",scroll=True);ui.scroll_find("375 mL")
+    button("Chat");ui.scroll_find("375 mL logged");assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
+    ui.capture("personal-day-review");button("Hide personal day",scroll=True)
+    button("Close check-in");ui.find("Leave this unfinished check-in?");button("Keep editing")
+    assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
+    ui.capture("focused-morning-review");button("Save private check-in");ui.find("Check-in saved on this device.")
+    button("Close check-in");ui.scroll_find("Saved your private check-in on this device.",exact=False)
+    fill("Message X","Daily review history",clear=True);button("Send message");ui.scroll_find("Need quiet time");ui.scroll_find("Saved in UTC")
+    button("Evening",scroll=True);ui.scroll_find("No saved check-ins match this filter.")
+    assert not ui.matching_node(ui.ui_tree(),"Need quiet time",exact=True,checkable=False)
+    button("Morning",scroll=True);ui.scroll_find("Need quiet time");ui.capture("focused-checkin-history")
+    button("Close check-in");button("Home");sign_out()
+    print("PASS: installed private reminder handoff, exact schedule, focused care review/restart and focused private morning review/history; no inferred dose.",flush=True)
+
+
+def focused_memory():
+    # Normal installed X chat handoff; no cloud opt-in or real data.
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Chat with X",scroll=True)
+    note="Native private memory QA"
+    fill("Message X","Remember for study: "+note,clear=True);button("Send message")
+    ui.find("New memory");assert ui.editable_input("Memory note").get("text")==note
+    button("Chat");ui.find("Leave this unfinished note?")
+    button("Keep editing");assert ui.editable_input("Memory note").get("text")==note
+    ui.capture("memory-private-edit")
+    button("Save memory",scroll=True);ui.scroll_find(note);ui.scroll_find("Not used in chat")
+    button("Filter notes",scroll=True);button("Chat enabled",scroll=True);ui.scroll_find("No notes match this view.")
+    button("Chat disabled",scroll=True);ui.scroll_find(note)
+    button("Clear filters",scroll=True);button("Hide filters",scroll=True);ui.scroll_find(note)
+    ui.capture("memory-device-library")
+    button("Chat");fill("Message X","What do you remember about my study?",clear=True);button("Send message")
+    ui.scroll_find("No current notes are enabled for chat in that selection.")
+    fill("Message X","What do you remember about native memory QA?",clear=True);button("Send message")
+    ui.scroll_find("I couldn’t find a current chat-enabled note matching that topic. You can check X’s memory.")
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Chat with X",scroll=True);button("X’s memory")
+    ui.scroll_find(note);button("Edit memory",scroll=True);assert ui.editable_input("Memory note").get("text")==note
+    button("Save memory",scroll=True);ui.scroll_find("No changes to save.")
+    button("Edit memory",scroll=True)
+    consent=ui.find("Let X use this in chat",checkable=True)
+    assert consent.get("checked")=="false" and consent.get("clickable")=="true"
+    bounds=ui.visible_bounds(consent);assert bounds and bounds[3]-bounds[1]>=44,"Consent row must be a real large switch"
+    button("Let X use this in chat",scroll=True)
+    assert ui.find("Let X use this in chat",checkable=True).get("checked")=="true"
+    button("Save memory",scroll=True);ui.scroll_find("Can be used in chat")
+    button("Chat");fill("Message X","What do you remember about native memory QA?",clear=True);button("Send message");ui.scroll_find(note)
+    button("Review memory note 1",scroll=True);ui.find("Edit saved note");assert ui.editable_input("Memory note").get("text")==note;ui.capture("memory-topic-exact-review")
+    button("Cancel",scroll=True);ui.scroll_find(note)
+    button("Forget memory",scroll=True);ui.find("Forget this exact note?");button("Keep memory",scroll=True);ui.scroll_find(note)
+    button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
+    ui.capture("memory-forgotten")
+    button("Chat");button("Home");sign_out()
+    print("PASS: installed focused device memory from X, draft keep, private save/readback, cold restore, no-op and explicit forget.",flush=True)
+
+
+def focused_achievements():
+    # Installed navigation and explicit draft leave, using fictional private text only.
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Achievements",scroll=True)
+    ui.scroll_find("Earned milestones")
+    button("My memories",scroll=True);ui.scroll_find("Personal achievements")
+    button("New achievement");fill("Achievement title","Native achievement QA",clear=True)
+    button("Milestones",scroll=True);ui.find("Leave this unfinished memory?")
+    button("Keep working");assert ui.editable_input("Achievement title").get("text")=="Native achievement QA"
+    ui.capture("achievement-private-draft-kept")
+    button("Milestones",scroll=True);button("Discard and continue");ui.scroll_find("Earned milestones")
+    button("My styles",scroll=True);button("Themes",scroll=True);ui.scroll_find("Choose the colors of your LifeQuest screens.",exact=False)
+    ui.capture("achievement-style-shelf")
+    button("My memories",scroll=True);ui.scroll_find("Personal achievements")
+    button("Home");sign_out()
+    print("PASS: installed focused achievement sections and exact private draft leave/keep without a save.",flush=True)
+
+
+
+def focused_first_plan():
+    # Real installed optional first plan through Help; all inputs are fictional.
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch")
+    button("Chat with X",scroll=True);fill("Message X","What did I do 12 days ago?",clear=True);button("Send message")
+    ui.find("Day history");ui.scroll_find("Birch archived history");ui.scroll_find("Older saved records")
+    ui.capture("native-exact-older-history")
+    button("Jump to date",scroll=True)
+    assert ui.editable_input("History date").get("text")== (datetime.now(timezone.utc).date()-timedelta(days=12)).isoformat()
+    button("Cancel date jump",scroll=True);button("← Chat");ui.find("Message X")
+    button("Home");ui.find("Agenda Birch")
+    def open_plan(check_guide=False):
+        button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
+        if check_guide:
+            button("Study");ui.find("Study in your own rhythm")
+            ui.capture("native-guide-study")
+            button("X & room");ui.find("Spend a moment with X")
+            button("Daily life");ui.find("Make room for today")
+        button("First plan",scroll=True);ui.find("First plan")
+    open_plan(check_guide=True);button("Start optional plan",scroll=True)
+    fill("First task","First plan Native QA",clear=True)
+    # Validate the authored widget text before leaving so input-method behavior is not confused with storage loss.
+    assert ui.editable_input("First task").get("text")=="First plan Native QA"
+    ui.capture("native-first-plan-before-header-leave")
+    # The normal header leave uses the actual saved draft, not a separate test hook.
+    button("Home");ui.find("Agenda Birch");open_plan()
+    assert ui.editable_input("First task").get("text")=="First plan Native QA"
+    button("Routine");fill("Routine name","Native first plan habit",clear=True)
+    day=(datetime.now(timezone.utc)+timedelta(hours=5)).strftime("%A")
+    button("Routine "+day,scroll=True)
+    button("Task");assert ui.editable_input("First task").get("text")=="First plan Native QA"
+    ui.capture("native-first-plan-focused-task")
+    button("Review first plan",scroll=True);ui.scroll_find("First plan Native QA")
+    ui.scroll_find("Native first plan habit");ui.capture("native-first-plan-review")
+    button("Leave for later");ui.find("Agenda Birch")
+    ui.launch_clean_qa();ui.find("Agenda Birch");open_plan()
+    ui.scroll_find("First plan Native QA");button("Confirm first plan",scroll=True)
+    ui.scroll_find("Your plan is saved");ui.scroll_find("✓ Saved in Agenda")
+    ui.capture("native-first-plan-confirmed")
+    button("Open Agenda",scroll=True);ui.scroll_find("First plan Native QA",exact=False)
+    button("← Home");ui.find("Agenda Birch");sign_out()
+    print("PASS: installed focused first-plan tabs, immediate header leave, cold reviewed recovery and canonical confirmed Agenda task.",flush=True)
+
+
+def domain_phase():
+    reviewed_agenda_schedule()
+    historical_repeating_promise()
+    prayer_break()
+    focus_earning()
+    passive_nag_claim()
+    rhythm_checkin()
+    print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
+
+
+def care_phase():
+    # Independent fresh emulator/loopback owner set. All original private
+    # care, memory, achievements and first-plan checks still run in order;
+    # the prior combined domain reached the 35-minute limit.
+    private_reminder_chat()
+    focused_memory()
+    focused_achievements()
+    focused_first_plan()
+    focused_timed_completion_checkin()
+    focused_quick_completion_checkin()
+    focused_calm_return_checkin()
+    print("PASS: care phase, private care, memory, achievements, first plan and timing acknowledgments",flush=True)
+
+
+def run():
+    phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
+    if phase not in ("all","account","learning","domain","evidence","care"):
+        raise ValueError("Unknown LifeQuest native QA phase")
+    setup_native()
+    if phase in ("all","account"):
+        account_phase()
+    if phase in ("all","learning"):
+        learning_phase(existing=phase=="all")
+    if phase in ("all","evidence"):
+        evidence_phase(existing=phase=="all")
+    if phase in ("all","domain"):
+        domain_phase()
+    if phase in ("all","care"):
+        care_phase()
+    print("PASS: signed-in native QA phase "+phase,flush=True)
+
+
+if __name__ == "__main__":
+    ui.OUTPUT.mkdir(parents=True, exist_ok=True)
+    try:
+        run()
+    except Exception:
+        ui.record_failure("signed-in-auth")
+        raise
+    finally:
+        try:ui.adb("reverse", "--remove", "tcp:18765")
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as err:
+            # A vanished ephemeral emulator must not mask the original test
+            # failure (run 51428118333 lost all ADB transport during input).
+            print("QA reverse cleanup unavailable:",err,flush=True)

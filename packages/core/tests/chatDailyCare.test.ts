@@ -1,0 +1,36 @@
+import {describe,it,expect} from 'vitest';
+import {parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,blankChatCareInput,sameChatCareScope,duplicateChatCareEntry,reviewedCareEntry,type CareEntry} from '../src';
+const day='2026-12-23',zone='Asia/Karachi',owner='owner',now=new Date('2026-12-23T10:00:00+05:00');
+const parse=(text:string)=>parseChatDailyCare(text,day,zone,now);
+describe('private daily care review from Chat',()=>{
+ it('recognizes exact amounts, days and clocks without guessing or changing other intents',()=>{
+  expect(parse('Log water: 250 mL at 09:00 today')).toEqual({kind:'draft',input:{kind:'water',day,time:'09:00',ml:'250'}});
+  expect(parse('Record my water: 300 ml yesterday at 9 am')).toEqual({kind:'draft',input:{kind:'water',day:'2026-12-22',time:'09:00',ml:'300'}});
+  expect(parse('Log water: 250 mL now')).toEqual({kind:'draft',input:{kind:'water',day,time:'10:00',ml:'250'}});
+  expect(parse('Log sleep: yesterday 23:00 to today 07:00')).toEqual({kind:'draft',input:{kind:'sleep',startDay:'2026-12-22',startTime:'23:00',wakeDay:day,wakeTime:'07:00'}});
+  expect(parse('Record sleep: from on 2026-12-21 at 11 pm to on 2026-12-22 at 7 am')).toMatchObject({kind:'draft',input:{startDay:'2026-12-21',startTime:'23:00',wakeDay:'2026-12-22',wakeTime:'07:00'}});
+  expect(parse('Open daily care')).toEqual({kind:'open'});
+  for(const text of ['Log water: 2 cups at 09:00 today','Log water: 0 mL at 09:00 today','Log water: 10001 mL at 09:00 today','Log water: 250 mL at 9 today','Log water: 250 mL at 09:00 tomorrow','Log water: 250 mL at 09:00 on 2026-02-30','Log water: 250 mL at 09:00 today; do something','Log water'])expect(parse(text),text).toEqual({kind:'blank',recordKind:'water'});
+  for(const text of ['Log sleep: 8h','Log sleep: yesterday 11 to today 7','Log sleep: yesterday 23:00 to tomorrow 07:00','Log sleep: yesterday 23:00 to today 07:00\nextra','Log sleep'])expect(parse(text),text).toEqual({kind:'blank',recordKind:'sleep'});
+  for(const text of ['Remind me to drink water','Add task: drink water','I slept badly','Open private reminders','Show my projects'])expect(parse(text),text).toBeNull();
+  expect(blankChatCareInput('water')).toEqual({kind:'water',day:'',time:'',ml:''});
+  expect(blankChatCareInput('sleep')).toEqual({kind:'sleep',startDay:'',startTime:'',wakeDay:'',wakeTime:''});
+ });
+ it('excludes complete and malformed private commands from retained drafts',()=>{
+  for(const text of ['Log water','Log water: 999 secret','Record my sleep: last night','Show water log','Open daily care']){expect(isPrivateCareText(text)).toBe(true);expect(privateCareHistoryDraft(text)).toBe('');}
+  expect(privateCareHistoryDraft('Add a water reminder')).toBe('Add a water reminder');
+ });
+ it('binds a review to the profile day, zone and owner and never changes an actual measurement',()=>{
+  const input=blankChatCareInput('water'),seed={owner,day,zone,input};
+  expect(sameChatCareScope(seed,owner,day,zone,now)).toBe(true);
+  expect(sameChatCareScope(seed,'other',day,zone,now)).toBe(false);
+  expect(sameChatCareScope(seed,owner,day,'UTC',now)).toBe(false);
+  expect(sameChatCareScope(seed,owner,day,zone,new Date('2026-12-24T00:01:00+05:00'))).toBe(false);
+  const review=reviewedCareEntry({kind:'water',day,time:'09:00',ml:'250'},zone,'one',now,[]);
+  if('error'in review)throw Error(review.error);
+  const exact={...review.value,id:'old'} as CareEntry;
+  expect(duplicateChatCareEntry(review.value,[exact])).toBe(true);
+  expect(duplicateChatCareEntry(review.value,[{...exact,id:'old',kind:'water',day,time:'09:00',zone,at:'2026-12-23T04:00:00.000Z',ml:300}])).toBe(false);
+  expect(reviewedCareEntry({kind:'water',day,time:'11:00',ml:'250'},zone,'future',now,[])).toHaveProperty('error');
+ });
+});

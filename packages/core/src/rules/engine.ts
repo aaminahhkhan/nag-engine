@@ -1,4 +1,5 @@
 import linesData from '../content/lines.sus.json';
+import {profileDayKey} from '../clock/profileDay';
 import { DEFAULT_RULES_CONFIG } from './config';
 import { bulkMarkDetector } from './detectors/bulkMarkDetector';
 import { idleDetector } from './detectors/idleDetector';
@@ -7,6 +8,14 @@ import { prayerDetector } from './detectors/prayerDetector';
 import { promiseDetector } from './detectors/promiseDetector';
 import { streakAndPraiseDetector } from './detectors/streakAndPraiseDetector';
 import { taskDueDetector } from './detectors/taskDueDetector';
+import { taskMoveDetector } from './detectors/taskMoveDetector';
+import {eveningReviewDetector} from './detectors/eveningReviewDetector';
+import {morningReviewDetector} from './detectors/morningReviewDetector';
+import {timedCompletionDetector} from './detectors/timedCompletionDetector';
+import {calmReturnDetector} from './detectors/calmReturnDetector';
+import {lateCompletionDetector} from './detectors/lateCompletionDetector';
+import {planCheckInDetector} from './detectors/planCheckInDetector';
+import {rhythmCheckInDetector} from './detectors/rhythmCheckInDetector';
 import { taskOverdueDetector } from './detectors/taskOverdueDetector';
 import {
   addDeleteLoopDetector,
@@ -47,12 +56,13 @@ export function getMissingLinePoolsReport(): {
   missingTrustTierPools: string[];
   missingCatalogSusPools: string[];
 } {
-  const susPools = Object.keys((linesData as any).pools || {}).filter(key => !/_(mild|strict)$/.test(key));
+  const bank:Record<string,string[]>=(linesData as any).pools||{};
+  const susPools=Object.keys(bank).filter(key=>! /_(mild|strict|wary|grudging|reluctant)(?:_(mild|strict))?$/.test(key));
   const nonSusTiers: TrustTier[] = ['wary', 'grudging', 'reluctant'];
   const missingTrustTierPools: string[] = [];
   for (const tier of nonSusTiers) {
     for (const poolKey of susPools) {
-      missingTrustTierPools.push(`${poolKey}_${tier}`);
+      if(!bank[`${poolKey}_${tier}`]?.length)missingTrustTierPools.push(`${poolKey}_${tier}`);
     }
   }
   return {
@@ -60,10 +70,9 @@ export function getMissingLinePoolsReport(): {
     missingCatalogSusPools: [
       'A2 (merged into A1_taps_3_5 / 6_9 / 10_up)',
       'C1 (trivial tasks — silent by design)',
-      'D6 (merged into D5)',
       'E4 (delegates to I2)',
-      'F2 / F3 / F4 (grouped as F1_cooldown_screen, F1_back_too_soon, F1_back_and_calm)',
-      'H1_beat_2 / H1_beat_3 (3-beat note in heading; pool H has single line)',
+      'F2 / F3 (grouped as F1_cooldown_screen, F1_back_too_soon)',
+      'H1_beat_2 / H1_beat_3 (safe single claimed care beat instead of repeat nags)',
       'I1 (tone modifier — no standalone pool)',
       'I3 (heavy day at high trust — needs wary/grudging/reluctant C3)',
       'I4 (trust crash — no standalone pool)',
@@ -89,38 +98,22 @@ export function voicePoolSuffix(intensity?: number): 'mild' | 'strict' | null {
 
 export function interpolateText(
   template: string,
-  data: { task?: string; title?: string; n?: string | number; thing?: string; prayer?: string }
+  data: { task?: string; title?: string; n?: string | number; thing?: string; prayer?: string; time?: string }
 ): string {
   let text = template;
-
-  if (data.task !== undefined) {
-    text = text.replace(/\{task\}/g, data.task);
-  }
-  if (data.thing !== undefined) {
-    text = text.replace(/\{thing\}/g, data.thing);
-  }
-  if (data.prayer !== undefined) {
-    text = text.replace(/\{prayer\}/g, data.prayer);
-  }
-  if (data.n !== undefined) {
-    text = text.replace(/\{n\}/g, String(data.n));
-  }
-
-  const title = data.title || '';
-  if (title) {
-    text = text.replace(/\{title\}/g, title);
-  } else if (/\{title\}/i.test(text)) {
-    text = text
-      .replace(/,\s*\{title\}\s*,/gi, ',')
+  if (!data.title && /\{title\}/i.test(text)) {
+    text=text.replace(/,\s*\{title\}\s*,/gi, ',')
       .replace(/\{title\},\s*/gi, '')
       .replace(/,\s*\{title\}/gi, '')
       .replace(/\{title\}\.\s*/gi, '')
       .replace(/\s*\{title\}\s*/gi, ' ')
-      .replace(/\s+([.,!?])/g, '$1')
-      .replace(/^,\s*/, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
+      .replace(/\s+([.,!?])/g,'$1').replace(/^,\s*/,'').replace(/\s{2,}/g,' ').trim();
   }
+  // One pass over the authored template: a user's title may literally
+  // contain "$&", "{prayer}" or "(beat 2)" and must remain ordinary text.
+  text=text.replace(/\{(task|thing|prayer|n|title|time)\}/g,(match,key:keyof typeof data)=>{
+    const value=data[key];return value===undefined?match:String(value);
+  });
 
   return text;
 }
@@ -181,6 +174,12 @@ export class RulesEngine {
       prayerDetector,
       bulkMarkDetector,
       taskOverdueDetector,
+      taskMoveDetector,
+      eveningReviewDetector,
+      morningReviewDetector,
+      rhythmCheckInDetector,
+      planCheckInDetector,
+      lateCompletionDetector,timedCompletionDetector,calmReturnDetector,
       idleDetector,
       promiseDetector,
       streakAndPraiseDetector,
@@ -205,7 +204,8 @@ export class RulesEngine {
     const pools = params.linePools || this.linePools;
     const randomFn = params.randomFn || this.randomFn;
 
-    const { events, state, now, context } = params;
+    const { state, now, context } = params;
+    const events=params.events.filter(event=>{const t=new Date(event.occurred_at).getTime();return Number.isFinite(t)&&t<=now.getTime();});
 
     // G8: Off-switch check
     if (state.nags_enabled === false) {
@@ -223,7 +223,7 @@ export class RulesEngine {
 
     // Derived tiers
     const trustTier = getTrustTier(state.trust);
-    const teaseTier = getTeaseTier(events, now);
+    const teaseTier = getTeaseTier(events, now,state.timezone);
 
     // Run detectors to collect signals
     const signals: Signal[] = [];
@@ -261,8 +261,8 @@ export class RulesEngine {
 
       const ruleHistory = context?.rule_history?.filter((h) => h.rule_id === rule.id) ?? [];
       if (rule.daily_cap > 0) {
-        const today = now.toISOString().slice(0, 10);
-        const dailyCount = ruleHistory.filter((h) => h.fired_at.toISOString().slice(0, 10) === today).length;
+        const today = profileDayKey(now,state.timezone);
+        const dailyCount = ruleHistory.filter(h => profileDayKey(h.fired_at,state.timezone) === today && h.fired_at<=now).length;
         if (dailyCount >= rule.daily_cap) continue;
       }
 
@@ -272,13 +272,16 @@ export class RulesEngine {
       };
       const matchingSignal = signals.find((signal) => {
         if (signal.detector !== rule.detector || (rule.match && !rule.match(signal, state, evalContext))) return false;
+        if(context?.excluded_passive_claims?.some(x=>x.rule_id===rule.id&&(x.reminder_key===undefined||x.reminder_key===signal.data?.reminder_key)))return false;
         if (rule.detector === 'task_due' && signal.data?.reminder_key) {
           // Once per scheduled occurrence and phase, not a global cooldown
           // shared by all the user's tasks. Legacy records still count toward the cap.
-          return !ruleHistory.some((h) => h.reminder_key === signal.data.reminder_key);
+          return !ruleHistory.some((h) => h.fired_at<=now && h.reminder_key === signal.data.reminder_key);
         }
+        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review'||rule.detector==='rhythm_checkin'||rule.detector==='plan_checkin'||rule.detector==='late_completion'||rule.detector==='timed_completion'||rule.detector==='calm_return') && signal.data?.reminder_key &&
+          ruleHistory.some(h=>h.fired_at<=now&&h.reminder_key===signal.data.reminder_key))return false;
         return rule.cooldown_s <= 0 || !ruleHistory.some(
-          (h) => (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
+          (h) => h.fired_at<=now && (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
         );
       });
       if (!matchingSignal) continue;
@@ -308,6 +311,39 @@ export class RulesEngine {
         ...(rule.detector === 'task_due' && matchingSignal.data?.reminder_key ? {
           task_id: matchingSignal.data.task_id,
           reminder_key: matchingSignal.data.reminder_key,
+          ...(matchingSignal.data.deferred_task_reminder?{deferred_task_reminder:matchingSignal.data.deferred_task_reminder}:{}),
+        } : {}),
+        ...(rule.detector === 'prayer_window_passed' && matchingSignal.data?.prayer_key ? {
+          prayer: matchingSignal.data.prayer_key,
+          prayer_date: matchingSignal.data.prayer_date,
+          reminder_key: matchingSignal.data.reminder_key,
+        } : {}),
+        ...(rule.detector==='calm_return'&&matchingSignal.data?.calm_return_target?{
+          reminder_key:matchingSignal.data.reminder_key,calm_return_target:matchingSignal.data.calm_return_target,
+        }:{}),
+        ...(rule.detector==='timed_completion'&&matchingSignal.data?.timed_completion_target?{
+          reminder_key:matchingSignal.data.reminder_key,timed_completion_target:matchingSignal.data.timed_completion_target,
+        }:{}),
+        ...(rule.detector==='late_completion'&&matchingSignal.data?.late_completion_target?{
+          reminder_key:matchingSignal.data.reminder_key,late_completion_target:matchingSignal.data.late_completion_target,
+        }:{}),
+        ...(rule.detector==='plan_checkin'&&matchingSignal.data?.plan_target?{
+          reminder_key:matchingSignal.data.reminder_key,plan_target:matchingSignal.data.plan_target,
+        }:{}),
+        ...(rule.detector==='rhythm_checkin'&&matchingSignal.data?.rhythm_target?{
+          reminder_key:matchingSignal.data.reminder_key,rhythm_target:matchingSignal.data.rhythm_target,
+        }:{}),
+        ...(rule.detector==='morning_review'&&matchingSignal.data?.morning_target?{
+          reminder_key:matchingSignal.data.reminder_key,morning_target:matchingSignal.data.morning_target,
+        }:{}),
+        ...(rule.detector==='evening_review'&&matchingSignal.data?.evening_target?{
+          reminder_key:matchingSignal.data.reminder_key,evening_target:matchingSignal.data.evening_target,
+        }:{}),
+        ...(rule.detector==='task_move'&&matchingSignal.data?.move_target?{
+          task_id:matchingSignal.data.task_id,reminder_key:matchingSignal.data.reminder_key,move_target:matchingSignal.data.move_target,
+        }:{}),
+        ...(rule.detector === 'toggle_loop' && matchingSignal.data?.task_id ? {
+          task_id: matchingSignal.data.task_id,
         } : {}),
       };
     }
@@ -338,6 +374,7 @@ export class RulesEngine {
       task: signal.data?.task_title || 'task',
       thing: signal.data?.thing || signal.data?.task_title || 'that',
       prayer: signal.data?.prayer || 'prayer',
+      time: signal.data?.time,
       title,
       n: signal.data?.n ?? signal.data?.tap_count ?? signal.data?.flip_count ?? ''
     };
@@ -361,12 +398,15 @@ export class RulesEngine {
     if (rule.beats && rule.beats.length > 0) {
       const beatsResult: NagBeat[] = [];
       let primaryLineId: string | undefined;
+      const reserved=new Set<string>();
       for (const beatConfig of rule.beats) {
-        const poolKey = fatigueOverridePool || beatConfig.pool_key || rule.pool_id;
-        const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity);
+        const poolKey = fatigueOverridePool || (signal.data?.deferred_task_reminder?signal.data.pool_key:undefined) || beatConfig.pool_key || rule.pool_id;
+        const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity,interpData,reserved);
         if (picked) {
           if (!primaryLineId) primaryLineId = picked.line_id;
+          reserved.add(picked.line_id);reserved.add(interpolateText(picked.text,interpData));
           beatsResult.push({
+            line_id:picked.line_id,
             text: interpolateText(picked.text, interpData),
             delay_ms: beatConfig.delay_ms
           });
@@ -377,15 +417,16 @@ export class RulesEngine {
 
     // Single pool rule (may contain inline "(beat 2)" split marker as in H_streak_milestone)
     const poolKey = fatigueOverridePool || signal.data?.pool_key || rule.pool_id;
-    const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity);
+    const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity,interpData);
     if (!picked) return { beats: [] };
 
     const formatted = interpolateText(picked.text, interpData);
-    if (formatted.includes('(beat 2)')) {
-      const parts = formatted.split(/\s*\(beat 2\)\s*/i).filter(Boolean);
+    if (picked.text.includes('(beat 2)')) {
+      const parts = picked.text.split(/\s*\(beat 2\)\s*/i).filter(Boolean).map(part=>interpolateText(part,interpData));
       return {
         line_id: picked.line_id,
         beats: parts.map((part, idx) => ({
+          line_id:picked.line_id,
           text: part.trim(),
           delay_ms: idx === 0 ? 0 : 2000,
         })),
@@ -396,6 +437,7 @@ export class RulesEngine {
       line_id: picked.line_id,
       beats: [
         {
+          line_id:picked.line_id,
           text: formatted,
           delay_ms: 0
         }
@@ -413,48 +455,38 @@ export class RulesEngine {
     randomFn: () => number,
     hasTitle = true,
     intensity?: number,
+    interpData:Parameters<typeof interpolateText>[1]={},
+    reserved:ReadonlySet<string>=new Set(),
   ): { text: string; line_id: string } | null {
-    // Look up tier-specific pool first (e.g. I2_wary), fall back to sus pool (poolKey)
-    const tierPoolKey = trustTier !== 'sus' ? `${poolKey}_${trustTier}` : poolKey;
-    const tone = voicePoolSuffix(intensity);
-    const candidates = tone ? [`${tierPoolKey}_${tone}`, `${poolKey}_${tone}`, tierPoolKey, poolKey] : [tierPoolKey, poolKey];
-    const resolvedPoolKey = candidates.find(key => pools[key]?.length) ?? poolKey;
-    const rawLines = pools[resolvedPoolKey];
-    if (!rawLines || rawLines.length === 0) return null;
-
-    // Filter out lines used within repetition_suppression_days (G7) by line_id OR raw/interpolated text
-    const cutoffMs = config.repetition_suppression_days * 86400000;
-    const recentLines = new Set<string>();
-    const recentLineIds = new Set<string>();
-
-    if (context?.rule_history) {
-      for (const h of context.rule_history) {
-        if (now.getTime() - h.fired_at.getTime() <= cutoffMs) {
-          if (h.line) recentLines.add(h.line);
-          if (h.line_id) recentLineIds.add(h.line_id);
-        }
-      }
+    const tierPoolKey=trustTier==='sus'?poolKey:`${poolKey}_${trustTier}`;
+    const tone=voicePoolSuffix(intensity);
+    const candidates=[...new Set(tone?[`${tierPoolKey}_${tone}`,tierPoolKey,`${poolKey}_${tone}`,poolKey]:[tierPoolKey,poolKey])];
+    const cutoffMs=config.repetition_suppression_days*86400000;
+    const recent=new Map<string,number>();
+    for(const h of context?.rule_history??[]){
+      const at=h.fired_at.getTime();
+      if(at>now.getTime()||now.getTime()-at>cutoffMs)continue;
+      for(const id of [...(h.line_ids??[]),...(h.line_id?[h.line_id]:[]),...(h.lines??[]),...(h.line?[h.line]:[])])
+        recent.set(id,Math.max(at,recent.get(id)??-Infinity));
     }
-
-    const indexedPool = rawLines.map((text, index) => ({
-      text,
-      line_id: `${resolvedPoolKey}:${index}`,
-    }));
-
-    // When gender is unset (no title), prefer lines without {title} so phrasing stays natural (G5)
-    const candidateLines = hasTitle
-      ? indexedPool
-      : (() => {
-          const withoutTitle = indexedPool.filter((item) => !/\{title\}/i.test(item.text));
-          return withoutTitle.length > 0 ? withoutTitle : indexedPool;
-        })();
-
-    const availableLines = candidateLines.filter(
-      (item) => !recentLineIds.has(item.line_id) && !recentLines.has(item.text)
-    );
-    const poolToUse = availableLines.length > 0 ? availableLines : candidateLines;
-
-    const idx = Math.floor(randomFn() * poolToUse.length);
-    return poolToUse[idx];
+    const pick=<T>(items:T[])=>items[Math.min(items.length-1,Math.max(0,Math.floor(randomFn()*items.length)))];
+    const fallback:Array<{text:string;line_id:string;last:number}>=[];
+    for(const key of candidates){
+      const indexed=(pools[key]??[]).map((text,index)=>({text,line_id:key+':'+index})).filter(item=>!reserved.has(item.line_id)&&!reserved.has(interpolateText(item.text,interpData)));
+      const neutral=indexed.filter(item=>! /\{title\}/i.test(item.text));
+      const lines=!hasTitle&&neutral.length?neutral:indexed;
+      const age=lines.map(item=>{
+        const rendered=interpolateText(item.text,interpData);
+        return {...item,last:Math.max(recent.get(item.line_id)??-Infinity,recent.get(item.text)??-Infinity,recent.get(rendered)??-Infinity)};
+      });
+      const newLines=age.filter(item=>item.last===-Infinity);
+      if(newLines.length)return pick(newLines);
+      fallback.push(...age);
+    }
+    if(!fallback.length)return null;
+    // A genuinely exhausted bank reuses the least recently shown line,
+    // never a random repeat while fresh lines in the same situation exist.
+    const oldest=Math.min(...fallback.map(item=>item.last));
+    return pick(fallback.filter(item=>item.last===oldest));
   }
 }

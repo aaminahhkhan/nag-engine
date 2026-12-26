@@ -1,0 +1,26 @@
+import {describe,expect,it} from 'vitest';
+import {parseProgressHistory,progressHistoryDays,summarizeProgress,localProgressHistory,type ProjectCard,type DailyReviewEntry} from '../src';
+const today='2027-01-02',zone='Asia/Karachi',owner='A';
+const days=progressHistoryDays(today,7);
+const payload={owner_id:owner,profile_day:today,profile_timezone:zone,window_days:7,days:days.map((day,i)=>({day,closed:i<6,done:i===1?2:0,pending:i===1?1:0,skipped:i===2?1:0,task_xp:i===1?20:0,task_coins:i===1?4:0}))};
+describe('read-only progress history',()=>{
+ it('verifies exact account, calendar and ordered day range across years',()=>{
+  expect(days).toEqual(['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02']);
+  const snap=parseProgressHistory(payload,owner,today,zone,7)!;expect(snap.days).toHaveLength(7);
+  expect(summarizeProgress(snap.days)).toEqual({done:2,pending:1,skipped:1,taskXP:20,taskCoins:4,daysWithEntries:2});
+  for(const invalid of [{...payload,owner_id:'B'},{...payload,profile_timezone:'UTC'},{...payload,profile_day:'2027-01-03'},{...payload,window_days:14},{...payload,days:[...payload.days].reverse()},{...payload,days:payload.days.slice(1)}])
+   expect(parseProgressHistory(invalid,owner,today,zone,7)).toBeNull();
+  expect(parseProgressHistory({...payload,days:payload.days.map((d,i)=>i===0?{...d,task_xp:1}:d)},owner,today,zone,7)).toBeNull();
+  expect(parseProgressHistory({...payload,days:payload.days.map((d,i)=>i===0?{...d,pending:-1}:d)},owner,today,zone,7)).toBeNull();
+ });
+ it('uses actual completed study date; includes finished cards, avoids focus/study double counting and missing values',()=>{
+  const card:ProjectCard={id:'a',title:'Exam',kind:'exam',dueDate:'',nextStep:'',completed:true,studyPlan:{targetMinutes:100,sessions:[
+   {id:'s',day:days[0],completedOn:days[2],minutes:25,topic:'Study',complete:true},
+   {id:'pending',day:days[2],minutes:60,topic:'Not done',complete:false},
+  ]},progress:[{id:'f',date:days[2],note:'Focus',focusLog:{minutes:25,finishedAtMs:0,finishedZone:zone,studySessionId:'s',studyTopic:'Study'}}]};
+  const review:DailyReviewEntry={day:days[2],stage:'morning',energy:'low',focusTitle:null,note:'Not exported',counts:{done:0,pending:0,skipped:0,studyDoneMinutes:0,studyPendingMinutes:0},updatedAt:'2026-12-29T10:00:00Z'};
+  const result=localProgressHistory([card],[{...review,stage:'evening',energy:'steady'},review],days);
+  expect(result[0]).toEqual({day:days[0],studyMinutes:0,focusTimerMinutes:0});
+  expect(result[2]).toEqual({day:days[2],studyMinutes:25,focusTimerMinutes:25,energy:{value:'steady',stage:'evening'}});
+ });
+});

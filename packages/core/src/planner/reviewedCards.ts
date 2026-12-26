@@ -3,12 +3,28 @@ import { validProjectDate, type ProjectCard, type ProjectInput } from './project
 export type ReviewedCardInput = ProjectInput & { dateTargetId?: string };
 export type ReviewedCardResult = { added: number; dated: number; skipped: number };
 function cardKey(card: Pick<ProjectCard,'kind'|'title'>) {
-  return card.kind + ':' + card.title.trim().replace(/\s+/g,' ').toLowerCase();
+  const literal=card.title.trim().replace(/\s+/g,' ').toLowerCase();
+  // The same exam is often named casually with an optional "exam" prefix
+  // or suffix. Match only that conservative alias, never other subjects.
+  // A natural project announcement may append the generic word
+  // "project" to a saved title. Block that exact alias as a duplicate,
+  // without fuzzy matching or rewriting a saved card.
+  const name=card.kind==='exam'?(literal.replace(/^exam /,'').replace(/ exam$/,'').trim()||literal):
+    (literal.replace(/ project$/,'').trim()||literal);
+  return card.kind+':'+name;
+}
+export function reviewedProjectMatches(cards:readonly ProjectCard[],input:ProjectInput){
+ if(input.kind!=='project')return [];
+ return cards.filter(card=>cardKey(card)===cardKey(input));
+}
+export function reviewedExamMatches(cards:readonly ProjectCard[],input:ProjectInput){
+ if(input.kind!=='exam')return [];
+ return cards.filter(card=>cardKey(card)===cardKey(input));
 }
 
 export function missingExamDateTarget(cards: readonly ProjectCard[], input: ProjectInput) {
   if (input.kind!=='exam' || !validProjectDate(input.dueDate)) return undefined;
-  const matching=cards.filter(card=>cardKey(card)===cardKey(input));
+  const matching=reviewedExamMatches(cards,input);
   return matching.length===1 && !matching[0].completed && !matching[0].dueDate ? matching[0].id : undefined;
 }
 

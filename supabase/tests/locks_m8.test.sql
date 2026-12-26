@@ -5,7 +5,7 @@ begin;
 set local role postgres;
 set local statement_timeout = 0;
 
-select extensions.plan(8);
+select extensions.plan(9);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -71,9 +71,18 @@ select extensions.is(
 );
 
 select extensions.is(
+  (public.apply_shutdown_cooldown(30, 'teasing') ->> 'shutdowns_today')::integer,
+  1,
+  'duplicate active shutdown does not increment'
+);
+set local role postgres;
+update public.user_state set cooldown_until=now()-interval '1 second'
+where user_id='88888888-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local role authenticated;
+select extensions.is(
   (public.apply_shutdown_cooldown(30, 'teasing') ->> 'duration_seconds')::integer,
-  60,
-  'second shutdown escalates duration to 60s'
+  120,
+  'a new shutdown after expiry follows the catalog 120s second tier'
 );
 
 -- 5. User B cannot read User A nag_log or task_locks

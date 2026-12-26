@@ -6,6 +6,7 @@ import {
   interpolateText,
   RulesEngine,
   selectHomeTasks,
+  homePriorityState,
   shouldPreemptInFlightNag,
   sortTasksUrgentFirst,
   TOGGLE_LOCK_DURATION_MS,
@@ -50,6 +51,20 @@ describe('Home task sorting and slicing', () => {
     ]);
   });
 
+  it('shows a single first pending item without overriding protected, unverified, locked or ambiguous time',()=>{
+    const due=makeTask({id:'due',title:'Due',important:true,scheduled_at:'2026-11-23T11:00:00Z'});
+    const later=makeTask({id:'later',title:'Later',scheduled_at:'2026-11-23T14:00:00Z'});
+    const skipped=makeTask({id:'skip',title:'Skipped',status:'skipped',important:true,scheduled_at:'2026-11-23T10:00:00Z'});
+    const context={planning:'ready' as const,lockedTaskIds:[]};
+    expect(homePriorityState([later,skipped,due],now,context)).toEqual({kind:'priority',id:'due'});
+    expect(homePriorityState([later,skipped,due],now,{...context,planning:'protected'})).toEqual({kind:'protected'});
+    expect(homePriorityState([later,due],now,{...context,planning:'unverified'})).toEqual({kind:'unverified'});
+    expect(homePriorityState([later,due],now,{...context,lockedTaskIds:[due.task_id]})).toEqual({kind:'locked',id:'due'});
+    expect(homePriorityState([{...due,scheduled_at:null,schedule_time:'11:00'}],now,context)).toEqual({kind:'clock',id:'due'});
+    expect(homePriorityState([skipped,{...due,status:'done'}],now,context)).toEqual({kind:'settled'});
+    expect(homePriorityState([],now,context)).toEqual({kind:'empty'});
+    expect(due.status).toBe('pending');
+  });
   it('slices to 5 rows by default for the Home screen without mutating input', () => {
     const tasks = Array.from({ length: 8 }, (_, idx) =>
       makeTask({ id: `t-${idx}`, title: `Task ${idx}` })

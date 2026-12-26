@@ -21,6 +21,28 @@ describe('tea memory across both sides of the room',()=>{
     await expect(loadTeaMemory('two')).resolves.toEqual({sessions:0,lastServed:null});
   });
 
+  it('keeps unreadable history intact and does not report it as an empty collection',async()=>{
+    const key='@lifequest/tea-with-x/v1/one';
+    const damaged=JSON.stringify({sessions:5,lastServed:'unknown'});
+    disk.data.set(key,damaged);
+    await expect(loadTeaMemory('one')).rejects.toThrow('Invalid tea history');
+    await expect(saveTeaMoment('one','tea')).rejects.toThrow('Invalid tea history');
+    expect(disk.data.get(key)).toBe(damaged);
+    expect(disk.write).not.toHaveBeenCalled();
+  });
+
+  it('declines a changed record before writing and retries from the newer count',async()=>{
+    const key='@lifequest/tea-with-x/v1/one';
+    const latest=JSON.stringify({sessions:7,lastServed:'snack'});
+    disk.read.mockImplementationOnce(async()=>{
+      disk.data.set(key,latest);
+      return null;
+    });
+    await expect(saveTeaMoment('one','tea')).rejects.toThrow('Tea history changed');
+    expect(disk.data.get(key)).toBe(latest);
+    await expect(saveTeaMoment('one','tea')).resolves.toEqual({sessions:8,lastServed:'tea'});
+  });
+
   it('does not count a failed write and can retry once',async()=>{
     disk.write.mockRejectedValueOnce(new Error('Full disk'));
     await expect(saveTeaMoment('one','tea')).rejects.toThrow('Full disk');

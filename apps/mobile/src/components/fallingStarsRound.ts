@@ -15,6 +15,8 @@ export function catchRoomStar(round:StarRound,slot:number,now:number):StarRound{
   return {...round,lastCaught:slot,score:round.score+1};
 }
 export function readBestStarScore(raw:string|null){
-  const n=Number(raw);
-  return raw!==null&&Number.isSafeInteger(n)&&n>=0?n:0;
+  if (raw===null) return 0;
+  const score=Number(raw);
+  if (!/^\d+$/.test(raw)||!Number.isSafeInteger(score)) throw Error('Unreadable best star score');
+  return score;
 }

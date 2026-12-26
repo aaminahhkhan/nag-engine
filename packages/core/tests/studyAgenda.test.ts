@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { interpretPlannerMessage, nextStudyForChat, studyAgendaItems, studyProgressForChat, updateStudySession, type ProjectCard, type StudySession } from '../src';
+import { interpretPlannerMessage, nextStudyForChat, studyAgendaItems, studyAgendaPresentation, studyProgressForChat, updateStudySession, type ProjectCard, type StudySession } from '../src';
 
 const today='2026-12-08';
 const exam = (sessions: StudySession[], fields: Partial<ProjectCard> = {}): ProjectCard => ({
@@ -23,6 +23,27 @@ describe('one study record across Cards, Agenda and X', () => {
       ['missed','overdue'],['one','today'],['later','upcoming'],
     ]);
     expect(studyAgendaItems([{...cards[0],completed:true}],today)).toEqual([]);
+  });
+  it('presents real current study by actionable clock, active local target and linked credit without moving records',()=>{
+    const early=sample({id:'early',plannedTime:'09:30',minutes:30});
+    const later=sample({id:'later',plannedTime:'14:00',minutes:45});
+    const untimed=sample({id:'untimed',minutes:20});
+    const unresolved=sample({id:'bad',plannedTime:'09:00',reminderTime:'10:00',minutes:10});
+    const sessions=[untimed,later,early,unresolved,sample({id:'done',day:'2026-12-07',completedOn:today,complete:true,minutes:15}),sample({id:'missed',day:'2026-12-07'}),sample({id:'future',day:'2026-12-09'}),sample({id:'unlinked',onAgenda:false})];
+    const cards=[exam(sessions)];
+    const before=JSON.stringify(cards);
+    const view=studyAgendaPresentation(cards,today,'Asia/Karachi');
+    expect(view.pending.map(row=>row.sessionId)).toEqual(['early','later','untimed','bad']);
+    expect(view.priority?.sessionId).toBe('early');
+    expect(view.pendingMinutes).toBe(105);
+    expect(view.doneMinutes).toBe(15);
+    expect(view.missed.map(row=>row.sessionId)).toEqual(['missed']);
+    expect(view.upcoming.map(row=>row.sessionId)).toEqual(['future']);
+    expect(JSON.stringify(cards)).toBe(before);
+    const active=exam(sessions,{focusSession:{id:'focus',minutes:45,remainingMs:5000,endAtMs:null,zone:'Asia/Karachi',studyTarget:later}});
+    expect(studyAgendaPresentation([active],today,'Asia/Karachi').priority?.sessionId).toBe('later');
+    expect(studyAgendaPresentation([exam([unresolved])],today,'Asia/Karachi').priority).toBeNull();
+    expect(studyAgendaPresentation([exam(sessions,{completed:true})],today,'Asia/Karachi').pendingMinutes).toBe(0);
   });
   it('applies completion and undo idempotently without extra records or progress', () => {
     const start=[exam([sample()])];

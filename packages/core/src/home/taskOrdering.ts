@@ -1,5 +1,4 @@
-export interface HomeTaskItem {
-  id: string;
+export interface EditableTask {
   task_id: string;
   title: string;
   kind?: 'routine' | 'one_off';
@@ -7,11 +6,29 @@ export interface HomeTaskItem {
   important: boolean;
   schedule_time?: string | null;
   duration_min?: number | null;
+  routineDays?: number[] | null;
+  routineStartDate?:string|null;
+  routineRevision?:string;
+  /** Series definition, separate from the individual occurrence clock. */
+  routineScheduleTime?: string | null;
+}
+
+export interface HomeTaskItem extends EditableTask {
+  id: string;
   scheduled_at?: string | null;
+  completed_at?: string | null;
+  quick_mark_created_at?:string|null;
+  clock_override?: boolean;
   occurrence_date: string;
   status: 'pending' | 'done' | 'skipped';
   xp_awarded: number;
   coins_awarded: number;
+}
+
+/** A saved wall clock without one verified instant cannot have an alarm. */
+export function taskClockNeedsReview(task:Pick<HomeTaskItem,'status'|'schedule_time'|'scheduled_at'>):boolean {
+  return task.status==='pending' && !!task.schedule_time &&
+    (!task.scheduled_at || !Number.isFinite(Date.parse(task.scheduled_at)));
 }
 
 function statusRank(status: HomeTaskItem['status']): number {
@@ -75,4 +92,23 @@ export function selectHomeTasks<T extends HomeTaskItem>(
   limit = 5
 ): T[] {
   return sortTasksUrgentFirst(tasks, now).slice(0, Math.max(0, limit));
+}
+
+
+/** Home presents the first known pending item, not an unsolicited work
+ * recommendation. A protected, unresolved, or locked moment must not turn
+ * into a different suggested task simply because it is next in the list. */
+export type HomePriorityState=
+  |{kind:'empty'|'settled'|'protected'|'unverified'}
+  |{kind:'priority'|'clock'|'locked';id:string};
+export function homePriorityState(tasks:readonly HomeTaskItem[],now:Date,context:{
+  planning:'ready'|'protected'|'unverified';lockedTaskIds:readonly string[];clockNeedsReview?:(task:HomeTaskItem)=>boolean;
+}):HomePriorityState{
+  const first=sortTasksUrgentFirst(tasks,now).find(task=>task.status==='pending');
+  if(!first)return {kind:tasks.length?'settled':'empty'};
+  if(context.planning==='protected')return {kind:'protected'};
+  if(context.planning==='unverified')return {kind:'unverified'};
+  if(taskClockNeedsReview(first)||context.clockNeedsReview?.(first))return {kind:'clock',id:first.id};
+  if(context.lockedTaskIds.includes(first.task_id))return {kind:'locked',id:first.id};
+  return {kind:'priority',id:first.id};
 }

@@ -1,3 +1,7 @@
+import {isExplicitRestNow} from './chatRestIntent';
+import {parseChatStudyWindows,parseChatAgendaWindows,type ChatStudyWindowDraft} from './chatStudyWindows';
+import {CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,normalizeChatDuration,normalizeChatClockRange,splitChatDuration,containsUnresolvedChatSchedule} from './chatTimeWords';
+import type {StudySlotWindow} from './studySlots';
 import { parseTaskMoveRequest, type ChatTaskMoveRequest } from './taskMove';
 import type { CheckInStage } from './dayCheckIn';
 import { draftMemoryFromChat, type MemoryDraft, type MemoryScope } from './memory';
@@ -11,11 +15,46 @@ export type PlannerChatIntent =
   | { kind: 'next_deadline'; examOnly: boolean }
   | { kind: 'study_progress' }
   | { kind: 'study_next' }
+  | { kind: 'revision_due' }
+  | { kind: 'revision_week' }
   | { kind: 'study_catch_up' }
+  | { kind:'day_window'; start:string;end:string }
+  | { kind:'study_slots'; window?:StudySlotWindow }
+  | { kind:'study_slots_batch'; drafts:ChatStudyWindowDraft[] }
+  | { kind:'agenda_batch_windows'; drafts:ChatStudyWindowDraft[]|null }
   | { kind: 'move_task'; request: ChatTaskMoveRequest }
   | { kind: 'day_check_in'; stage: CheckInStage }
   | { kind: 'file_clue'; project: string }
-  | { kind: 'clarify' };
+  | { kind:'file_folder_review' }
+  | { kind: 'clarify'; reason?:'window_clock'|'move_clock'|'free_window' };
+
+type AvailabilityIntent=Extract<PlannerChatIntent,{kind:'free_time'|'clarify'}>;
+const clarifyFree=():AvailabilityIntent=>({kind:'clarify',reason:'free_window'});
+
+/** A free window is advisory and starts now only if the user explicitly
+ * describes current availability. Never flatten future, conditional, or
+ * competing commitments into a present work/rest choice. */
+function parseFreeWindow(text:string):AvailabilityIntent|null{
+ const message=text.trim().replace(/[’‘]/g,"'").replace(/\s+/g,' ');
+ const duration='('+CHAT_DURATION_SOURCE+')';
+ const free=new RegExp("^(?:(?:i have|i've got)\\s+"+duration+"\\s+(?:free|to spare)|(?:i'm|im|i am) free for\\s+"+duration+")\\b(.*)$",'i').exec(message);
+ const work=new RegExp("^(?:what (?:can|should) i do in|suggest a task for|i want to work for)\\s+"+duration+"[.!?]?$",'i').exec(message);
+ if(work){const minutes=normalizeChatDuration(work[1]);return minutes!==null&&minutes<=240?{kind:'free_time',minutes,preference:'work'}:clarifyFree();}
+ if(!free){
+   // Even unsupported estimates attached to explicit availability should
+   // request a precise duration instead of being treated as an ordinary draft.
+   return /^(?:(?:i'm|im|i am) free for\b|(?:i have|i've got)\s+(?:\d|about\b|around\b|roughly\b|half\b|an\b|one\b).{0,65}\b(?:free|to spare)\b|(?:what (?:can|should) i do in|suggest a task for|i want to work for)\s+(?:\d|about\b|around\b|half\b|an\b|one\b))/i.test(message)?clarifyFree():null;
+ }
+ const minutes=normalizeChatDuration(free[1]??free[2]);
+ if(minutes===null||minutes>240)return clarifyFree();
+ const aside=free[3].trim().replace(/^[,.;!?]\s*/,'').replace(/[.!?]+$/,'').replace(/^(?:right )?now(?:\s*[,.;!?]\s*|\s+|$)/i,'');
+ if(!aside)return {kind:'free_time',minutes,preference:'ask'};
+ if(isExplicitRestNow(aside.replace(/^(?:but|and) /i,'')))return {kind:'free_time',minutes,preference:'rest'};
+ if(/^(?:(?:but|and) )?(?:i want to work|what (?:can|should) i do|suggest a task)$/i.test(aside))return {kind:'free_time',minutes,preference:'work'};
+ if(/^(?:(?:but|and) )?(?:i am|i'm|im|i feel) (?:really |so |very |a bit |a little |too )?(?:tired|exhausted|sleepy|drained|burnt out|lazy|unsure)(?: today| right now)?$/i.test(aside)||
+    /^(?:(?:but|and) )?i (?:don't know what to do|do not know what to do)$/i.test(aside))return {kind:'free_time',minutes,preference:'ask'};
+ return clarifyFree();
+}
 
 export function interpretPlannerMessage(text: string): PlannerChatIntent {
   const message = text.trim().replace(/\s+/g, ' ');
@@ -32,10 +71,14 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   const leavingNow = /^(?:(?:i am|i'm|i’m) )?leaving(?: (?:uni(?:versity)?|class|work))?(?: early)?(?: (?:right )?now)?$/i;
   const justLeft = /^i (?:just left|left) (?:uni(?:versity)?|class|work)(?: early)?(?: (?:just )?now)?$/i;
   const headingHome = /^i(?: am|'m|’m) (?:heading|on my way) home(?: (?:right )?now)?$/i;
+  const commaDeparture=/^([^,]+),\s*(.+)$/.exec(leavingClause);
+  const commaAvailability=commaDeparture?parseFreeWindow(commaDeparture[2]):null;
   if ([leavingNow, justLeft].some(pattern =>
     pattern.test(leavingClause) ||
     (headingHome.test(leavingClause.split(/,? and /i)[1] ?? '') &&
-      pattern.test(leavingClause.split(/,? and /i)[0]))
+      pattern.test(leavingClause.split(/,? and /i)[0])) ||
+    (!!commaDeparture&&pattern.test(commaDeparture[1])&&
+      (headingHome.test(commaDeparture[2])||commaAvailability?.kind==='free_time'))
   ) || headingHome.test(leavingClause)) {
     return {kind:'day_check_in',stage:'leaving'};
   }
@@ -45,8 +88,29 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (/^(?:help me catch up(?: on (?:my )?(?:study|studying|missed study sessions))?|catch up on (?:my )?study|reschedule (?:my )?missed study(?: sessions)?|i(?: am|'m|’m) behind on (?:my )?(?:study|studying))[.!?]?$/i.test(message)) {
     return {kind:'study_catch_up'};
   }
+  const agendaBatch=parseChatAgendaWindows(text);
+  if(agendaBatch)return {kind:'agenda_batch_windows',drafts:agendaBatch==='invalid'?null:agendaBatch};
+  const studyBatch=parseChatStudyWindows(text);
+  if(studyBatch)return studyBatch==='invalid'?{kind:'clarify',reason:'window_clock'}:{kind:'study_slots_batch',drafts:studyBatch};
+  // A clock request opens a review, never silently enables reminders or
+  // invents AM/PM. A single explicit tomorrow window is supported;
+  // mixed dates or vague multi-day requests never create a draft.
+  if (/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)(?: today)?[.!?]?$/i.test(message))
+    return {kind:'study_slots'};
+  const studyCommand='(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)';
+  const range=' from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')';
+  const tomorrowWindow=new RegExp('^'+studyCommand+' tomorrow'+range+'[.!?]?$','i').exec(message);
+  if(tomorrowWindow){const window=normalizeChatClockRange(tomorrowWindow[1],tomorrowWindow[2]);return window?{kind:'study_slots',window:{...window,dayOffset:1}}:{kind:'clarify',reason:'window_clock'};}
+  const studyWindow=new RegExp('^'+studyCommand+'(?: today)?'+range+'(?: today)?[.!?]?$','i').exec(message);
+  if(studyWindow){const window=normalizeChatClockRange(studyWindow[1],studyWindow[2]);return window?{kind:'study_slots',window}:{kind:'clarify',reason:'window_clock'};}
+  const dayCommand='(?:please )?(?:plan (?:my )?(?:day|tasks|agenda|free time)|find (?:me )?time for my tasks)';
+  const dayWindow=new RegExp('^'+dayCommand+'(?: today)?'+range+'(?: today)?[.!?]?$','i').exec(message);
+  if(dayWindow){const window=normalizeChatClockRange(dayWindow[1],dayWindow[2]);return window?{kind:'day_window',...window}:{kind:'clarify',reason:'window_clock'};}
+  if(new RegExp('^(?:'+studyCommand+'|'+dayCommand+')(?: today| tomorrow)? from\\b','i').test(message))return {kind:'clarify',reason:'window_clock'};
   const move = parseTaskMoveRequest(message);
   if (move) return {kind:'move_task',request:move};
+  if(/^(?:please )?(?:move|reschedule)\s+.+\s+to\b/i.test(message))return {kind:'clarify',reason:'move_clock'};
+  if(/^(?:please )?(?:check (?:my )?project files|review (?:my )?folder evidence|check (?:my )?work in a folder|review project files)[.!?]?$/i.test(message))return {kind:'file_folder_review'};
   const fileClue = /^(?:show (?:me )?(?:the )?)?file clue for\s+(.+?)\??$/i.exec(message);
   if (fileClue && fileClue[1].trim()) return {kind:'file_clue', project:fileClue[1].trim()};
   const recall = /^what do you remember about (?:my )?(study|routine|rest)[.?!]?$/i.exec(message);
@@ -54,47 +118,31 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (/^(?:study progress|(?:show|tell) me (?:about )?my study progress|how much (?:did i study|have i studied)(?: this week)?)[.?!]?$/i.test(message)) {
     return { kind: 'study_progress' };
   }
+  if (/^(?:what (?:should|can|do) i (?:need to )?revise (?:this week|over the next seven days)|(?:show(?: me)?|tell me) (?:my )?(?:revision week|recall week|weekly (?:revision|recall)|revision forecast|recall forecast))[.?!]?$/i.test(message)) {
+    return {kind:'revision_week'};
+  }
+  if (/^(?:what (?:should|can|do) i (?:need to )?revise(?: today| next)?|(?:show|tell) me (?:my )?(?:due revision|due flashcards|revision cards)|(?:do i have|any) (?:any )?(?:revision|flashcards|cards) due(?: today)?|revision due|due flashcards|what(?: is|'s|’s) due for revision)[.?!]?$/i.test(message)) {
+    return {kind:'revision_due'};
+  }
   if (/^(?:what (?:should|can) i study next|what(?: is|'s|’s) my next study session|next study session)[.?!]?$/i.test(message)) {
     return { kind: 'study_next' };
   }
   const dateQuery = /^(?:when is|what(?: is|'s|’s)) my next (exam|deadline)[.?!]?$/i.exec(message);
   if (dateQuery) return { kind: 'next_deadline', examOnly: dateQuery[1].toLowerCase() === 'exam' };
-  if (/^(?:i (?:need|want) (?:a break|to rest)|rest|take a break)[.!?]?$/i.test(message)) {
+  if (isExplicitRestNow(message)) {
     return { kind: 'rest' };
   }
-  const free = /^(?:(?:i have|i've got)\s+(\d{1,3})\s*(?:min(?:ute)?s?)\s+(?:free|to spare)|(?:i'm|i am) free for\s+(\d{1,3})\s*(?:min(?:ute)?s?))\b(.*)$/i.exec(message);
-  const work = /^(?:(?:what (?:can|should) i do in|suggest a task for|i want to work for)\s+(\d{1,3})\s*(?:min(?:ute)?s?))[.!?]?$/i.exec(message);
-  if (work) {
-    const minutes = Number(work[1]);
-    return minutes >= 1 && minutes <= 240 ? { kind: 'free_time', minutes, preference: 'work' } : { kind: 'clarify' };
-  }
-  if (free) {
-    const minutes = Number(free[1] ?? free[2]);
-    if (minutes < 1 || minutes > 240) return { kind: 'clarify' };
-    const aside = free[3].trim().replace(/^[,.;!?]\s*/, '').replace(/[.!?]$/, '');
-    if (!aside) return { kind: 'free_time', minutes, preference: 'ask' };
-    if (/^(?:(?:but|and) )?i (?:need|want) (?:a break|to rest)$/i.test(aside)) {
-      return { kind: 'free_time', minutes, preference: 'rest' };
-    }
-    if (/^(?:(?:but|and) )?(?:i want to work|what (?:can|should) i do|suggest a task)$/i.test(aside)) {
-      return { kind: 'free_time', minutes, preference: 'work' };
-    }
-    // Being tired or hesitant is context, not a directive to schedule work or a break.
-    return { kind: 'free_time', minutes, preference: 'ask' };
-  }
-  const requested = /^(?:add(?: a)? task\s*[:\-]\s*|add\s*:\s*|i need to\s+|i have to\s+)(.+)$/i.exec(message)?.[1];
+  const availability=parseFreeWindow(message);
+  if(availability)return availability;
+  const requested = /^(?:please )?(?:add(?: a)? task\s*[:–-]\s*|add\s*:\s*|i need to\s+|i have to\s+)(.+)$/i.exec(message)?.[1];
   if (!requested || /\b(?:and (?:i )?(?:need|have|want) to|also i)\b/i.test(requested)) {
     return { kind: 'clarify' };
   }
-  // Do not silently flatten deadlines, reminders, or recurring requests into a today-only task.
-  if (/\b(?:tomorrow|every (?:day|week|month)|(?:next|this) (?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|remind me|by \d|at \d|on \d|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i.test(requested)) {
-    return { kind: 'clarify' };
-  }
-  const estimated = /^(.+?) for\s+(\d{1,4})\s*(?:min(?:ute)?s?)[.!]?$/i.exec(requested);
-  const durationMinutes = estimated ? Number(estimated[2]) : null;
-  const title = (estimated?.[1] ?? requested).trim().replace(/[.!]+$/,'').trim();
-  if (!title || title.length > 120 || (durationMinutes !== null && (durationMinutes < 1 || durationMinutes > 1440))) {
-    return { kind: 'clarify' };
-  }
+  // The plain fallback uses the same explicit duration grammar, and never
+  // saves residual dates, times or recurrence as an ordinary title.
+  if(/[;\n]/.test(text))return {kind:'clarify'};
+  const parsed=splitChatDuration(requested.trim().replace(/[.!?]+$/,''));
+  const title=parsed.body.trim(),durationMinutes=parsed.minutes;
+  if(parsed.invalid||!title||title.length>120||containsUnresolvedChatSchedule(title))return {kind:'clarify'};
   return { kind: 'draft', title, durationMinutes };
 }

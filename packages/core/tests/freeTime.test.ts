@@ -54,3 +54,26 @@ describe('rest-aware suggestions',()=>{
     });
   });
 });
+
+describe('protect uncertain commitments and profile midnight',()=>{
+  it('does not offer a task while an earlier meeting with no estimate may still be running',()=>{
+    const fixed=make('Tuition class',null,{scheduled_at:later(-10).toISOString()});
+    expect(chooseFreeTimeTask([fixed,make('Draft test',5)],now,later(30))).toMatchObject({kind:'unknown_commitment',task:fixed,reason:'duration'});
+    expect(chooseFreeTimeTask([fixed,make('Draft test',5)],now,later(30),{rest:true})).toEqual({kind:'rest',minutesAvailable:0});
+  });
+  it('does not treat a missing timestamp or expired fixed task as flexible',()=>{
+    const broken=make('Appointment',10,{scheduled_at:null,schedule_time:'17:00'});
+    expect(chooseFreeTimeTask([broken,make('Draft test',5)],now,later(30))).toMatchObject({kind:'unknown_commitment',reason:'time'});
+    const expired=make('Past class',10,{scheduled_at:later(-30).toISOString(),important:true});
+    expect(chooseFreeTimeTask([expired],now,later(30))).toMatchObject({kind:'no_fit'});
+    expect(chooseFreeTimeTask([expired,make('Read notes',5)],now,later(30))).toMatchObject({kind:'task',task:{id:'Read notes'}});
+  });
+  it('uses profile midnight and only the selected day rather than stale or future work',()=>{
+    const late=new Date('2026-12-08T18:55:00Z');
+    const end=new Date('2026-12-08T19:30:00Z');
+    const options={timeZone:'Asia/Karachi'};
+    expect(chooseFreeTimeTask([make('Today',5,{occurrence_date:'2026-12-08'})],late,end,options)).toMatchObject({kind:'no_fit',minutesAvailable:5});
+    expect(chooseFreeTimeTask([make('Yesterday',1,{occurrence_date:'2026-12-07'}),make('Tomorrow',1,{occurrence_date:'2026-12-09'})],late,end,options)).toMatchObject({kind:'no_fit',minutesAvailable:5});
+    expect(chooseFreeTimeTask([make('Small thing',3,{occurrence_date:'2026-12-08'})],late,end,options)).toMatchObject({kind:'task',task:{id:'Small thing'},minutesAvailable:5});
+  });
+});
