@@ -10,10 +10,10 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
 (async()=>{
  await fs.mkdir(out,{recursive:true});
  const browser=await chromium.launch({headless:true,...(process.env.LIFEQUEST_QA_CHROMIUM?{executablePath:process.env.LIFEQUEST_QA_CHROMIUM}:{})});
- try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+ try{for(const calendarOnly of (process.env.LIFEQUEST_CARE_CALENDAR_ONLY==='1'?[true]:[false,true]))for(const [w,h] of [[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,acceptDownloads:true,reducedMotion:w===430?'reduce':'no-preference'});
   try{
-   const page=await ctx.newPage(),errors=[],writes=[],external=[];let owner=A;
+   const page=await ctx.newPage(),errors=[],writes=[],external=[];let owner=A,profileZone=zone;
    page.on('pageerror',error=>errors.push(error.message));
    await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
    await page.addInitScript(({first,otherKey,other})=>{
@@ -35,7 +35,7 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
     }
     if(u.pathname==='/auth/v1/user')return reply(session(owner).user);
     let data=[];
-    if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:owner===A?'Nora':'Lina',gender:'unset',timezone:zone,onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+    if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:owner===A?'Nora':'Lina',gender:'unset',timezone:profileZone,onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
     if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:5,trust:20,streak_current:0,streak_best:0,shutdowns_today:0};
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON()??{};data={};
@@ -58,6 +58,56 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    }
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();await open();
    await water.getByText('0 mL',{exact:true}).waitFor();assert.equal(await page.getByText(/777 mL/).count(),0);
+   // Change the wall clock within a tick so a cached Home/Agenda timestamp is
+   // visibly wrong. Recording is always based on the clock at the actual tap.
+   await page.clock.setSystemTime(new Date(today+'T16:01:05+05:00'));
+   await btn('Record water').tap();
+   assert.equal(await field('Water time').inputValue(),'16:01');
+   await btn('Cancel care record').tap();
+   if(calendarOnly){
+     await btn('Record water').tap();await field('Amount (mL)').fill('175');
+     // Ordinary storage lock contention, then the real profile calendar crosses
+     // midnight. No write is allowed while the review's old day is in flight.
+     await page.evaluate(k=>{window.careLockReady=false;void navigator.locks.request('lifequest:'+k,async()=>{window.careLockReady=true;await new Promise(resolve=>window.releaseCareLock=resolve);});},key(A));
+     await page.waitForFunction(()=>window.careLockReady===true);
+     await btn('Save care record').tap();
+     await page.clock.setSystemTime(new Date('2026-12-24T00:00:05+05:00'));
+     await page.evaluate(()=>window.releaseCareLock());
+     await page.getByTestId('care-calendar-changed').waitFor();
+     assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
+     await page.clock.fastForward(31000);
+     const changed=page.getByTestId('care-calendar-changed');await changed.waitFor();
+     assert.equal(await field('Water date').inputValue(),today);
+     assert.equal(await field('Amount (mL)').inputValue(),'175');
+     assert.equal(await btn('Save care record').getAttribute('aria-disabled'),'true');
+     await btn('Review these dates again').waitFor();
+     await page.screenshot({path:out+'/care-calendar-review-'+w+'.png'});
+     await btn('Review these dates again').tap();await btn('Save care record').tap();
+     await water.getByText('175 mL',{exact:true}).waitFor();
+     const saved=JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A)));
+     assert.equal(saved.entries.length,1);assert.equal(saved.entries[0].day,today);assert.equal(saved.entries[0].time,'16:01');assert.equal(saved.entries[0].at,today+'T11:01:00.000Z');
+     assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(B)),other);
+     const original=await page.evaluate(k=>localStorage.getItem(k),key(A));
+     await btn('Edit water record').tap();await field('Amount (mL)').fill('180');
+     profileZone='UTC';
+     await page.clock.setSystemTime(new Date('2026-12-25T00:00:05+05:00'));
+     await page.clock.fastForward(31000);
+     await page.getByText('Cancel and reopen to use the current timezone.',{exact:true}).waitFor();
+     assert.equal(await btn('Review these dates again').count(),0);
+     assert.equal(await btn('Save care record').getAttribute('aria-disabled'),'true');
+     assert.equal(await field('Amount (mL)').inputValue(),'180');
+     assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),original);
+     await btn('Cancel care record').tap();
+     await btn('Edit water record').tap();
+     await page.getByText('Actual dates and times · Asia/Karachi (original record timezone)',{exact:true}).waitFor();
+     await field('Amount (mL)').fill('180');await btn('Save care record').tap();
+     await water.getByText('180 mL',{exact:true}).waitFor();
+     const revised=JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A)));
+     assert.equal(revised.entries[0].zone,zone);assert.equal(revised.entries[0].at,saved.entries[0].at);
+     assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+     console.log(w+'px manual care: live clock, held write across midnight refused, explicit same-zone date re-review preserved original date, zone-change draft refused, original-zone edit and owner isolation PASS');
+     continue;
+   }
    await page.clock.runFor(250);
    const metricPaint=l=>l.evaluate(e=>({ink:getComputedStyle(e).color,surface:getComputedStyle(e.parentElement).backgroundColor}));
    const paints=await Promise.all([metricPaint(water),metricPaint(sleep)]);assert.deepEqual(paints,[{ink:'rgb(49, 78, 102)',surface:'rgb(224, 234, 241)'},{ink:'rgb(36, 87, 71)',surface:'rgb(220, 238, 230)'}]);

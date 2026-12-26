@@ -46,5 +46,5 @@ export function useDailyCareLog(owner:string){
    finally{if(valid()){lock.current=false;setSaving(false);}}
  },[key,ready,invalidate]);
  const inScope=ready&&activeKey.current===key;
- return {entries:inScope?entries:[],ready:inScope,saving,error,write,retry:()=>setAttempt(v=>v+1)};
+ return {entries:inScope?entries:[],ready:inScope,saving,error,write,clearExpiredReview:()=>setError(message=>message==='The private review expired. Open a fresh review. Nothing was overwritten.'?'':message),retry:()=>setAttempt(v=>v+1)};
 }

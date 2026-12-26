@@ -9,7 +9,7 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import {Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
-export type HelpDestination = 'agenda'|'chat'|'gift'|'shop'|'room'|'starter'|'cards'|'focus-earn'|'progress'|'promises'|'medications'|'protected'|'achievements'|'memory'|'privacy';
+export type HelpDestination = 'agenda'|'chat'|'gift'|'shop'|'room'|'starter'|'cards'|'focus-earn'|'progress'|'promises'|'medications'|'care'|'protected'|'achievements'|'memory'|'privacy';
 type Topic='plan'|'study'|'x'|'settings';
 type GuideAction={label:string;description:string;route:HelpDestination|'settings'};
 type Guide={title:string;intro:string;actions:readonly GuideAction[];note?:string};
@@ -21,7 +21,8 @@ const guides:Record<Topic,Guide>={
   {label:'Agenda',description:'Today, routines, upcoming tasks and the timeline.',route:'agenda'},
   {label:'First plan',description:'Set up a task, routine or goal at your own pace.',route:'starter'},
   {label:'Protected time',description:'Keep appointments, sleep and rest clear of study plans.',route:'protected'},
-  {label:'Health reminders',description:'Record water and sleep or set your own medication reminders. No inferred doses.',route:'medications'},
+  {label:'Water & sleep log',description:'Record actual water and sleep, or review your private 7-day history.',route:'care'},
+  {label:'Health reminders',description:'Set your own medication and supplement reminders. No inferred doses.',route:'medications'},
  ],note:'A free moment can be a break. X offers ideas; you decide what to do.'},
  study:{title:'Study in your own rhythm',intro:'Keep the next step visible, rather than cramming everything into today.',actions:[
   {label:'Study & project cards',description:'Exams, deadlines, chapters, roadmaps, recall and file clues.',route:'cards'},
@@ -47,7 +48,7 @@ const guides:Record<Topic,Guide>={
 // The visual cue identifies what the real route does, not a new action.
 const guideAppearance:Record<GuideAction['route'],{glyph:HomeQuestGlyphId;tone:typeof meaning.plan|typeof meaning.care|typeof meaning.pending|typeof meaning.muted}>={
  agenda:{glyph:'agenda',tone:meaning.plan},starter:{glyph:'plan',tone:meaning.plan},protected:{glyph:'rest',tone:meaning.care},
- medications:{glyph:'medications',tone:meaning.care},cards:{glyph:'cards',tone:meaning.plan},'focus-earn':{glyph:'focus',tone:meaning.pending},
+ care:{glyph:'rest',tone:meaning.care},medications:{glyph:'medications',tone:meaning.pending},cards:{glyph:'cards',tone:meaning.plan},'focus-earn':{glyph:'focus',tone:meaning.pending},
  progress:{glyph:'progress',tone:meaning.pending},chat:{glyph:'chat',tone:meaning.muted},room:{glyph:'x_room',tone:meaning.muted},promises:{glyph:'promises',tone:meaning.care},
  gift:{glyph:'daily_gift',tone:meaning.pending},shop:{glyph:'shop',tone:meaning.pending},achievements:{glyph:'achievements',tone:meaning.pending},
  settings:{glyph:'help',tone:meaning.muted},memory:{glyph:'cards',tone:meaning.care},privacy:{glyph:'cards',tone:meaning.plan},

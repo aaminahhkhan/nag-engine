@@ -1617,7 +1617,7 @@ def private_reminder_chat():
     button("Latest 7 days",scroll=True);ui.scroll_find("250 mL")
     button("Day",scroll=True);ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-week-return")
-    button("Health log");button("Home");button("Chat with X",scroll=True)
+    button("Health log");button("Home");button("Help",scroll=True);button("Water & sleep log",scroll=True);ui.find("Daily care");ui.scroll_find("250 mL");ui.capture("private-daily-care-help-route");button("Help");ui.find("Help");button("Home");button("Chat with X",scroll=True)
     fill("Message X","Log water: 125 mL now",clear=True);button("Send message")
     ui.scroll_find("Private review from Chat.",exact=False)
     assert ui.editable_input("Amount (mL)").get("text")=="125"
