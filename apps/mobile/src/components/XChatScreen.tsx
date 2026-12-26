@@ -40,7 +40,7 @@ import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimed
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import EarlyDepartureReview from './EarlyDepartureReview';
@@ -51,7 +51,7 @@ import {useDeviceChatHistory,type DeviceChatHistoryAction} from '../lib/useDevic
 import {useChatVoiceHistory} from '../lib/useChatVoiceHistory';
 const defaultAIConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
 
-type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[] };
+type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[]; topicRecall?: boolean };
 type TaskDraft = {title:string;duration:string;day:string};
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
@@ -76,7 +76,8 @@ type ChatProps = {
   projects: ProjectCard[];
   onVerifyCards?:(expected:ProjectCard[])=>Promise<boolean>;
   memories: MemoryEntry[];
-  onMemory: () => void;
+  onMemory: (note?:MemoryEntry) => void;
+  onVerifyMemory: (snapshot:string)=>Promise<boolean>;
   onDraftMemory: (draft:MemoryDraft) => void;
   memoryReady: boolean;
   projectsReady: boolean;
@@ -112,7 +113,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -129,7 +130,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   useEffect(()=>{keepBreak(null);setBreakMenu(false);},[ownerId,active]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
-  const history=useDeviceChatHistory(ownerId,messages,privateCareHistoryDraft(privateReminderHistoryDraft(input)),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,parseMemoryTopicIntent(input)?'':privateCareHistoryDraft(privateReminderHistoryDraft(input)),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   const activeHistoryConfirm=historyConfirm&&historyConfirm.epoch===history.reviewEpoch&&
@@ -589,7 +590,21 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     useTemplate(text,hint);
   };
 
-  const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
+  const say = (text: string, recall?:MemoryEntry[],topicRecall=false) => setMessages((previous) => [...previous, {from:'x',text,recall,topicRecall}]);
+  const memoryIdentity=JSON.stringify([ownerId,today,timeZone,active,memoryReady,memories]);
+  const memoryIdentityRef=useRef(memoryIdentity);memoryIdentityRef.current=memoryIdentity;
+  const currentRecall=(note:MemoryEntry)=>memoryReady&&profileDayKey(new Date(),timeZone)===today&&memories.some(item=>memoryNoteStatus(item,today)==='chat'&&sameMemoryNote(item,note));
+  const verifyRecall=async(serial:number,identity:string)=>{
+    if(!active||!memoryReady||!ownerId||profileDayKey(new Date(),timeZone)!==today)return false;
+    const ok=await onVerifyMemory(JSON.stringify(memories)).catch(()=>false);
+    return ok&&moveSerial.current===serial&&memoryIdentityRef.current===identity&&profileDayKey(new Date(),timeZone)===today;
+  };
+  const reviewRecalledNote=async(note:MemoryEntry)=>{
+    if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+    const serial=++moveSerial.current,identity=memoryIdentity;
+    if(!currentRecall(note)||!await verifyRecall(serial,identity)){if(serial===moveSerial.current&&moveIdentityRef.current===moveIdentity)say('That note is no longer verified. Open X’s memory to check the current copy.');return;}
+    onMemory(note);
+  };
   const [chapterTarget,setChapterTarget]=useState<string|null>(null);
   const syllabus=useChatSyllabusReview(ownerId,projects,projectsReady&&!busy,onCaptureSyllabus,say,setChapterTarget);
   const learningDraftLive=useRef({projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,blocked:false,input:''});
@@ -815,14 +830,27 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     setInput('');
     const privateIntent=parseChatPrivateReminder(trimmed,today);
     const careIntent=parseChatDailyCare(trimmed,today,timeZone,new Date());
+    const memoryTopic=parseMemoryTopicIntent(trimmed);
     const support = detectChatSupport(trimmed);
     if (support) {
       closeRoutineReview();cancelRestFollow();keepBreak(null);setBreakMenu(false);
-      setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent?'Private reminder request':trimmed}]);
+      setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent?'Private reminder request':memoryTopic?'Find a saved memory by topic':trimmed}]);
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    if(memoryTopic){
+      setMessages(previous=>[...previous,{from:'you',text:'Find a saved memory by topic'}]);
+      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(memoryTopic.kind==='clarify'){say('Give me a short topic, like “What do you remember about exam prep?” I’ll only look in the notes you allow me to use.');return;}
+      const serial=moveSerial.current,identity=memoryIdentity;
+      void (async()=>{
+        if(!await verifyRecall(serial,identity)){if(serial===moveSerial.current&&moveIdentityRef.current===moveIdentity)say('I can’t verify your saved memories right now. Open X’s memory to reload them.');return;}
+        const result=selectTopicMemory(memories,memoryTopic.query,today);
+        if(!result.notes.length){say('I couldn’t find a current chat-enabled note matching that topic. You can check X’s memory.');return;}
+        say(result.total>result.notes.length?'Here are '+result.notes.length+' of '+result.total+' matching saved notes. You can review each one.':'Here '+(result.total===1?'is the matching saved note.':'are the matching saved notes.'),result.notes,true);
+      })();return;
     }
     if(careIntent){
       // The amount and interval are private local health records, not chat
@@ -1566,9 +1594,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
     } else if (intent.kind === 'recall_memory') {
       if (!memoryReady) {say('I can’t open your saved memories right now.');return;}
-      const notes = selectMemory(memories, intent.scope, today);
-      say(notes.length ? 'From your saved notes: ' + notes.map(item => item.text).join(' · ')
-        : 'No current notes are enabled for chat in that selection.',notes.length ? notes : undefined);
+      const serial=moveSerial.current,identity=memoryIdentity;
+      void (async()=>{
+        if(!await verifyRecall(serial,identity)){if(serial===moveSerial.current&&moveIdentityRef.current===moveIdentity)say('I can’t verify your saved memories right now.');return;}
+        const notes=selectMemory(memories,intent.scope,today);
+        say(notes.length?'From your saved notes: '+notes.map(item=>item.text).join(' · '):'No current notes are enabled for chat in that selection.',notes.length?notes:undefined);
+      })();
     } else if (intent.kind === 'file_clue') {
       if (!projectsReady) say('I can’t read your saved cards right now.');
       else {
@@ -1856,7 +1887,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             onPress={()=>{toolsOpen?closeQuickTools(true,true):openQuickTools();}}>
             <Text style={styles.railPrimaryText}>{toolsOpen?'Close actions':'Quick actions'}</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="X’s memory" style={({pressed})=>[styles.railUtility,pressed&&styles.utilityPressed]} onPress={onMemory}>
+          <Pressable accessibilityRole="button" accessibilityLabel="X’s memory" style={({pressed})=>[styles.railUtility,pressed&&styles.utilityPressed]} onPress={()=>onMemory()}>
             <Text style={styles.railUtilityText}>X’s memory</Text>
           </Pressable>
           <Pressable ref={historyButtonRef} accessibilityRole="button" accessibilityLabel="Chat history" accessibilityState={{expanded:historyOpen}} aria-expanded={historyOpen}
@@ -1927,10 +1958,15 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {messages.map((message, index) => (
           <View key={index} testID={'chat-message-'+message.from} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
             <View style={styles.messageByRow}>{message.from==='x'&&<XPortrait size={22} testID="chat-reply-portrait"/>}<Text style={[styles.by, message.from === 'x' && styles.xText]}>{message.from === 'you' ? 'You' : 'X'}</Text></View>
-            <Text selectable style={[styles.copy, message.from === 'x' && styles.xText]}>{message.recall?.some(saved=>!memories.some(now=>now.id===saved.id && now.useInChat &&
-              now.text===saved.text && now.updatedAt===saved.updatedAt &&
-              (now.kind!=='temporary' || (!!now.expiresOn && now.expiresOn>=today))))
+            <Text selectable style={[styles.copy, message.from === 'x' && styles.xText]}>{message.recall?.some(saved=>!currentRecall(saved))
                 ? 'This reply used a note that is no longer available to chat.' : message.text}</Text>
+            {message.topicRecall&&message.recall?.length&&message.recall.every(currentRecall)?<View testID="x-topic-memory-results" style={styles.topicMemoryResults}>
+              {message.recall.map((note,i)=><View key={note.id} style={styles.topicMemoryRow}>
+                <Text style={styles.topicMemoryKicker}>{note.scope==='study'?'Study':note.scope==='routine'?'Routine':'Rest'} · {note.kind==='temporary'?'Temporary':note.kind==='commitment'?'Commitment':'Preference'}</Text>
+                <Text selectable style={styles.topicMemoryText}>{note.text}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={'Review memory note '+(i+1)} onPress={()=>void reviewRecalledNote(note)} style={styles.topicMemoryLink}><Text style={styles.topicMemoryLinkText}>Review saved note →</Text></Pressable>
+              </View>)}
+            </View>:null}
           </View>
         ))}
         {breakMenu&&<View style={styles.aiPanel} testID="x-break-menu">
@@ -2200,6 +2236,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, backgroundColor: blue.night },
   chatSurface:{flex:1,minHeight:0},focusedReviewSurface:{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:blue.night},
+  topicMemoryResults:{gap:8,marginTop:8},
+  topicMemoryRow:{borderRadius:8,padding:10,gap:5,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},
+  topicMemoryKicker:{fontSize:11,fontWeight:'800',color:semantic.plan.ink},
+  topicMemoryText:{fontSize:14,lineHeight:20,color:semantic.plan.ink},
+  topicMemoryLink:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingRight:10},
+  topicMemoryLinkText:{fontWeight:'800',fontSize:13,color:semantic.paperLink},
   memoryRail:{gap:3,paddingVertical:5,paddingHorizontal:12,borderBottomWidth:1,borderBottomColor:blue.tileBorder,backgroundColor:blue.night},
   railMode:{flexDirection:'row',alignItems:'center',gap:6},
   modeDot:{width:6,height:6,borderRadius:3,backgroundColor:blue.gold},

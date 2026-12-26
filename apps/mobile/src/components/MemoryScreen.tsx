@@ -8,7 +8,7 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react';
 import * as Crypto from 'expo-crypto';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Switch,Text,TextInput,View} from 'react-native';
-import {saveMemoryEntry,sameMemoryNote,validateMemoryEntry,memoryNoteStatus,plannerRestPreferenceNote,type MemoryNoteStatus,type MemoryDraft,type MemoryEntry} from '@foundation/core';
+import {saveMemoryEntry,sameMemoryNote,validateMemoryEntry,memoryNoteStatus,plannerRestPreferenceNote,profileDayKey,type MemoryRecallSeed,type MemoryNoteStatus,type MemoryDraft,type MemoryEntry} from '@foundation/core';
 import MemoryCloudSync from './MemoryCloudSync';
 import type {usePlannerMemory} from '../lib/usePlannerMemory';
 
@@ -25,8 +25,8 @@ function blankMemory(draft?:MemoryDraft):MemoryEntry{
 export type MemoryLeaveGuard=(next:()=>void)=>boolean;
 const exact=(a:MemoryEntry|undefined,b:MemoryEntry)=>!!a&&sameMemoryNote(a,b);
 
-export default function MemoryScreen({memory,today,zone,onHome,draft,ownerId,registerLeave}:{
- memory:ReturnType<typeof usePlannerMemory>;today:string;zone:string;onHome:()=>void;draft?:MemoryDraft;ownerId:string;
+export default function MemoryScreen({memory,today,zone,onHome,draft,initialRecall,ownerId,registerLeave}:{
+ memory:ReturnType<typeof usePlannerMemory>;today:string;zone:string;onHome:()=>void;draft?:MemoryDraft;initialRecall?:MemoryRecallSeed;ownerId:string;
  registerLeave?:(guard:MemoryLeaveGuard|null)=>void;
 }){
  const s=usePaletteStyles(base),art=usePaletteStyles(buttons);
@@ -62,11 +62,29 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,ownerId,reg
    onPress={fn} style={({pressed})=>[s.action,style==='primary'&&art.primary,style==='danger'&&s.danger,style==='secondary'&&s.secondary,selected&&s.selected,fill&&s.fill,(label==='Add memory'||label==='Check cloud memory')&&s.startAction,disabled&&s.disabled,pressed&&art.pressed]}>
    <Text style={[style==='danger'?s.dangerLabel:style==='secondary'?s.secondaryLabel:art.label,selected&&s.selectedLabel,compact&&s.compactLabel]}>{selected?'✓ ':''}{label}</Text>
   </Pressable>;
- function clearEditor(){setEdit(null);setOriginal(null);setForget(null);setRestMinutes('');setValidation('');setLeave(null);restoreOffset.current=true;}
+ function clearEditor(){++recallInteraction.current;setEdit(null);setOriginal(null);setForget(null);setRestMinutes('');setValidation('');setLeave(null);restoreOffset.current=true;}
  function start(entry?:MemoryEntry){
-  setNotice('');setValidation('');setForget(null);setOriginal(entry??null);setEdit(entry?{...entry}:blankMemory());
+  ++recallInteraction.current;setNotice('');setValidation('');setForget(null);setOriginal(entry??null);setEdit(entry?{...entry}:blankMemory());
   setRestMinutes(entry?.plannerRestMinutes===undefined?'':String(entry.plannerRestMinutes));restoreOffset.current=true;
  }
+ const recallConsumed=useRef(false);
+ const recallInteraction=useRef(0);
+ const recallContext=JSON.stringify([ownerId,today,zone,memory.ready,memory.busy,memory.error,memory.entries]);
+ const recallContextRef=useRef(recallContext);recallContextRef.current=recallContext;
+ useEffect(()=>{
+  if(!initialRecall||recallConsumed.current||!memory.ready||memory.busy)return;
+  const seed=initialRecall,entry=memory.entries.find(note=>note.id===seed.note.id);
+  recallConsumed.current=true;
+  if(memory.error||seed.owner!==ownerId||seed.day!==today||seed.zone!==zone||profileDayKey(new Date(),zone)!==today||!entry||!exact(entry,seed.note)||memoryNoteStatus(entry,today)!=='chat'){setNotice('The recalled note changed or is no longer available. Choose a current note.');return;}
+  let live=true;
+  const identity=recallContext,interaction=recallInteraction.current;
+  void memory.verifyCurrent(JSON.stringify(memory.entries)).then(ok=>{
+   if(!live||!alive.current||interaction!==recallInteraction.current)return;
+   if(!ok||recallContextRef.current!==identity||profileDayKey(new Date(),zone)!==today){setNotice('The recalled note changed or is no longer available. Choose a current note.');return;}
+   start(entry);
+  }).catch(()=>{if(live&&alive.current)setNotice('The recalled note could not be verified. Choose a current note.');});
+  return()=>{live=false;};
+ },[initialRecall,recallContext,memory.ready,memory.busy]);
  function guard(next:()=>void){
   if(cloud)return cloudExit.current?.(next)??memory.busy;
   if(memory.busy||lock.current)return true;
@@ -192,7 +210,7 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,ownerId,reg
       <Text style={s.introCopy}>Your notes, your choice. These notes are never sent to a model.</Text>
       <View style={s.summary}><View style={[s.stat,s.localStat]}><Text style={[s.number,s.localInk]}>{memory.entries.length}</Text><Text style={[s.statLabel,s.localInk]}>Saved notes</Text></View><View style={[s.stat,s.chatStat]}><Text style={[s.number,s.chatInk]}>{shared}</Text><Text style={[s.statLabel,s.chatInk]}>Enabled in chat</Text></View><View style={[s.stat,s.expiredStat]}><Text style={[s.number,s.expiredInk]}>{expired}</Text><Text style={[s.statLabel,s.expiredInk]}>Expired</Text></View></View>
       {activeRest&&<View style={s.restSummary} testID="memory-active-rest"><View style={s.restSummaryText}><Text style={s.restTitle}>Planner rest buffer</Text><Text style={s.detail}>Independent of chat consent.</Text></View><Text style={s.restAmount}>{activeRest.plannerRestMinutes} min</Text></View>}
-      <View style={s.row}><View style={s.startChoice}>{action('Add memory',()=>start(),memory.busy,'primary',false,true)}</View><View style={s.startChoice}>{action('Check cloud memory',()=>{setCloud(true);restoreOffset.current=true;},memory.busy,'secondary',false,true)}</View></View>
+      <View style={s.row}><View style={s.startChoice}>{action('Add memory',()=>start(),memory.busy,'primary',false,true)}</View><View style={s.startChoice}>{action('Check cloud memory',()=>{++recallInteraction.current;setCloud(true);restoreOffset.current=true;},memory.busy,'secondary',false,true)}</View></View>
      </View>
 
      {!!notice&&<Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
@@ -211,7 +229,7 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,ownerId,reg
       {!memory.entries.length?<Text style={s.copy}>No saved memories yet.</Text>:!visible.length?<Text style={s.copy}>No notes match this view.</Text>:visible.map(entry=>
        <View style={s.record} key={entry.id} testID="saved-memory-note">{noteMeta(entry)}
         <View style={s.row}><View style={s.choice}>{action('Edit memory',()=>start(entry),memory.busy,'tile',false,true)}</View>
-          <View style={s.choice}>{action('Forget memory',()=>{setForget(entry);setNotice('');setValidation('');restoreOffset.current=true;},memory.busy,'danger',false,true)}</View></View>
+          <View style={s.choice}>{action('Forget memory',()=>{++recallInteraction.current;setForget(entry);setNotice('');setValidation('');restoreOffset.current=true;},memory.busy,'danger',false,true)}</View></View>
        </View>)}
      </View>
      <Text style={s.light}>Notes stay on this device unless you explicitly share them. Copying to the cloud does not grant chat consent.</Text>

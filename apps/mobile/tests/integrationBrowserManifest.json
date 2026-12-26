@@ -524,6 +524,10 @@
     {
       "name": "xVoiceBrowserSmoke.cjs",
       "timeout_seconds": 180
+    },
+    {
+      "name": "memoryTopicBrowserSmoke.cjs",
+      "timeout_seconds": 180
     }
   ]
 }

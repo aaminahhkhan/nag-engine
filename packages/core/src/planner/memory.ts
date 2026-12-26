@@ -72,3 +72,30 @@ export function plannerRestPreferenceNote(entries: readonly MemoryEntry[], today
 export function plannerRestPreference(entries: readonly MemoryEntry[], today: string): number {
   return plannerRestPreferenceNote(entries,today)?.plannerRestMinutes ?? 0;
 }
+
+/** Topic recall is a local, literal lookup; it neither interprets a note as an
+ * instruction nor uses private/expired notes to infer or rank any answer. */
+export type MemoryTopicIntent={kind:'topic';query:string}|{kind:'clarify'};
+const topicStopWords=new Set(['my','the','a','an','about','of','for','and','to','in','on','i','me']);
+const topicAliases:Record<string,string>={exams:'exam',prep:'preparation',projects:'project',tasks:'task',classes:'class',notes:'note',subjects:'subject'};
+const topicWords=(text:string)=>(text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)??[]).filter(word=>!topicStopWords.has(word)).map(word=>Object.prototype.hasOwnProperty.call(topicAliases,word)?topicAliases[word]:word);
+export function parseMemoryTopicIntent(message:string):MemoryTopicIntent|null{
+ const clean=message.trim().replace(/\s+/g,' ').replace(/[.?!]+$/,'');
+ const match=/^(?:what do you remember about|find (?:my |the )?saved (?:notes|memories) (?:about|on))\s+(.+)$/i.exec(clean);
+ if(!match)return null;
+ const query=match[1].replace(/^(?:my|the)\s+/i,'').trim();
+ if(/^what do you remember/i.test(clean)&&/^(?:me|study|routine|rest)$/i.test(query))return null;
+ const terms=topicWords(query);
+ if(query.length>80||!terms.length||terms.length>8||!/^[\p{L}\p{N}\s'’\-]+$/u.test(query))return {kind:'clarify'};
+ return {kind:'topic',query};
+}
+export function selectTopicMemory(entries:readonly MemoryEntry[],query:string,today:string):{notes:MemoryEntry[];total:number}{
+ const terms=[...new Set(topicWords(query))];
+ if(!validProjectDate(today)||!terms.length||terms.length>8||query.length>80||!/^[\p{L}\p{N}\s'’\-]+$/u.test(query))return {notes:[],total:0};
+ const matches=entries.filter(entry=>memoryNoteStatus(entry,today)==='chat').map(entry=>{
+  const words=topicWords(entry.text),wordSet=new Set(words);
+  return {entry,match:terms.every(term=>wordSet.has(term)),phrase:(' '+words.join(' ')+' ').includes(' '+terms.join(' ')+' ')};
+ }).filter(item=>item.match).sort((a,b)=>Number(b.phrase)-Number(a.phrase)||b.entry.updatedAt.localeCompare(a.entry.updatedAt)||a.entry.id.localeCompare(b.entry.id));
+ return {notes:matches.slice(0,3).map(item=>item.entry),total:matches.length};
+}
+export type MemoryRecallSeed={owner:string;day:string;zone:string;note:MemoryEntry};

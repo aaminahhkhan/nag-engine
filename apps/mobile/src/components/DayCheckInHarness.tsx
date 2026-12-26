@@ -21,7 +21,7 @@ const unexpectedWrite = async (): Promise<never> => {
 /** Available only in the isolated .invalid offline visual-QA build. */
 export default function DayCheckInHarness() {
   return <PhoneFrame><XChatScreen ownerId="day-checkin-fixture" onCreateBatch={unexpectedWrite} onToggleTask={unexpectedWrite} tasks={tasks} restPreference={0} upcomingTasks={[]}
-    onPreviewReviewedMove={noop} projects={projects} memories={[]} onMemory={noop} onDraftMemory={noop}
+    onPreviewReviewedMove={noop} projects={projects} memories={[]} onVerifyMemory={async snapshot=>snapshot==="[]"} onMemory={noop} onDraftMemory={noop}
     memoryReady projectsReady agendaLoading={false} today={today} timeZone="Asia/Karachi" now={new Date()} busy={false} taskError={null}
     onHome={noop} onAgenda={noop} onCaptureCards={unexpectedWrite}
     onCards={noop} onSaveCatchUp={unexpectedWrite}/></PhoneFrame>;
