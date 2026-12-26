@@ -46,6 +46,22 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_saved_task_lookup_owner_calendar_and_no_write(self):
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();old=(today-fixture.timedelta(days=12)).isoformat()
+        args={"expected_owner":owner,"expected_today":today.isoformat(),"expected_zone":"UTC","p_title":"Birch archived history","start_day":old,"end_day":old}
+        path="/rest/v1/rpc/chat_saved_task_lookup"
+        before=self.call("/rest/v1/task_occurrences",token)[1]
+        status,result=self.call(path,token,args)
+        self.assertEqual(status,200)
+        self.assertEqual([(r["title"],r["status"],r["archived"]) for r in result["rows"]],[("Birch archived history","done",True)])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"start_day":(today-fixture.timedelta(days=31)).isoformat()})[0],400)
+        self.assertEqual(self.call(path,token,{**args,"p_title":"Birch"} )[1]["rows"],[])
+        self.assertEqual(self.call(path,token,{**args,"p_title":"Birch future routine","end_day":(today+fixture.timedelta(days=365)).isoformat()})[1]["rows"],[])
+        self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
+
     def test_later_routine_read_is_exact_and_nonmutating(self):
         token,owner=self.login(fixture.AGENDA_USER)
         other,_=self.login(fixture.EXISTING)

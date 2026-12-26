@@ -117,6 +117,7 @@ export * from './events/accountEventQueue';
 export * from './planner/dailyReview';
 
 export * from './planner/chatTaskStatus';
+export * from './planner/chatSavedTaskLookup';
 
 export * from './clock/profileDay';
 

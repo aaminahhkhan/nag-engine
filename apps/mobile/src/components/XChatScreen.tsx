@@ -31,6 +31,8 @@ import {parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardReviewSeed,p
 import {projectBrief,projectBriefIntent,datedProjectBriefIntent,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
+import ChatSavedTaskLookup from './ChatSavedTaskLookup';
+import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,historyDays,type DailyReviewStage} from '@foundation/core';
@@ -240,6 +242,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const relativeWorkloadScope=useRef<{owner:string;day:string;zone:string;cards:ProjectCard[]}|null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
+  const [taskLookup,setTaskLookup]=useState<{owner:string;day:string;zone:string;query:SavedTaskQuery;serial:number}|null>(null);
+  const lookupSerial=useRef(0);
   const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string}|null>(null);
   const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
@@ -807,7 +811,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setTaskLookup(null);++briefSerial.current;
     setInput('');
     const privateIntent=parseChatPrivateReminder(trimmed,today);
     const careIntent=parseChatDailyCare(trimmed,today,timeZone,new Date());
@@ -855,6 +859,16 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     }
     if(/^(cancel|stop) (my )?rest check-in[.!?]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);cancelRestFollow();say('Okay, no check-in for this break.');return;
+    }
+    const taskLookupIntent=savedTaskLookupIntent(trimmed,today);
+    if(taskLookupIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(taskLookupIntent.kind==='clarify'){say('Tell me one exact saved task name and, if you want, a date in the last 30 or next 365 days. Try “Task status: Read notes yesterday”.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close the open review first. I haven’t changed anything.');return;}
+      if(!active||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today||!supabase){say('I can’t verify your saved task entries now. Try again when Agenda is available.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);setBreakMenu(false);
+      say('Let me check the actual saved entries. I won’t mark anything or guess whether you did it.');
+      setTaskLookup({owner:ownerId,day:today,zone:timeZone,query:taskLookupIntent.query,serial:++lookupSerial.current});return;
     }
     const gameRequest=breakGameIntent(trimmed),currentGame=breakRef.current;
     if(currentGame){
@@ -1161,7 +1175,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(syllabus.review){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       const casual=conversationIntent(trimmed);
-      if(casual==='today_plan'||casual==='today_progress')say(agendaLoading||taskError?'I can’t see your complete Agenda right now.':todayChatReply(casual,tasks,now,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
+      if(casual==='today_plan'||casual==='today_progress')say(offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today?'I can’t see your complete Agenda right now.':todayChatReply(casual,tasks,now,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
       else if(casual)say(chooseVoice(casual,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
       else say('Your syllabus review is still open. Use the review below to add or discard the chapters. Nothing was changed.');
       return;
@@ -1333,7 +1347,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(conversational){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(conversational==='today_plan'||conversational==='today_progress'){
-        say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
+        say(offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
       }else {
         say(chooseVoice(conversational,recentReplies,voice));
         if(conversational==='bored'&&!draft&&!workload&&!batchRows&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&!syllabus.review&&batchReady&&syllabus.loaded)setBreakMenu(true);
@@ -1791,6 +1805,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onLaterAgenda?[{label:'Show my later tasks',action:()=>quickSubmit('Show my later tasks')}]:[]),
     ]},
     {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
+      {label:'Find a saved task',disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Find task: ','Type the exact saved name. You can add today, yesterday or an exact date.')},
       {label:'Draft a task',action:()=>fillComposer('Add: ')},
       ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
         {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
@@ -2063,6 +2078,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             void openCardReview(card,deadlineChoices.intent);
           }}}
           onClose={()=>{closeDeadlineChoices();say('Closed the '+(reviewLabel(choiceKind(deadlineChoices.intent)))+' review. Nothing was saved.');}}/>}
+        {taskLookup&&active&&<ChatSavedTaskLookup key={taskLookup.serial} owner={taskLookup.owner} today={taskLookup.day} zone={taskLookup.zone} query={taskLookup.query}
+          ready={taskLookup.owner===ownerId&&taskLookup.day===today&&taskLookup.zone===timeZone&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError}
+          canOpen={day=>day<today?!!onRecovery:weeklyOverviewContainsDate(today,day)?!!onWeeklyTimeline:laterAgendaOffset(today,day)!==null&&!!onLaterAgenda}
+          onClose={()=>setTaskLookup(null)} onOpen={day=>{
+            if(taskLookup.owner!==ownerId||taskLookup.day!==today||taskLookup.zone!==timeZone||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today)return;
+            setTaskLookup(null);if(day<today)onRecovery?.(day);else if(weeklyOverviewContainsDate(today,day))onWeeklyTimeline?.(day);else if(laterAgendaOffset(today,day)!==null)onLaterAgenda?.(day,true);
+          }}/>}
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}

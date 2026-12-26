@@ -1254,6 +1254,27 @@ class Handler(BaseHTTPRequestHandler):
                     ids.append(tid)
             a["batch_receipts"][request_id] = {"rows": rows, "ids": ids}
             return self.respond({"task_ids": ids})
+        if action == "chat_saved_task_lookup":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date()
+            if set(b)!={"expected_owner","expected_today","expected_zone","p_title","start_day","end_day"} or b["expected_owner"]!=owner:
+                return self.reject("Exact task lookup owner required",403)
+            title=b["p_title"]
+            if not isinstance(title,str) or not title.strip() or len(title)>120:return self.reject("Invalid task name",400)
+            try:start=calendar_date.fromisoformat(b["start_day"]);end=calendar_date.fromisoformat(b["end_day"])
+            except (TypeError,ValueError):return self.reject("Invalid task date",400)
+            if b["expected_today"]!=today.isoformat() or b["expected_zone"]!=zone or not today-timedelta(days=30)<=start<=end<=today+timedelta(days=365):
+                return self.reject("Calendar changed",400)
+            rows=[]
+            for o in a["occurrences"].values():
+                t=a["tasks"].get(o["task_id"]);day=o["occurrence_date"]
+                if not t or not start.isoformat()<=day<=end.isoformat() or t.get("archived_at") and day>=today.isoformat():continue
+                if " ".join(t["title"].lower().split())!=" ".join(title.lower().split()):continue
+                clock=o.get("planned_clock")
+                rows.append({"id":o["id"],"task_id":t["id"],"day":day,"title":t["title"],"kind":t["kind"],"status":o["status"],"archived":bool(t.get("archived_at")),
+                    "important":t["important"],"minutes":t.get("duration_min"),"clock":clock[:5] if clock else None,"at":o.get("scheduled_at"),"corrected_status":None,"carried_on":None})
+            rows.sort(key=lambda r:(r["day"],r["id"]))
+            return self.respond({"owner_id":owner,"today":today.isoformat(),"zone":zone,"title":title,"start":start.isoformat(),"end":end.isoformat(),
+                "outcome":"too_many" if len(rows)>24 else "found","rows":rows if len(rows)<=24 else []})
         if action == "later_routine_day":
             owner=a["user"]["id"];zone=a["profile"]["timezone"]
             if set(b)!={"expected_owner","expected_today","expected_zone","selected_day","after_id","expected_fingerprint"} or b["expected_owner"]!=owner:

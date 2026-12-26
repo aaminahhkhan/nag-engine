@@ -112,6 +112,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-agenda-batch-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-task-creation-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/later-agenda-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/chat-saved-task-lookup-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-one-off-edit-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/passive-nag-claim-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/rhythm-checkin-smoke.mjs
@@ -284,6 +285,7 @@ jobs:
             studyClockReviewBrowserSmoke.cjs \
             folderEvidenceBrowserSmoke.cjs \
             chatTaskStatusBrowserSmoke.cjs \
+            chatSavedTaskLookupBrowserSmoke.cjs \
             nagCorrectnessBrowserSmoke.cjs \
             passiveNagClaimBrowserSmoke.cjs \
             deferredReminderBrowserSmoke.cjs \
