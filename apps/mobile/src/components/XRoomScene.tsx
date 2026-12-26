@@ -109,6 +109,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const activityOwner=noteKey.split('/')[0];
   const photos=useRoomPhotos(activityOwner,state?.level??null,trust);
   const [photoAlbumOpen,setPhotoAlbumOpen]=useState(false);
+  const [selectedPhoto,setSelectedPhoto]=useState<Parameters<typeof RoomPhotoAlbum>[0]['selected']>(null);
   const [activityShelf,setActivityShelf]=useState<{owner:string;items:readonly Keepsake[];error:boolean}|null>(null);
   const [activityShelfRetry,setActivityShelfRetry]=useState(0);
   const activityKeepsakes=activityShelf?.owner===activityOwner?activityShelf.items:[];
@@ -192,6 +193,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const hasNote = note === 'held' || note === 'read';
   const currentPage = nextRoomNote(notebook, noteDay);
   const drawerEntry = roomNotePages.find(page => page.id === drawerPage);
+  const drawerRead = notebook.pages.some(page => page.id === drawerPage && page.read);
   const topDrawerNote = notebook.pages.at(-1);
   const topDrawerTitle = roomNotePages.find(page => page.id === topDrawerNote?.id)?.title;
   useEffect(() => {
@@ -419,6 +421,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     setDetail(item);
     setDrawerPage(null);
     setPhotoAlbumOpen(false);
+    setSelectedPhoto(null);
     setKeepsakeId(null);
     clear();
     setAside('');
@@ -426,6 +429,23 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }
 
   const closeUp = detail === 'drawer' || detail === 'shelf' ? detail : null;
+  const closeUpLabel = closeUp === 'drawer' ? 'The drawer' : 'Keepsake shelf';
+  const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen : !!keepsakeId;
+  function closeFurniture() {
+    setDetail(null);
+    setDrawerPage(null);
+    setPhotoAlbumOpen(false);
+    setSelectedPhoto(null);
+    setKeepsakeId(null);
+  }
+  function dismissFurnitureLayer() {
+    if (selectedPhoto) setSelectedPhoto(null);
+    else if (photoAlbumOpen) setPhotoAlbumOpen(false);
+    else if (drawerPage) setDrawerPage(null);
+    else if (keepsakeId) setKeepsakeId(null);
+    else closeFurniture();
+  }
+  const closeUpRef = usePanelKeyboard(closeUp ? 'room-closeup' : null, dismissFurnitureLayer);
   // Frame the same room artwork around its actual furniture, not a separate menu backdrop.
   const zoom = closeUp === 'shelf' ? {scale:2.6,left:-152.8,top:-35}
     : {scale:2.25,left:0,top:-97};
@@ -526,10 +546,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || showPlane || playingHideSeek || activityModalOpen;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
-  const previousSurface = useRef({crossing, closeUp});
+  const previousSurface = useRef({crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId});
   useLayoutEffect(() => {
     const previous = previousSurface.current;
-    previousSurface.current = {crossing, closeUp};
+    previousSurface.current = {crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId};
     if (Platform.OS !== 'web') return;
     // Keep the chair painted while crossing art loads, but never let the
     // retained layer receive keyboard focus through aria-hidden.
@@ -537,6 +557,25 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     (chairPropsRef.current as unknown as HTMLElement | null)?.toggleAttribute('inert', hideWorldControls);
     const chair = chairSceneRef.current as unknown as HTMLElement | null;
     if (!chair || crossing) return;
+    if (closeUp && closeUp === previous.closeUp) {
+      const find = (id:string) => chair.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      let target: HTMLElement | null = null;
+      if (selectedPhoto !== previous.selectedPhoto) {
+        target = selectedPhoto ? find('room-photo-return') : find('room-album-photo-'+previous.selectedPhoto);
+      } else if (photoAlbumOpen !== previous.photoAlbumOpen) {
+        target = photoAlbumOpen ? find('room-album-back')
+          : find('room-drawer-photo-packet') ?? find('room-photo-unlocks');
+      } else if (drawerPage !== previous.drawerPage) {
+        target = drawerPage ? find('room-open-folded-note') ?? find('room-drawer-return') : find('room-drawer-note-opener');
+      } else if (drawerPage && drawerRead && !previous.drawerRead) {
+        target = find('room-drawer-return');
+      } else if (keepsakeId !== previous.keepsakeId) {
+        target = keepsakeId ? find('room-shelf-return')
+          : find('room-shelf-item-'+previous.keepsakeId)?.querySelector<HTMLElement>('[role="button"]') ??
+            find('room-keepsake-'+previous.keepsakeId);
+      }
+      if (target) { target.focus(); return; }
+    }
     const active = chair.ownerDocument.activeElement;
     if (active && active !== chair.ownerDocument.body && !active.closest('[inert]')) return;
     const next = previous.crossing ? '[data-testid="room-crossing-open"]'
@@ -545,7 +584,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         ? (previous.closeUp === 'drawer' ? '[aria-label="Drawer"]' : '[aria-label="Keepsakes"]')
         : null;
     if (next) chair.querySelector<HTMLElement>(next)?.focus({preventScroll:true});
-  }, [crossing, hideWorldControls, closeUp]);
+  }, [crossing, hideWorldControls, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId]);
   return <View style={styles.root}>
     <View ref={chairSceneRef} style={StyleSheet.absoluteFill} pointerEvents={crossing?'none':'auto'}
       accessibilityElementsHidden={crossing} importantForAccessibility={crossing?'no-hide-descendants':'auto'}
@@ -758,7 +797,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {open && !crossing && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
       ready={roomLiving.ready} wateredToday={roomLiving.wateredToday} error={roomLiving.error} line={roomLiving.line}
       onAction={touchFurniture} onClose={()=>setLivingOpen(false)}/>}
-    {closeUp && <View style={styles.zoomStage}>
+    {closeUp && <View ref={closeUpRef} style={styles.zoomStage}
+      accessibilityLabel={closeUpLabel} accessibilityViewIsModal onAccessibilityEscape={dismissFurnitureLayer}
+      role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
+      tabIndex={Platform.OS==='web'?-1:undefined}>
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
       }}/>
@@ -770,14 +812,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]}/><View style={styles.trophyStand}/>
         </View> : null)}
       {closeUp==='shelf' && ownsJar && shelfJar({position:'absolute',left:'42%',top:'39%',width:'15.6%',height:'13%'})}
-      {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={setKeepsakeId}/>}
+      {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
-        onOpen={()=>{setPhotoAlbumOpen(false);if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
-        hasPhotos={photos.album.earned.length>0} onPhotos={()=>{setDrawerPage(null);setPhotoAlbumOpen(true);}}/>}
+        onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
+        hasPhotos={photos.album.earned.length>0} onPhotos={inCloseUpDetail?undefined:()=>setPhotoAlbumOpen(true)}/>}
       <View style={styles.zoomHeader}>
-        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);setPhotoAlbumOpen(false);},false,undefined,'room-closeup-back')}
+        {control('Back to room',closeFurniture,false,undefined,'room-closeup-back')}
         <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
-          <Text accessibilityRole="header" style={styles.name}>{closeUp==='drawer' ? 'The drawer' : 'Keepsake shelf'}</Text>
+          <Text accessibilityRole="header" style={styles.name}>{closeUpLabel}</Text>
         </View>
       </View>
       {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !photos.album.earned.length) &&
@@ -786,12 +828,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
             <Text style={styles.objectPaperText}>“{keepsakeLine[keepsake.id]}” — X</Text>
-            {control('Back to shelf',()=>setKeepsakeId(null))}
+            {control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
           </View> : activityKeepsake ? <View style={styles.objectCard}>
             <View style={styles.keepsakeArt}><RoomKeepsakeArt id={activityKeepsake.id}/></View>
             <Text style={styles.objectTitle}>{activityKeepsake.title}</Text>
             <Text style={styles.objectPaperText}>{activityKeepsake.note}</Text>
-            {control('Back to shelf',()=>setKeepsakeId(null))}
+            {control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
           </View> : <>
             {ownsJar && <View style={styles.objectCard}>
               <Text style={styles.objectTitle}>Paper star jar</Text>
@@ -801,12 +843,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
               {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}
               {jar.ready && !invitation && <Text style={styles.objectPaperText}>You already folded one together today.</Text>}
             </View>}
-            {keepsakes.map(item => <Pressable key={item.id} accessibilityRole="button"
+            {keepsakes.map(item => <Pressable key={item.id} testID={'room-keepsake-'+item.id} accessibilityRole="button"
               onPress={()=>setKeepsakeId(item.id)} style={styles.objectCard}>
               <Text style={styles.objectTitle}>{item.name}</Text>
               <Text style={styles.objectPaperText}>Look closer</Text>
             </Pressable>)}
-            {activityKeepsakes.map(item=><Pressable key={item.id} accessibilityRole="button"
+            {activityKeepsakes.map(item=><Pressable key={item.id} testID={'room-keepsake-'+item.id} accessibilityRole="button"
               accessibilityLabel={'View '+item.title} onPress={()=>setKeepsakeId(item.id)} style={[styles.objectCard,styles.keepsakeRow]}>
               <View style={styles.keepsakeArt}><RoomKeepsakeArt id={item.id}/></View>
               <View style={{flex:1}}><Text style={styles.objectTitle}>{item.title}</Text>
@@ -818,27 +860,28 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             {!ownsJar && !keepsakes.length && shelfReady && !shelfError && !activityKeepsakes.length &&
               <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
           </>
-        ) : photoAlbumOpen ? <RoomPhotoAlbum photos={photos} onBack={()=>setPhotoAlbumOpen(false)}/>
+        ) : photoAlbumOpen ? <RoomPhotoAlbum photos={photos} selected={selectedPhoto} onSelect={setSelectedPhoto}
+          onBack={dismissFurnitureLayer}/>
           : drawerEntry ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{drawerEntry.title}</Text>
-            {notebook.pages.find(page => page.id === drawerEntry.id)?.read
+            {drawerRead
               ? <Text style={styles.objectPaperText}>“{drawerEntry.text}” — X</Text>
               : <>
                 <FoldedRoomNote recipient={noteRecipient} />
                 <Text style={styles.objectPaperText}>X kept this one folded. Open it, or put it back as it is.</Text>
-                {control('Open folded note',()=>archiveNote(drawerEntry.id,true))}
+                {control('Open folded note',()=>archiveNote(drawerEntry.id,true),false,undefined,'room-open-folded-note')}
               </>}
             {notebook.pages.filter(saved=>saved.id!==drawerEntry.id).map(saved=>{
               const other=roomNotePages.find(page=>page.id===saved.id);
               return other ? control(`Look at ${other.title}`,()=>setDrawerPage(other.id),false,saved.id) : null;
             })}
-            {control('Back to drawer',()=>setDrawerPage(null))}
+            {control('Back to drawer',()=>setDrawerPage(null),false,undefined,'room-drawer-return')}
           </View> : <>
             {!notebook.pages.length&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
             {!photos.album.earned.length&&<View style={styles.objectCard}>
               <Text style={styles.objectTitle}>X’s photo album</Text>
               <Text style={styles.objectPaperText}>Photos are earned through level and trust, never bought.</Text>
-              {control('View photo unlocks',()=>setPhotoAlbumOpen(true))}
+              {control('View photo unlocks',()=>setPhotoAlbumOpen(true),false,undefined,'room-photo-unlocks')}
             </View>}
           </>}
       </ScrollView>}
@@ -952,4 +995,3 @@ const styles=StyleSheet.create({
   objectPaperText:{color:'#3d2a23',fontSize:14,lineHeight:20},
   collectionContent:{flexDirection:'row',flexWrap:'wrap',gap:5},
 });
-

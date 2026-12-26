@@ -79,8 +79,15 @@ async function checkFurniture(browser, width, height) {
       envelope.y>=target.y && envelope.y<=target.y+target.height, 'The painted envelope center must be inside its touch target');
     if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-drawer-geometry.png`)});
     await page.touchscreen.tap(envelope.x,envelope.y);
+    const focusOn=id=>page.waitForFunction(id=>document.activeElement?.getAttribute('data-testid')===id,id);
+    await focusOn('room-open-folded-note');
+    await page.keyboard.press('Escape');
+    await focusOn('room-drawer-note-opener');
+    await page.keyboard.press('Enter');
+    await focusOn('room-open-folded-note');
     await button('Open folded note').tap();
     await page.getByText(/I pretend not to notice when you come back/).waitFor();
+    await focusOn('room-drawer-return');
     await button('Back to drawer').tap();
     await button('Back to room').tap();
 

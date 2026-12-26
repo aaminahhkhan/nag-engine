@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react';
+import {useLayoutEffect,useRef,useState} from 'react';
 import {Image,Pressable,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import {roomPhotoDefs,type RoomPhotoId} from '@foundation/core';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
@@ -36,20 +36,29 @@ function Photo({id,thumbnail=false}:{id:RoomPhotoId;thumbnail?:boolean}){
     </View>
   </View>;
 }
-export default function RoomPhotoAlbum({photos,onBack}:{photos:ReturnType<typeof useRoomPhotos>;onBack:()=>void}){
-  const [selected,setSelected]=useState<RoomPhotoId|null>(null);
+export default function RoomPhotoAlbum({photos,onBack,selected,onSelect}:{photos:ReturnType<typeof useRoomPhotos>;
+  onBack:()=>void;selected:RoomPhotoId|null;onSelect:(id:RoomPhotoId|null)=>void;
+}){
   const [first,setFirst]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const pending=useRef(false);
+  const mounted=useRef(false);
+  useLayoutEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
   const open=async(id:RoomPhotoId)=>{
     if(pending.current)return;
     pending.current=true;setBusy(true);setError('');
-    try{const newView=await photos.view(id);setFirst(newView);setSelected(id);}
+    try{
+      const newView=await photos.view(id);
+      if(mounted.current){setFirst(newView);onSelect(id);}
+    }
     catch{setError('Could not open this saved photo. Try again.');}
     finally{pending.current=false;setBusy(false);}
   };
-  const control=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label}
+  const control=(label:string,onPress:()=>void,disabled=false,testID?:string)=><Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label}
     onPress={onPress} disabled={disabled} style={[s.button,disabled&&s.disabled]}><Text style={s.buttonText}>{label}</Text></Pressable>;
   const photo=roomPhotoDefs.find(item=>item.id===selected);
   return <View testID="room-photo-album" style={s.album}>
@@ -60,7 +69,7 @@ export default function RoomPhotoAlbum({photos,onBack}:{photos:ReturnType<typeof
         <Image accessible={false} source={angry} resizeMode="contain" style={s.portrait}/>
         <Text accessibilityLiveRegion="polite" style={s.line}>{first?'X: “why did you see them?!”':'X: “again? really?”'}</Text>
       </View>
-      {control('Return photo to album',()=>setSelected(null))}
+      {control('Return photo to album',()=>onSelect(null),false,'room-photo-return')}
     </>:<>
       <Text accessibilityRole="header" style={s.heading}>X’s photo album</Text>
       {!photos.ready?<><Text style={s.meta} accessibilityLiveRegion="polite">{photos.error||'Opening saved photos…'}</Text>
@@ -68,7 +77,7 @@ export default function RoomPhotoAlbum({photos,onBack}:{photos:ReturnType<typeof
         <Text style={s.meta}>{photos.album.earned.length} of {roomPhotoDefs.length} photos earned</Text>
         {!!photos.syncInfo&&<Text style={s.meta} accessibilityLiveRegion="polite">{photos.syncInfo}</Text>}
         {!!photos.syncInfo&&photos.syncInfo.includes('could not be confirmed')&&control('Retry photo sync',photos.retry,busy)}
-        {roomPhotoDefs.map(item=>photos.album.earned.includes(item.id)?<Pressable key={item.id} accessibilityRole="button"
+        {roomPhotoDefs.map(item=>photos.album.earned.includes(item.id)?<Pressable key={item.id} testID={`room-album-photo-${item.id}`} accessibilityRole="button"
           accessibilityLabel={'Inspect photo: '+item.title} disabled={busy} onPress={()=>{void open(item.id);}} style={[s.row,s.unlocked]}>
           <View style={s.thumbnail}>{photos.album.viewed.includes(item.id)?<Photo id={item.id} thumbnail/>:<View style={s.lockedPrint}><Text style={s.lockedText}>✧</Text></View>}</View><View style={s.details}><Text style={s.name}>{item.title}</Text>
             <Text style={s.meta}>{photos.album.viewed.includes(item.id)?'Look again':'Not seen yet'}</Text></View>
@@ -78,7 +87,7 @@ export default function RoomPhotoAlbum({photos,onBack}:{photos:ReturnType<typeof
         </View>)}
       </>}
       {!!error&&<Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
-      {control('Back to drawer',onBack,busy)}
+      {control('Back to drawer',onBack,busy,'room-album-back')}
     </>}
   </View>;
 }

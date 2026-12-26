@@ -23,13 +23,30 @@ async function verify(browser, width, height) {
     await button('Drawer').focus();
     await page.keyboard.press('Enter');
     await focusId('room-closeup-back');
+    const drawer=page.getByRole('dialog',{name:'The drawer'});
+    await drawer.waitFor();
+    assert.equal(await button('Keepsakes').count(),0,'Room controls are outside the drawer dialog');
+    for(const key of ['Shift+Tab','Tab','Tab','Shift+Tab']){
+      await page.keyboard.press(key);
+      assert(await drawer.evaluate(node=>node.contains(document.activeElement)),'Tab stays inside the drawer');
+    }
+    await button('View photo unlocks').focus();
     await page.keyboard.press('Enter');
+    await focusId('room-album-back');
+    await page.keyboard.press('Escape');
+    await focusId('room-photo-unlocks');
+    await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Drawer');
 
     await button('Keepsakes').focus();
     await page.keyboard.press('Enter');
     await focusId('room-closeup-back');
-    await page.keyboard.press('Enter');
+    const shelf=page.getByRole('dialog',{name:'Keepsake shelf'});
+    for(const key of ['Shift+Tab','Tab','Tab']){
+      await page.keyboard.press(key);
+      assert(await shelf.evaluate(node=>node.contains(document.activeElement)),'Tab stays inside the shelf');
+    }
+    await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Keepsakes');
 
     const plane = button("Fold paper airplane on X's desk");

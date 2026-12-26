@@ -4,19 +4,21 @@ import {pixelRendering} from '../theme/pixelArt';
 const openDrawer = require('../../assets/room-drawer-open.png');
 const foldedNote = require('../../assets/room-drawer-note.png');
 
-export default function RoomDrawerScene({note, onOpen,hasPhotos=false,onPhotos}: {note?: string; onOpen: () => void;hasPhotos?:boolean;onPhotos?:()=>void}) {
+export default function RoomDrawerScene({note, onOpen,hasPhotos=false,onPhotos}: {note?: string; onOpen?: () => void;hasPhotos?:boolean;onPhotos?:()=>void}) {
   return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
     <Image source={openDrawer} testID="room-drawer-open-art" accessible={false} resizeMode="stretch" style={[styles.art,pixelRendering]}/>
     {note && <>
       <Image source={foldedNote} testID="room-drawer-note-art" accessible={false} resizeMode="stretch" style={[styles.art,pixelRendering]}/>
-      <Pressable
+      {onOpen && <Pressable testID="room-drawer-note-opener"
         accessibilityRole="button" accessibilityLabel={`Inspect note in the drawer: ${note}`}
-        onPress={onOpen} style={styles.note}/>
+        onPress={onOpen} style={styles.note}/>}
     </>}
-    {hasPhotos&&onPhotos&&<Pressable testID="room-drawer-photo-packet" accessibilityRole="button" accessibilityLabel="Inspect X’s photo packet"
+    {hasPhotos&&(onPhotos?<Pressable testID="room-drawer-photo-packet" accessibilityRole="button" accessibilityLabel="Inspect X’s photo packet"
       onPress={onPhotos} style={styles.photoTouch}>
       <View pointerEvents="none" style={styles.photoStack}><View style={styles.photoFace}/></View>
-    </Pressable>}
+    </Pressable>:<View pointerEvents="none" style={styles.photoTouch}>
+      <View style={styles.photoStack}><View style={styles.photoFace}/></View>
+    </View>)}
   </View>;
 }
 
