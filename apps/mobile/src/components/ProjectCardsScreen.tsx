@@ -1,3 +1,5 @@
+import StudyReminderNotice from './StudyReminderNotice';
+import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
 import QuestArtBadge from './QuestArtBadge';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
@@ -44,7 +46,7 @@ function Action({ label, onPress, primary, disabled, danger=false, secondary=fal
 }
 
 export default function ProjectCardsScreen({ projects, today, profileReady=true, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; profileReady?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -285,7 +287,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       {ready&&cards.length>0&&<Action label="Check project files" secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
       {!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label="Show all cards" secondary onPress={()=>askLeave('show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
       {ready && !dueQueueOpen && !editorOpen && !!focusCard && !shownCards.length && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
-      {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
+      {!!projects.reminderStatus && (!detailOpen||detailSection!=='plan'||shownCards[0]?.kind!=='exam'||shownCards[0]?.completed) && <StudyReminderNotice status={projects.reminderStatus}/>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!ready && <Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
       {!ready && !!error && <Action label="Try again" onPress={retryLoad} />}
@@ -478,7 +480,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             });
             return {ok:ok&&!blocker,error:blocker||undefined};
           }}/>}
-        {card.kind === 'exam' && !card.completed && <WeeklyStudyPlan plan={card.studyPlan}
+        {card.kind === 'exam' && !card.completed && <WeeklyStudyPlan plan={card.studyPlan} reminderStatus={projects.reminderStatus}
           deadline={card.dueDate} today={today} timeZone={projects.timeZone} saving={saving}
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id

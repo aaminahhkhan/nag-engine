@@ -62,6 +62,24 @@ fs.mkdirSync(out,{recursive:true});
  await cardSection(page,'Plan');await b('Weekly study plan').tap();await t('This week: 30 min studied · 30 min still planned').waitFor();
  await b('Switch fictional study owner').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();
  await b('Switch fictional study owner').tap();await openProjectCard(page,'Native QA exam');await cardSection(page,'Practice');await b('Focus for 15 min').waitFor();
+ // Save an explicit alert, keep its actual clock after reboot, and explain
+ // the browser limitation after the editor closes. Ordinary study is not an alarm.
+ await cardSection(page,'Plan');await b('Weekly study plan').tap();
+ await b('Study tomorrow').tap();await f('Study topic').fill('Alert QA');
+ await page.getByRole('checkbox',{name:'Set a reminder',exact:true}).tap();await f('Study reminder time').fill('20:00');await b('Add study session').tap();
+ await t('Reminder time: 20:00').waitFor();await page.getByTestId('study-added-summary').waitFor();assert.equal(await f('Study topic').count(),0);
+ const notice=page.getByTestId('study-alert-status');await notice.getByText(/Phone alerts require the installed app/).waitFor();
+ const paint=await notice.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.querySelector('[aria-live="polite"]')).color}));
+ const lum=c=>c.match(/\d+/g).slice(0,3).map(n=>{const v=+n/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+ assert((Math.max(lum(paint.bg),lum(paint.fg))+.05)/(Math.min(lum(paint.bg),lum(paint.fg))+.05)>=4.5);
+ await notice.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/study-alert-notice-'+w+'.png'});
+ await t('Reminder time: 20:00').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/study-alert-saved-'+w+'.png'});
+ const opted=(await savedCard()).studyPlan.sessions.find(s=>s.topic==='Alert QA');assert.equal(opted.reminderTime,'20:00');assert.equal(opted.plannedTime,'20:00');
+ await page.reload();await openProjectCard(page,'Native QA exam');await cardSection(page,'Plan');await b('Weekly study plan').tap();await notice.getByText(/Phone alerts require the installed app/).waitFor();
+ await b('Switch fictional study owner').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();assert.equal(await notice.count(),0);
+ await b('Switch fictional study owner').tap();await openProjectCard(page,'Native QA exam');await cardSection(page,'Plan');await b('Weekly study plan').tap();
+ await notice.getByText(/Phone alerts require the installed app/).waitFor();await b('Edit study session Alert QA').tap();await page.getByRole('checkbox',{name:'Set a reminder',exact:true}).last().tap();await b('Save study changes').tap();
+ await t('Study time: 20:00 · No alert').waitFor();assert.equal(await notice.count(),0);const changed=(await savedCard()).studyPlan.sessions.find(s=>s.id===opted.id);assert.equal(changed.reminderTime,null);assert.equal(changed.plannedTime,'20:00');
  assert.deepEqual(errors,[]);assert.deepEqual(network,[]);console.log('Study QA '+w+'px: actual local card/chapter, date-only study, graded quiz, reviewed completed timer, exact planned/new chapter credit, reload, owner isolation and zero network PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close()}

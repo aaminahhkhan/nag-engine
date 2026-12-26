@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {computeProtectedReminderPlan,type UserState} from '@foundation/core';
+import {computeProtectedReminderPlan,type ProjectCard,type UserState} from '@foundation/core';
 import { clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
   initNotifications,requestNotificationPermissions,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData } from '../src/lib/notifications';
+
+import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/studyReminderReconciliation';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
@@ -178,6 +180,40 @@ describe('native study reminder recovery with a mocked OS', () => {
   });
 });
 
+
+describe('verified study alert source reconciliation',()=>{
+ const card:ProjectCard={id:'exam',title:'Private exam',kind:'exam',dueDate:'2026-12-10',nextStep:'',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'session',day:'2026-12-09',minutes:25,topic:'private topic',complete:false,plannedTime:'20:00',reminderTime:'20:00'}]}};
+ const cards=[card],snapshot={owner:'owner',cards,sourceReady:true,calendarReady:true,enabled:true,timeZone:'Asia/Karachi',verify:vi.fn(async()=>true)};
+ const active=()=>true,refresh=(patch:Partial<typeof snapshot>={})=>reconcileCheckedStudyAlerts({...snapshot,...patch},now,active);
+ it('removes only study alerts when the calendar or saved source is unavailable, then restores exactly once without a permission prompt',async()=>{
+  phone.records.set('unrelated-medication',{identifier:'unrelated-medication',content:{title:'Private',body:'',data:{}}});
+  await refresh();const original=[...phone.records.keys()].find(k=>k.startsWith('lq-study:'))!;
+  expect(original).toBeTruthy();
+  expect(await refresh({calendarReady:false})).toMatchObject({tone:'warning',text:expect.stringContaining('paused')});
+  expect([...phone.records.keys()]).toEqual(['unrelated-medication']);
+  await refresh();await refresh();expect(phone.records.has(original)).toBe(true);expect(phone.schedule).toHaveBeenCalledTimes(2);
+  await refresh({sourceReady:false});expect([...phone.records.keys()]).toEqual(['unrelated-medication']);
+  await refresh();await refresh({verify:vi.fn(async()=>false)});expect([...phone.records.keys()]).toEqual(['unrelated-medication']);
+  await refresh();await refresh({verify:vi.fn(async()=>{throw Error('read failed')})});expect([...phone.records.keys()]).toEqual(['unrelated-medication']);
+  expect(phone.request).not.toHaveBeenCalled();
+ });
+ it('late obsolete verification cannot cancel a newly verified alarm or register an old one',async()=>{
+  let finish!:(verified:boolean)=>void;let current=true;
+  const deferred=vi.fn(()=>new Promise<boolean>(resolve=>{finish=resolve}));
+  const old=reconcileCheckedStudyAlerts({...snapshot,verify:deferred},now,()=>current);expect(deferred).toHaveBeenCalled();
+  current=false;await refresh();const kept=[...phone.records.keys()];
+  finish(false);await expect(old).resolves.toBeNull();
+  expect([...phone.records.keys()]).toEqual(kept);expect(phone.cancel).not.toHaveBeenCalled();expect(phone.schedule).toHaveBeenCalledTimes(1);
+ });
+ it('does not report successful pause when OS cancellation fails and retries from verified preferences',async()=>{
+  await refresh();phone.cancel.mockRejectedValueOnce(Error('OS busy'));
+  expect(await refresh({calendarReady:false})).toMatchObject({tone:'warning',text:expect.stringContaining('Could not pause')});expect(phone.records.size).toBe(1);
+  await refresh({calendarReady:false});expect(phone.records.size).toBe(0);
+  expect(await refresh({enabled:false})).toMatchObject({tone:'info',text:expect.stringContaining('off in Settings')});expect(phone.records.size).toBe(0);
+  expect(browserStudyAlertStatus(cards,true,now,'Asia/Karachi')).toMatchObject({tone:'info',text:expect.stringContaining('installed app')});
+  expect(browserStudyAlertStatus(cards,false,now,'Asia/Karachi')).toBeNull();
+ });
+});
 
 describe('native medication reminder adapter with a mocked OS',()=>{
   const medication={version:1 as const,reminders:[{id:'iron',name:'Iron syrup',dose:'5',unit:'mL',

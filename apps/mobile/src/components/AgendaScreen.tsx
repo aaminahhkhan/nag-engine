@@ -1,3 +1,4 @@
+import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -51,7 +52,7 @@ type AgendaScreenProps = {
   onReviewEditRecovery?:()=>void;
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus };
   onOpenCards: (cardId?: string) => void;
   onFocusStudy?:(seed:StudyFocusSeed)=>void;
   userState: UserStateData | null;

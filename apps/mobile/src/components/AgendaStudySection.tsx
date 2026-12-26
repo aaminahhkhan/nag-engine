@@ -1,3 +1,5 @@
+import StudyReminderNotice from './StudyReminderNotice';
+import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -12,7 +14,7 @@ import StudySessionForm, { StudyAction } from './StudySessionForm';
 
 export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, onFocusStudy, selectedStudy, onShowAll }: {
   blueHourReview?: boolean;
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onOpenCards: () => void; onFocusStudy?:(seed:StudyFocusSeed)=>void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; onOpenCards: () => void; onFocusStudy?:(seed:StudyFocusSeed)=>void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -76,7 +78,7 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
       {!blueHourReview&&<StudyAction blueHourReview={blueHourReview} label="Open project cards" onPress={onOpenCards} disabled={saving} />}
     </View>
     {selectedStudy && <StudyAction blueHourReview={blueHourReview} label="All study sessions" disabled={saving} onPress={()=>{setEditing(null);onShowAll?.();}} />}
-    {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
+    {!!projects.reminderStatus && <StudyReminderNotice status={projects.reminderStatus}/>}
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     {!ready && (error
       ? <StudyAction blueHourReview={blueHourReview} label="Retry study plans" onPress={retryLoad} />

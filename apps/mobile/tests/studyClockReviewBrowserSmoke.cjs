@@ -55,6 +55,7 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  await b('Review study clock').tap();await t('This study time needs review. Edit the time or leave it untimed; no alarm is scheduled.').waitFor();
  await b('Edit study: Arrays').tap();await f('Study reminder time').fill('03:30');
  await b('Save study changes').tap();await t('Reminder time: 03:30').waitFor();
+ const alertNotice=page.getByTestId('study-alert-status');await alertNotice.getByText(/Phone alerts require the installed app/).waitFor();await alertNotice.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/study-alert-agenda-'+w+'.png'});
  assert.equal(await t('Study clock needs review').count(),0);
  assert.equal((await saved())[0].plannedTime,'03:30');assert.equal((await saved())[0].reminderTime,'03:30');
  await b('All study sessions').tap();await b('Plan quiet study time').tap();await f('Free window start').fill('04:00');await f('Free window end').fill('05:00');

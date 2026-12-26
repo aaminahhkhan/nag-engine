@@ -1,3 +1,4 @@
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
@@ -63,6 +64,7 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
     }
   }
 
+  if(added&&!session)return <View testID="study-added-summary" style={styles.savedPanel}><Text accessibilityLiveRegion="polite" style={styles.savedText}>Study session saved</Text><Pressable accessibilityRole="button" onPress={()=>setAdded(false)} disabled={saving} style={styles.secondaryChoice}><Text style={styles.choiceText}>Add another session</Text></Pressable></View>;
   return <View style={styles.root}>
     <Text style={styles.label}>{session ? 'Edit study session' : 'Choose a day and duration'}</Text>
     <View style={styles.quickDays}>{quickDays.map(({label,date})=>{const selected=day===date,disabled=saving||!date||!!deadline&&date>deadline;return <Pressable key={label} accessibilityRole="button" accessibilityLabel={"Study "+label.toLowerCase()} accessibilityState={{selected,disabled}} aria-pressed={selected} disabled={disabled} onPress={()=>{if(date){setDay(date);setAdded(false);setError('');}}} style={({pressed})=>[styles.quickDay,selected&&buttonArt.selected,disabled&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={[styles.link,selected&&buttonArt.selectedLabel]}>{selected?"✓ ":""}{label}</Text></Pressable>;})}</View>
@@ -74,18 +76,18 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
     <TextInput accessibilityLabel="Study topic" value={topic} onChangeText={value => { setTopic(value); setAdded(false); }} placeholder="Topic (optional)"
       maxLength={100} editable={!saving&&!session?.chapterId} style={styles.input} />
     <Pressable accessibilityLabel="Show in Agenda" accessibilityRole="checkbox" aria-checked={onAgenda} accessibilityState={{checked:onAgenda}}
-      disabled={saving} onPress={() => { setOnAgenda(value => !value); setAdded(false); }} style={styles.action}>
-      <Text style={styles.link}>{onAgenda ? '✓' : '□'} Show in Agenda</Text>
+      disabled={saving} onPress={() => { setOnAgenda(value => !value); setAdded(false); }} style={[styles.secondaryChoice,onAgenda&&styles.choiceSelected]}>
+      <Text style={[styles.choiceText,onAgenda&&styles.choiceSelectedText]}>{onAgenda ? '✓' : '□'} Show in Agenda</Text>
     </Pressable>
     <Pressable accessibilityLabel="Choose a study start time" accessibilityRole="checkbox" aria-checked={planOn}
-      accessibilityState={{checked:planOn}} disabled={saving} style={styles.action}
+      accessibilityState={{checked:planOn}} disabled={saving} style={[styles.secondaryChoice,planOn&&styles.choiceSelected]}
       onPress={()=>{setPlanOn(!planOn);if(planOn)setReminderOn(false);setAdded(false);}}>
-      <Text style={styles.link}>{planOn?'✓':'□'} Choose a study start time</Text>
+      <Text style={[styles.choiceText,planOn&&styles.choiceSelectedText]}>{planOn?'✓':'□'} Choose a study start time</Text>
     </Pressable>
     <Pressable accessibilityLabel="Set a reminder" accessibilityRole="checkbox" aria-checked={reminderOn}
-      accessibilityState={{checked:reminderOn}} disabled={saving} style={styles.action}
+      accessibilityState={{checked:reminderOn}} disabled={saving} style={[styles.secondaryChoice,reminderOn&&styles.choiceSelected]}
       onPress={() => { setReminderOn(!reminderOn); if(!reminderOn)setPlanOn(true); setAdded(false); }}>
-      <Text style={styles.link}>{reminderOn ? '✓' : '□'} Set a reminder</Text>
+      <Text style={[styles.choiceText,reminderOn&&styles.choiceSelectedText]}>{reminderOn ? '✓' : '□'} Set a reminder</Text>
     </Pressable>
     {planOn && <>
       <Text style={styles.label}>Study start (24-hour, {timeZone})</Text>
@@ -96,9 +98,7 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
     </>}
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     <View style={styles.row}>
-      {added
-        ? <StudyAction label="Add another session" onPress={() => setAdded(false)} disabled={saving} />
-        : <StudyAction label={session ? 'Save study changes' : 'Add study session'} onPress={() => void save()} disabled={saving} />}
+      <Pressable accessibilityRole="button" onPress={()=>void save()} disabled={saving} style={[buttonArt.primary,styles.primarySave,saving&&styles.disabled]}><Text style={buttonArt.label}>{session?'Save study changes':'Add study session'}</Text></Pressable>
       {!!onCancel && <StudyAction label="Cancel edit" onPress={onCancel} disabled={saving} />}
     </View>
   </View>;
@@ -106,6 +106,12 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
 
 const styles = StyleSheet.create({
   root:{gap:6},
+  savedPanel:{gap:6,padding:8,borderRadius:8,borderWidth:1,borderColor:meaning.done.border,backgroundColor:meaning.done.surface},
+  savedText:{fontSize:13,fontWeight:'800',color:meaning.done.ink},
+  secondaryChoice:{minHeight:44,justifyContent:'center',borderWidth:1,borderColor:meaning.plan.border,borderRadius:8,backgroundColor:theme.colors.surface,paddingHorizontal:9,paddingVertical:6,alignSelf:'flex-start'},
+  choiceSelected:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.ink,borderWidth:2},
+  choiceText:{fontSize:13,fontWeight:'700',color:meaning.plan.ink},choiceSelectedText:{fontWeight:'800'},
+  primarySave:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:12,paddingVertical:7,flexGrow:1},
   quickDays:{flexDirection:"row",gap:8},quickDay:{...buttonArt.tile,flex:1,minHeight:44,alignItems:"center",justifyContent:"center",padding:6},
   row:{flexDirection:'row',flexWrap:'wrap',columnGap:8},
   action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:6 },

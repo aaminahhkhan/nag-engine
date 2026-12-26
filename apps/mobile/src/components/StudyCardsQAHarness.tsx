@@ -20,14 +20,16 @@ function StudyOwner({owner,index,onSwitch,onBack}:{owner:string;index:number;onS
  const projects=useProjectCards(owner,zone);
  const [day,setDay]=useState(currentDay);
  const [companion,setCompanion]=useState<PlayerCompanionId|null>(null);
+ const [calendarReady,setCalendarReady]=useState(true);
+ const [sourceAvailable,setSourceAvailable]=useState(true);
  const [senderEvidence,setSenderEvidence]=useState('');
- const reminderStatus=useStudyReminders(owner,projects,Platform.OS==='android'?qaProfile:null,{companion,ready:true});
+ const reminderStatus=useStudyReminders(owner,{...projects,ready:projects.ready&&sourceAvailable},Platform.OS==='android'&&calendarReady?qaProfile:null,{companion,ready:true});
  const [alarmEvidence,setAlarmEvidence]=useState('Checking native study alarms…');
  useEffect(()=>{
   if(Platform.OS!=='android'||!projects.ready)return;
   let active=true;setAlarmEvidence('Checking native study alarms…');setSenderEvidence('');
   const check=async()=>{
-   const plan=computeStudyReminderPlan(projects.cards,owner,new Date(),{enabled:true,timeZone:zone,companion});
+   const plan=computeStudyReminderPlan(projects.cards,owner,new Date(),{enabled:calendarReady&&sourceAvailable,timeZone:zone,companion});
    const expected=plan.items.map(item=>item.id).sort();
    try{
     const scheduled=(await Notifications.getAllScheduledNotificationsAsync()).filter(item=>item.identifier.startsWith('lq-study:'));
@@ -40,7 +42,7 @@ function StudyOwner({owner,index,onSwitch,onBack}:{owner:string;index:number;onS
   };
   void check();const timer=setInterval(()=>void check(),500);
   return()=>{active=false;clearInterval(timer);};
- },[owner,projects.cards,projects.ready,day,companion]);
+ },[owner,projects.cards,projects.ready,day,companion,calendarReady,sourceAvailable]);
 
  useEffect(()=>{
   const refresh=()=>setDay(currentDay());
@@ -53,7 +55,7 @@ function StudyOwner({owner,index,onSwitch,onBack}:{owner:string;index:number;onS
    onPress={onSwitch} style={{...blueHourButtons.tile,minHeight:44,justifyContent:'center',alignItems:'center'}}>
     <Text style={blueHourButtons.label}>Fictional study owner {index===0?'A':'B'} · switch</Text>
   </Pressable>
-  {Platform.OS==='android'&&<><Text accessibilityLiveRegion="polite" style={{paddingVertical:4,paddingHorizontal:8,color:'#EDE2FA',backgroundColor:'#322A4B'}}>{alarmEvidence}</Text>{!!senderEvidence&&<Text style={{color:'#EDE2FA',backgroundColor:'#322A4B'}}>{senderEvidence}</Text>}<Pressable accessibilityRole="button" onPress={()=>{setSenderEvidence('');setCompanion(c=>c?null:'mochi');}} style={{...blueHourButtons.tile,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>{companion?'Use default study sender QA':'Use Mochi study sender QA'}</Text></Pressable></>}
+  {Platform.OS==='android'&&<><View style={{flexDirection:'row',gap:4}}><Pressable accessibilityRole="button" onPress={()=>{setAlarmEvidence('Checking native study alarms…');setCalendarReady(v=>!v);}} style={{...blueHourButtons.tile,flex:1,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>{calendarReady?'Suspend fictional study calendar':'Restore fictional study calendar'}</Text></Pressable><Pressable accessibilityRole="button" onPress={()=>{setAlarmEvidence('Checking native study alarms…');setSourceAvailable(v=>!v);}} style={{...blueHourButtons.tile,flex:1,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>{sourceAvailable?'Suspend fictional saved study source':'Restore fictional saved study source'}</Text></Pressable></View><Text accessibilityLiveRegion="polite" style={{paddingVertical:4,paddingHorizontal:8,color:'#EDE2FA',backgroundColor:'#322A4B'}}>{alarmEvidence}</Text>{!!senderEvidence&&<Text style={{color:'#EDE2FA',backgroundColor:'#322A4B'}}>{senderEvidence}</Text>}<Pressable accessibilityRole="button" onPress={()=>{setSenderEvidence('');setCompanion(c=>c?null:'mochi');}} style={{...blueHourButtons.tile,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>{companion?'Use default study sender QA':'Use Mochi study sender QA'}</Text></Pressable></>}
   <ProjectCardsScreen projects={{...projects,reminderStatus}} today={day} onHome={onBack} onAgenda={onBack}/>
  </View>;
 }
