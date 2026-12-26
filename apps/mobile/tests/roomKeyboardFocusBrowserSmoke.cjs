@@ -311,6 +311,31 @@ async function verify(browser, width, height) {
       console.log(`PASS ${width}px: keyboard hide-and-seek follows animated phases and returns to room actions`);
     }
 
+    if(width===390||width===430){
+      await openActivityMenu();
+      await enterWithKeyboard(button('Watch for falling stars'));
+      const stars=page.getByRole('dialog',{name:'Catch falling stars inside X’s room',exact:true});
+      await stars.waitFor();
+      assert.equal(await button('Drawer').count(),0,'Background room controls stay out of the star round');
+      await enterWithKeyboard(stars.getByRole('button',{name:'Start catching',exact:true}));
+      await stars.getByRole('button',{name:'Catch glowing star',exact:true}).waitFor();
+      await stars.getByRole('button',{name:'Stop round',exact:true}).focus();
+      await page.keyboard.down('c');
+      await page.keyboard.down('c');
+      await page.keyboard.up('c');
+      await stars.getByText('Caught 1',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await stars.getByRole('button',{name:'Play again',exact:true}).waitFor();
+      await stars.getByText('Best 1',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await focusId('room-stars-opener');
+      await page.keyboard.press('Enter');
+      await stars.getByText('Best 1',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await focusId('room-stars-opener');
+      console.log(`PASS ${width}px: keyboard stars score once, stop safely, restore focus and reload best`);
+    }
+
     console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);
   } finally {
     await context.close();

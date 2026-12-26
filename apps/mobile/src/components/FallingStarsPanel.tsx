@@ -1,8 +1,9 @@
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import {useEffect,useRef,useState} from 'react';
-import {Animated,Easing,Pressable,StyleSheet,Text,View} from 'react-native';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {Animated,Easing,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import {worldPalette} from '../theme/worldPalette';
 import {atticGlass} from './rainWindowGeometry';
 import {catchRoomStar,readBestStarScore,starRoundAt,startStarRound,STAR_ROUND_MS,type StarRound} from './fallingStarsRound';
@@ -72,6 +73,7 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
   const live=useRef<StarRound|null>(null);
   const mounted=useRef(false);
   const key='@lifequest/falling-stars/v1/'+ownerKey;
+  const panel=usePanelKeyboard('falling-stars',dismiss,phase);
 
   useEffect(()=>{
     let active=true;
@@ -110,20 +112,39 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
     live.current=startStarRound(performance.now());
     setError('');setSeconds(STAR_ROUND_MS/1000);setScore(0);setSlot(0);setPhase('playing');
   }
-  function catchStar(id:number){
+  function dismiss(){
+    if(live.current)finish();
+    else onClose();
+  }
+  const catchStar=useCallback((id:number)=>{
     const current=live.current;
     if(!current)return;
     const next=catchRoomStar(current,id,performance.now());
     if(next===current)return;
     live.current=next;setScore(next.score);setSlot(null);
-  }
+  },[]);
+  useEffect(()=>{
+    if(Platform.OS!=='web'||phase!=='playing'||slot===null||size.width<=0)return;
+    const node=panel.current as unknown as HTMLElement|null;
+    if(!node)return;
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.key.toLowerCase()!=='c'||event.repeat||event.altKey||event.ctrlKey||event.metaKey)return;
+      event.preventDefault();
+      catchStar(slot);
+    };
+    node.addEventListener('keydown',onKey);
+    return ()=>node.removeEventListener('keydown',onKey);
+  },[catchStar,panel,phase,size.width,slot]);
   function button(label:string,fn:()=>void,disabled=false){
     return <Pressable accessibilityRole="button" disabled={disabled}
       onPress={fn} style={({pressed})=>[styles.button,disabled&&styles.disabled,pressed&&styles.pressed]}>
       <Text style={styles.buttonText}>{label}</Text>
     </Pressable>;
   }
-  return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Catch falling stars inside X’s room"
+  return <View ref={panel} style={styles.root} pointerEvents="box-none"
+    accessibilityLabel="Catch falling stars inside X’s room" accessibilityViewIsModal onAccessibilityEscape={dismiss}
+    role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
+    tabIndex={Platform.OS==='web'?-1:undefined}
     onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize({width,height});}}>
     <RoomInteractionBackdrop/>
     {phase==='playing'&&slot!==null&&size.width>0&&<FallingStar key={slot} slot={slot} size={size}
@@ -139,6 +160,7 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
         <Text style={styles.score}>Best {best}</Text>
         {phase==='playing'&&button('Stop round',finish)}
       </View>
+      {Platform.OS==='web'&&phase==='playing'&&<Text style={styles.line}>Press C to catch a glowing star.</Text>}
       {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {phase==='ready'&&<>
         <Text style={styles.line}>X: “Watch the window. Catch one before it fades.”</Text>
@@ -170,7 +192,7 @@ const styles=StyleSheet.create({
     paddingVertical:7,paddingHorizontal:11,borderRadius:7},
   score:{color:'#f7dca2',fontSize:13,fontWeight:'800'},
   line:{color:'#f1ddbf',fontSize:13,lineHeight:18,backgroundColor:'#382820f0',padding:8,borderRadius:7},
-  button:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:11,
+  button:{ ...buttonArt.tile, minWidth:44,minHeight:44,paddingHorizontal:11,
     justifyContent:'center',alignItems:'center'
   },
   buttonText:{ ...buttonArt.label, fontSize:12 },
