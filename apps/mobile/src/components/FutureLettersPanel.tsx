@@ -2,6 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import {
   canOpenFutureLetter, createFutureLetter, openFutureLetter,
   type FutureLetter,
@@ -50,10 +51,21 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
   const [openOn, setOpenOn] = useState('');
   const [error, setError] = useState('');
   const [showComposer, setShowComposer] = useState(false);
+  const [reviewDiscard, setReviewDiscard] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [currentDate, setCurrentDate] = useState(todayLocal);
   const key = '@lifequest/future-letters/v1/' + ownerKey;
   const letters = snapshot?.letters ?? [];
+  const hasDraft = Boolean(message.trim() || openOn.trim());
+  function dismiss() {
+    if (inFlight.current) return;
+    if (reviewDiscard) setReviewDiscard(false);
+    else if (confirmDelete) setConfirmDelete(null);
+    else if (hasDraft) setReviewDiscard(true);
+    else onClose();
+  }
+  const panel = usePanelKeyboard('future-letters', dismiss,
+    reviewDiscard ? 'discard' : showComposer ? 'compose' : 'drawer');
 
   useEffect(() => {
     let active = true;
@@ -126,52 +138,63 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
     if (confirmDelete !== id) { setConfirmDelete(id); return; }
     if (await saveChange(letters.filter(letter => letter.id !== id))) setConfirmDelete(null);
   }
-  function action(label: string, onPress: () => void, disabled = false) {
+  function action(label: string, onPress: () => void, disabled = false, primary = false) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled}
-      style={({pressed}) => [styles.button, disabled && styles.disabled, pressed && styles.pressed]}>
-      <Text style={styles.buttonText}>{label}</Text>
+      style={({pressed}) => [styles.button, primary && styles.primary, disabled && styles.disabled, pressed && styles.pressed]}>
+      <Text style={[styles.buttonText,primary && styles.primaryText]}>{label}</Text>
     </Pressable>;
   }
-  return <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Letters to future you">
+  return <View ref={panel} style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Letters to future you"
+    onAccessibilityEscape={dismiss} role={Platform.OS==='web'?'dialog':undefined}
+    aria-modal={Platform.OS==='web'?true:undefined} tabIndex={Platform.OS==='web'?-1:undefined}>
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>Letters to future you</Text>
-      {action('Close', onClose, saving)}
+      {!reviewDiscard && action('Close', dismiss, saving)}
     </View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.help}>Write something today. X will keep it sealed until the day you choose.</Text>
-      <Text style={styles.note}>Letters stay on this device. Back them up yourself before reinstalling.</Text>
+      {reviewDiscard ? <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Leave this draft?</Text>
+        <Text style={styles.paperText}>This letter hasn’t been sealed.</Text>
+        {action('Keep writing',()=>{setShowComposer(true);setReviewDiscard(false);},false,true)}
+        {action('Discard draft and close',onClose)}
+      </View> : <>
+      {!showComposer && <Text style={styles.note}>Saved on this device. Keep a backup before reinstalling.</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!snapshot && (error ? action('Reload saved letters',()=>setReload(count=>count+1))
         : <Text style={styles.help}>Opening the letter drawer…</Text>)}
-      {snapshot && !showComposer && action('Write a future letter', () => setShowComposer(true))}
+      {snapshot && !showComposer && action(hasDraft?'Continue draft':'Write a future letter',
+        () => {setConfirmDelete(null);setShowComposer(true);},false,true)}
       {showComposer && <View style={styles.card}>
           <Text style={styles.heading}>Dear future me…</Text>
           <TextInput style={[styles.field, styles.message]} value={message} onChangeText={setMessage}
             placeholder="What would you like to remember?" placeholderTextColor="#bcb0a1"
             multiline maxLength={10000} editable={!saving} accessibilityLabel="Letter message" textAlignVertical="top"/>
-          <Text style={styles.help}>Open on (YYYY-MM-DD)</Text>
+          <Text style={styles.paperText}>Open on (YYYY-MM-DD)</Text>
           <TextInput style={styles.field} value={openOn} onChangeText={setOpenOn}
             placeholder="2027-01-01" placeholderTextColor="#bcb0a1"
             autoCapitalize="none" editable={!saving} accessibilityLabel="Opening date"/>
-          {action('Seal my letter', save, !snapshot || saving || !message.trim() || !openOn.trim())}
-          {action('Cancel', () => { setShowComposer(false); },saving)}
+          {action('Seal my letter', save, !snapshot || saving || !message.trim() || !openOn.trim(),true)}
+          {action('Back to letters', () => { setShowComposer(false); },saving)}
         </View>}
-      {snapshot && <>
+      {snapshot && !showComposer && <>
         {letters.length === 0 && <Text style={styles.help}>No letters yet. X is keeping the drawer empty for you.</Text>}
         {letters.map(letter => {
           const available = canOpenFutureLetter(letter, currentDate);
           const opened = Boolean(letter.openedAt);
           return <View key={letter.id} style={styles.card}>
-            <Text style={styles.heading}>{opened ? '✉ Opened letter' : '✉ Sealed letter'}</Text>
-            <Text style={styles.note}>Written {letter.writtenAt} · Opens {letter.openOn}</Text>
+            <Text style={[styles.heading,opened?styles.opened:available?styles.readyToOpen:styles.sealed]}>
+              {opened ? '✉ Opened letter' : '✉ Sealed letter'}
+            </Text>
+            <Text style={styles.paperText}>Written {letter.writtenAt} · Opens {letter.openOn}</Text>
             {opened && <Text style={styles.letterText}>{letter.message}</Text>}
-            {!available && <Text style={styles.help}>X: “Not yet. You picked the date.”</Text>}
+            {!available && <Text style={styles.paperText}>X: “Not yet. You picked the date.”</Text>}
             {available && !opened && action('Open your letter', () => open(letter),saving)}
-            {confirmDelete === letter.id && <Text style={styles.error}>Delete this letter permanently?</Text>}
+            {confirmDelete === letter.id && <Text style={styles.paperWarning}>Delete this letter permanently?</Text>}
             {action(confirmDelete === letter.id ? 'Confirm delete' : 'Delete letter', () => remove(letter.id),saving)}
             {confirmDelete === letter.id && action('Keep letter', () => setConfirmDelete(null),saving)}
           </View>;
         })}
+      </>}
       </>}
     </ScrollView>
   </View>;
@@ -186,16 +209,23 @@ const styles = StyleSheet.create({
   help: { color: '#f0dfc4', fontSize: 14, lineHeight: 21 },
   note: { color: '#ccb89a', fontSize: 12, lineHeight: 18 },
   error: { color: '#ffb7a8', fontSize: 13 },
-  card: { borderRadius: 10, borderWidth: 1, borderColor: '#96775b',
-    backgroundColor: '#322923', padding: 12, gap: 9 },
-  heading: { color: '#f4d6a3', fontSize: 16, fontWeight: '800' },
+  card: { borderRadius: 10, borderWidth: 1, borderColor: '#b9a481',
+    backgroundColor: '#f4e7ce', padding: 12, gap: 9 },
+  heading: { color: '#33271e', fontSize: 16, fontWeight: '800' },
+  paperText: { color:'#533d2d', fontSize:14, lineHeight:20 },
+  paperWarning: { color:'#852b38', fontSize:14 },
+  opened: { color:'#365044' },
+  readyToOpen: { color:'#685020' },
+  sealed: { color:'#4d4b64' },
   field: { borderRadius: 8, borderColor: '#96775b', borderWidth: 1, padding: 10,
     minHeight: 44, color: '#fbefdc', fontSize: 15, backgroundColor: '#191b1d' },
   message: { minHeight: 130 },
-  letterText: { color: '#f7e7cc', fontSize: 15, lineHeight: 23 },
+  letterText: { color: '#33271e', fontSize: 15, lineHeight: 23 },
   button: { ...buttonArt.tile, alignItems: 'center', justifyContent: 'center', minHeight: 44,
      padding: 8
   },
   buttonText: { ...buttonArt.label, fontSize: 13 },
+  primary: { backgroundColor:'#61344d', borderColor:'#7c4a68' },
+  primaryText: { color:'#fff3e5' },
   disabled: { opacity: 0.5 }, pressed: { opacity: 0.7 },
 });

@@ -516,7 +516,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
 
     <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} outfit={outfit} reduceMotion={reduceMotion}
       hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
-      activityModalOpen={activityModalOpen}
+      activityModalOpen={activityModalOpen||lettersOpen}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('rug');setCrossFrom(null);}}
       onArrive={()=>{touchFurniture('arrive-cupboard');if(resumeActivity==='hunt')setActivitiesOpen(true);}}
       requestReturn={returnFromGame} duel={duel} onPresence={setCupboardXPresent}
@@ -543,7 +543,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
-  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || showPlane || playingHideSeek || activityModalOpen;
+  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || lettersOpen || showPlane || playingHideSeek || activityModalOpen;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
   const previousSurface = useRef({crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId});

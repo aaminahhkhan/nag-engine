@@ -10,7 +10,7 @@ function panelOptions(node: HTMLElement) {
   );
 }
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-closeup' | 'shop-item-preview' | 'achievement-leave-review' | null,
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-closeup' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
   dismiss: () => void, contentPhase?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
@@ -64,7 +64,7 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
                     ? doc.querySelector<HTMLElement>('[data-testid="room-hunt-opener"]') ??
                       [...doc.querySelectorAll<HTMLElement>('[aria-label="More room actions"]')]
                         .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
-                    : kind === 'room-hide-seek'
+                    : kind === 'room-hide-seek' || kind === 'future-letters'
                       ? [...doc.querySelectorAll<HTMLElement>('[aria-label="More room actions"]')]
                         .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
                       : kind === 'falling-stars' ? doc.querySelector<HTMLElement>('[data-testid="room-stars-opener"]')

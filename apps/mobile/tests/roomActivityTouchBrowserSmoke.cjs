@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const {mkdirSync} = require('node:fs');
+const {join} = require('node:path');
 const { chromium } = require('playwright');
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
 
@@ -84,6 +86,33 @@ async function checkLetterSaves(browser,width,height) {
     await button(page,'Confirm delete').click();
     await dueText.waitFor({state:'detached'});
     assert.deepEqual(JSON.parse(await read(page)),saved,'A fresh deletion only removes the selected letter');
+    const dialog=page.getByRole('dialog',{name:'Letters to future you'});
+    await dialog.waitFor();
+    assert.equal(await button(page,'More room actions').count(),0,'Room controls stay behind the letter dialog');
+    await compose(page,'Unsealed personal draft',date);
+    assert.equal(await page.getByText('✉ Sealed letter',{exact:true}).count(),0,'Saved rows stay out of the writing view');
+    await page.getByLabel('Letter message',{exact:true}).focus();
+    for(const key of ['Tab','Shift+Tab','Shift+Tab','Tab']){
+      await page.keyboard.press(key);
+      assert(await dialog.evaluate(node=>node.contains(document.activeElement)),'Letter dialog contains keyboard focus');
+    }
+    await page.keyboard.press('Escape');
+    await button(page,'Keep writing').waitFor();
+    await button(page,'Keep writing').click();
+    assert.equal(await page.getByLabel('Letter message',{exact:true}).inputValue(),'Unsealed personal draft');
+    await button(page,'Back to letters').click();
+    await button(page,'Continue draft').click();
+    assert.equal(await page.getByLabel('Opening date',{exact:true}).inputValue(),date);
+    const primary=await button(page,'Seal my letter').boundingBox();
+    assert(primary&&primary.height>=44&&primary.width>=44,'The main letter action is touch-sized');
+    const shots=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-room-shots';
+    mkdirSync(shots,{recursive:true});
+    await dialog.screenshot({path:join(shots,`future-letter-compose-${width}.png`)});
+    await button(page,'Close').click();
+    await button(page,'Discard draft and close').click();
+    await dialog.waitFor({state:'detached'});
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='More room actions');
+    assert.deepEqual(JSON.parse(await read(page)),saved,'Discarding a draft leaves saved letters alone');
     const damaged='[{"id":"damaged"}]';
     await page.evaluate(({key,damaged})=>localStorage.setItem(key,damaged),{key,damaged});
     await page.reload();
