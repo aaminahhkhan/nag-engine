@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {protectedTimeBlocks,protectedOccurrence,applyReviewedProtectedTime,decodeProtectedTimes,validProtectedTime,unresolvedProtectedTimes,type ProtectedTime,agendaTimeline,chooseFreeTimeTask,previewAgendaDay,archiveDeviceKeys,accountKeysForDeletion} from '../src';
+import {protectedTimeBlocks,laterProtectedDay,protectedOccurrence,applyReviewedProtectedTime,decodeProtectedTimes,validProtectedTime,unresolvedProtectedTimes,type ProtectedTime,agendaTimeline,chooseFreeTimeTask,previewAgendaDay,archiveDeviceKeys,accountKeysForDeletion} from '../src';
 const zone='Asia/Karachi',now=new Date('2026-12-23T11:00Z'),today='2026-12-23';
 const rest:ProtectedTime={id:'rest-1',kind:'rest',title:'Rest after class',day:today,time:'16:05',minutes:55};
 describe('protected personal time',()=>{
@@ -59,4 +59,26 @@ it('applies only an exactly reviewed protected window and preserves concurrent e
  expect(applyReviewedProtectedTime(original,rest,null)).toEqual([]);
  expect(applyReviewedProtectedTime(original,null,rest)).toBeNull();
  expect(applyReviewedProtectedTime(original,rest,{...rest,id:'different'})).toBeNull();
+});
+
+describe('long-horizon protected time',()=>{
+ it('only projects explicitly saved repeats and a continuing prior date, never future or unrelated windows',()=>{
+  const friday={...rest,id:'friday',day:'2026-12-25',days:[5]};
+  const night:ProtectedTime={...rest,id:'night',day:'2026-12-31',time:'23:00',minutes:480,kind:'sleep'};
+  const tomorrow={...rest,id:'later',day:'2027-01-02'};
+  const day=laterProtectedDay([friday,night,tomorrow],'2027-01-01',zone);
+  expect(day.map(x=>x.id)).toEqual(['night:2026-12-31','friday:2027-01-01']);
+  expect(day[0]).toMatchObject({continues:true,endsLater:false,endsAt:'2027-01-01T02:00:00.000Z'});
+  expect(day[1]).toMatchObject({recurring:true,continues:false});
+  expect(laterProtectedDay([friday,night,tomorrow],'2027-01-02',zone).map(x=>x.id)).toEqual(['later:2027-01-02']);
+ });
+ it('keeps a 24-hour window across a spring-forward day even when it began two date labels earlier',()=>{
+  const sleep:ProtectedTime={...rest,day:'2027-03-13',time:'23:30',minutes:1440,kind:'sleep'};
+  expect(laterProtectedDay([sleep],'2027-03-15','America/New_York')).toMatchObject([{date:'2027-03-13',continues:true,endsAt:'2027-03-15T04:30:00.000Z'}]);
+ });
+ it('shows an unresolved selected clock without claiming an actual time or an empty date',()=>{
+  const spring={...rest,day:'2027-03-14',time:'02:30'};
+  expect(laterProtectedDay([spring],spring.day,'America/New_York')).toMatchObject([{startsAt:null,endsAt:null,date:spring.day}]);
+  expect(laterProtectedDay([spring],spring.day,'not/a-zone')).toEqual([]);
+ });
 });

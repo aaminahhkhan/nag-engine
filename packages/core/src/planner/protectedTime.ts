@@ -148,3 +148,28 @@ export function restoreReviewedEarlyEnd(rows:ProtectedTime[],source:ProtectedTim
  const remaining=(earlyEnds??[]).filter(e=>e.date!==record.date);
  return applyReviewedProtectedTime(rows,source,remaining.length?{...regular,earlyEnds:remaining}:regular);
 }
+
+/** Read-only longer-horizon view of explicitly saved personal windows.
+ * It projects the selected day plus possible continuing windows (up to two
+ * prior date labels because a 24-hour duration can cross a DST transition);
+ * it never creates occurrences, alarms, prayer windows, or rewards. */
+export type LaterProtectedDayRow={id:string;title:string;kind:ProtectedKind;date:string;recurring:boolean;startsAt:string|null;endsAt:string|null;continues:boolean;endsLater:boolean};
+export function laterProtectedDay(entries:readonly ProtectedTime[],day:string,zone:string,resolve:UniqueWallTimeResolver=uniqueWallTimeDate):LaterProtectedDayRow[]{
+ if(!validProjectDate(day)||!validLifeQuestTimezone(zone))return [];
+ const prior=dayShift(day,-1),earlier=dayShift(day,-2);
+ return entries.flatMap<LaterProtectedDayRow>(entry=>{
+  if(entry.kind==='prayer'||!validProtectedTime(entry))return [];
+  return [earlier,prior,day].flatMap<LaterProtectedDayRow>(date=>{
+   if(entry.days?date<entry.day||!entry.days.includes(weekDay(date)):date!==entry.day)return [];
+   const occ=protectedOccurrence(entry,zone,date,resolve);
+   if(!occ){
+    // An unresolved previous-day clock may affect this date. Do not imply
+    // an actual overnight window or claim the selected day is clear.
+    return [{id:entry.id+':'+date,title:entry.title,kind:entry.kind,date,recurring:!!entry.days,startsAt:null,endsAt:null,continues:false,endsLater:false}];
+   }
+   const last=profileDayKey(new Date(Date.parse(occ.endsAt)-1),zone);
+   if(!last||last<day)return [];
+   return [{id:entry.id+':'+date,title:entry.title,kind:entry.kind,date,recurring:!!entry.days,startsAt:occ.startsAt,endsAt:occ.endsAt,continues:date!==day,endsLater:(profileDayKey(occ.endsAt,zone)??last)>day}];
+  });
+ }).sort((a,b)=>(a.startsAt??'9999').localeCompare(b.startsAt??'9999')||a.id.localeCompare(b.id));
+}

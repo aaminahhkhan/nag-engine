@@ -1024,7 +1024,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         if(!onLaterAgenda||offlineAgenda||agendaLoading||busy||taskError){say('I can’t verify the saved later tasks right now. Open Agenda when your calendar is available.');return;}
         setWeekContext(null);setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
         const includeCards=datedRead.kind==='later-plan';
-        say('Here '+(includeCards?'is the saved task, study and deadline view':'are the saved one-off tasks')+' for '+formatProjectDate(datedRead.day)+'. This isn’t your full schedule, so I won’t assume the day is free.');onLaterAgenda(datedRead.day,includeCards);return;
+        say('Here '+(includeCards?'is the saved task, study, deadline and protected-time view':'are the saved one-off tasks')+' for '+formatProjectDate(datedRead.day)+'. This isn’t your full schedule, so I won’t assume the day is free.');onLaterAgenda(datedRead.day,includeCards);return;
       }
       if(datedRead.kind==='outside'){
         if(datedRead.day<today&&historyDays(today).includes(datedRead.day)){

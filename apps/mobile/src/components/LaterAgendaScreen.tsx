@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {formatProjectDate,laterAgendaClock,laterAgendaOffset,laterAgendaWindow,parseLaterAgendaPage,verifiedLaterAgendaSeed,type LaterAgendaSeed,type LaterAgendaCursor,type LaterAgendaRow} from '@foundation/core';
 import {supabase} from '../lib/supabase';
+import LaterProtectedTime,{type LaterProtectedSource} from './LaterProtectedTime';
 import LaterPlanCards,{type LaterPlanCardSource} from './LaterPlanCards';
 import BlueHourHeader from './BlueHourHeader';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
@@ -10,7 +11,7 @@ import {theme} from '../theme/theme';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;initialSeed?:LaterAgendaSeed;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void;cardSource?:LaterPlanCardSource;onOpenCard?:(id:string,day:string)=>void;onCreateTask?:(date:string)=>void;creationNotice?:{message:string;date:string};onDismissCreation?:()=>void};
+type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;initialSeed?:LaterAgendaSeed;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void;cardSource?:LaterPlanCardSource;protectedSource?:LaterProtectedSource;onOpenCard?:(id:string,day:string)=>void;onCreateTask?:(date:string)=>void;creationNotice?:{message:string;date:string};onDismissCreation?:()=>void};
 export default function LaterAgendaScreen(props:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
  const scope=JSON.stringify([props.owner,props.today,props.zone]);
@@ -72,8 +73,8 @@ export default function LaterAgendaScreen(props:Props){
      <View style={styles.dateCenter}><Text accessibilityRole="header" style={styles.dateKicker}>{singleDay?'Selected date':'Date range'}</Text><Text style={styles.dateLarge} accessibilityLiveRegion="polite">{range?formatProjectDate(range.start):'Calendar unavailable'}</Text>{range&&!singleDay&&<Text style={styles.dateEnd}>to {formatProjectDate(range.end)}</Text>}<Text style={styles.zone}>{props.zone}</Text></View>
      <Pressable accessibilityRole="button" accessibilityLabel={singleDay?"Next day":"Next range"} accessibilityState={{disabled:offset+(singleDay?0:29)>=365||busy}} disabled={offset+(singleDay?0:29)>=365||busy} onPress={()=>choose(Math.min(365,offset+(singleDay?1:30)))} style={[styles.dateArrow,buttons.tile,(offset+(singleDay?0:29)>=365||busy)&&styles.disabled]}><Text style={styles.arrowText}>›</Text></Pressable>
     </View>
-    <Text style={styles.planLimit}>{full?'Not your full schedule. Routines, prayers and private reminders are not projected.':singleDay?'Only tasks saved for this exact date. This is not your full schedule.':'Your saved one-off tasks beyond this week. Review a task to edit or archive it.'}</Text>
-    {singleDay&&props.cardSource&&<View style={styles.modeRow}>{([{label:'Tasks only',value:false},{label:'Tasks + cards',value:true}] as const).map(item=><Pressable key={item.label} accessibilityRole="radio" accessibilityLabel={item.label} aria-checked={includeCards===item.value} accessibilityState={{checked:includeCards===item.value}} onPress={()=>setSelection({...view,includeCards:item.value})} style={[styles.mode,includeCards===item.value&&styles.modeSelected]}><Text style={includeCards===item.value?styles.modeSelectedText:styles.modeText}>{includeCards===item.value?'✓ ':''}{item.label}</Text></Pressable>)}</View>}
+    <Text style={styles.planLimit}>{full?'Not your full schedule. Task routines, prayer windows and private reminders are not projected.':singleDay?'Only tasks saved for this exact date. This is not your full schedule.':'Your saved one-off tasks beyond this week. Review a task to edit or archive it.'}</Text>
+    {singleDay&&props.cardSource&&<View style={styles.modeRow}>{([{label:'Tasks only',value:false},{label:'Saved plan',value:true}] as const).map(item=><Pressable key={item.label} accessibilityRole="radio" accessibilityLabel={item.label} aria-checked={includeCards===item.value} accessibilityState={{checked:includeCards===item.value}} onPress={()=>setSelection({...view,includeCards:item.value})} style={[styles.mode,includeCards===item.value&&styles.modeSelected]}><Text style={includeCards===item.value?styles.modeSelectedText:styles.modeText}>{includeCards===item.value?'✓ ':''}{item.label}</Text></Pressable>)}</View>}
     <View style={styles.modeRow}>
      <Pressable accessibilityRole="button" accessibilityLabel={singleDay?'Show 30-day range':'Show only this date'} accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>setSelection({...view,singleDay:!singleDay})} style={[styles.secondary,busy&&styles.disabled]}><Text style={styles.secondaryText}>{singleDay?'30-day range':'Single date'}</Text></Pressable>
      <Pressable accessibilityRole="button" accessibilityLabel={jumpOpen?'Hide date jump':'Jump to date'} accessibilityState={{expanded:jumpOpen}} onPress={()=>setJumpOpen(v=>!v)} style={styles.secondary}><Text style={styles.secondaryText}>{jumpOpen?'Hide jump':'Jump to date'}</Text></Pressable>
@@ -96,7 +97,8 @@ export default function LaterAgendaScreen(props:Props){
    {!props.ready?<View style={styles.panel}><Text style={styles.copy}>Your account calendar is not available yet. Refresh when connected.</Text>{button('Refresh calendar',refresh,busy)}</View>:null}
    {!!error&&<View style={styles.panel}><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>{button('Refresh saved tasks',refresh,busy)}</View>}
    {busy&&<Text style={styles.status} accessibilityLiveRegion="polite">Checking saved tasks…</Text>}
-   {full&&range&&<LaterPlanCards key={range.start} source={props.cardSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload} onOpen={props.onOpenCard?id=>props.onOpenCard?.(id,range.start):undefined}/>}
+   {full&&range&&<LaterPlanCards key={"cards:"+range.start} source={props.cardSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload} onOpen={props.onOpenCard?id=>props.onOpenCard?.(id,range.start):undefined}/>}
+   {full&&range&&<LaterProtectedTime key={"protected:"+range.start} source={props.protectedSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload}/>}
    {visible&&<View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Saved tasks · {rows.length} loaded{more?' +':''}</Text>
     {!rows.length?<View style={styles.empty}><Text style={styles.emptyTitle}>A clear page</Text><Text style={styles.copy}>{singleDay?'No saved one-off tasks on this date.':'No saved one-off tasks in this range.'}</Text></View>:rows.map((task,i)=>{

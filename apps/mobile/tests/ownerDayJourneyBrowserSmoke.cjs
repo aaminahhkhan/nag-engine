@@ -120,16 +120,21 @@ fs.mkdirSync(out,{recursive:true});
   await checkpoint('14-selected-date-task');
   // Exact long-term task creation is a separate user action, never a
   // projection of routines or an accidental save into the current day.
-  await b('← Chat').tap();await f('Message X').waitFor();await send('Show my saved plan on January 15, 2027');
+  await b('← Chat').tap();await f('Message X').waitFor();
+  await send('Set aside time for tuition on 2027-01-15 at 17:00 for 60 min');await f('Window date').waitFor();assert.equal(await f('Window date').inputValue(),'2027-01-15');await b('Save window').tap();await t('Tuition').waitFor();await b('Chat').tap();await f('Message X').waitFor();
+  await send('Show my saved plan on January 15, 2027');
   const later=page.getByTestId('later-agenda-screen');await later.getByRole('heading',{name:'Saved plan',exact:true}).waitFor();
   await later.getByText('No saved one-off tasks on this date.',{exact:true}).waitFor();
+  const protectedLater=later.getByTestId('later-protected-time');await protectedLater.getByText('Tuition',{exact:true}).waitFor();await protectedLater.getByText('17:00–18:00',{exact:true}).waitFor();
+  await checkpoint('15-long-term-protected-window');
   await b('Add task on selected date').tap();await f('Task date').waitFor();assert.equal(await f('Task date').inputValue(),'2027-01-15');
   await f('Task title').fill('Long-term project milestone');await f('Task date').fill('2027-01-16');await f('Work time in minutes').fill('25');
   const beforeFarAdds=count('save_reviewed_task_creation');await b('Add task').tap();
   await later.getByTestId('later-date-task-saved').getByText('Saved “Long-term project milestone” for 16 Jan 2027.',{exact:true}).waitFor();
   assert.equal(await later.getByText('Long-term project milestone',{exact:true}).count(),0);
   await b('Open saved date').tap();await later.getByText('Long-term project milestone',{exact:true}).waitFor();
-  assert.equal(await later.getByRole('radio',{name:'Tasks + cards',exact:true}).getAttribute('aria-checked'),'true');
+  assert.equal(await later.getByRole('radio',{name:'Saved plan',exact:true}).getAttribute('aria-checked'),'true');
+  await protectedLater.getByText('No saved personal windows for this date.',{exact:true}).waitFor();assert.equal(await protectedLater.getByText('Tuition',{exact:true}).count(),0);
   const farCalls=rpc.filter(r=>r.name==='save_reviewed_task_creation');assert.equal(farCalls.length,beforeFarAdds+1);
   assert.equal(farCalls.at(-1).body.expected_owner,prayerSession.user.id);assert.equal(farCalls.at(-1).body.p_review.target_day,'2027-01-16');
   await checkpoint('15-long-term-date-task');

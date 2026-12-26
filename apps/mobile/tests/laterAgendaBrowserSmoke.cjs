@@ -7,6 +7,8 @@ const session=owner=>({access_token:'fixture-'+owner,refresh_token:'fixture-refr
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const row=(n,day,title,owner=A)=>({owner,id:uuid(n),task_id:uuid(n+100),day,title,effort:3,important:n===1,minutes:25,status:n===2?'done':n===3?'skipped':'pending',clock:n===1?'09:30':null,at:n===1?day+'T04:30:00Z':null});
 const cardKey=id=>'@lifequest/project-cards/v1/'+id;
+const protectedKey=id=>'@lifequest/protected-time/v1/'+id;
+const protectedRows=[{id:'class',kind:'class',title:'Friday class',day:'2026-12-25',time:'09:00',minutes:90,days:[5]},{id:'overnight',kind:'sleep',title:'New year sleep',day:'2026-12-31',time:'23:00',minutes:480},{id:'sat',kind:'rest',title:'Saturday rest',day:'2027-01-02',time:'16:00',minutes:45}];
 const bCards=[
  {id:'birch-study',kind:'exam',title:'Networks',dueDate:'2027-01-20',nextStep:'Practise examples',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'one',day:'2027-01-01',topic:'Subnet practice',minutes:25,plannedTime:'14:00',complete:false},{id:'two',day:'2027-01-02',topic:'Other date study',minutes:20,complete:false}]}},
  {id:'birch-deadline',kind:'project',title:'Submit prototype',dueDate:'2027-01-01',nextStep:'Check export',progress:[]},
@@ -84,6 +86,7 @@ async function check(browser,width,height){
   await b('Agenda').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).waitFor();
   assert.equal(await page.getByRole('tab',{name:'Coming up',exact:true}).getAttribute('aria-selected'),'true');
   await page.evaluate(({s,key,cards,other})=>{localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));localStorage.setItem(key,JSON.stringify(cards));localStorage.setItem(other,JSON.stringify([{id:'privateA',kind:'project',title:'A secret card',dueDate:'2027-01-01',progress:[],nextStep:''}]));},{s:session(B),key:cardKey(B),cards:bCards,other:cardKey(A)});
+  await page.evaluate(({k,a,v})=>{localStorage.setItem(k,JSON.stringify({version:1,entries:v}));localStorage.setItem(a,JSON.stringify({version:1,entries:[{id:'private',kind:'rest',title:'Owner A private window',day:'2027-01-01',time:'12:00',minutes:45}]}));},{k:protectedKey(B),a:protectedKey(A),v:protectedRows});
   await page.goto(site+'#/agenda-later');await page.reload();await screen.getByText('Birch secret later',{exact:true}).waitFor();
   assert.equal(await screen.getByText('Later task 09',{exact:true}).count(),0);
   // Explicit X query opens the same actual later view, not a pretend answer.
@@ -117,7 +120,10 @@ async function check(browser,width,height){
 
   // Same exact date, combined with separately verified local card dates.
   await msg.fill('Show my saved plan on January 1, 2027');await b('Send message').tap();
-  const cards=screen.getByTestId('later-plan-cards');
+  const cards=screen.getByTestId('later-plan-cards'),protectedTime=screen.getByTestId('later-protected-time');
+  await protectedTime.getByText('Friday class',{exact:true}).waitFor();await protectedTime.getByText('New year sleep',{exact:true}).waitFor();
+  await protectedTime.getByText(/Continues from 31 Dec 2026 · 00:00–07:00/).waitFor();
+  assert.equal(await protectedTime.getByText('Saturday rest',{exact:true}).count(),0);assert.equal(await protectedTime.getByText('Owner A private window',{exact:true}).count(),0);
   await cards.getByText('Subnet practice',{exact:true}).waitFor();await cards.getByText('Submit prototype',{exact:true}).waitFor();
   await screen.getByText('Birch secret later',{exact:true}).waitFor();
   assert.equal(await screen.getByText('A secret card',{exact:true}).count(),0);
@@ -127,7 +133,7 @@ async function check(browser,width,height){
   assert.equal(reads.at(-1).start_day,'2027-01-01');assert.equal(reads.at(-1).end_day,'2027-01-01');
   await cards.getByText('25 min · at 14:00',{exact:true}).waitFor();
   await screen.getByText(/Not your full schedule/).waitFor();
-  const selected=screen.getByRole('radio',{name:'Tasks + cards',exact:true});
+  const selected=screen.getByRole('radio',{name:'Saved plan',exact:true});
   assert.equal(await selected.getAttribute('aria-checked'),'true');
   for(const target of [selected,b('Previous day'),b('Next day'),b('Jump to date'),b('Show 30-day range'),b('Add task on selected date')]){
    const box=await target.boundingBox();assert(box&&box.width>=44&&box.height>=44,'Saved plan touch target must be at least 44px: '+JSON.stringify({box,label:await target.getAttribute('aria-label')}));
@@ -144,11 +150,17 @@ async function check(browser,width,height){
   await creation.getByRole('button',{name:'Close',exact:true}).tap();await creation.waitFor({state:'hidden'});await cards.getByText('Subnet practice',{exact:true}).waitFor();assert.deepEqual(writes,[]);
   await b('Open card Networks').tap();await page.getByRole('heading',{name:'Networks',exact:true}).waitFor();
   await b('Saved plan').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();await screen.getByText('Birch secret later',{exact:true}).waitFor();
-  await screen.getByRole('radio',{name:'Tasks only',exact:true}).tap();assert.equal(await cards.count(),0);
-  await screen.getByRole('radio',{name:'Tasks + cards',exact:true}).tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
-  await b('Next day').tap();await cards.getByText('Other date study',{exact:true}).waitFor();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
+  await screen.getByRole('radio',{name:'Tasks only',exact:true}).tap();assert.equal(await cards.count(),0);assert.equal(await protectedTime.count(),0);
+  await screen.getByRole('radio',{name:'Saved plan',exact:true}).tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
+  await b('Next day').tap();await protectedTime.getByText('Saturday rest',{exact:true}).waitFor();assert.equal(await protectedTime.getByText('Friday class',{exact:true}).count(),0);await cards.getByText('Other date study',{exact:true}).waitFor();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
   assert.equal(await cards.getByText('Subnet practice',{exact:true}).count(),0);
   await b('Previous day').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
+  if(process.env.LIFEQUEST_QA_SHOTS){await protectedTime.getByText('Friday class',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-protected-'+width+'.png'});}
+  const peer=await ctx.newPage();await peer.goto(site+'#/agenda-later');
+  const nextProtected=protectedRows.map(r=>r.id==='class'?{...r,title:'Updated Friday class'}:r);
+  await peer.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify({version:1,entries:v})),{k:protectedKey(B),v:nextProtected});
+  await protectedTime.getByText(/Protected time could not be verified/).waitFor();assert.equal(await protectedTime.getByText('Friday class',{exact:true}).count(),0);
+  await protectedTime.getByRole('button',{name:'Reload protected time'}).tap();await protectedTime.getByText('Updated Friday class',{exact:true}).waitFor();await peer.close();
   // Peer edit must fail the next exact open; do not display stale data as empty.
   const changed=bCards.map(c=>c.id==='birch-deadline'?{...c,title:'Updated prototype'}:c);
   await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:cardKey(B),v:changed});
