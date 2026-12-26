@@ -129,6 +129,9 @@ async function verify(browser, width, height) {
     await openActivityMenu();
     await enterWithKeyboard(button('Inspect the secret box on the shelf'));
     await puzzle.waitFor();
+    // Back is available throughout the approach. Puzzle controls mount only
+    // when their actual touch targets have reached full size.
+    await button('Lift the brass latch').waitFor();
     assert.equal(await button('Drawer').count(),0,'The drawer stays outside the puzzle accessibility tree');
     for(const key of ['Tab','Tab','Tab','Tab','Tab','Tab','Tab','Shift+Tab']){
       await page.keyboard.press(key);

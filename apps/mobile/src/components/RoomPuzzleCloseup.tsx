@@ -27,14 +27,17 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLat
   onRotate:(i:0|1|2)=>void;onLatch:()=>void;onBack:()=>void;
 }){
   const approach=useRef(new Animated.Value(reduced?1:0)).current;
+  const [controlsReady,setControlsReady]=useState(reduced);
   const [clue,setClue]=useState<number|null>(null);
   const panel=usePanelKeyboard('room-puzzle',onBack,box.opened?'opened':'dials');
   useEffect(()=>{
-    if(reduced){approach.setValue(1);return;}
+    if(reduced){approach.setValue(1);setControlsReady(true);return;}
+    if(controlsReady)return;
+    let active=true;
     const motion=Animated.timing(approach,{toValue:1,duration:260,useNativeDriver:true});
-    motion.start();
-    return ()=>motion.stop();
-  },[approach,reduced]);
+    motion.start(({finished})=>{if(active&&finished)setControlsReady(true);});
+    return ()=>{active=false;motion.stop();};
+  },[approach,controlsReady,reduced]);
   const read=()=>setClue(i=>i===null?0:(i+1)%clues.length);
   return <View ref={panel} style={s.stage} role={Platform.OS==='web'?'dialog':undefined} accessibilityViewIsModal
     aria-modal={Platform.OS==='web'?true:undefined} tabIndex={Platform.OS==='web'?-1:undefined}
@@ -59,7 +62,7 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLat
       <View style={s.box}>
         <Image testID={box.opened?'puzzle-lid-open':'puzzle-lid-shut'} source={box.opened?open:shut}
           accessible={false} resizeMode="stretch" style={[StyleSheet.absoluteFill,{width:"100%",height:"100%"}]}/>
-        {!box.opened&&<>
+        {!box.opened&&controlsReady&&<>
           <Pressable accessibilityRole="button" accessibilityLabel="Read a clue on the lid"
             onPress={read} style={s.carving}><Text style={s.marks}>·   ·   ·</Text></Pressable>
           <View style={s.dials} pointerEvents="box-none">
@@ -108,6 +111,6 @@ const s=StyleSheet.create({
   dialTarget:{width:46,height:46,alignItems:'center',justifyContent:'center'},
   dial:{width:34,height:34,borderWidth:2,borderColor:'#d6a264',borderRadius:17,backgroundColor:'#3b271e',alignItems:'center',justifyContent:'center'},
   icon:{color:'#fff1c7',fontSize:19,fontWeight:'700'},
-  latch:{position:'absolute',left:'41%',width:'18%',top:'76%',height:'24%',minWidth:44,minHeight:44},
+  latch:{position:'absolute',left:'41%',width:'18%',top:'76%',height:'24%',minWidth:48,minHeight:48},
   note:{maxWidth:300,textAlign:'center',borderRadius:6,backgroundColor:'#342720f5',color:worldPalette.cream,paddingVertical:8,paddingHorizontal:12,fontSize:13,lineHeight:18},
 });
