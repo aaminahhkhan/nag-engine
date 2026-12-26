@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,createMedicationReminder,emptyMedicationStore,
+import {privateReminderPlanning,laterPrivateReminderDay,upcomingPrivateReminderBlocks,overlapsPrivateReminder,createMedicationReminder,emptyMedicationStore,
   chooseFreeTimeTask,previewAgendaDay,agendaTimeline,weeklyOverview,proposeStudySlots,applyStudySlots,
   type MedicationReminder,type HomeTaskItem,type ProjectCard} from '../src';
 
@@ -40,6 +40,26 @@ describe('private fixed reminder planning',()=>{
    expect(privateReminderPlanning(store([{...r,active:false}]),day,'UTC')).toEqual({points:[],needsReview:false});
   }
   expect(privateReminderPlanning(store([]),today,'invalid-zone').needsReview).toBe(true);
+ });
+ it('shows only distinct saved clock labels on an exact future profile date, without health content',()=>{
+  const date='2027-01-01',s=store([make('redacted-id',['11:15'],{timeZone:'UTC',startDate:date,endDate:date}),
+   make('same-instant',['16:15'],{startDate:date,endDate:date}),make('prior-zone',['23:30'],{timeZone:'UTC',startDate:'2026-12-31',endDate:'2026-12-31'}),
+   make('future',['16:20'],{startDate:'2027-01-02'}),make('paused',['16:00'],{active:false})]);
+  const before=JSON.stringify(s);
+  expect(laterPrivateReminderDay(s,today,date,zone)).toEqual({clocks:['04:30','16:15'],needsReview:false});
+  expect(laterPrivateReminderDay(s,today,'2027-01-02',zone)).toEqual({clocks:['16:20'],needsReview:false});
+  expect(laterPrivateReminderDay(s,today,today,zone)).toBeNull();
+  expect(laterPrivateReminderDay(s,today,'2028-01-01',zone)).toBeNull();
+  expect(laterPrivateReminderDay(s,today,date,'bad-zone')).toBeNull();
+  expect(JSON.stringify(s)).toBe(before);
+ });
+ it('labels two exact instants with the same calendar clock and refuses ambiguous source times',()=>{
+  const date='2027-11-07',base='2027-10-20';
+  const s=store([make('first',['05:30'],{timeZone:'UTC',startDate:date,endDate:date}),make('second',['06:30'],{timeZone:'UTC',startDate:date,endDate:date}),
+    make('ambiguous',['01:45'],{timeZone:'America/New_York',startDate:date,endDate:date})]);
+  expect(laterPrivateReminderDay(s,base,date,'America/New_York')).toEqual({clocks:['01:30 UTC-04:00','01:30 UTC-05:00'],needsReview:true});
+  const west=store([make('west',['23:45'],{timeZone:'Etc/GMT+12',startDate:'2026-12-30',endDate:'2026-12-30'})]);
+  expect(laterPrivateReminderDay(west,today,'2027-01-01','Pacific/Kiritimati')).toEqual({clocks:['01:45'],needsReview:false});
  });
  it('prevents a free-time suggestion, plans around the minute and refuses overlapping reviewed moves',()=>{
   const {points}=privateReminderPlanning(store([make('med',['16:15'])]),today,zone);

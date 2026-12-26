@@ -1646,6 +1646,22 @@ def private_reminder_chat():
     ui.adb("shell","pm","grant",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
     button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
     ui.capture("private-reminder-redacted-chat-receipt")
+    # Actual owner creates a distinct far-dated reminder, then explicitly
+    # discloses only its time inside the future Saved Plan.
+    future=(datetime.now(timezone.utc).date()+timedelta(days=10))
+    fill("Message X","Private reminder: Synthetic future private label on "+future.isoformat()+" at 8:15 am",clear=True);button("Send message")
+    ui.scroll_find("Private review from X.",exact=False)
+    assert ui.editable_input("Medication reminder time").get("text")=="08:15"
+    fill("Dose as written","1",clear=True);fill("Dose unit","sample unit",clear=True)
+    fill("Medication instruction source","Fictional test label",clear=True)
+    button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
+    fill("Message X","Show my saved plan on "+future.strftime("%b %d, %Y"),clear=True);button("Send message")
+    ui.scroll_find("Private reminders");button("Show private reminder times",scroll=True)
+    ui.scroll_find("08:15");ui.scroll_find("Private reminder")
+    assert not ui.matching_node(ui.ui_tree(),"Synthetic future private label",exact=False,checkable=False)
+    ui.capture("native-later-private-reminder-time");button("Hide private reminder times",scroll=True)
+    assert not ui.matching_node(ui.ui_tree(),"08:15",exact=True,checkable=False)
+    button("Chat");ui.find("Message X")
     fill("Message X","Open private reminders",clear=True);button("Send message")
     button("Saved schedules");ui.scroll_find("Synthetic private reminder · Scheduled");ui.capture("private-reminder-saved-list")
     button("Paused & ended",scroll=True);ui.scroll_find("No reminders match this filter.")

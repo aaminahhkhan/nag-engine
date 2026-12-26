@@ -4,6 +4,7 @@ import {validLifeQuestTimezone} from './onboarding';
 import {validProjectDate} from './projects';
 import {medicationReminderStatus,medicationZone,type MedicationStore} from './medication';
 import type {NamedStudyBlock} from './taskMove';
+import {laterAgendaOffset} from './laterAgenda';
 
 const MINUTE=60000;
 const DAY=86400000;
@@ -18,8 +19,11 @@ export const privateReminderBlock=(block:NamedStudyBlock)=>block.domain==='medic
  * intentionally NOT used: its 50-item cap and outcome filtering are different.
  */
 export function privateReminderPlanning(store:MedicationStore,today:string,profileZone:string):{points:NamedStudyBlock[];needsReview:boolean}{
+ return privateReminderRange(store,today,profileZone,7);
+}
+function privateReminderRange(store:MedicationStore,today:string,profileZone:string,days:1|7):{points:NamedStudyBlock[];needsReview:boolean}{
  if(!validProjectDate(today)||!validLifeQuestTimezone(profileZone))return {points:[],needsReview:true};
- const last=shift(today,6);
+ const last=shift(today,days-1);
  const result=new Map<string,NamedStudyBlock>();
  const exact=new Map<string,Date|null>();
  const firstPossible=shift(today,-1),lastPossible=shift(last,1);
@@ -29,7 +33,7 @@ export function privateReminderPlanning(store:MedicationStore,today:string,profi
   const zone=medicationZone(reminder,profileZone);
   if(!validLifeQuestTimezone(zone)){needsReview=true;continue;}
   // Two extra dates at either end allow even UTC-12 / UTC+14 combinations.
-  for(let n=-2;n<=8;n++){
+  for(let n=-2;n<=days+1;n++){
    const date=shift(today,n);
    if(medicationReminderStatus(reminder,date)!=='active')continue;
    for(const time of reminder.times){
@@ -67,4 +71,22 @@ export function overlapsPrivateReminder(points:readonly NamedStudyBlock[],day:st
  if(!at||!Number.isInteger(minutes)||minutes!<=0)return false; // existing move validation handles invalid inputs
  const start=at.getTime(),end=start+minutes!*MINUTE;
  return points.some(point=>Date.parse(point.starts_at)<end&&Date.parse(point.ends_at)>start);
+}
+
+/** Explicit selected future date only. Return unique profile-clock labels
+ * without name, dosage, instructions, identity, adherence or task duration.
+ * An exact instant can map to the same local clock after a profile-zone fall
+ * transition; label both instants using their offset rather than merge them. */
+export function laterPrivateReminderDay(store:MedicationStore,today:string,day:string,zone:string):{clocks:string[];needsReview:boolean}|null{
+ if(laterAgendaOffset(today,day)===null||!validLifeQuestTimezone(zone))return null;
+ const {points,needsReview}=privateReminderRange(store,day,zone,1);
+ const formatter=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const values=points.map(p=>{
+  const at=new Date(p.starts_at),clock=formatter.format(at);
+  const minutes=Math.round((Date.parse(day+'T'+clock+':00Z')-at.getTime())/MINUTE);
+  const pad=(n:number)=>String(n).padStart(2,'0'),absolute=Math.abs(minutes);
+  return {clock,offset:'UTC'+(minutes<0?'-':'+')+pad(Math.floor(absolute/60))+':'+pad(absolute%60)};
+ });
+ const counts=new Map<string,number>();for(const v of values)counts.set(v.clock,(counts.get(v.clock)??0)+1);
+ return {clocks:values.map(v=>(counts.get(v.clock)??0)>1?v.clock+' '+v.offset:v.clock),needsReview};
 }

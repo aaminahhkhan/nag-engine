@@ -7,6 +7,9 @@ const session=owner=>({access_token:'fixture-'+owner,refresh_token:'fixture-refr
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const row=(n,day,title,owner=A)=>({owner,id:uuid(n),task_id:uuid(n+100),day,title,effort:3,important:n===1,minutes:25,status:n===2?'done':n===3?'skipped':'pending',clock:n===1?'09:30':null,at:n===1?day+'T04:30:00Z':null});
 const cardKey=id=>'@lifequest/project-cards/v1/'+id;
+const medicationKey=id=>'@lifequest/medications/v1/'+id;
+const privateItem=(id,time,zone,start,end,active=true)=>({id,name:'PRIVATE-NAME-'+id,dose:'PRIVATE-DOSE',unit:'PRIVATE-UNIT',instructions:'PRIVATE-INSTRUCTIONS',source:'PRIVATE-SOURCE',times:[time],startDate:start,endDate:end,createdAt:initialDay+'T00:00:00Z',active,timeZone:zone});
+const privateRows=[privateItem('utc','11:15','UTC','2027-01-01','2027-01-01'),privateItem('same','16:15',zone,'2027-01-01','2027-01-01'),privateItem('carry','23:30','UTC','2026-12-31','2026-12-31'),privateItem('next','17:25',zone,'2027-01-02','2027-01-02'),privateItem('paused','10:00',zone,'2027-01-01','2027-01-01',false)];
 const protectedKey=id=>'@lifequest/protected-time/v1/'+id;
 const protectedRows=[{id:'class',kind:'class',title:'Friday class',day:'2026-12-25',time:'09:00',minutes:90,days:[5]},{id:'overnight',kind:'sleep',title:'New year sleep',day:'2026-12-31',time:'23:00',minutes:480},{id:'sat',kind:'rest',title:'Saturday rest',day:'2027-01-02',time:'16:00',minutes:45}];
 const bCards=[
@@ -22,7 +25,7 @@ const oneOffEarlier=[earlier(101,"Late saved assignment","23:30",90,"saved"),...
 const saved=[...Array.from({length:23},(_,i)=>row(i+1,dayOffset(initialDay,7+Math.floor(i/8)),'Later task '+String(i+1).padStart(2,'0'))),row(50,dayOffset(initialDay,365),'Far task'),row(51,dayOffset(initialDay,8),'Birch secret later',B),row(52,dayOffset(initialDay,9),'Birch next-day task',B)];
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'UTC':zone,isMobile:true,hasTouch:true});
- const page=await ctx.newPage(),errs=[],reads=[],routineReads=[],writes=[];
+ const page=await ctx.newPage(),errs=[],reads=[],routineReads=[],writes=[],network=[];
  let foreign=false,hold=null,holdStarted=false,routineForeign=false,routineRevision=0,earlierRevision=0,earlierForeign=false,oneOffRevision=0,oneOffForeign=false;
  page.on('pageerror',e=>errs.push(e.message));
  try{
@@ -30,6 +33,7 @@ async function check(browser,width,height){
   await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));},session(A));
   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
    const req=route.request(),u=new URL(req.url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+   if(req.postData())network.push(req.postData());
    if(req.method()==='OPTIONS')return route.fulfill({status:200,headers});
    const owner=req.headers()['authorization']?.includes(B)?B:A;
    let data=[];
@@ -113,6 +117,7 @@ async function check(browser,width,height){
   assert.equal(await page.getByRole('tab',{name:'Coming up',exact:true}).getAttribute('aria-selected'),'true');
   await page.evaluate(({s,key,cards,other})=>{localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));localStorage.setItem(key,JSON.stringify(cards));localStorage.setItem(other,JSON.stringify([{id:'privateA',kind:'project',title:'A secret card',dueDate:'2027-01-01',progress:[],nextStep:''}]));},{s:session(B),key:cardKey(B),cards:bCards,other:cardKey(A)});
   await page.evaluate(({k,a,v})=>{localStorage.setItem(k,JSON.stringify({version:1,entries:v}));localStorage.setItem(a,JSON.stringify({version:1,entries:[{id:'private',kind:'rest',title:'Owner A private window',day:'2027-01-01',time:'12:00',minutes:45}]}));},{k:protectedKey(B),a:protectedKey(A),v:protectedRows});
+  await page.evaluate(({k,a,v,foreign})=>{localStorage.setItem(k,JSON.stringify({version:1,reminders:v,records:[]}));localStorage.setItem(a,JSON.stringify({version:1,reminders:foreign,records:[]}));},{k:medicationKey(B),a:medicationKey(A),v:privateRows,foreign:[privateItem('OTHER-OWNER','12:34',zone,'2027-01-01','2027-01-01')]});
   await page.goto(site+'#/agenda-later');await page.reload();await screen.getByText('Birch secret later',{exact:true}).waitFor();
   assert.equal(await screen.getByText('Later task 09',{exact:true}).count(),0);
   // Explicit X query opens the same actual later view, not a pretend answer.
@@ -150,6 +155,29 @@ async function check(browser,width,height){
   await protectedTime.getByText('Friday class',{exact:true}).waitFor();await protectedTime.getByText('New year sleep',{exact:true}).waitFor();
   await protectedTime.getByText(/Continues from 31 Dec 2026 · 00:00–07:00/).waitFor();
   assert.equal(await protectedTime.getByText('Saturday rest',{exact:true}).count(),0);assert.equal(await protectedTime.getByText('Owner A private window',{exact:true}).count(),0);
+  const privateTimes=screen.getByTestId('later-private-reminders');
+  const showPrivate=privateTimes.getByRole('button',{name:'Show private reminder times'});
+  const hidePrivate=privateTimes.getByRole('button',{name:'Hide private reminder times'});
+  await showPrivate.waitFor();assert.equal(await privateTimes.getByText('16:15',{exact:true}).count(),0);
+  const beforeMedication=await page.evaluate(k=>localStorage.getItem(k),medicationKey(B));
+  await showPrivate.tap();await privateTimes.getByText('16:15',{exact:true}).waitFor();await privateTimes.getByText('04:30',{exact:true}).waitFor();
+  await privateTimes.getByText(/2 distinct scheduled times/).waitFor();
+  assert.equal(await privateTimes.getByText('12:34',{exact:true}).count(),0);
+  assert.equal(await privateTimes.getByText('17:25',{exact:true}).count(),0);
+  assert.equal(await privateTimes.getByText(/PRIVATE-NAME|PRIVATE-DOSE|PRIVATE-INSTRUCTIONS|PRIVATE-SOURCE/).count(),0);
+  assert.equal(await privateTimes.getByRole('checkbox').count(),0);
+  assert.equal(await page.evaluate(k=>localStorage.getItem(k),medicationKey(B)),beforeMedication);
+  if(process.env.LIFEQUEST_QA_SHOTS){await privateTimes.getByText('Private reminders',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/private-times-'+width+'.png'});}
+  await hidePrivate.tap();assert.equal(await privateTimes.getByText('16:15',{exact:true}).count(),0);
+  // A same-context stale snapshot is rejected on explicit reveal; no mutation.
+  const changedPrivate=privateRows.map(r=>r.id==='utc'?{...r,times:['12:15']}:r).filter(r=>r.id!=='same');
+  await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify({version:1,reminders:v,records:[]})),{k:medicationKey(B),v:changedPrivate});
+  await showPrivate.tap();await privateTimes.getByText(/Private reminder times could not be verified/).waitFor();
+  assert.equal(await privateTimes.getByText('16:15',{exact:true}).count(),0);
+  await privateTimes.getByRole('button',{name:'Reload private reminders'}).tap();await privateTimes.getByText('17:15',{exact:true}).waitFor();
+  assert.equal(await privateTimes.getByText('16:15',{exact:true}).count(),0);
+  await hidePrivate.tap();
+  assert(!network.some(body=>/PRIVATE-NAME|PRIVATE-DOSE|PRIVATE-INSTRUCTIONS|PRIVATE-SOURCE|OTHER-OWNER|private-reminder:/.test(body)));
   await cards.getByText('Subnet practice',{exact:true}).waitFor();await cards.getByText('Submit prototype',{exact:true}).waitFor();
   await screen.getByText('Birch secret later',{exact:true}).waitFor();
   const routines=screen.getByTestId('later-routine-day');
@@ -235,7 +263,7 @@ async function check(browser,width,height){
   await b('Saved plan').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();await screen.getByText('Birch secret later',{exact:true}).waitFor();
   await screen.getByRole('radio',{name:'Tasks only',exact:true}).tap();assert.equal(await cards.count(),0);assert.equal(await protectedTime.count(),0);assert.equal(await routines.count(),0);
   await screen.getByRole('radio',{name:'Saved plan',exact:true}).tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
-  await b('Next day').tap();await routines.getByText('Saturday review',{exact:true}).waitFor();assert.equal(await routines.getByText('Updated Friday practice',{exact:true}).count(),0);await protectedTime.getByText('Saturday rest',{exact:true}).waitFor();assert.equal(await protectedTime.getByText('Friday class',{exact:true}).count(),0);await cards.getByText('Other date study',{exact:true}).waitFor();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
+  await showPrivate.tap();await privateTimes.getByText('17:15',{exact:true}).waitFor();await b('Next day').tap();await showPrivate.waitFor();assert.equal(await privateTimes.getByText('17:15',{exact:true}).count(),0);await showPrivate.tap();await privateTimes.getByText('17:25',{exact:true}).waitFor();await hidePrivate.tap();await routines.getByText('Saturday review',{exact:true}).waitFor();assert.equal(await routines.getByText('Updated Friday practice',{exact:true}).count(),0);await protectedTime.getByText('Saturday rest',{exact:true}).waitFor();assert.equal(await protectedTime.getByText('Friday class',{exact:true}).count(),0);await cards.getByText('Other date study',{exact:true}).waitFor();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
   assert.equal(await cards.getByText('Subnet practice',{exact:true}).count(),0);
   await b('Previous day').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
   if(process.env.LIFEQUEST_QA_SHOTS){await protectedTime.getByText('Friday class',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-protected-'+width+'.png'});}

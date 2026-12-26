@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {formatProjectDate,laterProtectedDay,profileDayKey,protectedLabels,type ProtectedTime} from '@foundation/core';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
@@ -7,8 +7,8 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {theme} from '../theme/theme';
 
 export type LaterProtectedSource={owner:string;rows:ProtectedTime[];ready:boolean;verify:(rows:ProtectedTime[])=>Promise<boolean>;retry:()=>void};
-export default function LaterProtectedTime({source,owner,day,today,zone,revision,ready}:{
- source?:LaterProtectedSource;owner:string;day:string;today:string;zone:string;revision:number;ready:boolean;
+export default function LaterProtectedTime({source,owner,day,today,zone,revision,ready,children}:{
+ source?:LaterProtectedSource;owner:string;day:string;today:string;zone:string;revision:number;ready:boolean;children?:ReactNode;
 }){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const [checked,setChecked]=useState<{rows:ProtectedTime[];key:string}|null>(null),[failed,setFailed]=useState(false),[limit,setLimit]=useState(4);
@@ -41,6 +41,7 @@ export default function LaterProtectedTime({source,owner,day,today,zone,revision
    </View>)}
    {rows.length>limit&&<Pressable accessibilityRole="button" onPress={()=>setLimit(n=>n+8)} style={[s.reload,buttons.tile]}><Text style={buttons.label}>Show more protected time</Text></Pressable>}
   </>}
+  {children}
  </View>;
 }
 const styles=StyleSheet.create({
