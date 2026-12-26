@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {formatProjectDate,laterAgendaClock,laterAgendaOffset,laterAgendaWindow,parseLaterAgendaPage,verifiedLaterAgendaSeed,type LaterAgendaSeed,type LaterAgendaCursor,type LaterAgendaRow} from '@foundation/core';
 import {supabase} from '../lib/supabase';
+import LaterRoutineDay from './LaterRoutineDay';
 import LaterProtectedTime,{type LaterProtectedSource} from './LaterProtectedTime';
 import LaterPlanCards,{type LaterPlanCardSource} from './LaterPlanCards';
 import BlueHourHeader from './BlueHourHeader';
@@ -73,7 +74,7 @@ export default function LaterAgendaScreen(props:Props){
      <View style={styles.dateCenter}><Text accessibilityRole="header" style={styles.dateKicker}>{singleDay?'Selected date':'Date range'}</Text><Text style={styles.dateLarge} accessibilityLiveRegion="polite">{range?formatProjectDate(range.start):'Calendar unavailable'}</Text>{range&&!singleDay&&<Text style={styles.dateEnd}>to {formatProjectDate(range.end)}</Text>}<Text style={styles.zone}>{props.zone}</Text></View>
      <Pressable accessibilityRole="button" accessibilityLabel={singleDay?"Next day":"Next range"} accessibilityState={{disabled:offset+(singleDay?0:29)>=365||busy}} disabled={offset+(singleDay?0:29)>=365||busy} onPress={()=>choose(Math.min(365,offset+(singleDay?1:30)))} style={[styles.dateArrow,buttons.tile,(offset+(singleDay?0:29)>=365||busy)&&styles.disabled]}><Text style={styles.arrowText}>›</Text></Pressable>
     </View>
-    <Text style={styles.planLimit}>{full?'Not your full schedule. Task routines, prayer windows and private reminders are not projected.':singleDay?'Only tasks saved for this exact date. This is not your full schedule.':'Your saved one-off tasks beyond this week. Review a task to edit or archive it.'}</Text>
+    <Text style={styles.planLimit}>{full?'Not your full schedule. Routine starts are separate plans; overnight routine continuations, prayer windows and private reminders are omitted.':singleDay?'Only tasks saved for this exact date. This is not your full schedule.':'Your saved one-off tasks beyond this week. Review a task to edit or archive it.'}</Text>
     {singleDay&&props.cardSource&&<View style={styles.modeRow}>{([{label:'Tasks only',value:false},{label:'Saved plan',value:true}] as const).map(item=><Pressable key={item.label} accessibilityRole="radio" accessibilityLabel={item.label} aria-checked={includeCards===item.value} accessibilityState={{checked:includeCards===item.value}} onPress={()=>setSelection({...view,includeCards:item.value})} style={[styles.mode,includeCards===item.value&&styles.modeSelected]}><Text style={includeCards===item.value?styles.modeSelectedText:styles.modeText}>{includeCards===item.value?'✓ ':''}{item.label}</Text></Pressable>)}</View>}
     <View style={styles.modeRow}>
      <Pressable accessibilityRole="button" accessibilityLabel={singleDay?'Show 30-day range':'Show only this date'} accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>setSelection({...view,singleDay:!singleDay})} style={[styles.secondary,busy&&styles.disabled]}><Text style={styles.secondaryText}>{singleDay?'30-day range':'Single date'}</Text></Pressable>
@@ -101,7 +102,7 @@ export default function LaterAgendaScreen(props:Props){
    {full&&range&&<LaterProtectedTime key={"protected:"+range.start} source={props.protectedSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload}/>}
    {visible&&<View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Saved tasks · {rows.length} loaded{more?' +':''}</Text>
-    {!rows.length?<View style={styles.empty}><Text style={styles.emptyTitle}>A clear page</Text><Text style={styles.copy}>{singleDay?'No saved one-off tasks on this date.':'No saved one-off tasks in this range.'}</Text></View>:rows.map((task,i)=>{
+    {!rows.length?<View style={styles.empty}><Text style={styles.emptyTitle}>{full?'No one-off tasks':'A clear page'}</Text><Text style={styles.copy}>{singleDay?'No saved one-off tasks on this date.':'No saved one-off tasks in this range.'}</Text></View>:rows.map((task,i)=>{
      const newDay=i===0||rows[i-1].day!==task.day;
      const done=task.status==='done',skipped=task.status==='skipped';
      const statusSurface=done?styles.doneBadge:skipped?styles.skippedBadge:task.important?styles.importantBadge:styles.pendingBadge;
@@ -118,6 +119,7 @@ export default function LaterAgendaScreen(props:Props){
     {more&&last&&button('Load more saved tasks',()=>void load({day:last.day,id:last.id}),busy,true)}
     {!!rows.length&&!more&&!error&&<Text style={styles.copy}>{singleDay?'All saved one-off tasks on this date are shown.':'All saved one-off tasks in this date range are shown.'}</Text>}
    </View>}
+   {full&&range&&<LaterRoutineDay key={"routines:"+range.start} owner={props.owner} today={props.today} zone={props.zone} day={range.start} ready={props.ready} revision={identity}/>}
    <View style={styles.panel}><Text style={styles.copy}>Routine definitions and their start dates are shown under Agenda → Coming up. Nothing changes without your review.</Text>{props.onReviewRecovery&&button('Check unfinished edit',props.onReviewRecovery,busy)}{button('Back to '+props.backLabel,props.onBack)}</View>
   </ScrollView>
  </View>;

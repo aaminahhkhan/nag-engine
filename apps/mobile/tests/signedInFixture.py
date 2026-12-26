@@ -1254,6 +1254,44 @@ class Handler(BaseHTTPRequestHandler):
                     ids.append(tid)
             a["batch_receipts"][request_id] = {"rows": rows, "ids": ids}
             return self.respond({"task_ids": ids})
+        if action == "later_routine_day":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"]
+            if set(b)!={"expected_owner","expected_today","expected_zone","selected_day","after_id","expected_fingerprint"} or b["expected_owner"]!=owner:
+                return self.reject("Exact routine plan owner required",403)
+            current=now().astimezone(ZoneInfo(zone)).date()
+            try: selected=calendar_date.fromisoformat(b["selected_day"])
+            except (TypeError,ValueError):return self.reject("Invalid routine date",400)
+            if b["expected_today"]!=current.isoformat() or b["expected_zone"]!=zone or not current+timedelta(days=7)<=selected<=current+timedelta(days=365):
+                return self.reject("Calendar changed",400)
+            if (b["after_id"] is None)!=(b["expected_fingerprint"] is None):return self.reject("Invalid cursor",400)
+            rows=[];unresolved=0;day=selected.isoformat()
+            for tid,t in a["tasks"].items():
+                if t.get("kind")!="routine" or t.get("archived_at"):continue
+                o=next((o for o in a["occurrences"].values() if o["task_id"]==tid and o["occurrence_date"]==day),None)
+                days=(t.get("recurrence") or {}).get("days");start=t.get("routine_start_date")
+                valid_days=isinstance(days,list) and bool(days) and all(type(n) is int and 1<=n<=7 for n in days)
+                if not o and (not start or not valid_days):unresolved+=1;continue
+                if not o and (day<start or selected.isoweekday() not in days or day in a["closures"]):continue
+                clock=(o.get("planned_clock") if o else t.get("schedule_time"))
+                clock=clock[:5] if clock else None
+                at=o.get("scheduled_at") if o else None
+                if not o and clock:
+                    try:
+                        wall=datetime.fromisoformat(day+"T"+clock)
+                        instants={wall.replace(tzinfo=ZoneInfo(zone),fold=f).astimezone(timezone.utc) for f in (0,1)}
+                        valid=[at for at in instants if at.astimezone(ZoneInfo(zone)).replace(tzinfo=None)==wall]
+                        at=valid[0].isoformat() if len(valid)==1 else None
+                    except ValueError:at=None
+                rows.append({"task_id":tid,"day":day,"title":t["title"],"effort":t["effort"],"important":t["important"],"minutes":t.get("duration_min"),
+                             "kind":"exception" if o and o.get("clock_override") else "saved" if o else "plan","occurrence_id":o["id"] if o else None,
+                             "status":o["status"] if o else None,"clock":clock,"at":at})
+            rows.sort(key=lambda r:r["task_id"])
+            fingerprint=hashlib.md5(json.dumps([owner,zone,current.isoformat(),day,rows,unresolved],sort_keys=True).encode()).hexdigest()
+            if b["after_id"] is not None:
+                if b["expected_fingerprint"]!=fingerprint or not any(r["task_id"]==b["after_id"] for r in rows):return self.reject("Page changed",409)
+                rows=[r for r in rows if r["task_id"]>b["after_id"]]
+            return self.respond({"owner_id":owner,"zone":zone,"today":current.isoformat(),"day":day,"after_id":b["after_id"],"fingerprint":fingerprint,
+                                 "unresolved":unresolved,"has_more":len(rows)>20,"rows":rows[:20]})
         if action == "later_agenda_snapshot":
             owner=a["user"]["id"]
             if set(b)!={"expected_owner","expected_today","expected_zone","start_day","end_day","after_day","after_id"} or b["expected_owner"]!=owner:

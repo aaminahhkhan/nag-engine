@@ -14,11 +14,13 @@ const bCards=[
  {id:'birch-deadline',kind:'project',title:'Submit prototype',dueDate:'2027-01-01',nextStep:'Check export',progress:[]},
  {id:'old',kind:'project',title:'Old finished card',dueDate:'2027-01-01',completed:true,nextStep:'',progress:[]}
 ];
+const routine=(n,day,title,kind='plan',clock='09:30')=>({task_id:uuid(1000+n),day,title,effort:2,important:n===1,minutes:30,kind,occurrence_id:kind==='plan'?null:uuid(2000+n),status:kind==='plan'?null:'pending',clock,at:clock==='09:30'?day+'T04:30:00Z':clock==='11:00'?day+'T06:00:00Z':null});
+const routineDates=[routine(1,'2027-01-01','Friday practice'),routine(2,'2027-01-01','Moved routine','exception','11:00'),routine(3,'2027-01-01','Clock review needed','plan','24:00'),...Array.from({length:20},(_,i)=>routine(i+4,'2027-01-01','Routine '+String(i+4).padStart(2,'0'),'plan',null)),routine(31,'2027-01-02','Saturday review','plan',null)];
 const saved=[...Array.from({length:23},(_,i)=>row(i+1,dayOffset(initialDay,7+Math.floor(i/8)),'Later task '+String(i+1).padStart(2,'0'))),row(50,dayOffset(initialDay,365),'Far task'),row(51,dayOffset(initialDay,8),'Birch secret later',B),row(52,dayOffset(initialDay,9),'Birch next-day task',B)];
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'UTC':zone,isMobile:true,hasTouch:true});
- const page=await ctx.newPage(),errs=[],reads=[],writes=[];
- let foreign=false,hold=null,holdStarted=false;
+ const page=await ctx.newPage(),errs=[],reads=[],routineReads=[],writes=[];
+ let foreign=false,hold=null,holdStarted=false,routineForeign=false,routineRevision=0;
  page.on('pageerror',e=>errs.push(e.message));
  try{
   await page.clock.install({time:new Date(initialDay+'T10:00:00+05:00')});
@@ -40,6 +42,13 @@ async function check(browser,width,height){
      const all=saved.filter(r=>r.owner===owner&&r.day>=from&&r.day<=to&&(!args.after_id||r.day>args.after_day||r.day===args.after_day&&r.id>args.after_id)).sort((a,b)=>a.day.localeCompare(b.day)||a.id.localeCompare(b.id));
      data={owner_id:foreign?(owner===A?B:A):owner,today:args.expected_today,zone,start:from,end:to,after_day:args.after_day,after_id:args.after_id,rows:all.slice(0,20).map(({owner,...r})=>r),has_more:all.length>20};
      if(hold){const release=hold;hold=null;holdStarted=true;await release;}
+    }else if(action==='later_routine_day'){
+     routineReads.push({...args});assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);
+     const selected=args.selected_day,fingerprint=(routineRevision?'b':'a').repeat(32);
+     if(args.after_id&&args.expected_fingerprint!==fingerprint)return route.fulfill({status:409,headers,json:{message:'page_changed'}});
+     const candidates=(owner===B?routineDates:[routine(99,'2027-01-01','A private routine')]).filter(r=>r.day===selected).map(r=>routineRevision&&r.title==='Friday practice'?{...r,title:'Updated Friday practice'}:r);
+     const all=candidates.filter(r=>!args.after_id||r.task_id>args.after_id);
+     data={owner_id:routineForeign?(owner===A?B:A):owner,today:args.expected_today,zone,day:selected,after_id:args.after_id,rows:all.slice(0,20),has_more:all.length>20,fingerprint,unresolved:owner===B?1:0};
     }else if(/^(create_task|create_reviewed_task|save_reviewed_task_creation|create_chat_task_batch|complete_occurrence|move_reviewed_one_off_task|delete_task|x_rewards_action)$/.test(action))writes.push(action);
     else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
    }
@@ -126,6 +135,34 @@ async function check(browser,width,height){
   assert.equal(await protectedTime.getByText('Saturday rest',{exact:true}).count(),0);assert.equal(await protectedTime.getByText('Owner A private window',{exact:true}).count(),0);
   await cards.getByText('Subnet practice',{exact:true}).waitFor();await cards.getByText('Submit prototype',{exact:true}).waitFor();
   await screen.getByText('Birch secret later',{exact:true}).waitFor();
+  const routines=screen.getByTestId('later-routine-day');
+  if(process.env.LIFEQUEST_ROUTINE_BASELINE==='1'){
+   assert.equal(await routines.count(),0);
+   await screen.getByText(/Task routines, prayer windows and private reminders are not projected/).waitFor();
+   console.log(width+'px baseline selected date omits routine plans');return;
+  }
+  await routines.getByText('Friday practice',{exact:true}).waitFor();
+  await routines.getByText('Moved routine',{exact:true}).waitFor();await routines.getByText(/Saved exception · Pending/).waitFor();
+  await routines.getByText('11:00 · 30 min · Effort 2/5',{exact:true}).waitFor();
+  await routines.getByText(/Time needs review · no alarm/).waitFor();
+  const positions=await Promise.all(['Friday practice','Moved routine','Clock review needed'].map(title=>routines.getByText(title,{exact:true}).boundingBox()));
+  assert(positions.every(Boolean)&&positions[0].y<positions[1].y&&positions[1].y<positions[2].y,'Timed starts precede unresolved clocks in the visible plan');
+  await routines.getByText(/1 routine needs a saved start date/).waitFor();
+  assert.equal(await routines.getByText('A private routine',{exact:true}).count(),0);
+  assert.equal(await routines.getByText('Saturday review',{exact:true}).count(),0);
+  assert.equal(await routines.getByText('20+ loaded · refresh to check changes',{exact:true}).count(),1);
+  const moreRoutines=routines.getByRole('button',{name:'Show more routine plans',exact:true});
+  await moreRoutines.tap();await moreRoutines.tap();
+  routineRevision=1;await moreRoutines.tap();
+  await routines.getByText(/Routine plans could not be verified/).waitFor();
+  assert.equal(await routines.getByText('Friday practice',{exact:true}).count(),0);
+  await routines.getByRole('button',{name:'Reload routine plans'}).tap();
+  await routines.getByText('Updated Friday practice',{exact:true}).waitFor();
+  await moreRoutines.tap();await moreRoutines.tap();await moreRoutines.tap();
+  await routines.getByText('Routine 23',{exact:true}).waitFor();
+  assert.equal(await routines.getByText('23 loaded · refresh to check changes',{exact:true}).count(),1);
+  assert(routineReads.some(r=>r.after_id&&r.expected_fingerprint==='b'.repeat(32)));
+  if(process.env.LIFEQUEST_QA_SHOTS){await routines.getByText('Routine plans',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-routine-'+width+'.png'});}
   assert.equal(await screen.getByText('A secret card',{exact:true}).count(),0);
   assert.equal(await screen.getByText('Old finished card',{exact:true}).count(),0);
   assert.equal(await screen.getByText('Other date study',{exact:true}).count(),0);
@@ -150,9 +187,9 @@ async function check(browser,width,height){
   await creation.getByRole('button',{name:'Close',exact:true}).tap();await creation.waitFor({state:'hidden'});await cards.getByText('Subnet practice',{exact:true}).waitFor();assert.deepEqual(writes,[]);
   await b('Open card Networks').tap();await page.getByRole('heading',{name:'Networks',exact:true}).waitFor();
   await b('Saved plan').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();await screen.getByText('Birch secret later',{exact:true}).waitFor();
-  await screen.getByRole('radio',{name:'Tasks only',exact:true}).tap();assert.equal(await cards.count(),0);assert.equal(await protectedTime.count(),0);
+  await screen.getByRole('radio',{name:'Tasks only',exact:true}).tap();assert.equal(await cards.count(),0);assert.equal(await protectedTime.count(),0);assert.equal(await routines.count(),0);
   await screen.getByRole('radio',{name:'Saved plan',exact:true}).tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
-  await b('Next day').tap();await protectedTime.getByText('Saturday rest',{exact:true}).waitFor();assert.equal(await protectedTime.getByText('Friday class',{exact:true}).count(),0);await cards.getByText('Other date study',{exact:true}).waitFor();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
+  await b('Next day').tap();await routines.getByText('Saturday review',{exact:true}).waitFor();assert.equal(await routines.getByText('Updated Friday practice',{exact:true}).count(),0);await protectedTime.getByText('Saturday rest',{exact:true}).waitFor();assert.equal(await protectedTime.getByText('Friday class',{exact:true}).count(),0);await cards.getByText('Other date study',{exact:true}).waitFor();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
   assert.equal(await cards.getByText('Subnet practice',{exact:true}).count(),0);
   await b('Previous day').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
   if(process.env.LIFEQUEST_QA_SHOTS){await protectedTime.getByText('Friday class',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-protected-'+width+'.png'});}
@@ -170,16 +207,16 @@ async function check(browser,width,height){
   assert.equal(await cards.getByText('Submit prototype',{exact:true}).count(),0);
   assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),cardKey(B)),changed);
   // The verified card dates do not make an unavailable task source look empty.
-  foreign=true;await b('Refresh').tap();await screen.getByText(/Could not verify these saved tasks/).waitFor();
+  foreign=true;routineForeign=true;await b('Refresh').tap();await routines.getByText(/Routine plans could not be verified/).waitFor();assert.equal(await routines.getByText('Updated Friday practice',{exact:true}).count(),0);await screen.getByText(/Could not verify these saved tasks/).waitFor();
   await cards.getByText('Updated prototype',{exact:true}).waitFor();
   assert.equal(await screen.getByText('Birch secret later',{exact:true}).count(),0);
   assert.equal(await screen.getByText('No saved one-off tasks on this date.',{exact:true}).count(),0);
   assert.equal(await b('Add task on selected date').isDisabled(),true,'Unverified tasks cannot seed creation');
-  foreign=false;await b('Refresh saved tasks').tap();await screen.getByText('Birch secret later',{exact:true}).waitFor();
+  foreign=false;routineForeign=false;await b('Refresh saved tasks').tap();await routines.getByText('Updated Friday practice',{exact:true}).waitFor();await screen.getByText('Birch secret later',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(writes,[]);assert.deepEqual(errs,[]);
-  console.log('Later Agenda actual paginated read, 365-day jump, account/calendar switch, rejected response, X handoff, reviewed date prefill/cancel, zero task writes PASS',width,height);
+  console.log('Later Agenda actual paginated one-offs and routine starts/exceptions, stale plan pages, 365-day jump, account/calendar switch, X handoff, date prefill/cancel, zero task writes PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-fail-'+width+'.png'}).catch(()=>{});throw e;}
  finally{await ctx.close();}
 }
-(async()=>{const browser=await chromium.launch({headless:true});try{for(const [w,h] of [[320,640],[390,844],[430,932]])await check(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{const browser=await chromium.launch({headless:true});try{for(const [w,h] of (process.env.LIFEQUEST_ROUTINE_BASELINE==='1'?[[390,844]]:[[320,640],[390,844],[430,932]]))await check(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

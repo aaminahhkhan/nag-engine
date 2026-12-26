@@ -36,5 +36,57 @@ try{
  await assert.rejects(read(start,end,{day:last.day,id:'00000000-0000-4000-8000-000000000999'}),/page_changed/);
  assert.deepEqual(await val("select jsonb_build_object('tasks',(select count(*) from tasks where user_id=auth.uid()),'occurrences',(select count(*) from task_occurrences where user_id=auth.uid()),'xp',xp_total,'coins',coins,'trust',trust) from user_state where user_id=auth.uid()"),before);
  await actor(B);await assert.rejects(read(),/account_changed/);assert.deepEqual((await read(start,end,null,B)).rows.map(r=>r.title),['Foreign later']);
+ // Selected-date routine plans are separate read-only data. Seed exact
+ // definitions, a moved clock on an actually saved entry, and legacy uncertainty.
+ await actor(A);
+ const routineIds=[];
+ for(let n=0;n<23;n++)routineIds.push((await create('Future routine '+n,start,n===0?'08:00':null,'routine')).task_id);
+ const afterStart=(await create('Not begun yet',start,null,'routine')).task_id;
+ const wrongWeek=(await create('Different weekday',start,null,'routine')).task_id;
+ const legacy=(await create('Unknown start',start,null,'routine')).task_id;
+ const stop=(await create('Stopped routine',start,null,'routine')).task_id;
+ await db.exec('reset role');
+ await db.query("update tasks set routine_start_date=$2::date where id=any($1::uuid[])",[routineIds,start]);
+ await db.query("update tasks set routine_start_date=$2::date where id=$1",[afterStart,shift(start,1)]);
+ const otherWeek=(new Date(start+'T00:00:00Z').getUTCDay()+1)%7||7;
+ await db.query("update tasks set routine_start_date=$2::date,recurrence=$3::jsonb where id=$1",[wrongWeek,start,{days:[otherWeek]}]);
+ await db.query("update tasks set routine_start_date=null where id=$1",[legacy]);
+ await db.query("update tasks set archived_at=now() where id=$1",[stop]);
+ // The routine previously seeded as excluded from one-off readback is legacy
+ // by explicit definition policy; make it a valid routine on its start date.
+ await db.query("update tasks set routine_start_date=$1::date where title='Routine, not projected' and user_id=$2",[start,A]);
+ await db.query("insert into task_occurrences(user_id,task_id,occurrence_date,planned_clock,scheduled_at,clock_override) values($1,$2,$3::date,'11:30',$4::timestamptz,true)",[A,routineIds[0],start,start+'T11:30:00Z']);
+ await actor(B);const foreignRoutine=(await create('Foreign routine',start,'08:00','routine')).task_id;
+ await db.exec('reset role');await db.query("update tasks set routine_start_date=$2::date where id=$1",[foreignRoutine,start]);await actor(A);
+ const routineRead=(date=start,cursor=null,owner=A,profileDay=today,zone='UTC')=>val("select later_routine_day($1,$2,$3::date,$4::date,$5,$6)",[owner,zone,profileDay,date,cursor?.id??null,cursor?.fingerprint??null]);
+ const counts=()=>val("select jsonb_build_object('occurrences',(select count(*) from task_occurrences where user_id=auth.uid()),'tasks',(select count(*) from tasks where user_id=auth.uid()),'xp',xp_total,'coins',coins,'trust',trust) from user_state where user_id=auth.uid()");
+ const initial=await counts(),rp=await routineRead();
+ assert.equal(rp.rows.length,20);assert.equal(rp.has_more,true);assert.equal(rp.unresolved,1);
+ const cursor={id:rp.rows.at(-1).task_id,fingerprint:rp.fingerprint};
+ const next=await routineRead(start,cursor),all=[...rp.rows,...next.rows];assert.equal(all.length,24);assert.equal(next.has_more,false);assert.equal(new Set(all.map(r=>r.task_id)).size,24);
+ assert(!all.some(r=>['Not begun yet','Different weekday','Unknown start','Stopped routine','Foreign routine'].includes(r.title)));
+ const exception=all.find(r=>r.task_id===routineIds[0]);assert.equal(exception.kind,'exception');assert.equal(exception.status,'pending');assert.equal(exception.clock,'11:30');assert.equal(new Date(exception.at).toISOString(),start+'T11:30:00.000Z');assert(exception.occurrence_id);
+ assert(all.filter(r=>r.task_id!==routineIds[0]).every(r=>r.kind==='plan'&&r.status===null&&r.occurrence_id===null));
+ const normal=all.find(r=>r.title==='Routine, not projected');assert.equal(normal.clock,'10:00');assert.equal(new Date(normal.at).toISOString(),start+'T10:00:00.000Z');
+ assert.deepEqual(await counts(),initial,'Reading never materializes an occurrence or reward');
+ await assert.rejects(routineRead(shift(today,6)),/calendar_changed/);await assert.rejects(routineRead(shift(today,366)),/calendar_changed/);
+ await assert.rejects(routineRead(start,null,A,today,'Asia/Karachi'),/calendar_changed/);
+ const otherDay=await routineRead(shift(start,2));
+ await assert.rejects(routineRead(shift(start,3),{id:otherDay.rows.at(-1).task_id,fingerprint:otherDay.fingerprint}),/page_changed/);
+ await db.exec('reset role');await db.query("update tasks set title='Changed before next page' where id=$1",[routineIds[1]]);await actor(A);
+ await assert.rejects(routineRead(start,cursor),/page_changed/);
+ await actor(B);await assert.rejects(routineRead(),/account_changed/);assert.deepEqual((await routineRead(start,null,B)).rows.map(r=>r.title),['Foreign routine']);await actor(A);
+ // Use the next US spring gap or fall repeat within the allowed interval.
+ const dst=[];for(let n=7;n<=365;n++){const d=shift(today,n),dt=new Date(d+'T00:00:00Z');if(dt.getUTCDay()===0&&((dt.getUTCMonth()===2&&dt.getUTCDate()>=8&&dt.getUTCDate()<=14)||(dt.getUTCMonth()===10&&dt.getUTCDate()<=7)))dst.push(d);}
+ assert(dst.length>0);
+ await db.exec('reset role');await db.query("update profiles set timezone='America/New_York' where user_id=$1",[A]);
+ const nyToday=await val("select (public._now() at time zone 'America/New_York')::date::text");await actor(A);
+ for(const d of dst.filter(d=>d>=shift(nyToday,7)&&d<=shift(nyToday,365))){
+  const hour=d.slice(5,7)==='03'?'02:30':'01:30';
+  await db.exec('reset role');await db.query("update tasks set schedule_time=$2::time where id=$1",[routineIds[1],hour]);await actor(A);
+  const p=await routineRead(d,null,A,nyToday,'America/New_York');let rows=p.rows;if(p.has_more)rows=[...rows,...(await routineRead(d,{id:p.rows.at(-1).task_id,fingerprint:p.fingerprint},A,nyToday,'America/New_York')).rows];
+  const r=rows.find(r=>r.task_id===routineIds[1]);assert(r);assert.equal(r.clock,hour);assert.equal(r.at,null,'Ambiguous or missing wall time has no inferred instant');
+ }
+ console.log('PASS future routine plans: exact owner/day, start and weekday, saved exception, stale page, DST and no writes');
  console.log('PASS owner/calendar-bound long-range Agenda, 23 rows exact keyset pages, clock and far/empty ranges, no materialization or wallet changes');
 }finally{await db.close();}

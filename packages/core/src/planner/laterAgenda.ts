@@ -44,7 +44,7 @@ export function parseLaterAgendaPage(value:unknown,owner:string,today:string,zon
  for(const row of r.rows){if(!isRow(row,range)||previous&&compare(previous,row)>=0)return null;rows.push(row);previous=row;}
  return {rows,hasMore:r.has_more};
 }
-export function laterAgendaClock(row:LaterAgendaRow,zone:string):string{
+export function laterAgendaClock(row:Pick<LaterAgendaRow,'at'|'clock'|'day'>,zone:string):string{
  if(!row.at)return row.clock?'Time needs review · no alarm':'Any time';
  try{
   const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(row.at));

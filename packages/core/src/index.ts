@@ -190,6 +190,7 @@ export * from "./planner/projectBrief";
 export * from './planner/reviewedTaskCreation';
 export * from './planner/timedChatCreation';
 export * from './planner/laterAgenda';
+export * from './planner/laterRoutineDay';
 export * from './planner/reviewedOneOffEdit';
 export * from './planner/creationPrivateReview';
 

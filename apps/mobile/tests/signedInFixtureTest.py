@@ -46,6 +46,22 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_later_routine_read_is_exact_and_nonmutating(self):
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date()
+        date=(today+fixture.timedelta(days=30)).isoformat()
+        args={"expected_owner":owner,"expected_today":today.isoformat(),"expected_zone":"UTC","selected_day":date,"after_id":None,"expected_fingerprint":None}
+        path="/rest/v1/rpc/later_routine_day"
+        before=self.call("/rest/v1/task_occurrences",token)[1]
+        status,result=self.call(path,token,args)
+        self.assertEqual(status,200)
+        self.assertEqual([(r["title"],r["kind"],r["clock"],r["status"]) for r in result["rows"]],[("Birch future routine","plan","17:00",None)])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"selected_day":today.isoformat()})[0],400)
+        self.assertEqual(self.call(path,token,{**args,"after_id":result["rows"][0]["task_id"],"expected_fingerprint":"bad"})[0],409)
+        self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
+
     def test_fictional_gift_claim_once_and_owner_only(self):
         token,owner=self.login(fixture.GIFT_USER)
         other,foreign=self.login(fixture.EXISTING)
