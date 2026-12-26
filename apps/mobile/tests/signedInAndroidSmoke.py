@@ -169,7 +169,8 @@ def profile_settings_peer():
     print("PASS: native Settings saved only the edited intensity, preserved peer quiet clocks after restart and refused a conflicting intensity.",flush=True)
 
 
-def offline_agenda():
+def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar notes", allow_rollover_retry=True):
+    captured_day=datetime.now(timezone.utc).date()
     # Remove only the synthetic service's adb tunnel, not the emulator's
     # actual Wi-Fi or unrelated connections. The installed APK still opens.
     time.sleep(3)
@@ -177,11 +178,11 @@ def offline_agenda():
     try:
         ui.launch_clean_qa()
         ui.find("Agenda unavailable", timeout=90)
-        ui.find("Cedar private task", timeout=35)
-        assert not ui.matching_node(ui.ui_tree(), "Cedar private task", exact=False, checkable=True), "Cached task is read-only"
+        ui.find(task_title, timeout=35)
+        assert not ui.matching_node(ui.ui_tree(), task_title, exact=False, checkable=True), "Cached task is read-only"
         ui.capture("offline-confirmed-agenda")
         move_day=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
-        button("Record edit note for Cedar private task",scroll=True)
+        button("Record edit note for "+task_title,scroll=True)
         fill("Proposed task date",move_day,clear=True)
         button("Change task details",scroll=True)
         fill("Proposed task title","Cedar revised notes",clear=True,verify_focus=True)
@@ -190,12 +191,12 @@ def offline_agenda():
         button("Record edit note",scroll=True)
         ui.scroll_find("Edit note saved on this device.",exact=False)
         ui.capture("offline-move-note")
-        button("Record completion intention for Cedar private task",scroll=True)
+        button("Record completion intention for "+task_title,scroll=True)
         ui.scroll_find("Intention recorded on this device.",exact=False)
-        assert not ui.matching_node(ui.ui_tree(),"Cedar private task",exact=False,checkable=True),"Offline intention cannot create a false checkmark"
+        assert not ui.matching_node(ui.ui_tree(),task_title,exact=False,checkable=True),"Offline intention cannot create a false checkmark"
         ui.capture("offline-status-intention")
         button("New task draft", scroll=True)
-        fill("Task 1 title", "Offline cedar notes", clear=True)
+        fill("Task 1 title", draft_title, clear=True)
         fill("Task 1 date", datetime.now(timezone.utc).date().isoformat(), clear=True)
         fill("Task 1 minutes", "20", clear=True)
         button("Save drafts on this device", scroll=True)
@@ -203,9 +204,9 @@ def offline_agenda():
         ui.capture("offline-draft-saved")
         ui.launch_clean_qa()
         ui.find("Agenda unavailable", timeout=90)
-        ui.scroll_find("Complete: Cedar private task")
+        ui.scroll_find("Complete: "+task_title)
         title=ui.study_find("Task 1 title", actionable=False)
-        assert title.get("text")=="Offline cedar notes", "Offline task title must survive process restart"
+        assert title.get("text")==draft_title, "Offline task title must survive process restart"
         ui.capture("offline-draft-restored")
     finally:
         ui.adb("reverse", "tcp:18765", "tcp:18765")
@@ -213,7 +214,41 @@ def offline_agenda():
     ui.find("Fresh Cedar", timeout=90)
     button("Review offline checks", scroll=True)
     ui.find("Saved offline work")
-    button("Review live edit for Cedar private task",scroll=True)
+    # A genuine midnight may occur while the installed process is offline
+    # (9cfc8d9 artifact). Old notes must not enter an actionable new-day
+    # editor. Exercise the refusal and a freshly captured positive journey.
+    if datetime.now(timezone.utc).date()!=captured_day:
+        assert allow_rollover_retry,"Unexpected second calendar change during one QA stage"
+        current_day=datetime.now(timezone.utc).date()
+        # Require the installed app's own verified new profile calendar,
+        # not just the runner's UTC clock (subsecond device skew exists).
+        ui.scroll_find("Current calendar: "+str(current_day.day)+" "+current_day.strftime("%b %Y")+" · UTC",exact=False)
+        button("Review live edit for "+task_title,scroll=True)
+        ui.scroll_find("The profile day or time zone changed. Discard this note and review the current task.")
+        assert not ui.matching_node(ui.ui_tree(),"Save reviewed changes",exact=True,checkable=False), "Older note opened an actionable editor"
+        ui.capture("offline-rollover-edit-refused")
+        button("Check live task "+task_title,scroll=True)
+        ui.scroll_find("The original profile day or time zone has changed.",exact=False)
+        assert not ui.matching_node(ui.ui_tree(),"Apply completion for "+task_title,exact=True,checkable=False), "Older check exposed Apply"
+        ui.capture("offline-rollover-check-refused")
+        button("Discard edit note for "+task_title,scroll=True)
+        button("Discard intention for "+task_title,scroll=True)
+        # The unsent draft is editable, unlike the exact saved old check.
+        draft_date=ui.editable_input("Task 1 date").get("text")
+        current_day=datetime.now(timezone.utc).date().isoformat()
+        if draft_date!=current_day:
+            button("Review and add selected tasks",scroll=True)
+            ui.scroll_find("Review each date in the current profile calendar.",exact=False)
+            fill("Task 1 date",current_day,clear=True,verify_focus=True)
+        button("Review and add selected tasks",scroll=True)
+        ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
+        button("Home");ui.find("0 Coins");button("Agenda");checked(draft_title,False);button("← Home")
+        fresh="Fresh rollover reading"
+        button("Add task");fill("Task title",fresh);button("Add task",scroll=True)
+        ui.find(fresh,exact=False);button("Agenda");checked(fresh,False);button("← Home")
+        print("PASS: installed older move and check refused, unsent draft explicitly reviewed on current calendar; retrying fresh task",flush=True)
+        return offline_agenda(fresh,"Offline current notes",False)
+    button("Review live edit for "+task_title,scroll=True)
     ui.find("Review saved task")
     # The label and editable field share the words Task date. Target the
     # actual input, not its preceding TextView (see exact d74425f artifact).
@@ -223,19 +258,19 @@ def offline_agenda():
     assert ui.editable_input("Task title").get("text")=="Cedar revised notes", "Offline title is proposed on real editor"
     assert ui.editable_input("Work time in minutes").get("text")=="35", "Offline duration is proposed on real editor"
     button("Close")
-    button("Discard edit note for Cedar private task",scroll=True)
+    button("Discard edit note for "+task_title,scroll=True)
     ui.scroll_find("The local edit note is closed.",exact=False)
-    button("Check live task Cedar private task",scroll=True)
+    button("Check live task "+task_title,scroll=True)
     ui.scroll_find("The live task still matches. You decide whether to apply this check.")
-    button("Apply completion for Cedar private task",scroll=True)
+    button("Apply completion for "+task_title,scroll=True)
     ui.scroll_find("The exact task update was confirmed in your account.",exact=False)
     button("Review and add selected tasks", scroll=True)
     ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
     button("Home")
     ui.find("0 Coins")
     button("Agenda")
-    checked("Offline cedar notes", False)
-    checked("Cedar private task",True)
+    checked(draft_title, False)
+    checked(task_title,True)
     ui.capture("offline-draft-reconciled")
     print("PASS: installed offline cache recorded a local intention, cold restarted, explicitly checked and applied on reconnect without rewards.",flush=True)
     button("← Home")

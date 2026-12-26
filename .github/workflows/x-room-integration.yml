@@ -224,6 +224,7 @@ jobs:
             guestOfflineBrowserSmoke.cjs \
             offlineAgendaBrowserSmoke.cjs \
             offlineTaskStatusBrowserSmoke.cjs \
+            offlineCalendarReviewBrowserSmoke.cjs \
             offlineMoveIntentBrowserSmoke.cjs \
             shopBrowserSmoke.cjs \
             chatTaskBatchBrowserSmoke.cjs \

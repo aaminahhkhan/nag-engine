@@ -1,13 +1,13 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import type {ReactNode} from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle} from 'react-native';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type HeaderAction = {label:string; visibleLabel?:string; primary?:boolean; onPress:()=>void; disabled?:boolean};
 
-export default function BlueHourHeader({title,back,action,aside}:{
-  title:string; back:HeaderAction; action?:HeaderAction; aside?:ReactNode;
+export default function BlueHourHeader({title,back,action,aside,titleStyle}:{
+  title:string; back:HeaderAction; action?:HeaderAction; aside?:ReactNode; titleStyle?:StyleProp<TextStyle>;
 }) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -19,7 +19,7 @@ export default function BlueHourHeader({title,back,action,aside}:{
   </Pressable>;
   return <View style={styles.header} testID="blue-hour-screen-header">
     {renderAction(back)}
-    <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+    <Text accessibilityRole="header" style={[styles.title,titleStyle]}>{title}</Text>
     {action ? renderAction(action) : aside ?? <View style={styles.spacer}/>}
   </View>;
 }

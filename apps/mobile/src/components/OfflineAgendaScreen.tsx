@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {type AgendaReadbackRow,type AgendaReadback,type ChatTaskBatch,type OfflineAgendaDraft,validateChatTaskBatch,formatProjectDate} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -13,6 +13,8 @@ import type {useOfflineTaskStatus} from '../lib/useOfflineTaskStatus';
 import {OFFLINE_STATUS_LIMIT} from '@foundation/core';
 import type {useOfflineMoveIntent} from '../lib/useOfflineMoveIntent';
 import OfflineMovePanel from './OfflineMovePanel';
+import OfflineReviewStatus from './OfflineReviewStatus';
+import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type Props={owner:string;online:boolean;refreshing:boolean;snapshot:AgendaReadback|null;today:string|null;zone:string|null;
  drafts:ReturnType<typeof useOfflineAgendaDraft>;statusIntent:ReturnType<typeof useOfflineTaskStatus>;moveIntent:ReturnType<typeof useOfflineMoveIntent>;onRetry:()=>void;onHome:()=>void;onOpen:()=>void;onChat:()=>void;onCards:()=>void;onAgenda:()=>void;onSignOut:()=>void;
@@ -20,7 +22,8 @@ type Props={owner:string;online:boolean;refreshing:boolean;snapshot:AgendaReadba
 const rowsOf=(record:OfflineAgendaDraft|null):ChatTaskReviewRow[]=>record?.batch.rows.map((row,index)=>({...row,key:String(index),duration:row.durationMinutes===null?'':String(row.durationMinutes),selected:true}))??[];
 
 export default function OfflineAgendaScreen(props:Props){
- const review=usePaletteStyles(reviewBase),buttons=usePaletteStyles(buttonBase);
+ const review=usePaletteStyles(reviewBase),buttons=usePaletteStyles(buttonBase),styles=usePaletteStyles(base);
+ const compact=useWindowDimensions().width<360;
  const [rows,setRows]=useState<ChatTaskReviewRow[]>([]),[editing,setEditing]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[confirmDiscard,setConfirmDiscard]=useState(false);
  const latest=useRef(props);latest.current=props;
  const alive=useRef(true),submitting=useRef(false),serial=useRef(8);
@@ -89,26 +92,29 @@ export default function OfflineAgendaScreen(props:Props){
  }
 
  return <View style={[review.root,{flex:1}]} testID="offline-agenda">
-  <BlueHourHeader title={props.online?(intent.items.length||intent.damaged||props.moveIntent.items.length||props.moveIntent.damaged?'Saved offline work':'Saved task drafts'):'Agenda unavailable'} back={{label:'Home',onPress:props.onHome,disabled:busy}} action={{label:'Refresh',onPress:props.onRetry,disabled:props.refreshing||busy}}/>
+  <BlueHourHeader titleStyle={compact?styles.compactTitle:undefined} title={props.online?(intent.items.length||intent.damaged||props.moveIntent.items.length||props.moveIntent.damaged?'Saved offline work':'Saved task drafts'):'Agenda unavailable'} back={{label:'Home',onPress:props.onHome,disabled:busy}} action={{label:'Refresh',onPress:props.onRetry,disabled:props.refreshing||busy}}/>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+   {props.online&&<OfflineReviewStatus tone="care" label="Connected · review only"
+     copy={props.today&&props.zone?'Current calendar: '+formatProjectDate(props.today)+' · '+props.zone+'. Nothing sends automatically.':'Refresh to verify your calendar. Nothing sends automatically.'}
+     testID="offline-review-context"/>}
    {!props.online&&<View style={review.panel}>
     <Text accessibilityRole="header" style={review.heading}>Your last confirmed plan</Text>
-    <Text style={review.body}>I can’t verify your live Agenda right now. This saved copy is read-only. Checks, rewards and reminders are not updated from it. For verified tasks today, you can record a separate intention to review when connected.</Text>
+    <OfflineReviewStatus tone="pending" label="Offline · read-only" copy="I can’t verify live Agenda right now. This copy changes no checks, rewards or reminders. Keep notes for today’s verified tasks." testID="offline-readback-context"/>
     {props.snapshot?<><Text style={review.body}>Saved {new Date(props.snapshot.confirmedAt).toLocaleString(undefined,{timeZone:props.snapshot.zone})} · {props.snapshot.zone}</Text>
-      {props.snapshot.rows.length===0?<Text style={review.body}>No scheduled tasks in that saved read.</Text>:props.snapshot.rows.map((row,index)=><View key={row.id} style={review.divider}>
+      {props.snapshot.rows.length===0?<Text style={review.body}>No scheduled tasks in that saved read.</Text>:props.snapshot.rows.map((row,index)=><View key={row.id} style={styles.readbackRow}>
        {(index===0||props.snapshot!.rows[index-1].day!==row.day)&&<Text style={review.heading}>{formatProjectDate(row.day)}</Text>}
-       <Text style={review.heading}>{row.title}</Text>
+       <Text style={styles.rowTitle}>{row.title}</Text>
        <Text style={review.body}>{row.clockNeedsReview?'Clock needed review':row.time??'Any time'}{row.minutes?' · '+row.minutes+' min':''} · Last saved: {row.status==='done'?'checked':row.status==='skipped'?'skipped':'open'}</Text>
        <View style={styles.actions}>{row.offlineSource&&row.day===props.today&&props.snapshot?.zone===props.zone&&(
         intent.items.some(i=>i.request.source.id===row.id)?<Text style={review.body}>Intention saved separately. Last saved status is unchanged.</Text>:
         statusButton((row.status==='done'?'Record undo intention for ':'Record completion intention for ')+row.title,row.status==='done'?'Note undo':'Note completion',()=>{props.onOpen();void intent.capture(row.offlineSource!);},!intent.ready||intent.busy||busy||props.refreshing||intent.items.length>=OFFLINE_STATUS_LIMIT,'care')
        )}
        {row.kind==='one_off'&&row.status==='pending'&&row.offlineSource&&row.day===props.today&&props.snapshot?.zone===props.zone&&!props.moveIntent.items.some(note=>note.source.id===row.id)&&statusButton('Record edit note for '+row.title,'Note an edit',()=>{props.onOpen();setMoveSource(row);},!props.moveIntent.ready||props.moveIntent.busy||busy||props.refreshing,'plan')}</View>
-       {moveSource?.id===row.id&&<OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} source={moveSource} onClose={closeMove}/>}
+       {moveSource?.id===row.id&&<OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} zone={props.zone} source={moveSource} onClose={closeMove}/>}
       </View>)}
     </>:<Text style={review.body}>There is no readable confirmed plan for this account on this device yet.</Text>}
    </View>}
-   {!moveSource&&<OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} source={null} onClose={closeMove}/>}
+   {!moveSource&&<OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} zone={props.zone} source={null} onClose={closeMove}/>}
    <View style={review.panel} testID="offline-status-intentions">
     <Text accessibilityRole="header" style={review.heading}>Offline check intentions</Text>
     <Text style={review.body}>{props.online?'Check each live task first. Only an explicit Apply updates Agenda.':'These are notes about what you want to check or undo, not completed tasks. Nothing is sent on reconnect.'}</Text>
@@ -117,25 +123,31 @@ export default function OfflineAgendaScreen(props:Props){
     {!!intent.notice&&!intent.items.some(i=>i.request.request_id===intent.noticeTarget)&&<Text accessibilityLiveRegion="polite" style={review.body}>{intent.notice}</Text>}
     {intent.ready&&!intent.items.length&&<Text style={review.body}>No saved check intentions.</Text>}
     {intent.items.length>=OFFLINE_STATUS_LIMIT&&<Text style={review.body}>30 intentions saved. Review or discard one before recording another.</Text>}
-    {intent.items.map(item=>{const request=item.request,id=request.request_id,title=request.source.title,uncertain=item.stage==='uncertain';return <View key={id} style={[review.divider,styles.intentRow]}>
-      <Text style={review.heading}>{request.desired==='done'?'Complete: ':'Undo: '}{title}</Text>
+    {intent.items.map(item=>{const request=item.request,id=request.request_id,title=request.source.title,uncertain=item.stage==='uncertain';
+      const older=!!props.today&&!!props.zone&&(request.day!==props.today||request.zone!==props.zone);
+      const reviewed=props.online&&!older&&intent.reviewedId===id;
+      return <View key={id} style={styles.intentRow}>
+      <Text style={styles.rowTitle}>{request.desired==='done'?'Complete: ':'Undo: '}{title}</Text>
       <Text style={review.body}>{formatProjectDate(request.day)} · {request.zone} · {request.source.status==='done'?'Last saved checked':'Last saved open'}</Text>
-      <Text style={review.body}>{uncertain?'Exact request may have saved. Check its receipt before doing anything else.':'Local intention only.'}</Text>
+      {reviewed?<OfflineReviewStatus tone="care" label="Verified · ready for your decision" copy={uncertain?"No saved receipt yet. The live task still matches. Apply only if you want to retry it.":"The exact live task still matches. Apply only if this is the check you want."} testID="offline-check-calendar-ready"/>
+       :uncertain?<OfflineReviewStatus tone="plan" label="Exact receipt pending" copy={older?'The saved request is from an older calendar. Check its exact receipt; no new check can be applied.':'The request may have saved. Check its exact receipt before doing anything else.'} testID="offline-check-receipt-pending"/>
+       :older?<OfflineReviewStatus tone="pending" label="Older calendar · not applicable" copy="Original day or time zone changed. Check its saved result or discard; no new check can be applied here." testID="offline-check-calendar-older"/>
+       :<OfflineReviewStatus tone="muted" label="Local intention only" copy="This note has not changed Agenda. Check the saved task when connected." testID="offline-check-calendar-current"/>}
       <View style={styles.actions}>
        {props.online&&statusButton('Check live task '+title,'Check live task',()=>void intent.check(id),intent.busy||props.refreshing||busy)}
-       {props.online&&intent.reviewedId===id&&statusButton('Apply '+(request.desired==='done'?'completion for ':'undo for ')+title,request.desired==='done'?'Apply completion':'Apply undo',()=>void intent.apply(id),intent.busy||props.refreshing||busy,'primary')}
+       {reviewed&&statusButton('Apply '+(request.desired==='done'?'completion for ':'undo for ')+title,request.desired==='done'?'Apply completion':'Apply undo',()=>void intent.apply(id),intent.busy||props.refreshing||busy,'primary')}
        {!uncertain&&statusButton('Discard intention for '+title,'Discard',()=>void intent.remove(id),intent.busy||busy,'danger')}
        {uncertain&&props.online&&statusButton('Close exact request for '+title,'Close exact request',()=>void intent.cancel(id),intent.busy||props.refreshing||busy,'danger')}
       </View>
       {!!intent.notice&&intent.noticeTarget===id&&<Text accessibilityLiveRegion="polite" style={review.body}>{intent.notice}</Text>}
      </View>;})}
    </View>
-   <View style={review.panel}>
+   <View style={[review.panel,styles.draftPanel]}>
     <Text accessibilityRole="header" style={review.heading}>Task drafts on this device</Text>
     <Text style={review.body}>{props.online?'Review the exact dates in your current profile calendar, then choose what to add.':'You can write up to eight dated tasks. They stay private on this device until you explicitly review and send them when connected.'}</Text>
-    {!!props.zone&&<Text style={review.body}>{props.online?'Current calendar':'Last known calendar'}: {props.zone}{props.today?' · '+formatProjectDate(props.today):''}</Text>}
+    {!props.online&&!!props.zone&&<Text style={review.body}>Last known calendar: {props.zone}{props.today?' · '+formatProjectDate(props.today):''}</Text>}
     {!props.zone&&<Text style={review.body}>No verified profile timezone. Enter an exact date and review it after reconnecting.</Text>}
-    {!!record&&<Text style={review.body}>{record.stage==='uncertain'?'Exact request awaiting confirmation.':'Saved local draft.'}{record.savedZone?' Original calendar: '+record.savedZone:''}</Text>}
+    {!!record&&<OfflineReviewStatus tone={record.stage==='uncertain'?'plan':'muted'} label={record.stage==='uncertain'?'Exact request awaiting confirmation':'Saved local draft'} copy={record.stage==='uncertain'?'Retry the same request, not a new draft.':record.savedZone?'Original calendar: '+record.savedZone+'. You can revise the dates before sending.':'Review the exact dates before sending.'}/>}
     {!!props.drafts.error&&<><Text style={review.body} accessibilityLiveRegion="polite">{props.drafts.error}</Text>{action('Reload task drafts',props.drafts.retry,busy)}</>}
     {rowsReady&&!uncertain&&rows.length<8&&action(editing?'Add another draft':'New task draft',addRow,busy)}
     {!!notice&&<Text style={review.body} accessibilityLiveRegion="polite">{notice}</Text>}
@@ -146,12 +158,12 @@ export default function OfflineAgendaScreen(props:Props){
     discardLabel={uncertain?'Close retry copy':'Discard offline drafts'}
     onChange={(key,patch)=>setRows(v=>v.map(row=>row.key===key?{...row,...patch}:row))}
     onSave={()=>void save()} onDiscard={()=>void discard()} onAgenda={props.onAgenda}/>}
-   <View style={review.panel}>
-    <Text style={review.heading}>Other tools</Text>
+   <View style={[review.panel,styles.secondaryPanel]}>
+    <Text style={review.eyebrow}>OTHER TOOLS</Text>
     <View style={styles.actions}>{action('Chat with X',props.onChat,busy)}{action('Study & project cards',props.onCards,busy)}
     {!!props.onHealth&&action('Private health log',props.onHealth,busy)}{!!props.onSettings&&action('Settings',props.onSettings,busy)}{action('Sign out on this device',props.onSignOut,busy)}</View>
    </View>
   </ScrollView>
  </View>;
 }
-const styles=StyleSheet.create({content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},careButton:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},planButton:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},careLabel:{color:semantic.care.ink,fontWeight:'800'},planLabel:{color:semantic.plan.ink,fontWeight:'800'},disabled:{opacity:.55},intentRow:{borderTopWidth:1,paddingTop:8,gap:5},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});
+const base=StyleSheet.create({compactTitle:{fontSize:16,lineHeight:20},content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,minWidth:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},careButton:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},planButton:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},careLabel:{color:semantic.care.ink,fontWeight:'800'},planLabel:{color:semantic.plan.ink,fontWeight:'800'},disabled:{opacity:.55},rowTitle:{color:blue.ink,fontSize:16,lineHeight:22,fontWeight:'800'},readbackRow:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:10,gap:5},intentRow:{backgroundColor:'#fff7e8',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:10,gap:7},draftPanel:{borderLeftWidth:4,borderLeftColor:semantic.plan.border},secondaryPanel:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});

@@ -6,14 +6,15 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import type {useOfflineMoveIntent} from '../lib/useOfflineMoveIntent';
+import OfflineReviewStatus from './OfflineReviewStatus';
 
-export default function OfflineMovePanel({moves,online,today,source,onClose}:{moves:ReturnType<typeof useOfflineMoveIntent>;online:boolean;today:string|null;source:AgendaReadbackRow|null;onClose:()=>void}){
+export default function OfflineMovePanel({moves,online,today,zone,source,onClose}:{moves:ReturnType<typeof useOfflineMoveIntent>;online:boolean;today:string|null;zone:string|null;source:AgendaReadbackRow|null;onClose:()=>void}){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),[day,setDay]=useState(''),[clock,setClock]=useState(''),[error,setError]=useState('');
  const [clearClock,setClearClock]=useState(false),[details,setDetails]=useState(false),[title,setTitle]=useState(''),[minutes,setMinutes]=useState(''),[effort,setEffort]=useState<number|null>(null),[important,setImportant]=useState<boolean|null>(null);
  useEffect(()=>{if(source&&today){setDay(new Date(Date.parse(today+'T00:00Z')+86400000).toISOString().slice(0,10));setClock('');setClearClock(false);setDetails(false);setTitle(source.title);setMinutes(source.minutes===null?'':String(source.minutes));setEffort(null);setImportant(null);setError('');}},[source?.id,today]);
  useEffect(()=>{if(source&&moves.items.some(note=>note.source.id===source.id))onClose();},[moves.items,source?.id,onClose]);
- const action=(label:string,onPress:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled}
-  onPress={onPress} style={[styles.button,primary?buttons.primary:buttons.tile,disabled&&styles.disabled]}><Text style={buttons.label}>{label}</Text></Pressable>;
+ const action=(label:string,onPress:()=>void,disabled=false,primary=false,visible=label,discard=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled}
+  onPress={onPress} style={({pressed})=>[styles.button,primary?buttons.primary:discard?buttons.danger:buttons.tile,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={discard?buttons.dangerLabel:buttons.label}>{visible}</Text></Pressable>;
  const choice=(label:string,visible:string,selected:boolean,onPress:()=>void,radio=false)=><Pressable accessibilityRole={radio?'radio':'button'} accessibilityLabel={label} accessibilityState={radio?{checked:selected,disabled:moves.busy}:{disabled:moves.busy}} aria-checked={radio?selected:undefined} disabled={moves.busy} onPress={onPress} style={[styles.choice,selected?styles.selected:styles.unselected]}><Text style={selected?styles.selectedLabel:styles.unselectedLabel}>{selected?'✓ ':''}{visible}</Text></Pressable>;
  const field=(label:string,value:string,onChange:(v:string)=>void,placeholder:string,length:number,keyboardType:'default'|'number-pad'='default')=><><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} maxLength={length} keyboardType={keyboardType} editable={!moves.busy} value={value} onChangeText={v=>{onChange(v);setError('');}} style={styles.input} placeholder={placeholder} placeholderTextColor={blue.secondary}/></>;
  if(!source&&!moves.items.length&&moves.ready&&!moves.notice&&!moves.damaged)return null;
@@ -55,19 +56,22 @@ export default function OfflineMovePanel({moves,online,today,source,onClose}:{mo
   {!!moves.notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{moves.notice}</Text>}
   {!moves.ready&&!moves.damaged&&action('Reload edit notes',moves.retry,moves.busy)}
   {moves.damaged&&action(moves.confirmDamaged?'Confirm discard unreadable note':'Discard unreadable edit note',moves.discardDamaged,moves.busy)}
-  {moves.items.map(note=><View key={note.id} style={styles.row}>
+  {moves.items.map(note=>{const older=!!today&&!!zone&&(note.day!==today||note.zone!==zone);return <View key={note.id} style={styles.noteCard}>
    <Text style={styles.heading}>{note.source.title}</Text>
-   <Text style={styles.copy}>{formatProjectDate(note.destination.day)} · {note.destination.clearClock?'No fixed time':note.destination.clock??'Keep saved clock'} · Not applied</Text>
+   <Text style={styles.copy}>Proposed: {formatProjectDate(note.destination.day)} · {note.destination.clearClock?'No fixed time':note.destination.clock??'Keep saved clock'} · Not applied</Text>
+   <Text style={styles.copy}>Original calendar: {formatProjectDate(note.day)} · {note.zone}</Text>
    {!!detailSummary(note.destination)&&<Text style={styles.copy}>{detailSummary(note.destination)}</Text>}
-   {action('Review live edit for '+note.source.title,()=>void moves.review(note.id),!online||moves.busy,true)}
-   {action('Discard edit note for '+note.source.title,()=>void moves.remove(note.id),moves.busy)}
-  </View>)}
+   {older?<OfflineReviewStatus tone="pending" label="Older calendar · review only" copy="New edit blocked. Check any existing exact receipt, or discard this note and review the current task." testID="offline-edit-calendar-older"/>
+    :<OfflineReviewStatus tone="plan" label="Proposed change · not applied" copy="Check the live saved task before opening its normal editor." testID="offline-edit-calendar-current"/>}
+   <View style={styles.noteActions}>{action('Review live edit for '+note.source.title,()=>void moves.review(note.id),!online||moves.busy,!older,older?'Review note':'Review live edit')}
+   {action('Discard edit note for '+note.source.title,()=>void moves.remove(note.id),moves.busy,false,'Discard note',true)}</View>
+  </View>})}
  </View>;
 }
 const base=StyleSheet.create({
  panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:12,borderWidth:1,padding:12,gap:8},heading:{fontSize:16,fontWeight:'800',color:blue.ink},copy:{fontSize:13,lineHeight:19,color:blue.secondary},label:{fontSize:13,lineHeight:19,fontWeight:'700',color:blue.ink},row:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:8,gap:7},
- saved:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderWidth:1,borderRadius:6,padding:9,gap:3},dateRow:{flexDirection:'row',gap:6,alignItems:'stretch'},input:{minHeight:44,minWidth:0,backgroundColor:'#fffaf0',borderColor:blue.paperBorder,borderRadius:7,borderWidth:1,paddingHorizontal:10,color:blue.ink},
+ noteActions:{flexDirection:'row',flexWrap:'wrap',gap:7},noteCard:{backgroundColor:'#fff7e8',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:10,gap:7},saved:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderWidth:1,borderRadius:6,padding:9,gap:3},dateRow:{flexDirection:'row',gap:6,alignItems:'stretch'},input:{minHeight:44,minWidth:0,backgroundColor:'#fffaf0',borderColor:blue.paperBorder,borderRadius:7,borderWidth:1,paddingHorizontal:10,color:blue.ink},
  optionGroup:{gap:6},details:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:8,padding:9,gap:7},choices:{flexDirection:'row',flexWrap:'wrap',gap:5},effort:{flex:1,minWidth:44,flexBasis:'28%'},equal:{flex:1,minWidth:100},choice:{minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center',paddingHorizontal:6,paddingVertical:6,borderWidth:1,borderRadius:4,borderBottomWidth:2},
  selected:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},unselected:{backgroundColor:'#fffaf0',borderColor:blue.paperBorder,borderBottomColor:blue.paperBorder},selectedLabel:{color:semantic.care.ink,fontWeight:'800',textAlign:'center',fontSize:12},unselectedLabel:{color:blue.ink,fontWeight:'700',textAlign:'center',fontSize:12},check:{minHeight:44,borderColor:blue.paperBorder,borderWidth:1,borderRadius:5,padding:8,justifyContent:'center'},
- button:{minHeight:44,padding:9,justifyContent:'center'},disabled:{opacity:.55},error:{fontSize:13,color:semantic.deadline.ink}
+ button:{minHeight:44,minWidth:44,padding:9,justifyContent:'center'},disabled:{opacity:.55},error:{fontSize:13,color:semantic.deadline.ink}
 });

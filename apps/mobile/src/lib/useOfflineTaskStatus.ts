@@ -115,6 +115,9 @@ export function useOfflineTaskStatus(props:Props){
    const outcome=response.error?null:parseOfflineStatusReceipt(response.data,request);
    if(!outcome){setNotice('The exact result was not confirmed. Keep this intention and check again.');return;}
    if(outcome==='ready'&&mode==='check'){
+    // A ready response cannot make an older calendar actionable. An exact
+    // saved/cancelled receipt is still valid and handled below.
+    if(request.day!==origin.today||request.zone!==origin.zone){setNotice(messages.calendar_changed);return;}
     setReview({request,scope});setNotice('The live task still matches. You decide whether to apply this check.');return;
    }
    if(outcome==='saved'||outcome==='cancelled'){
