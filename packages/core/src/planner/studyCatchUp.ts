@@ -19,13 +19,22 @@ export function catchUpDays(today: string, horizon: StudyHorizon = 7): string[] 
   return studyDatesFrom(today, horizon);
 }
 
+function identityCounts(rows:readonly {id:string}[]):Map<string,number>{
+  const counts=new Map<string,number>();
+  for(const row of rows)counts.set(row.id,(counts.get(row.id)??0)+1);
+  return counts;
+}
 function missedSessions(cards: readonly ProjectCard[], today: string) {
-  return cards.flatMap(card => card.kind === 'exam' && !card.completed
-    ? (card.studyPlan?.sessions ?? []).filter(session => !session.complete &&
-        validProjectDate(session.day) && session.day < today &&
-        Number.isInteger(session.minutes) && session.minutes >= 1 && session.minutes <= 240)
-      .map(session => ({card, session}))
-    : []);
+  const cardCounts=identityCounts(cards);
+  return cards.flatMap(card=>{
+    if(card.kind!=='exam'||card.completed||cardCounts.get(card.id)!==1)return [];
+    const sessions=card.studyPlan?.sessions??[],sessionCounts=identityCounts(sessions);
+    return sessions.filter(session=>!session.complete&&
+      validProjectDate(session.day)&&session.day<today&&
+      card.focusSession?.studyTarget?.id!==session.id&&sessionCounts.get(session.id)===1&&
+      Number.isInteger(session.minutes)&&session.minutes>=1&&session.minutes<=240)
+      .map(session=>({card,session}));
+  });
 }
 
 export function countMissedStudy(cards: readonly ProjectCard[], today: string) {

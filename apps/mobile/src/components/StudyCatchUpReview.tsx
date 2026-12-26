@@ -10,8 +10,8 @@ import QuestArtBadge from './QuestArtBadge';
 type Review={horizon:StudyHorizon;availability:CatchUpAvailability[];moves:CatchUpMove[];left:number};
 const key=(move:CatchUpMove)=>JSON.stringify([move.cardId,move.sessionId]);
 
-export default function StudyCatchUpReview({owner,today,zone,cards,onSave,onClose}:{
- owner:string;today:string;zone:string;cards:ProjectCard[];
+export default function StudyCatchUpReview({owner,today,zone,cards,single=false,onSave,onClose}:{
+ owner:string;today:string;zone:string;cards:ProjectCard[];single?:boolean;
  onSave:(availability:CatchUpAvailability[],moves:CatchUpMove[],horizon:StudyHorizon)=>Promise<'saved'|'changed'|'protected'|'error'>;
  onClose:()=>void;
 }){
@@ -22,13 +22,14 @@ export default function StudyCatchUpReview({owner,today,zone,cards,onSave,onClos
  const [review,setReview]=useState<Review|null>(null);
  const [unchecked,setUnchecked]=useState<Set<string>>(new Set());
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
- const locked=useRef(false),[horizon,setHorizon]=useState<StudyHorizon>(7);
- const days=catchUpDays(today,horizon);
+ const locked=useRef(false),[horizon,setHorizon]=useState<StudyHorizon>(single?14:7);
+ const [dayIndex,setDayIndex]=useState(0);
+ const days=catchUpDays(today,horizon),visibleDays=single?days.slice(dayIndex,dayIndex+1):days;
  const selected=review?.moves.filter(move=>!unchecked.has(key(move)))??[];
  const remaining=(review?.left??0)+(review?.moves.length??0)-selected.length;
  const label=(day:string)=>day===today?'Today':formatProjectDate(day);
  const availabilityMinutes=(raw:string)=>!raw.trim()||/^0+$/.test(raw.trim())?0:studyMinutes(raw.trim(),240);
- const entered=days.map(day=>availabilityMinutes(values[day]??''));
+ const entered=visibleDays.map(day=>availabilityMinutes(values[day]??''));
  const validMinutes=entered.every(n=>n!==null);
  const total=entered.reduce<number>((sum,n)=>sum+(n??0),0);
  const populated=entered.filter(n=>n!==null&&n>0).length;
@@ -44,18 +45,20 @@ export default function StudyCatchUpReview({owner,today,zone,cards,onSave,onClos
   setError('');
   if(stale){setError('Your account date or time zone changed. Close this review and start again.');return;}
   const availability:CatchUpAvailability[]=[];
-  for(const day of days){
+  for(const day of visibleDays){
    const value=values[day]?.trim();if(!value||/^0+$/.test(value))continue;
    const minutes=studyMinutes(value,240);
    if(minutes===null){setError('Use a whole number from 0 to 240 for each day.');return;}
    availability.push({day,minutes});
   }
   if(!availability.length){setError('No time entered. Leave your schedule as-is, or enter free minutes for a day.');return;}
-  setUnchecked(new Set());setReview({availability,horizon,...proposeStudyCatchUp(cards,today,availability,horizon)});
+  const proposal=proposeStudyCatchUp(cards,today,availability,horizon);
+  const moves=single?proposal.moves.slice(0,1):proposal.moves;
+  setUnchecked(new Set());setReview({availability,horizon,moves,left:proposal.left+proposal.moves.length-moves.length});
  }
 
  async function save(){
-  if(!review||!selected.length||locked.current||stale)return;
+  if(!review||!selected.length||(single&&selected.length!==1)||locked.current||stale)return;
   locked.current=true;setBusy(true);setError('');
   try{
    const result=await onSave(review.availability,selected,review.horizon);
@@ -69,24 +72,29 @@ export default function StudyCatchUpReview({owner,today,zone,cards,onSave,onClos
  return <View testID="study-catch-up-review" style={styles.panel}>
   <View style={styles.hero}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.heroCopy}>
     <Text style={styles.kicker}>{review?'STEP 2 OF 2 · REVIEW':'STEP 1 OF 2 · YOUR TIME'}</Text>
-    <Text accessibilityRole="header" style={styles.title}>{review?'Review the moves':'Catch up on missed study'}</Text>
-    <Text style={styles.copy}>{review?'Nothing moves until you save.':'Choose only the minutes you can actually spare.'}</Text>
+    <Text accessibilityRole="header" style={styles.title}>{review?(single?'Review one move':'Review the moves'):(single?'One small study step':'Catch up on missed study')}</Text>
+    <Text style={styles.copy}>{review?'Nothing moves until you save.':single?'One session is enough for now.':'Choose only the minutes you can actually spare.'}</Text>
   </View></View>
   {stale?<View style={styles.warning}><Text accessibilityLiveRegion="polite" style={styles.warningText}>Your account date or time zone changed. Close this review and start again. Nothing moved.</Text>{action('Leave it as is',onClose)}</View>:!review?<>
-   <Text style={styles.copy}>Enter free minutes after classes, travel and existing plans. Blank days stay free. X leaves a five-minute buffer on each chosen day.</Text>
+   <Text style={styles.copy}>{single?'Choose one date and spare minutes after class, travel and rest. X keeps a five-minute buffer. Only the chosen date is reviewed.':'Enter free minutes after classes, travel and existing plans. Blank days stay free. X leaves a five-minute buffer on each chosen day.'}</Text>
    <View style={styles.summary} testID="catch-up-time-summary">
     <Text style={styles.summaryValue}>{validMinutes?total+' min':'Check minutes'}</Text>
     <Text style={styles.summaryText}>{validMinutes?populated+' '+(populated===1?'day':'days')+' with time entered':'Use 0–240 whole minutes per day.'}</Text>
    </View>
-   <View style={styles.weekTitle}><Text accessibilityRole="header" style={styles.section}>Next {horizon} days</Text>
+   <View style={styles.weekTitle}><Text accessibilityRole="header" style={styles.section}>{single?'Choose one date':'Next '+horizon+' days'}</Text>
     <Text style={styles.weekNote}>Profile dates</Text></View>
+   {single&&<View style={styles.singleDayNav}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Previous study date" disabled={busy||dayIndex===0} accessibilityState={{disabled:busy||dayIndex===0}} onPress={()=>{setDayIndex(i=>Math.max(0,i-1));setError('');}} style={({pressed})=>[styles.dayArrow,(busy||dayIndex===0)&&styles.disabled,pressed&&art.pressed]}><Text style={styles.actionLabel}>‹</Text></Pressable>
+    <Text style={styles.selectedDay}>{formatProjectDate(days[dayIndex]??today)}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="Next study date" disabled={busy||dayIndex>=days.length-1} accessibilityState={{disabled:busy||dayIndex>=days.length-1}} onPress={()=>{setDayIndex(i=>Math.min(days.length-1,i+1));setError('');}} style={({pressed})=>[styles.dayArrow,(busy||dayIndex>=days.length-1)&&styles.disabled,pressed&&art.pressed]}><Text style={styles.actionLabel}>›</Text></Pressable>
+   </View>}
    <View style={styles.week}>
-    {days.map((day,index)=>{
+    {visibleDays.map((day,index)=>{
      const value=values[day]??'',valid=availabilityMinutes(value);
      return <View key={day}>
       {index===7&&<Text accessibilityRole="header" style={styles.section}>Second week</Text>}
       <View style={[styles.line,valid!==null&&valid>0&&styles.lineFilled]}>
-       <View style={styles.dayText}><Text style={styles.date}>{label(day)}</Text>{day===today&&<Text style={styles.small}>{formatProjectDate(day)}</Text>}</View>
+       <View style={styles.dayText}><Text style={styles.date}>{label(day)}</Text>{day===today&&!single&&<Text style={styles.small}>{formatProjectDate(day)}</Text>}</View>
        <TextInput style={[styles.field,valid===null&&styles.badField]} keyboardType="number-pad" maxLength={3} placeholder="0 min" placeholderTextColor={blue.secondary}
         accessibilityLabel={'Free minutes '+label(day)} value={value} editable={!busy}
         onChangeText={v=>{setError('');setValues(current=>({...current,[day]:v}));}}/>
@@ -94,16 +102,16 @@ export default function StudyCatchUpReview({owner,today,zone,cards,onSave,onClos
      </View>
     })}
    </View>
-   {action(horizon===7?'Show second week':'Show one week',()=>{setError('');setHorizon(horizon===7?14:7);})}
+   {!single&&action(horizon===7?'Show second week':'Show one week',()=>{setError('');setHorizon(horizon===7?14:7);})}
    {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-   {action('Review catch-up plan',reviewPlan,true)}
+   {action(single?'Review one session':'Review catch-up plan',reviewPlan,true)}
    {action('Leave it as is',onClose)}
   </>:<>
    <View style={styles.summary} testID="catch-up-move-summary">
     <Text style={styles.summaryValue}>{selected.length} selected · {selected.reduce((sum,move)=>sum+move.minutes,0)} min</Text>
-    <Text style={styles.summaryText}>Only these sessions will move. No new times or reminders.</Text>
+    <Text style={styles.summaryText}>{single?'Only this session will move. No new time or reminder.':'Only these sessions will move. No new times or reminders.'}</Text>
    </View>
-   <Text style={styles.copy}>{review.moves.length?'Choose which sessions to move. Everything else stays as saved.':'No missed session fits those minutes before its deadline. Nothing needs to move.'}</Text>
+   <Text style={styles.copy}>{review.moves.length?(single?'Only one fitting session is suggested. You can leave it unchanged.':'Choose which sessions to move. Everything else stays as saved.'):'No missed session fits those minutes before its deadline. Nothing needs to move.'}</Text>
    {!!remaining&&<View style={styles.warning}><Text style={styles.warningText}>{remaining} {remaining===1?'session stays':'sessions stay'} open. No need to fit them all in.</Text></View>}
    {review.moves.map(move=>{
     const id=key(move),checked=!unchecked.has(id);
@@ -120,7 +128,7 @@ export default function StudyCatchUpReview({owner,today,zone,cards,onSave,onClos
     </Pressable>
    })}
    {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-   {!!review.moves.length&&action(busy?'Saving…':'Save selected moves',()=>void save(),true,!selected.length)}
+   {!!review.moves.length&&action(busy?'Saving…':single?'Save this study move':'Save selected moves',()=>void save(),true,!selected.length)}
    {action('Change available time',()=>{setReview(null);setError('');})}
    {action('Leave it as is',onClose)}
   </>}
@@ -133,6 +141,7 @@ const base=StyleSheet.create({
  kicker:{color:semantic.plan.ink,fontSize:10,fontWeight:'800',letterSpacing:.5},title:{fontWeight:'800',color:semantic.plan.ink,fontSize:17,lineHeight:21},
  copy:{color:blue.ink,lineHeight:19,fontSize:13},small:{color:blue.secondary,fontSize:12,lineHeight:17},section:{fontWeight:'800',color:blue.ink,fontSize:15,lineHeight:20},
  summary:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:9,padding:10,gap:3},summaryValue:{color:semantic.care.ink,fontSize:18,lineHeight:23,fontWeight:'800'},summaryText:{color:semantic.care.ink,fontSize:12,lineHeight:17},
+ singleDayNav:{flexDirection:'row',alignItems:'center',gap:8},selectedDay:{flex:1,minWidth:0,textAlign:'center',fontSize:14,fontWeight:'800',color:semantic.plan.ink},dayArrow:{...buttonArt.tile,minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center',padding:4,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink},
  weekTitle:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'},weekNote:{fontSize:11,color:blue.secondary},week:{gap:6},
  line:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,padding:6,backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:8},
  lineFilled:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},dayText:{flex:1,minWidth:0,gap:2,paddingHorizontal:3},date:{color:blue.ink,fontSize:14,fontWeight:'700'},

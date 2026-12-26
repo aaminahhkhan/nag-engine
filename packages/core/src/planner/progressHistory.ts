@@ -20,7 +20,17 @@ export function progressPeriodIntent(message:string):ProgressPeriodIntent|null {
  return {kind:'journal',window:words[period[1]]??Number(period[1]) as ProgressWindow};
 }
 /** An ephemeral clarification, not a saved chat memory or a calendar write. */
-export type HistoryChoiceKind='period'|'day';
+export type HistoryChoiceKind='period'|'day'|'return';
+/** A self-reported gap, never inferred from missing records. Full-string
+ * matching avoids turning a task title or a future absence into a return. */
+export function gentleReturnIntent(message:string):boolean {
+ const text=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/[’]/g,"'").replace(/\s+/g,' ');
+ return /^(?:help me start again|i (?:missed|was away for|haven't studied for|haven't done anything for|haven't opened the app for) (?:[3-9]|[1-9][0-9]|three|four|five|six|seven|eight|nine|ten|a few|several) days|i(?:'m| am) back after (?:[3-9]|[1-9][0-9]|three|four|five|six|seven|eight|nine|ten|a few|several) days)(?:,? (?:help me catch up|what should i do now))?$/.test(text);
+}
+export function returnChoiceRead(message:string):'today'|'study'|null {
+ const text=message.trim().toLowerCase().replace(/[.!?]+$/,'');
+ return text==='review today'?'today':text==='review one missed study session'?'study':null;
+}
 export type HistoryChoice={kind:HistoryChoiceKind;owner:string;day:string;zone:string;openedAt:number};
 export const HISTORY_CHOICE_MS=120_000;
 export function historyChoiceCurrent(choice:HistoryChoice|null,owner:string,day:string,zone:string,at:number):choice is HistoryChoice{
@@ -31,6 +41,7 @@ export function historyChoiceCurrent(choice:HistoryChoice|null,owner:string,day:
  * A number alone, yes, a duration with other words, and unrelated sentences
  * are deliberately not interpreted as history. */
 export function historyChoiceRead(choice:HistoryChoice,message:string):string|null{
+ if(choice.kind==='return')return null;
  const normalized=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
  if(choice.kind==='period'){
   const match=/^(?:(?:the )?(?:last|past) )?(7|14|30|seven|fourteen|thirty) days(?: please)?$/.exec(normalized);

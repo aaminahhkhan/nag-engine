@@ -100,6 +100,32 @@ fs.mkdirSync(out,{recursive:true});
   assert.deepEqual(await card(),expectedDelay);assert.deepEqual(await privateBytes(),privateBefore);
   assert(rpc.filter(r=>r.name==='study_slot_snapshot').slice(snapshotCount).every(r=>r.body.expected_owner===owner&&r.body.expected_day===today&&r.body.expected_zone===zone));
   assert(!JSON.stringify(rpc).includes('Fictional private label'));await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();await t('Study time: 18:41 · No alert').waitFor();assert.deepEqual(await card(),expectedDelay);await checkpoint('14-delayed-study-saved');
+  // The fixed server clock cannot really advance three days. Seed two
+  // historical device-local sessions as fixture evidence after genuine signup
+  // and the above completely authored study flow. Keep the other saved records.
+  const yesterday=new Date(today+'T00:00:00Z');yesterday.setUTCDate(yesterday.getUTCDate()-3);const past=yesterday.toISOString().slice(0,10);
+  const historySeed=structuredClone(expectedDelay);
+  historySeed.studyPlan.sessions.push(
+    {id:'return-fixture-first',day:past,minutes:20,topic:'Past gap one',complete:false,onAgenda:true,plannedTime:null,reminderTime:null},
+    {id:'return-fixture-second',day:past,minutes:20,topic:'Past gap two',complete:false,onAgenda:true,plannedTime:null,reminderTime:null});
+  await page.evaluate(({owner,historySeed})=>{const key='@lifequest/project-cards/v1/'+owner;const rows=JSON.parse(localStorage.getItem(key));localStorage.setItem(key,JSON.stringify(rows.map(c=>c.id===historySeed.id?historySeed:c)));},{owner,historySeed});
+  await page.goto(site+'#/chat');await page.reload();await f('Message X').waitFor();const returnBaseline=await card();assert.equal(returnBaseline.studyPlan.sessions.filter(s=>s.id.startsWith('return-fixture-')).length,2,'historical fixture must be present after cold reload');
+  await send('I missed three days');const returnChoice=page.getByTestId('chat-return-choice');await returnChoice.waitFor();
+  await checkpoint('15-gentle-return');assert.deepEqual(await card(),returnBaseline);
+  await returnChoice.getByRole('button',{name:'Review one missed study session',exact:true}).tap();
+  const restart=page.getByTestId('study-catch-up-review');await restart.getByText('One small study step',{exact:true}).waitFor();
+  await restart.getByLabel('Free minutes Today',{exact:true}).fill('60');assert.equal(await restart.getByRole('textbox').count(),1);await b('Review one session').tap();
+  await restart.getByText('Review one move',{exact:true}).waitFor();assert.equal(await restart.getByRole('checkbox').count(),1);
+  await restart.getByRole('checkbox',{name:'Move Past gap one',exact:true}).waitFor();
+  assert.deepEqual(await card(),returnBaseline);await checkpoint('16-one-small-study-review');
+  await b('Leave it as is').tap();assert.deepEqual(await card(),returnBaseline);
+  await send('I missed three days');await returnChoice.waitFor();await returnChoice.getByRole('button',{name:'Review one missed study session',exact:true}).tap();
+  await restart.getByLabel('Free minutes Today',{exact:true}).fill('60');assert.equal(await restart.getByRole('textbox').count(),1);await b('Review one session').tap();
+  await restart.getByRole('checkbox',{name:'Move Past gap one',exact:true}).waitFor();
+  await b('Save this study move').tap();await t('Moved one study session. Your other plans stayed put.').last().waitFor();
+  const finalReturn=structuredClone(returnBaseline);finalReturn.studyPlan.sessions.find(s=>s.id==='return-fixture-first').day=today;
+  assert.deepEqual(await card(),finalReturn);assert.deepEqual(await privateBytes(),privateBefore);
+  await page.reload();await f('Message X').waitFor();assert.deepEqual(await card(),finalReturn);assert.equal(await returnChoice.count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(bad,[]);assert(!rpc.some(r=>/reviewed_focus_reward_action|complete_occurrence|uncomplete_occurrence/.test(r.name)),'local focus and recall are not reward or task writes');console.log('EXAM JOURNEY PASS '+width);
  }catch(e){console.error('FAIL stage',stage,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,external,errors}));await page.screenshot({path:out+'/failure-'+width+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1;});

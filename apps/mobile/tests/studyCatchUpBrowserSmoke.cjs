@@ -43,6 +43,37 @@ const store='@lifequest/project-cards/v1/'+owner,privateKey='@lifequest/protecte
    const saved=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),store);
    const send=async()=>{await page.getByRole('textbox',{name:'Message X'}).fill('Help me catch up on study');await page.getByRole('button',{name:'Send message',exact:true}).tap();await root.waitFor()};
    await page.goto(site+'#/chat');await page.getByRole('textbox',{name:'Message X'}).waitFor();await t('Rules · Local AI optional').waitFor();
+   const composer=page.getByRole('textbox',{name:'Message X'}),chatButton=n=>page.getByRole('button',{name:n,exact:true});
+   const say=async msg=>{await composer.fill(msg);await chatButton('Send message').tap();};
+   const returnPanel=page.getByTestId('chat-return-choice');
+   const returnBaseline=await saved();
+   await say('I missed three days');await returnPanel.waitFor();
+   await returnPanel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/gentle-return-'+w+'.png'});
+   assert.deepEqual(await saved(),returnBaseline);
+   for(const label of ['Review today','Review one missed study session','Not now']){
+    const box=await returnPanel.getByRole('button',{name:label,exact:true}).boundingBox();assert(box&&box.height>=44&&box.width>=44);
+   }
+   await returnPanel.getByRole('button',{name:'Not now',exact:true}).tap();assert.equal(await returnPanel.count(),0);
+   await say('I missed three days');await returnPanel.waitFor();
+   await page.clock.fastForward(121000);await returnPanel.waitFor({state:'detached'});
+   await say('I missed three days');await returnPanel.waitFor();
+   await composer.fill('unsent thought');await returnPanel.getByRole('button',{name:'Review one missed study session',exact:true}).tap();
+   await root.getByText('One small study step',{exact:true}).waitFor();assert.equal(await composer.inputValue(),'unsent thought');
+   await field('Today').fill('35');
+   assert.equal(await root.getByRole('textbox').count(),1);await b('Next study date').tap();
+   await field('24 Dec 2026').fill('25');assert.equal(await field('Today').count(),0);
+   await b('Previous study date').tap();assert.equal(await field('Today').inputValue(),'35');
+   await root.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/gentle-return-time-'+w+'.png'});
+   await b('Review one session').tap();
+   await root.getByText('Review one move',{exact:true}).waitFor();
+   assert.equal(await root.getByRole('checkbox').count(),1);
+   await root.getByText(/Only one fitting session is suggested/).waitFor();
+   await root.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/gentle-return-one-'+w+'.png'});
+   assert.deepEqual(await saved(),returnBaseline);await b('Leave it as is').tap();assert.deepEqual(await saved(),returnBaseline);
+   await say('I missed three days');await returnPanel.waitFor();await returnPanel.getByRole('button',{name:'Review today',exact:true}).tap();
+   await page.getByRole('button',{name:'← Home',exact:true}).waitFor();
+   await page.goto(site+'#/chat');await composer.waitFor();
+   assert.deepEqual(await saved(),returnBaseline);
    await send();await root.getByText('STEP 1 OF 2 · YOUR TIME',{exact:true}).waitFor();
    await root.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await page.screenshot({path:out+'/catch-up-opening-'+w+'.png'});
    const baseline=await saved(),privateBaseline=await page.evaluate(k=>localStorage.getItem(k),privateKey);
@@ -112,6 +143,22 @@ const store='@lifequest/project-cards/v1/'+owner,privateKey='@lifequest/protecte
     await t('Your account date or time zone changed. Close this review and start again. Nothing moved.').waitFor();
     assert.equal(await b('Save selected moves').count(),0);assert.deepEqual(await saved(),restored);
     await b('Leave it as is').tap();
+   }
+   if(w!==430){
+    await say('I was away for 3 days');await returnPanel.waitFor();
+    await returnPanel.getByRole('button',{name:'Review one missed study session',exact:true}).tap();
+    await field('Today').fill('120');await b('Review one session').tap();
+    await root.getByText('Review one move',{exact:true}).waitFor();
+    const choices=root.getByRole('checkbox');assert.equal(await choices.count(),1);
+    const chosen=(await choices.first().getAttribute('aria-label')).replace(/^Move /,'');
+    const old=await saved();const expected=structuredClone(old);
+    const target=expected.flatMap(x=>x.studyPlan.sessions).find(x=>x.topic===chosen);
+    assert(target&&!target.complete&&target.day<today);Object.assign(target,{day:today,reminderTime:null,...(target.plannedTime!==undefined?{plannedTime:null}:{})});
+    await b('Save this study move').tap();await t('Moved one study session. Your other plans stayed put.').last().waitFor();
+    await root.waitFor({state:'detached'});
+    const actual=await saved();assert.deepEqual(actual,expected);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),privateKey),privateBaseline);
+    assert.deepEqual(writes,[]);await page.reload();await composer.waitFor();assert.deepEqual(await saved(),expected);
    }
    console.log('Catch-up '+w+'px PASS: actual X route, exact availability/review/selection, '+(w===390?'second week and changed-source refusal':w===430?'old time cleared despite destination protected rest':'validation, no writes before explicit save')+', cold restore and no rewards.');
   }catch(e){await page.screenshot({path:out+'/catch-up-failure-'+w+'.png'}).catch(()=>{});console.log({errors,writes,external});throw e;}finally{await ctx.close()}

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {parseProgressHistory,progressPeriodIntent,historyChoiceCurrent,historyChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,progressHistoryDays,summarizeProgress,localProgressHistory,type ProjectCard,type DailyReviewEntry} from '../src';
+import {parseProgressHistory,progressPeriodIntent,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,progressHistoryDays,summarizeProgress,localProgressHistory,type ProjectCard,type DailyReviewEntry} from '../src';
 const today='2027-01-02',zone='Asia/Karachi',owner='A';
 const days=progressHistoryDays(today,7);
 const payload={owner_id:owner,profile_day:today,profile_timezone:zone,window_days:7,days:days.map((day,i)=>({day,closed:i<6,done:i===1?2:0,pending:i===1?1:0,skipped:i===2?1:0,task_xp:i===1?20:0,task_coins:i===1?4:0}))};
@@ -26,6 +26,17 @@ describe('read-only progress history',()=>{
   expect(historyChoiceCurrent(period,'B',today,zone,1001)).toBe(false);
   expect(historyChoiceCurrent(period,owner,'2027-01-03',zone,1001)).toBe(false);
   expect(historyChoiceCurrent(period,owner,today,'UTC',1001)).toBe(false);
+ });
+ it('recognizes only reported returns and exact next-step choices without guessing absence',()=>{
+  for(const m of ['I missed three days','I was away for 3 days','I haven’t studied for several days.','I’m back after 7 days, help me catch up','Help me start again'])expect(gentleReturnIntent(m)).toBe(true);
+  for(const m of ['I will miss three days','I missed 2 days','Add task: I missed three days','I have three days','I missed three days of medication','I missed three days, mark everything done'])expect(gentleReturnIntent(m)).toBe(false);
+  const choice:HistoryChoice={kind:'return',owner,day:today,zone,openedAt:1000};
+  expect(historyChoiceRead(choice,'yesterday')).toBeNull();
+  expect(returnChoiceRead('Review today')).toBe('today');
+  expect(returnChoiceRead('Review one missed study session')).toBe('study');
+  for(const m of ['yes','3 days','move everything','review study'])expect(returnChoiceRead(m)).toBeNull();
+  expect(historyChoiceCurrent(choice,owner,today,zone,1000+HISTORY_CHOICE_MS)).toBe(false);
+  expect(historyChoiceCurrent(choice,'B',today,zone,1001)).toBe(false);
  });
  it('verifies exact account, calendar and ordered day range across years',()=>{
   expect(days).toEqual(['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02']);

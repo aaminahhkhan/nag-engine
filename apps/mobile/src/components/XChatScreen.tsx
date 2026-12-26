@@ -36,7 +36,7 @@ import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
-import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
@@ -151,7 +151,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [localQuiz,setLocalQuiz]=useState<LocalStudyQuiz|null>(null),[quizChoice,setQuizChoice]=useState<number|null>(null),[quizChecked,setQuizChecked]=useState(false);
   const [aiPending,setAIPending]=useState(false);
   const aiRequest=useRef<AbortController|null>(null);
-  const [catchUpOpen, setCatchUpOpen] = useState(false);
+  const [catchUpOpen, setCatchUpOpen] = useState<false|'all'|'single'>(false);
   const [moveChoices,setMoveChoices] = useState<ChatMoveSeed[]>([]);
   const moveSerial=useRef(0),moveIdentity=JSON.stringify([ownerId,today,timeZone,active]),moveIdentityRef=useRef(moveIdentity);
   moveIdentityRef.current=moveIdentity;
@@ -876,6 +876,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
     const pendingHistory=historyChoiceRef.current;
     const contextualHistory=pendingHistory&&currentHistoryChoice(pendingHistory)?historyChoiceRead(pendingHistory,trimmed):null;
+    const returnAction=pendingHistory?.kind==='return'&&currentHistoryChoice(pendingHistory)?returnChoiceRead(trimmed):null;
     keepHistoryChoice(null);
     ++moveSerial.current;setMoveChoices([]);
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
@@ -1095,6 +1096,21 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!onFocusEarn){say('Open Focus & earn from Home when you are ready.');return;}
       if(offlineAgenda||busy){say('Let’s check the server when you’re connected. No session was started.');return;}
       say('Choose a little time for yourself. I won’t start a session or grant a reward until you choose.');onFocusEarn();return;
+    }
+    if(gentleReturnIntent(trimmed)||returnAction){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      if(!returnAction){
+        say('Hey, welcome back. You don’t have to make up for every day at once. Let’s take one small step, or leave it for later.');
+        if(active&&ownerId&&profileDayKey(new Date(),timeZone)===today)keepHistoryChoice({kind:'return',owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()});
+        return;
+      }
+      if(!active||!ownerId||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify the calendar right now. Let’s leave your plan unchanged.');return;}
+      if(returnAction==='today'){say('Here’s today’s saved plan. Pick what matters today; yesterday can stay in history.');onAgenda();return;}
+      if(!projectsReady||!protectedReady){say('I can’t verify your study plans and protected time yet. Nothing moved.');return;}
+      if(!countMissedStudy(projects,today)){say('I don’t see a past study session I can safely move. No need to create one.');return;}
+      setCatchUpOpen('single');say('Choose free minutes after your other plans. We’ll review just one study session. The rest can wait.');return;
     }
     const progressRead=progressPeriodIntent(contextualHistory??trimmed);
     const pastRead=progressRead?null:pastHistoryIntent(contextualHistory??trimmed,today);
@@ -1641,7 +1657,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       else if (workload || draft) say('Save or discard the review you’ve already opened first.');
       else if (!countMissedStudy(projects,today)) say('There aren’t any past, unfinished study sessions on your cards. I haven’t moved anything.');
       else {
-        setCatchUpOpen(true);
+        setCatchUpOpen('all');
         say('Let’s move only what fits. How much time can you spare over the next few days? I’ll show you the moves before saving anything.');
       }
     } else if (intent.kind === 'day_check_in') {
@@ -1936,6 +1952,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onLearningRoadmap?[{label:'Draft learning roadmap',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add learning steps to ','Try “Add learning steps to Kotlin course: Lesson: Collections; Practice: Build a list”. Nothing is saved until you review.')}]:[]),
     ]},
     {id:'checkins',label:'Check-ins',description:'A private pause or a look back at your day.',tools:[
+      {label:'Start again gently',action:()=>quickSubmit('Help me start again')},
       {label:'Morning check-in',action:()=>quickSubmit('Morning check-in')},
       {label:'Evening review',action:()=>quickSubmit('Evening review')},
       {label:'Check-in history',action:()=>quickSubmit('Daily review history')},
@@ -2112,7 +2129,16 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setRestFollowUpReady(null);say('Okay. Keep the rest of the time for yourself.')}}><Text style={styles.linkText}>Keep resting</Text></Pressable>
         </View>}
-        {historyChoice&&currentHistoryChoice(historyChoice)&&<View testID="chat-history-choice" style={styles.freeChoicePanel}>
+        {historyChoice?.kind==='return'&&currentHistoryChoice(historyChoice)&&<View testID="chat-return-choice" style={styles.freeChoicePanel}>
+          <Text accessibilityRole="header" style={styles.freeChoiceHeading}>A small fresh start</Text>
+          <Text style={styles.freeChoiceHint}>Your saved progress stays. Choose one next step, or leave it for later.</Text>
+          {(['Review today','Review one missed study session'] as const).map(label=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+            disabled={offlineAgenda||agendaLoading||busy||!!taskError} accessibilityState={{disabled:offlineAgenda||agendaLoading||busy||!!taskError}}
+            style={({pressed})=>[styles.freeChoiceButton,label==='Review today'?styles.freeChoiceRest:styles.freeChoiceWork,(offlineAgenda||agendaLoading||busy||!!taskError)&&{opacity:.5},pressed&&buttonArt.pressed]}
+            onPress={()=>{if(historyChoiceRef.current===historyChoice&&currentHistoryChoice(historyChoice))quickSubmit(label);}}><Text style={label==='Review today'?styles.freeChoiceRestLabel:styles.freeChoiceWorkLabel}>{label}</Text></Pressable>)}
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={()=>{if(historyChoiceRef.current===historyChoice){keepHistoryChoice(null);say('Alright. You can take your time. Nothing changed.');}}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
+        </View>}
+        {historyChoice&&historyChoice.kind!=='return'&&currentHistoryChoice(historyChoice)&&<View testID="chat-history-choice" style={styles.freeChoicePanel}>
           <Text accessibilityRole="header" style={styles.freeChoiceHeading}>{historyChoice.kind==='period'?'Choose a period':'Choose a past date'}</Text>
           <Text style={styles.freeChoiceHint}>{historyChoice.kind==='period'?'Includes today · Saved records only.':'You can also type a full date or days ago.'}</Text>
           <View style={styles.freeChoiceRow}>
@@ -2153,9 +2179,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             });
             setCheckIn(null); say(text);
           }} />}
-        {catchUpOpen && <StudyCatchUpReview owner={ownerId} today={today} zone={timeZone} cards={projects}
+        {catchUpOpen && <StudyCatchUpReview owner={ownerId} today={today} zone={timeZone} cards={projects} single={catchUpOpen==='single'}
           onClose={() => {setCatchUpOpen(false);say('Kept your original study plan.');}}
           onSave={async (availability,moves,horizon) => {
+            if(catchUpOpen==='single'&&moves.length!==1)return 'changed';
             const result=await onSaveCatchUp(availability,moves,horizon);
             if(result==='saved'){setCatchUpOpen(false);say(moves.length===1?'Moved one study session. Your other plans stayed put.':'Moved '+moves.length+' study sessions. Your other plans stayed put.');}
             return result;
