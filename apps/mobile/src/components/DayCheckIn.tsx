@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState,type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInMinutes, planDayCheckIn, type CheckInStage, type CheckInValues, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
+import { parseCheckInMinutes, planDayCheckIn,freeTimeStudyKey,type ProjectCard, type CheckInStage, type CheckInValues, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import QuestArtBadge from './QuestArtBadge';
 
-export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, timeZone, ready, onLeaving, onClose, onResult, excluded, restPreference=0, values, onValues, previewNonce=0,departureReview,protectedChanged=false}: {
+export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks,cards=[], timeZone, ready, onLeaving, onClose, onResult, excluded, restPreference=0, values, onValues, previewNonce=0,departureReview,protectedChanged=false}: {
   stage: CheckInStage; checkedInAt: number; tasks: HomeTaskItem[];
-  studyBlocks: readonly NamedStudyBlock[]; timeZone: string; ready: boolean;
+  studyBlocks: readonly NamedStudyBlock[]; cards?:readonly ProjectCard[];timeZone: string; ready: boolean;
   onLeaving: () => void; onClose: () => void; onResult: (text: string, suggestedId?: string) => void;
   excluded: ReadonlySet<string>; restPreference?:number;
   departureReview?:ReactNode;protectedChanged?:boolean;
@@ -32,7 +32,7 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, time
       return;
     }
     const plan = planDayCheckIn(tasks, {checkedInAt:new Date(checkedInAt), now:new Date(),
-      travel:trip, rest:breakTime, window:workWindow, exclude:excluded, timeZone, studyBlocks});
+      travel:trip, rest:breakTime, window:workWindow, exclude:excluded, timeZone, studyBlocks,cards});
     const show = (date: Date) => date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',timeZone});
     if (plan.kind === 'invalid') {
       setError('I couldn’t read the check-in time. Nothing was changed.'); return;
@@ -52,6 +52,13 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, time
     }
     const open = show(plan.startsAt)+' to '+show(plan.endsAt);
     const boundary = plan.next ? ' before “'+plan.next.title+'”' : '';
+    if(plan.choice.kind==='study_clock_review'){
+      onResult(lead+'A saved study time needs review. I’m leaving the time open. Nothing moved.');return;
+    }
+    if(plan.choice.kind==='study'){
+      const choice=plan.choice,topic=choice.session.topic||choice.exam;
+      onResult(lead+'After rest, '+open+' is open'+boundary+'. If you want to study, “'+topic+'” ('+choice.session.minutes+' min) from '+choice.exam+' fits. '+(choice.nearDeadline?'That exam is close. ':'')+'This is your saved block, not a new appointment. Nothing moved.',freeTimeStudyKey(choice.cardId,choice.session.id));return;
+    }
     if (plan.choice.kind !== 'task') {
       onResult(lead+'After rest, you have '+open+boundary+'. Nothing on your flexible list fits. No need to fill it.'); return;
     }

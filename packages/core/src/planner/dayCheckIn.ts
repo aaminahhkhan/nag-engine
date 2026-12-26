@@ -1,9 +1,10 @@
 import {isExplicitRestNow} from './chatRestIntent';
 import {profileDayKey} from '../clock/profileDay';
 import type { HomeTaskItem } from '../home/taskOrdering';
-import { chooseFreeTimeTask } from './freeTime';
+import { chooseFreeTimeActivity } from './freeTime';
 import { nextLocalDayBoundary } from './agendaDayPreview';
-import type { NamedStudyBlock } from './taskMove';
+import {activeStudyBlocks,type NamedStudyBlock} from './taskMove';
+import type {ProjectCard} from './projects';
 import {CHAT_DURATION_SOURCE,normalizeChatDuration} from './chatTimeWords';
 
 const MINUTE = 60_000;
@@ -17,10 +18,10 @@ export function parseCheckInMinutes(value: string, maximum: number): number | nu
 }
 
 export function planDayCheckIn<T extends Task>(tasks: readonly T[], input: {
-  timeZone?: string; studyBlocks?: readonly NamedStudyBlock[];
+  timeZone?: string; studyBlocks?: readonly NamedStudyBlock[];cards?:readonly ProjectCard[];
   checkedInAt: Date; now: Date; travel: number; rest: number; window: number; exclude?: ReadonlySet<string>;
 }) {
-  const {checkedInAt, now, travel, rest, window, exclude, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, studyBlocks = []} = input;
+  const {checkedInAt, now, travel, rest, window, exclude, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, studyBlocks = [],cards=[]} = input;
   const began = checkedInAt.getTime(), current = now.getTime();
   if (!Number.isFinite(began) || !Number.isFinite(current) || current < began ||
       ![travel, rest, window].every(n => Number.isInteger(n) && n >= 0 && n <= 240)) {
@@ -51,7 +52,7 @@ export function planDayCheckIn<T extends Task>(tasks: readonly T[], input: {
       const end = Number.isFinite(duration) && duration > 0 ? start + duration * MINUTE : Infinity;
       return {task, start, end};
     }),
-    ...studyBlocks.flatMap(task => {
+    ...[...activeStudyBlocks(cards,checkedInAt,timeZone),...studyBlocks].flatMap(task => {
       const start = Date.parse(task.starts_at), end = Date.parse(task.ends_at);
       return Number.isFinite(start) && Number.isFinite(end) && end > start ? [{task, start, end}] : [];
     }),
@@ -64,7 +65,7 @@ export function planDayCheckIn<T extends Task>(tasks: readonly T[], input: {
   if (conflict) return {kind:'commitment' as const, task:conflict.task, arrival, startsAt};
   const next = scheduled.find(({start}) => start > startsAt.getTime() && start < latest);
   const endsAt = new Date(next?.start ?? latest);
-  const choice = chooseFreeTimeTask(dayTasks.filter(task => !task.scheduled_at && !task.schedule_time), startsAt, endsAt, {excludedIds:exclude,timeZone});
+  const choice = chooseFreeTimeActivity(dayTasks.filter(task => !task.scheduled_at && !task.schedule_time),cards,startsAt,endsAt,{excludedIds:exclude,timeZone});
   return {kind:'proposal' as const, arrival, startsAt, endsAt, next:next?.task, choice};
 }
 

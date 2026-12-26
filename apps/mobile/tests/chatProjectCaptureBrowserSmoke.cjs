@@ -46,7 +46,15 @@ const baseline=[card('existing','Existing project','project',{dueDate:'2027-01-1
    await send('yes');await t('Tap Save selected cards when you’re happy with the details. I haven’t saved anything yet.').waitFor();assert.deepEqual(await stored(),baseline);
    await f('Project next step').fill('Draft two case studies');await f('Exact project date').fill('2026-12-30');
    await page.screenshot({path:out+'/project-review-'+w+'.png'});
-   await save.tap();await t('Saved 1 new card. No tasks moved or reminders were scheduled.').last().waitFor();await review.waitFor({state:'hidden'});
+   // Hold the real same-document Web Lock. This deliberately spans React's
+   // saving-state render before the guarded transaction can commit; a global
+   // "not ready while saving" predicate previously rejected its own write.
+   await page.evaluate(key=>new Promise(acquired=>{void navigator.locks.request('lifequest:'+key,()=>new Promise(release=>{window.releaseCardSaveLock=release;acquired();}));}),key);
+   await save.tap();await b('Saving…').waitFor();assert.equal(await b('Saving…').isEnabled(),false);
+   assert.equal(await t('Opening your cards…').count(),0,'An in-flight write must not invalidate the loaded snapshot');
+   assert.deepEqual(await stored(),baseline);
+   await page.evaluate(()=>{window.releaseCardSaveLock();delete window.releaseCardSaveLock;});
+   await t('Saved 1 new card. No tasks moved or reminders were scheduled.').last().waitFor();await review.waitFor({state:'hidden'});
    await page.waitForFunction(()=>{const feed=document.querySelector('[data-testid="chat-conversation-feed"]');if(!feed)return false;const text=[...feed.querySelectorAll('div')].find(el=>el.childElementCount===0&&el.textContent==='Saved 1 new card. No tasks moved or reminders were scheduled.');if(!text)return false;const f=feed.getBoundingClientRect(),r=text.getBoundingClientRect();return r.top>=f.top-1&&r.bottom<=f.bottom+1&&r.height>0&&feed.scrollHeight-feed.clientHeight-feed.scrollTop<10;});
    let rows=await stored();assert.equal(rows.length,baseline.length+1);assert.deepEqual(rows.slice(0,baseline.length),baseline);
    assert.deepEqual(Object.fromEntries(Object.entries(rows.find(c=>c.title==='Portfolio update')).filter(([key])=>key!=='id')),{title:'Portfolio update',kind:'project',dueDate:'2026-12-30',nextStep:'Draft two case studies',progress:[]});
@@ -92,7 +100,7 @@ const baseline=[card('existing','Existing project','project',{dueDate:'2027-01-1
    await page.goto(site+'#/cards');await page.getByRole('button',{name:'Open card: Portfolio update',exact:true}).waitFor();
    await page.getByRole('button',{name:'Open card: Portfolio update',exact:true}).tap();await page.getByText('Next: Draft two case studies',{exact:true}).waitFor();
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(ai,[]);
-   console.log(w+'px project/goal chat capture: actual review, ambiguity, title/date/next-step editing, duplicate and invalid refusal, teaching selection, stale peer/day and no model/tasks/rewards PASS');
+   console.log(w+'px project/goal chat capture: actual held save lock, review, ambiguity, title/date/next-step editing, duplicate and invalid refusal, teaching selection, stale peer/day and no model/tasks/rewards PASS');
   }catch(error){console.error('Project capture '+w+'px:',await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/project-failure-'+w+'.png'}).catch(()=>{});throw error;}
   finally{await ctx.close();}
  }}finally{await browser.close();}

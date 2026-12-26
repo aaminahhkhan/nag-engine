@@ -733,7 +733,12 @@ def multi_day_study(review_free_study=False):
         # Standalone learning signs up a fresh owner with no other Agenda
         # work. Open the exact newly authored block through X's gap review;
         # do not start or award anything just by navigating.
-        button("Chat");fill("Message X","What can I do in 15 minutes",clear=True);button("Send message")
+        button("Home");button("Chat with X",scroll=True)
+        fill("Message X","I am home now",clear=True);button("Send message");ui.scroll_find("Home check-in")
+        fill("Rest minutes","0",clear=True);fill("Free minutes after rest","15",clear=True)
+        button("See what fits",scroll=True);ui.scroll_find("If you want to study, “Cedar direct focus” (1 min)",exact=False)
+        ui.capture("free-study-home-checkin")
+        fill("Message X","What can I do in 15 minutes",clear=True);button("Send message")
         ui.scroll_find("Cedar direct focus · 1 min");ui.capture("free-study-x-recommendation")
         button("Review study focus",scroll=True);ui.scroll_find("Study focus");ui.scroll_find("Cedar direct focus")
         ui.scroll_find("1 min planned");ui.scroll_find("Start planned study focus")

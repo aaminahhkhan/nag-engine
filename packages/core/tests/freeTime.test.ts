@@ -84,7 +84,7 @@ describe('one free-time activity across Agenda and study',()=>{
  const zone='Asia/Karachi',today='2026-12-08';
  const study=(id:string,minutes:number,extra:Partial<StudySession>={}):StudySession=>({id,day:today,minutes,topic:id,complete:false,onAgenda:true,...extra});
  const exam=(id:string,dueDate:string,sessions:StudySession[]):ProjectCard=>({id,title:id,kind:'exam',dueDate,nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions}});
- const choose=(tasks:Parameters<typeof chooseFreeTimeActivity>[0],cards:ProjectCard[],minutes:number,extra:Partial<Parameters<typeof chooseFreeTimeActivity>[3]>={})=>chooseFreeTimeActivity(tasks,cards,now,later(minutes),{timeZone:zone,...extra});
+ const choose=(tasks:Parameters<typeof chooseFreeTimeActivity>[0],cards:ProjectCard[],minutes:number,extra:Partial<Parameters<typeof chooseFreeTimeActivity>[4]>={})=>chooseFreeTimeActivity(tasks,cards,now,later(minutes),{timeZone:zone,...extra});
  it('uses the nearest saved exam inside three days over ordinary work, but respects explicit priorities',()=>{
   const cards=[exam('Later','2026-12-11',[study('review later',8)]),exam('Soon','2026-12-09',[study('review soon',20)])];
   expect(choose([make('ordinary',5)],cards,25)).toMatchObject({kind:'study',cardId:'Soon',nearDeadline:true,session:{id:'review soon'}});

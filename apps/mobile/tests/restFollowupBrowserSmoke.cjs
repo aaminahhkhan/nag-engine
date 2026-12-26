@@ -93,8 +93,16 @@ const fixture={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
     const [start,end]=await page.evaluate(()=>[5,30].map(min=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(Date.now()+min*60000))));
     await page.getByRole('textbox',{name:'Quiet hours start'}).fill(start);await page.getByRole('textbox',{name:'Quiet hours end'}).fill(end);
    }
-   else await page.getByLabel('X reminders',{exact:true}).tap();
+   else {
+    const reminders=page.getByLabel('X reminders',{exact:true});
+    await reminders.waitFor();assert.equal(await reminders.isChecked(),true);
+    await reminders.tap();
+    await page.waitForFunction(()=>document.querySelector('[aria-label="X reminders"]')?.checked===false);
+    assert.equal(await reminders.isChecked(),false,'The intended switch actually changed before saving');
+   }
    await b('Save changes').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});
+   if(w!==390)assert.equal(profile.nags_enabled,false,'The actual Settings request persisted the off switch');
+   else assert(profile.quiet_hours_start&&profile.quiet_hours_end,'The actual Settings request persisted quiet hours');
    await page.goto(site+'#/chat');await field.waitFor();
    if(w===390){await offer();await page.clock.fastForward(10*60000);await waiting.waitFor({state:'hidden'});assert.equal(await ready.count(),0);}
    await send('I have 25 minutes free');await b('Suggest a task').tap();

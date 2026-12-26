@@ -74,6 +74,7 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
 }
 
 
+export const freeTimeStudyKey=(cardId:string,sessionId:string)=>'study:'+JSON.stringify([cardId,sessionId]);
 export type FreeTimeStudyChoice={kind:'study';cardId:string;exam:string;deadline:string;session:StudySession;minutesAvailable:number;reservedRestMinutes?:number;nearDeadline:boolean};
 export type FreeTimeActivityChoice=FreeTimeChoice|FreeTimeStudyChoice|{kind:'study_clock_review';minutesAvailable:0;reservedRestMinutes?:never};
 
@@ -97,7 +98,7 @@ export function chooseFreeTimeActivity<T extends PlannerTask>(
  const rows=active.flatMap(card=>{
   if(card.dueDate&&card.dueDate<day)return [];
   const days=card.dueDate?(Date.parse(card.dueDate+'T00:00:00Z')-Date.parse(day+'T00:00:00Z'))/86400000:Infinity;
-  return (card.studyPlan?.sessions??[]).filter(session=>session.day===day&&!session.complete&&session.onAgenda&&!studySessionClock(session)&&
+  return (card.studyPlan?.sessions??[]).filter(session=>session.day===day&&!session.complete&&session.onAgenda&&!studySessionClock(session)&&!options.excludedIds?.has(freeTimeStudyKey(card.id,session.id))&&
     Number.isSafeInteger(session.minutes)&&session.minutes>=1&&session.minutes<=240&&session.minutes+2<=base.minutesAvailable)
     .map(session=>({cardId:card.id,exam:card.title,deadline:card.dueDate,session,days}));
  }).sort((a,b)=>a.days-b.days||a.session.minutes-b.session.minutes||a.cardId.localeCompare(b.cardId)||a.session.id.localeCompare(b.session.id));

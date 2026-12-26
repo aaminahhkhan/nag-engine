@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {interpretPlannerMessage, parseCheckInMinutes, planDayCheckIn} from '../src';
+import {interpretPlannerMessage, parseCheckInMinutes, planDayCheckIn, freeTimeStudyKey} from '../src';
 const start = new Date(2026,11,8,12,15);
 const dayTime = (h:number,m:number) => new Date(2026,11,8,h,m);
 const task = {id:'grade10', title:'Draft Grade 10 test', status:'pending' as const, important:true,duration_min:20};
@@ -128,5 +128,29 @@ describe('typed check-in follow-up',()=>{
    expect(parseCheckInFollowUp('I need to make a test','leaving')).toBeNull();
    expect(parseCheckInFollowUp('see what fits','leaving')).toEqual({kind:'preview'});
    expect(parseCheckInFollowUp('just rest','home')).toEqual({kind:'rest'});
+ });
+});
+
+describe('travel/rest whole-life choice',()=>{
+ const zone='UTC',now=new Date('2026-12-08T12:15:00Z');
+ const candidate={id:'ready',day:'2026-12-08',minutes:20,topic:'Review boundaries',complete:false,onAgenda:true};
+ const exam={id:'exam',title:'Testing exam',kind:'exam' as const,dueDate:'2026-12-09',nextStep:'',progress:[],studyPlan:{targetMinutes:20,sessions:[candidate]}};
+ const ordinary={...task,important:false,id:'ordinary',duration_min:5};
+ const input={checkedInAt:now,now,travel:20,rest:10,window:25,timeZone:zone,cards:[exam]};
+ it('reserves travel/rest and suggests the same saved upcoming exam block over ordinary work',()=>{
+  expect(planDayCheckIn([ordinary],input)).toMatchObject({kind:'proposal',arrival:new Date('2026-12-08T12:35Z'),startsAt:new Date('2026-12-08T12:45Z'),endsAt:new Date('2026-12-08T13:10Z'),choice:{kind:'study',cardId:'exam',session:candidate}});
+  expect(planDayCheckIn([task,ordinary],input)).toMatchObject({kind:'proposal',choice:{kind:'task',task}});
+  expect(planDayCheckIn([ordinary],{...input,exclude:new Set([freeTimeStudyKey('exam','ready')])})).toMatchObject({kind:'proposal',choice:{kind:'task',task:ordinary}});
+  expect(planDayCheckIn([ordinary],{...input,exclude:new Set([freeTimeStudyKey('exam','ready'),ordinary.id])})).toMatchObject({kind:'proposal',choice:{kind:'no_fit'}});
+ });
+ it('cuts off against a future protected class or timed study and never uses another day',()=>{
+  const classBlock={id:'class',title:'Class',starts_at:'2026-12-08T12:55:00Z',ends_at:'2026-12-08T13:45:00Z'};
+  expect(planDayCheckIn([ordinary],{...input,studyBlocks:[classBlock]})).toMatchObject({kind:'proposal',endsAt:new Date(classBlock.starts_at),choice:{kind:'task',task:ordinary}});
+  const duringRest={...classBlock,starts_at:'2026-12-08T12:40:00Z'};
+  expect(planDayCheckIn([ordinary],{...input,studyBlocks:[duringRest]})).toMatchObject({kind:'commitment',task:duringRest});
+  const clocked={...exam,studyPlan:{targetMinutes:30,sessions:[candidate,{...candidate,id:'clocked',plannedTime:'12:50',minutes:10}]}};
+  expect(planDayCheckIn([ordinary],{...input,cards:[clocked]})).toMatchObject({kind:'proposal',endsAt:new Date('2026-12-08T12:50Z'),choice:{kind:'no_fit'}});
+  const future={...exam,studyPlan:{targetMinutes:20,sessions:[{...candidate,day:'2026-12-09'}]}};
+  expect(planDayCheckIn([],{...input,cards:[future]})).toMatchObject({kind:'proposal',choice:{kind:'no_fit'}});
  });
 });
