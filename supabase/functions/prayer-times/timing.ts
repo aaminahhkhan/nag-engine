@@ -38,3 +38,25 @@ export function verifiedProviderTimes(today:any,tomorrow:any,date:string,timezon
  for(const key of TIMING_KEYS.filter(k=>k!=='NextFajr'))times[key]=cleanTime(today?.timings?.[key]);
  return verifiedCache(times,timezone);
 }
+
+/** New explicit future preview route. A saved enabled location, exact owner
+ * calendar and the same reviewed configuration are mandatory. Legacy today's
+ * timetable / location review requests retain their existing contract. */
+export function futurePreviewAllowed(body:Record<string,unknown>,owner:string,timezone:string,location:unknown,now=new Date()):boolean{
+ if(body.future_preview!==true||body.expected_owner!==owner||body.expected_zone!==timezone||
+    typeof body.date!=='string'||!validDate(body.date)||!location||typeof location!=='object'||Array.isArray(location))return false;
+ const loc=location as Record<string,unknown>,expected=body.expected_location;
+ if(loc.enabled===false||loc.timezone_review_required===true||!expected||typeof expected!=='object'||Array.isArray(expected))return false;
+ const signature=(o:Record<string,unknown>)=>JSON.stringify(Object.entries(o).sort(([a],[b])=>a.localeCompare(b)));
+ if(signature(loc)!==signature(expected as Record<string,unknown>)||['lat','lng','method','school'].some(k=>Object.hasOwn(body,k)))return false;
+ let today:string;
+ try{
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+  const get=(k:string)=>parts.find(p=>p.type===k)?.value??'';
+  today=get('year')+'-'+get('month')+'-'+get('day');
+ }catch{return false;}
+ if(body.expected_today!==today||!validDate(today))return false;
+ const offset=(Date.parse(body.date+'T00:00Z')-Date.parse(today+'T00:00Z'))/86400000;
+ return Number.isInteger(offset)&&offset>=7&&offset<=365&&
+    (loc.effective_date===undefined||typeof loc.effective_date==='string'&&validDate(loc.effective_date)&&loc.effective_date<=body.date);
+}

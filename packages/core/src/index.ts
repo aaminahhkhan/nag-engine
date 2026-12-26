@@ -217,3 +217,5 @@ export * from './home/completionCueRead';
 export * from './rules/detectors/calmReturnDetector';
 
 export * from './planner/routineStop';
+
+export * from './planner/laterPrayerPlan';

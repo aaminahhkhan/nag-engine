@@ -587,6 +587,23 @@ class FixtureContract(unittest.TestCase):
         self.assertIsNone(occurrence["scheduled_at"])
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
 
+    def test_future_prayer_preview_requires_exact_owner_location_and_never_creates_rows(self):
+        fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
+        token,owner=self.login(fixture.PRAYER_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();target=(today+fixture.timedelta(days=10)).isoformat()
+        loc=fixture.ACCOUNTS[fixture.PRAYER_USER]["profile"]["prayer_location"]
+        args={"date":target,"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"future_preview":True,"expected_location":loc}
+        path="/functions/v1/prayer-times";rows="/rest/v1/prayer_occurrences?user_id=eq."+owner+"&occurrence_date=eq."+target
+        self.assertEqual(self.call(rows,token)[1],[])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"expected_location":{**loc,"school":0}})[0],409)
+        self.assertEqual(self.call(path,token,{**args,"date":today.isoformat()})[0],409)
+        code,result=self.call(path,token,args);self.assertEqual(code,200)
+        self.assertEqual((result["date"],result["times"]["Fajr"],result["times"]["NextFajr"]),(target,"05:00","05:00"))
+        self.assertEqual(self.call(rows,token)[1],[])
+        self.assertEqual(fixture.ACCOUNTS[fixture.PRAYER_USER]["state"]["coins"],0)
+
     def test_prayer_window_and_task_snapshot_are_exact_owner_reads(self):
         fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
         token,owner=self.login(fixture.PRAYER_USER)

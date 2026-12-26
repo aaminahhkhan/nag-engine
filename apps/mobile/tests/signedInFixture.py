@@ -697,6 +697,15 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "POST" and u.path == "/auth/v1/logout":
                 REVOKED.add(token)
                 return self.respond({})
+            if self.command=="POST" and u.path=="/functions/v1/prayer-times":
+                # Local fictional provider only. No external API calls.
+                loc=a["profile"].get("prayer_location");zone=a["profile"]["timezone"]
+                try: selected=calendar_date.fromisoformat(b.get("date"))
+                except (ValueError,TypeError):return self.reject("Invalid date",400)
+                current=now().astimezone(ZoneInfo(zone)).date()
+                if email!=PRAYER_USER or set(b)!={"date","expected_owner","expected_zone","expected_today","future_preview","expected_location"} or b["future_preview"] is not True or b["expected_zone"]!=zone or b["expected_today"]!=current.isoformat() or b["expected_location"]!=loc or not loc or loc.get("enabled") is False or loc.get("timezone_review_required") or not current+timedelta(days=7)<=selected<=current+timedelta(days=365):
+                    return self.reject("Exact future prayer preview required",409)
+                return self.respond({"date":selected.isoformat(),"lat_rounded":loc["lat"],"lng_rounded":loc["lng"],"method":loc["method"],"school":loc["school"],"times":{"TimeZone":zone,"Fajr":"05:00","Sunrise":"06:30","Dhuhr":"12:00","Asr":"15:00","Maghrib":"18:00","Isha":"19:30","NextFajr":"05:00"},"cached":True})
             if not u.path.startswith("/rest/v1/"):
                 return self.reject("Unimplemented fixture endpoint", 404)
             endpoint = u.path.removeprefix("/rest/v1/")
@@ -729,7 +738,7 @@ class Handler(BaseHTTPRequestHandler):
                         if field in q:rows=[r for r in rows if "eq."+r[field] in q[field]]
                     return self.respond(rows)
                 if endpoint == "prayer_occurrences" and email == PRAYER_USER:
-                    dates = [now().date()-timedelta(days=1),now().date()]
+                    dates = [now().date()-timedelta(days=1),now().date(),now().date()+timedelta(days=22),now().date()+timedelta(days=24)]
                     return self.respond(get_filtered([row for day in dates for row in prayer_day_rows(owner,day)],q))
                 if endpoint == "prayer_daily_locks" and email == PRAYER_USER:
                     return self.respond({"early_attempts":0,"locked":False,"locked_until":None})

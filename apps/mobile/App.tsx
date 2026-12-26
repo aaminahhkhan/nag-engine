@@ -634,6 +634,7 @@ function SignedInShell({
           cardSource={{owner:projects.ownerId,cards:projects.cards,ready:projects.ready&&!projects.error,verify:projects.verifyCurrent,retry:projects.retryLoad}}
           protectedSource={{owner:session.user.id,rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving,verify:protectedPlan.verifyCurrent,retry:protectedPlan.retry}}
           privateReminderSource={{owner:session.user.id,store:medications.store,ready:medications.ready&&!medications.error&&!medications.saving,verify:medications.verifyCurrent,retry:medications.retry}}
+          prayerSource={{owner:session.user.id,location:data.profile?.prayer_location??null,onLocation:()=>setPrayerLocationOpen(true)}}
           onOpenCard={(id,date)=>{setLaterCardReturn({owner:session.user.id,today:data.todayDate,zone:data.timezone,date,includeCards:true});setTimelineCardId(id);setReturnToTimeline(false);setReturnToStudy(false);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);setRoute('cards');}}
           onCreateTask={date=>{
             if(!data.profile?.onboarded_at||data.calendarChanging||data.loading||data.agendaUnavailable||profileDayKey(new Date(),data.timezone)!==data.todayDate||laterAgendaOffset(data.todayDate,date)===null)return;

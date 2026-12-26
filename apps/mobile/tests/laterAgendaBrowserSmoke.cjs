@@ -22,11 +22,14 @@ const routineDates=[routine(1,'2027-01-01','Friday practice'),routine(2,'2027-01
 const earlier=(n,title,clock='23:30',minutes=90,kind='plan')=>({...routine(n,'2026-12-31',title,kind,clock),minutes,at:'2026-12-31T'+(clock==='23:30'?'18:30':'18:00')+':00Z',end_at:'2026-12-31T20:00:00Z'});
 const earlierDates=[earlier(71,'Late Thursday practice'),earlier(72,'Saved late exception','23:00',120,'exception'),...Array.from({length:21},(_,i)=>earlier(73+i,'Previous routine '+String(i+1).padStart(2,'0')))];
 const oneOffEarlier=[earlier(101,"Late saved assignment","23:30",90,"saved"),...Array.from({length:20},(_,i)=>earlier(102+i,"Earlier one-off "+String(i+1).padStart(2,"0"),"23:30",90,"saved"))];
+const prayerLoc={enabled:true,lat:31.45,lng:73.14,method:1,school:1,effective_date:'2026-12-20'};
+const prayerTimes={TimeZone:zone,Fajr:'05:10',Sunrise:'07:00',Dhuhr:'12:00',Asr:'15:25',Maghrib:'17:15',Isha:'18:45',NextFajr:'05:11'};
+const prayerRows=day=>[['fajr','05:10','07:00'],['dhuhr','12:00','15:25'],['asr','15:25','17:15'],['maghrib','17:15','18:45'],['isha','18:45','05:11']].map(([prayer,start,end],i)=>({id:day+'-'+i,user_id:B,prayer,occurrence_date:day,window_start:new Date(day+'T'+start+':00+05:00').toISOString(),window_end:new Date((prayer==='isha'?dayOffset(day,1):day)+'T'+end+':00+05:00').toISOString(),status:'pending',marked_at:null,within_window:null,xp_awarded:0,coins_awarded:0}));
 const saved=[...Array.from({length:23},(_,i)=>row(i+1,dayOffset(initialDay,7+Math.floor(i/8)),'Later task '+String(i+1).padStart(2,'0'))),row(50,dayOffset(initialDay,365),'Far task'),row(51,dayOffset(initialDay,8),'Birch secret later',B),row(52,dayOffset(initialDay,9),'Birch next-day task',B)];
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'UTC':zone,isMobile:true,hasTouch:true});
- const page=await ctx.newPage(),errs=[],reads=[],routineReads=[],writes=[],network=[];
- let foreign=false,hold=null,holdStarted=false,routineForeign=false,routineRevision=0,earlierRevision=0,earlierForeign=false,oneOffRevision=0,oneOffForeign=false;
+ const page=await ctx.newPage(),errs=[],reads=[],routineReads=[],writes=[],network=[],prayerPreviews=[];
+ let foreign=false,hold=null,holdStarted=false,routineForeign=false,routineRevision=0,earlierRevision=0,earlierForeign=false,oneOffRevision=0,oneOffForeign=false,wrongPrayerPreview=true,holdPrayer=null,prayerHeld=false,activePrayerLoc=prayerLoc;
  page.on('pageerror',e=>errs.push(e.message));
  try{
   await page.clock.install({time:new Date(initialDay+'T10:00:00+05:00')});
@@ -38,8 +41,21 @@ async function check(browser,width,height){
    const owner=req.headers()['authorization']?.includes(B)?B:A;
    let data=[];
    if(u.pathname==='/auth/v1/user')data=session(owner).user;
-   else if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:owner===A?'Aster':'Birch',timezone:zone,gender:'unset',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
+   else if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:owner===A?'Aster':'Birch',timezone:zone,gender:'unset',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:owner===B?activePrayerLoc:null,intensity:1,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
    else if(u.pathname.endsWith('/rest/v1/user_state'))data={user_id:owner,level:1,xp_total:0,coins:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+   else if(u.pathname.endsWith('/rest/v1/prayer_occurrences')&&owner===B){
+    const day=u.searchParams.get('occurrence_date')?.replace(/^eq\./,'');
+    if(['2026-12-23','2026-12-24','2026-12-25','2026-12-31','2027-01-01','2027-01-03'].includes(day)){
+     data=prayerRows(day);if(day==='2027-01-03')data=data.slice(0,2);
+     if(u.searchParams.get('prayer')==='eq.isha')data=data.filter(r=>r.prayer==='isha');
+    }
+   }else if(u.pathname.endsWith('/rest/v1/prayer_daily_locks'))data={early_attempts:0,locked:false,locked_until:null};
+   else if(u.pathname.endsWith('/functions/v1/prayer-times')){
+    const args=req.postDataJSON();prayerPreviews.push(args);assert.equal(owner,B);assert.equal(args.expected_owner,B);assert.equal(args.expected_zone,zone);assert.equal(args.future_preview,true);assert.deepEqual(args.expected_location,activePrayerLoc);
+    assert.equal(args.date,'2027-01-02');
+    data={date:args.date,lat_rounded:31.45,lng_rounded:73.14,method:1,school:1,times:{...prayerTimes,TimeZone:wrongPrayerPreview?'UTC':zone}};
+    if(holdPrayer){const resolve=holdPrayer;holdPrayer=null;prayerHeld=true;await resolve;}
+   }
    else if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),args=req.postDataJSON();data={};
     if(action==='later_agenda_snapshot'){
@@ -70,7 +86,7 @@ async function check(browser,width,height){
      const candidates=owner===B&&selected==='2027-01-01'?earlierDates.map(r=>earlierRevision&&r.title==='Late Thursday practice'?{...r,title:'Updated late practice'}:r):[];
      const all=candidates.filter(r=>!args.after_id||r.day>args.after_day||r.day===args.after_day&&r.task_id>args.after_id);
      data={owner_id:earlierForeign?(owner===A?B:A):owner,today:args.expected_today,zone,day:selected,after_id:args.after_id,after_day:args.after_day,rows:all.slice(0,20),has_more:all.length>20,fingerprint,unresolved:owner===B&&selected==='2027-01-01'?2:0};
-    }else if(/^(create_task|create_reviewed_task|save_reviewed_task_creation|create_chat_task_batch|complete_occurrence|move_reviewed_one_off_task|delete_task|x_rewards_action)$/.test(action))writes.push(action);
+    }else if(/^(create_task|create_reviewed_task|save_reviewed_task_creation|create_chat_task_batch|complete_occurrence|move_reviewed_one_off_task|delete_task|x_rewards_action|ensure_prayer_occurrences|mark_prayer|unmark_prayer)$/.test(action))writes.push(action);
     else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
    }
    await route.fulfill({status:200,headers,json:data});
@@ -178,6 +194,33 @@ async function check(browser,width,height){
   assert.equal(await privateTimes.getByText('16:15',{exact:true}).count(),0);
   await hidePrivate.tap();
   assert(!network.some(body=>/PRIVATE-NAME|PRIVATE-DOSE|PRIVATE-INSTRUCTIONS|PRIVATE-SOURCE|OTHER-OWNER|private-reminder:/.test(body)));
+  const prayer=screen.getByTestId('later-prayer-windows');
+  assert.equal(prayerPreviews.length,0);assert.equal(await prayer.getByText('Fajr',{exact:true}).count(),0);
+  await prayer.getByRole('button',{name:'Check saved prayer windows'}).tap();await prayer.getByText('Saved windows · read only',{exact:true}).waitFor();
+  await prayer.getByText('Earlier Isha',{exact:true}).waitFor();await prayer.getByText('05:10 – 07:00',{exact:true}).waitFor();assert.equal(prayerPreviews.length,0);
+  assert.equal(await prayer.getByRole('checkbox').count(),0);
+  if(process.env.LIFEQUEST_QA_SHOTS){await prayer.getByText('Prayer windows',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/prayer-saved-'+width+'.png'});}
+  await b('Next day').tap();await prayer.getByRole('button',{name:'Check saved prayer windows'}).tap();await prayer.getByText(/No saved prayer windows for this date/).waitFor();
+  assert.equal(prayerPreviews.length,0);await prayer.getByRole('button',{name:'Preview calculated prayer windows'}).tap();await prayer.getByText(/Prayer times could not be verified/).waitFor();
+  assert.equal(await prayer.getByText('Fajr',{exact:true}).count(),0);assert.equal(prayerPreviews.length,1);
+  wrongPrayerPreview=false;await prayer.getByRole('button',{name:'Check saved prayer windows'}).tap();await prayer.getByRole('button',{name:'Preview calculated prayer windows'}).tap();
+  await prayer.getByText('Calculated preview · not saved',{exact:true}).waitFor();await prayer.getByText('05:10 – 07:00',{exact:true}).waitFor();
+  assert.equal(await prayer.getByRole('checkbox').count(),0);assert.equal(prayerPreviews.length,2);
+  if(process.env.LIFEQUEST_QA_SHOTS){await prayer.getByText('Prayer windows',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/prayer-preview-'+width+'.png'});}
+  let releasePrayer;holdPrayer=new Promise(resolve=>releasePrayer=resolve);
+  await prayer.getByRole('button',{name:'Refresh calculated prayer preview'}).tap();
+  for(let i=0;i<30&&!prayerHeld;i++)await page.waitForTimeout(100);assert(prayerHeld);
+  await b('Next day').tap();releasePrayer();
+  await prayer.getByRole('button',{name:'Check saved prayer windows'}).tap();
+  await prayer.getByText(/incomplete or inconsistent saved prayer windows/).waitFor();
+  assert.equal(await prayer.getByRole('button',{name:'Preview calculated prayer windows'}).count(),0);
+  assert.equal(await prayer.getByText('Calculated preview · not saved',{exact:true}).count(),0);
+  // Changed location is refused before another provider request.
+  await b('Previous day').tap();activePrayerLoc={...prayerLoc,school:0};
+  await prayer.getByRole('button',{name:'Check saved prayer windows'}).tap();await prayer.getByText(/Prayer times could not be verified/).waitFor();
+  assert.equal(prayerPreviews.length,3);activePrayerLoc=prayerLoc;
+  await b('Previous day').tap();await prayer.getByRole('button',{name:'Check saved prayer windows'}).tap();
+  await prayer.getByText('Saved windows · read only',{exact:true}).waitFor();
   await cards.getByText('Subnet practice',{exact:true}).waitFor();await cards.getByText('Submit prototype',{exact:true}).waitFor();
   await screen.getByText('Birch secret later',{exact:true}).waitFor();
   const routines=screen.getByTestId('later-routine-day');
