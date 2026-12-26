@@ -100,7 +100,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [returnFromGame,setReturnFromGame]=useState(false);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
-  const [puzzleOpen,setPuzzleOpen] = useState(false);
+  const [activityModalOpen,setActivityModalOpen] = useState(false);
   const [hideSeekOpen,setHideSeekOpen]=useState<'chair'|'cupboard'|null>(null);
   const [resumeActivity,setResumeActivity]=useState<'hunt'|null>(null);
   const [lettersOpen,setLettersOpen] = useState(false);
@@ -496,7 +496,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
 
     <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} outfit={outfit} reduceMotion={reduceMotion}
       hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
-      puzzleOpen={puzzleOpen}
+      activityModalOpen={activityModalOpen}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('rug');setCrossFrom(null);}}
       onArrive={()=>{touchFurniture('arrive-cupboard');if(resumeActivity==='hunt')setActivitiesOpen(true);}}
       requestReturn={returnFromGame} duel={duel} onPresence={setCupboardXPresent}
@@ -509,7 +509,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onArtFailure={()=>{setReturnFromGame(false);setResumeActivity(null);setCrossFrom(null);setAside('The other side didn’t load. Try again.');}}
       living={roomLiving.state} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
-      onPuzzleVisibility={setPuzzleOpen}
+      onModalVisibility={setActivityModalOpen}
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
       onStartHideSeek={()=>startHideSeek('cupboard')}
       initialGame={resumeActivity??undefined}
@@ -523,7 +523,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
-  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || showPlane || playingHideSeek || puzzleOpen;
+  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || showPlane || playingHideSeek || activityModalOpen;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
   const previousSurface = useRef({crossing, closeUp});
@@ -742,7 +742,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View>}
     </View>}</>}
     {open && !crossing && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
-      onPuzzleVisibility={setPuzzleOpen}
+      onModalVisibility={setActivityModalOpen}
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={!sulking&&!leaving&&!focusPresent&&!hasNote} xPose={spot}
       onStartHideSeek={()=>startHideSeek('chair')}
       onOpenTea={()=>{noteRoomInteraction();clear();setActivitiesOpen(false);setTeaOpen(true);}}

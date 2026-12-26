@@ -10,7 +10,7 @@ function panelOptions(node: HTMLElement) {
   );
 }
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'shop-item-preview' | 'achievement-leave-review' | null,
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'shop-item-preview' | 'achievement-leave-review' | null,
   dismiss: () => void, contentPhase?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
@@ -59,7 +59,12 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
                 ? [...doc.querySelectorAll<HTMLElement>('[data-testid="room-duel-opener"], [aria-label="More room actions"]')]
                   .filter(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
                   .sort((a, b) => Number(b.dataset.testid === 'room-duel-opener') - Number(a.dataset.testid === 'room-duel-opener'))[0]
-                : kind === 'room-puzzle' ? doc.querySelector<HTMLElement>('[data-testid="room-puzzle-opener"]') : null;
+                : kind === 'room-puzzle' ? doc.querySelector<HTMLElement>('[data-testid="room-puzzle-opener"]')
+                  : kind === 'room-hunt'
+                    ? doc.querySelector<HTMLElement>('[data-testid="room-hunt-opener"]') ??
+                      [...doc.querySelectorAll<HTMLElement>('[aria-label="More room actions"]')]
+                        .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
+                    : null;
         target?.focus({ preventScroll:true });
       });
     };

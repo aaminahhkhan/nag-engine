@@ -1,5 +1,5 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import {
@@ -128,14 +128,14 @@ export async function recordRoomAirplaneLanding(ownerKey: string, score: number)
     ? previous : {...previous,airplaneBest:safeScore});
 }
 
-export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea, onStartHideSeek, onPuzzleVisibility, presentDuel, reduceMotion, xPresent, xPose }: {
+export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea, onStartHideSeek, onModalVisibility, presentDuel, reduceMotion, xPresent, xPose }: {
   ownerKey: string;
   side: Side;
   initialGame?: 'hunt';
   onClose: () => void;
   onOpenTea?: () => void;
   onStartHideSeek?: () => void;
-  onPuzzleVisibility: (open:boolean) => void;
+  onModalVisibility: (open:boolean) => void;
   presentDuel:(value:DuelPresentation)=>void;
   reduceMotion:boolean;
   xPresent:boolean;
@@ -221,12 +221,12 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   // Existing detailed experiences are retained until their art is integrated
   // into the physical room. They now launch from in-world affordances rather
   // than an opaque list of feature cards.
-  const puzzleVisible=game==='puzzle'&&loaded;
-  useEffect(()=>{
-    if(!puzzleVisible)return;
-    onPuzzleVisibility(true);
-    return ()=>onPuzzleVisibility(false);
-  },[puzzleVisible,onPuzzleVisibility]);
+  const modalVisible=loaded&&(game==='puzzle'||game==='hunt');
+  useLayoutEffect(()=>{
+    if(!modalVisible)return;
+    onModalVisibility(true);
+    return ()=>onModalVisibility(false);
+  },[modalVisible,onModalVisibility]);
   if (game === 'hands') return <RoomHandDuel score={data.score} available={loaded&&xPresent}
     error={error} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand}
     onFindX={side==='cupboard'&&loaded&&!xPresent?changeSide:undefined}
@@ -235,7 +235,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     reduced={reduceMotion} error={error} onBack={()=>setGame('menu')} onLatch={tryPuzzle}
     onRotate={index=>setData(p=>({...p,puzzle:rotatePuzzleDial(p.puzzle,index)}))}/>;
   if (game === 'hunt' && loaded) return <RoomHunt side={side} hunt={data.hunt} line={discovery} error={error}
-    onSearch={discover} onCross={changeSide} onClose={onClose}/>;
+    onSearch={discover} onCross={changeSide} onBack={()=>setGame('menu')} onClose={onClose}/>;
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} side={side} onClose={() => setGame('menu')} />;
   if (game === 'falling-stars') return <FallingStarsPanel key={ownerKey} ownerKey={ownerKey} reduceMotion={reduceMotion} onClose={() => setGame('menu')} />;
@@ -250,7 +250,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   return <View style={styles.overlay} pointerEvents="box-none" accessibilityLabel="Activities inside X’s room">
     {loaded && game === 'menu' && propsBySide[side].map(item=>item.game==='hands'&&side==='chair'&&xPose==='rug'
       ? {...item,left:'37%' as const,top:'67%' as const,hint:'Challenge X on the rug'} : item).map(item =>
-      <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':item.game==='puzzle'?'room-puzzle-opener':undefined} accessibilityRole="button" accessibilityLabel={item.hint}
+      <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':item.game==='puzzle'?'room-puzzle-opener':item.game==='hunt'?'room-hunt-opener':undefined} accessibilityRole="button" accessibilityLabel={item.hint}
         onPress={() => { chooseGame(item.game); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>

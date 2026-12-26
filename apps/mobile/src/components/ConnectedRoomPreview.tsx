@@ -26,7 +26,7 @@ const cupboardIdleMs=38_000;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, outfit, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false, puzzleOpen=false }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, outfit, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false, activityModalOpen=false }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   outfit?:WardrobeItemId|null;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
@@ -35,7 +35,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
   speech?:string|null; activitiesOpen:boolean; interactionPaused:boolean; interactionRevision:number; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;onArtFailure:()=>void;
   hideSeekActive?:boolean;
-  puzzleOpen?:boolean;
+  activityModalOpen?:boolean;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   // Derive the cupboard door from shared room state, so the furniture panel
@@ -52,7 +52,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
     (start!=='chair'||reduceMotion||loaded.chair);
 
   const stageRef = useRef<ComponentRef<typeof View>>(null);
-  const controlsBlocked=!sceneReady||hideSeekActive||puzzleOpen;
+  const controlsBlocked=!sceneReady||hideSeekActive||activityModalOpen;
   const arrived = sceneReady && (scene === 'beside' || scene === 'empty');
   useLayoutEffect(()=>{
     if(Platform.OS==='web'){

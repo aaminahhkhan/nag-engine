@@ -1,7 +1,8 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import {Pressable,StyleSheet,Text,View} from 'react-native';
+import {Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {huntProgress,ROOM_HUNT_CLUES,type HuntSpot,type HuntState} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 
 type Side='chair'|'cupboard';
 type Item={spot:HuntSpot;label:string;x:number;y:number;swatch:readonly [string,string];pixels:string[]};
@@ -25,17 +26,21 @@ const lantern=['....+....','....+....','..+++++..','....+....','....+....'];
 export function roomHuntSpotFound(hunt:HuntState,spot:HuntSpot){
   return ROOM_HUNT_CLUES.some(clue=>clue.spot===spot&&hunt.found.includes(clue.id));
 }
-export default function RoomHunt({side,hunt,line,error,onSearch,onCross,onClose}:{
+export default function RoomHunt({side,hunt,line,error,onSearch,onCross,onBack,onClose}:{
   side:Side;hunt:HuntState;line:string;error:string;onSearch:(spot:HuntSpot)=>void;
-  onCross:()=>void;onClose:()=>void;
+  onCross:()=>void;onBack:()=>void;onClose:()=>void;
 }){
+  const panel=usePanelKeyboard('room-hunt',onBack,side);
   const progress=huntProgress(hunt);
   const sideComplete=spots[side].every(item=>roomHuntSpotFound(hunt,item.spot));
   const status=progress.complete
     ? 'Every secret found. Room Explorer is in Keepsakes.'
     : line || (sideComplete ? 'This side is clear. Keep searching on the other side.'
       : 'Tap a LOOK marker on the furniture to inspect it.');
-  return <View pointerEvents="box-none" style={s.layer} accessibilityLabel="Search for secrets in X’s room">
+  return <View ref={panel} pointerEvents="box-none" style={s.layer}
+    accessibilityLabel="Search for secrets in X’s room" accessibilityViewIsModal
+    onAccessibilityEscape={onBack} role={Platform.OS==='web'?'dialog':undefined}
+    aria-modal={Platform.OS==='web'?true:undefined} tabIndex={Platform.OS==='web'?-1:undefined}>
     <View pointerEvents="box-none" style={s.top}>
       <Text accessibilityRole="header" style={s.title}>ROOM SEARCH</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="✕" onPress={onClose} style={s.button}>

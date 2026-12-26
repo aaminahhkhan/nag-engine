@@ -219,6 +219,36 @@ async function verify(browser, width, height) {
     await focusId('room-puzzle-opener');
     console.log(`PASS ${width}px: puzzle focus, clue, failed latch, exact solution and shared cupboard prize`);
 
+    const hunt=page.getByRole('dialog',{name:'Search for secrets in X’s room',exact:true});
+    await enterWithKeyboard(button('Search the cupboard side'));
+    await hunt.waitFor();
+    const inHunt=()=>hunt.evaluate(node=>node.contains(document.activeElement));
+    assert.equal(await button('‹ Chair').count(),0,'Cupboard controls stay outside the hunt');
+    for(const key of ['Tab','Tab','Tab','Tab','Tab','Shift+Tab']){
+      await page.keyboard.press(key);
+      assert.equal(await inHunt(),true,'Hunt focus must stay within the active room search');
+    }
+    await enterWithKeyboard(hunt.getByRole('button',{name:'Search the wardrobe',exact:true}));
+    await enterWithKeyboard(hunt.getByRole('button',{name:'Search the stool and blanket',exact:true}));
+    await hunt.getByText('2 / 5 secrets',{exact:true}).waitFor();
+    await enterWithKeyboard(hunt.getByRole('button',{name:'‹ Search chair side',exact:true}));
+    await hunt.getByRole('button',{name:'Search the desk',exact:true}).waitFor({timeout:16000});
+    assert.equal(await inHunt(),true,'Crossing restores focus inside the next half of the hunt');
+    assert.equal(await button('Drawer').count(),0,'Chair controls stay outside the hunt');
+    await hunt.getByText('2 / 5 secrets',{exact:true}).waitFor();
+    for(const name of ['Search the desk','Search the rainy window','Search the bookshelf']){
+      await enterWithKeyboard(hunt.getByRole('button',{name,exact:true}));
+    }
+    await hunt.getByText('5 / 5 secrets',{exact:true}).waitFor();
+    await hunt.getByText('Every secret found. Room Explorer is in Keepsakes.',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await focusId('room-hunt-opener');
+    await page.keyboard.press('Enter');
+    await hunt.getByText('5 / 5 secrets',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await focusId('room-hunt-opener');
+    console.log(`PASS ${width}px: keyboard hunt contains focus, crosses rooms, discovers all five and restores the opener`);
+
     console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);
   } finally {
     await context.close();
