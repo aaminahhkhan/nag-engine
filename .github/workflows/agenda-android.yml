@@ -11,10 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  android:
+  android-build:
     runs-on: ubuntu-latest
-    # Keep time to upload diagnostics even if the emulator step times out.
-    timeout-minutes: 65
+    timeout-minutes: 35
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
@@ -41,6 +40,7 @@ jobs:
       - name: Test Android UI automation helper contracts
         run: |
           python3 apps/mobile/tests/agendaAndroidScrollTest.py
+          python3 apps/mobile/tests/agendaAndroidPhaseTest.py
           python3 apps/mobile/tests/nativeLaunchFixtureTest.py
       - name: Generate the isolated Android QA project
         run: npm exec --workspace mobile -- expo prebuild --platform android --no-install
@@ -65,27 +65,94 @@ jobs:
           exit 1
       - name: Build standalone live accessibility snapshot helper (QA only)
         run: bash apps/mobile/scripts/build-qa-live-snapshot.sh /tmp/lifequest-live-snapshot
+      - name: Stage exact QA binaries
+        run: |
+          mkdir -p /tmp/lifequest-agenda-binaries
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk /tmp/lifequest-agenda-binaries/
+          cp /tmp/lifequest-live-snapshot/live-snapshot.apk /tmp/lifequest-agenda-binaries/
+          sha256sum /tmp/lifequest-agenda-binaries/*.apk > /tmp/lifequest-agenda-binaries/sha256.txt
+      - name: Upload one exact Agenda QA APK and helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-agenda-qa-binaries
+          path: /tmp/lifequest-agenda-binaries/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-agenda-android-qa-build
+          path: /tmp/lifequest-agenda-android/
+          if-no-files-found: warn
+          retention-days: 3
+
+  android-phase:
+    needs: android-build
+    runs-on: ubuntu-latest
+    # Allow diagnostics after the bounded emulator step, not an unbounded run.
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [planner, alerts, room, learning]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-agenda-qa-binaries
+          path: /tmp/lifequest-agenda-binaries
+      - name: Verify the same QA binaries in each phase
+        run: |
+          sha256sum -c /tmp/lifequest-agenda-binaries/sha256.txt
+          mkdir -p /tmp/lifequest-agenda-android
+          cp /tmp/lifequest-agenda-binaries/sha256.txt /tmp/lifequest-agenda-android/sha256.txt
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Check Agenda and notification posting on Android
-        timeout-minutes: 45
+      - name: Check the installed Agenda QA phase on Android
+        # 51938528895 reached eight PASS stages, but the last learning stage
+        # timed out at 45 minutes. Run the exact same nine checks in four
+        # bounded independent emulators instead of dropping slow assertions.
+        timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: adb install /tmp/lifequest-live-snapshot/live-snapshot.apk && LIFEQUEST_QA_LIVE_SNAPSHOT=1 python3 apps/mobile/tests/agendaAndroidSmoke.py apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-      - name: Upload the QA APK and Android test evidence
+          script: adb install /tmp/lifequest-agenda-binaries/live-snapshot.apk && LIFEQUEST_QA_LIVE_SNAPSHOT=1 LIFEQUEST_AGENDA_QA_PHASE=${{ matrix.phase }} python3 apps/mobile/tests/agendaAndroidSmoke.py /tmp/lifequest-agenda-binaries/app-release.apk
+      - name: Upload phase evidence and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lifequest-agenda-android-qa
-          path: |
-            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-            /tmp/lifequest-agenda-android/
-          if-no-files-found: warn
+          name: lifequest-agenda-android-qa-phase-${{ matrix.phase }}
+          path: /tmp/lifequest-agenda-android/
+          if-no-files-found: error
           retention-days: 3
+
+  android:
+    # Preserve the existing required check name. A job that never ran cannot
+    # satisfy the aggregate, nor can a missing/duplicated stage report.
+    needs: [android-build, android-phase]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful build and all independent phases
+        run: |
+          test "${{ needs['android-build'].result }}" = success
+          test "${{ needs['android-phase'].result }}" = success
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lifequest-agenda-android-qa-phase-*
+          path: /tmp/lifequest-agenda-phase-reports
+      - name: Verify nine exact native PASS receipts and matching binary hashes
+        run: python3 apps/mobile/tests/agendaAndroidPhaseReport.py /tmp/lifequest-agenda-phase-reports

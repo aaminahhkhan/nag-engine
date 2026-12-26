@@ -180,13 +180,18 @@ def profile_settings_peer():
     try:
         ui.adb("shell","pm","revoke",ui.PACKAGE,permission)
         ui.launch_clean_qa();ui.find("Returning River");button("Settings");button("Reminder settings",scroll=True)
-        ui.wait_either(["Phone permission needed","Phone alerts blocked"])
+        # The exact API36 failure artifact 17909784813 contained the correct
+        # denied heading with clipped, inverted bounds above the ScrollView.
+        # Make the actual heading visible; do not accept the wrong status.
+        ui.wait_scrolled_either(["Phone permission needed","Phone alerts blocked"])
+        ui.capture("settings-alerts-denied-heading")
         ui.scroll_find("Saved X reminders: Off")
         assert current()==snapshot,"Reading denied device status must not change profile"
         ui.capture("settings-alerts-denied")
         ui.adb("shell","pm","grant",ui.PACKAGE,permission)
         button("Check phone alerts",scroll=True)
-        ui.scroll_find("Phone permission allowed")
+        ui.wait_scrolled_either(["Phone permission allowed"])
+        ui.capture("settings-alerts-granted-heading")
         ui.scroll_find("Saved X reminders: Off")
         ui.scroll_find("Task, study & care windows: Allowed by channel")
         ui.scroll_find("Medication: Allowed by channel")

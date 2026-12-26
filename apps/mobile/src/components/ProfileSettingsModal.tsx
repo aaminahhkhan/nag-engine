@@ -109,8 +109,11 @@ export default function ProfileSettingsModal({
   };
   const reveal=(id:SettingsSection)=>{
     if(openSection===id){scrollToSection(id);return;}
+    // The preceding expanded section collapses in the same render. Its old
+    // height is still in offsets until Yoga/DOM layout commits. Scrolling to
+    // that cached y now can hide the new header and even its first control.
+    // Wait for the newly expanded group's own committed onLayout instead.
     pendingScroll.current=id;setOpenSection(id);
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(pendingScroll.current===id){scrollToSection(id);pendingScroll.current=null;}}));
   };
   const opened=baseline.current,clockPart=(value:string|null|undefined)=>value?.slice(0,5)??'';
   const profileDirty=(displayName.trim()||null)!==opened.display_name||gender!==opened.gender;
@@ -127,7 +130,13 @@ export default function ProfileSettingsModal({
   const section=(id:SettingsSection,title:string,name:string,summary:string,dirty:boolean,children:ReactNode)=>{
     const expanded=openSection===id;
     const tone=id==='calendar'?semantic.prayer:id==='reminders'?semantic.plan:id==='checkins'?semantic.care:id==='localAI'?semantic.muted:null;
-    return <View key={id} testID={'settings-section-'+id} style={styles.group} onLayout={e=>{offsets.current[id]=e.nativeEvent.layout.y;if(pendingScroll.current===id)requestAnimationFrame(()=>{if(pendingScroll.current===id){scrollToSection(id);pendingScroll.current=null;}});}}>
+    return <View key={id} testID={'settings-section-'+id} style={styles.group} onLayout={e=>{
+      offsets.current[id]=e.nativeEvent.layout.y;
+      if(expanded&&pendingScroll.current===id)requestAnimationFrame(()=>{
+        if(pendingScroll.current!==id)return;
+        scrollToSection(id);pendingScroll.current=null;
+      });
+    }}>
       <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityHint={summary+(dirty?' · Unsaved edits':'')} accessibilityState={{expanded,disabled:busy}} aria-expanded={expanded}
         disabled={busy} onPress={()=>{if(expanded){pendingScroll.current=null;setOpenSection(null);}else reveal(id);}}
         style={({pressed})=>[styles.groupHeader,expanded&&styles.groupHeaderOpen,tone&&{backgroundColor:tone.surface,borderBottomColor:tone.border},pressed&&styles.pressed]}>

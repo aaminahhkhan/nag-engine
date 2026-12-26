@@ -56,7 +56,7 @@ export default function PhoneAlertStatus({saved,draft,busy}:Props){
  const control=(label:string,onPress:()=>void,primary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} accessibilityState={{disabled}} onPress={onPress}
     style={({pressed})=>[primary?styles.primary:styles.secondary,disabled&&styles.disabled,pressed&&styles.pressed]}><Text style={primary?styles.primaryLabel:styles.secondaryLabel}>{label}</Text></Pressable>;
  return <View testID="phone-alert-status" style={[styles.panel,{backgroundColor:appearance.surface,borderColor:appearance.border}]}>
-  <Text accessibilityLiveRegion="polite" testID="phone-alert-heading" style={[styles.title,{color:appearance.ink}]}>{heading}</Text>
+  <Text accessibilityRole="header" accessibilityLiveRegion="polite" testID="phone-alert-heading" style={[styles.title,{color:appearance.ink}]}>{heading}</Text>
   <Text style={[styles.copy,{color:appearance.ink}]}>{copy}</Text>
   <View style={[styles.saved,{borderColor:appearance.border}]}>
    <Text testID="phone-alert-saved" style={[styles.label,{color:appearance.ink}]}>Saved X reminders: {saved?'On':'Off'}</Text>

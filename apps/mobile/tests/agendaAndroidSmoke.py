@@ -437,7 +437,6 @@ def reminder_smoke():
 
 
 def smoke():
-    adb("install", "-r", sys.argv[1])
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
     find("Agenda")
     find("0 of 5 done")
@@ -562,6 +561,27 @@ def find_scrolled(label, *, exact, actionable, max_swipes):
             if not swipe_agenda_list(tree, down=down):
                 break
     raise AssertionError(f"Android scroll QA did not find {label!r}")
+
+
+def wait_scrolled_either(labels, *, max_swipes=6, min_height=12):
+    """Find one of the exact visible labels, including a clipped heading
+    above the current viewport. Never count zero/negative bounds as visible.
+    Try upwards first (Settings expansions often leave the section scrolled
+    down), then downwards; inspect a fresh tree after every movement."""
+    if not labels or max_swipes<1 or min_height<1:
+        raise ValueError("Expected exact labels and a positive scroll bound")
+    for down in (False, True):
+        for step in range(max_swipes+1):
+            try:
+                tree=ui_tree()
+            except (subprocess.CalledProcessError, ET.ParseError):
+                continue
+            for label in labels:
+                if matching_node(tree,label,exact=True,checkable=False,min_height=min_height) is not None:
+                    return label
+            if step==max_swipes or not swipe_agenda_list(tree,down=down):
+                break
+    raise AssertionError(f"Android scroll QA did not expose any exact visible heading from {labels!r}")
 
 
 def scroll_find(label, exact=True):
@@ -1396,29 +1416,74 @@ def recover_after_failure(stage):
         except Exception:traceback.print_exc()
 
 
-if __name__ == "__main__":
+# Canonical sequence is unchanged for an explicit full run. The CI shards
+# use the same APK but a fresh emulator, so one long room/learning journey
+# cannot prevent another independent stage from being attempted. Keep selected
+# usage and all alarm tests together: the real grant/denial/replacement sequence
+# and the later protected/timezone checks share the allowed notification state.
+AGENDA_QA_STAGES=("agenda","selected-usage","reminder-tray","x-room","study-cards",
+                  "protected-alert","profile-timezone","offline-guest","learning-path")
+AGENDA_QA_PHASES={
+    "planner":("agenda","offline-guest"),
+    "alerts":("selected-usage","reminder-tray","protected-alert","profile-timezone"),
+    "room":("x-room",),
+    "learning":("study-cards","learning-path"),
+}
+
+
+def agenda_phase_stages(phase):
+    if phase=="all":
+        return AGENDA_QA_STAGES
+    if phase not in AGENDA_QA_PHASES:
+        raise ValueError(f"Unknown Agenda Android QA phase: {phase}")
+    return AGENDA_QA_PHASES[phase]
+
+
+def run_agenda_qa(apk,phase="all"):
+    stage_names=agenda_phase_stages(phase)  # reject typo before touching device
     OUTPUT.mkdir(parents=True, exist_ok=True)
     results=OUTPUT/"native-stage-results.tsv"
     results.write_text("stage\tstatus\n",encoding="utf-8")
+    (OUTPUT/"native-phase.txt").write_text(phase+"\n"+"\n".join(stage_names)+"\n",encoding="utf-8")
+    checks={
+        "agenda":smoke,
+        "selected-usage":selected_usage_smoke,
+        "reminder-tray":reminder_smoke,
+        "x-room":room_smoke,
+        "study-cards":study_card_smoke,
+        "protected-alert":protected_alert_native_smoke,
+        "profile-timezone":profile_timezone_native_smoke,
+        "offline-guest":offline_guest_native_smoke,
+        "learning-path":learning_path_native_smoke,
+    }
+    # The exact QA artifact is installed once per phase, including phases
+    # where Agenda is not first. Missing installation cannot count as PASS.
+    try:
+        adb("install","-r",apk)
+        assert adb("shell","pm","path",PACKAGE).strip(), "QA APK did not install"
+        if phase=="learning":
+            # The original combined order had already restored the real
+            # notification permission in reminder-tray. Preserve that
+            # precondition on the fresh isolated study emulator. These
+            # studies still verify actual OS registration/cancellation;
+            # denied/grant/delivery is independently required in alerts.
+            permission="android.permission.POST_NOTIFICATIONS"
+            adb("shell","pm","grant",PACKAGE,permission)
+            package_dump=adb("shell","dumpsys","package",PACKAGE).decode(errors="replace")
+            assert re.search(r"android\.permission\.POST_NOTIFICATIONS: granted=true",package_dump), "Study QA requires real granted phone notification permission"
+    except Exception:
+        record_failure("install")
+        raise
     failed=[]
-    stages=[
-        ("agenda",smoke),
-        ("selected-usage",selected_usage_smoke),
-        ("reminder-tray",reminder_smoke),
-        ("x-room",room_smoke),
-        ("study-cards",study_card_smoke),
-        ("protected-alert",protected_alert_native_smoke),
-        ("profile-timezone",profile_timezone_native_smoke),
-        ("offline-guest",offline_guest_native_smoke),
-        ("learning-path",learning_path_native_smoke),
-    ]
-    for stage,check in stages:
+    passed=[]
+    for stage in stage_names:
         print("RUN:",stage,flush=True)
         try:
-            check()
+            checks[stage]()
             if stage=="agenda":
                 print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study completion/undo and routes, and Add task",flush=True)
             status="PASS"
+            passed.append(stage)
         except Exception:
             status="FAIL"
             failed.append(stage)
@@ -1429,10 +1494,11 @@ if __name__ == "__main__":
             with results.open("a",encoding="utf-8") as file:
                 file.write(stage+"\t"+status+"\n")
             print(status+": "+stage,flush=True)
-        if stage=="agenda" and status=="FAIL":
-            # If installation itself failed there is no app to test.
-            try:installed=bool(adb("shell","pm","path",PACKAGE).strip())
-            except Exception:installed=False
-            if not installed:break
     if failed:
         raise AssertionError("Native QA stages failed: "+", ".join(failed))
+    assert tuple(passed)==stage_names, "Every required native stage must pass"
+    print("PASS: Agenda Android QA phase "+phase+": "+", ".join(passed),flush=True)
+
+
+if __name__ == "__main__":
+    run_agenda_qa(sys.argv[1],os.environ.get("LIFEQUEST_AGENDA_QA_PHASE","all"))

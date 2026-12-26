@@ -38,7 +38,12 @@ fs.mkdirSync(out,{recursive:true});
   };
   const sheet=({page})=>page.getByRole('heading',{name:'Profile & Settings',exact:true});
   const open=async d=>{await d.b('Settings').tap();await sheet(d).waitFor()};
-  const group=async(d,name)=>{const row=d.b(name);await row.waitFor();if(await row.getAttribute('aria-expanded')!=='true')await row.tap();assert.equal(await row.getAttribute('aria-expanded'),'true');};
+  const assertAnchor=async(d,name)=>{await d.page.waitForFunction(label=>{
+    const sc=document.querySelector('[data-testid="settings-form-scroll"]'),row=document.querySelector('[aria-label="'+label+'"]');
+    if(!sc||!row)return false;const a=sc.getBoundingClientRect(),b=row.getBoundingClientRect();
+    return b.top>=a.top-2&&b.bottom<=a.bottom+2&&b.height>=44;
+  },name);};
+  const group=async(d,name)=>{const row=d.b(name);await row.waitFor();if(await row.getAttribute('aria-expanded')!=='true'){await row.tap();await assertAnchor(d,name);}assert.equal(await row.getAttribute('aria-expanded'),'true');};
   const save=async d=>{await d.b('Save changes').tap();await sheet(d).waitFor({state:'hidden'})};
   const close=async d=>{await d.b('Close settings').tap();await d.b('Discard changes and continue').tap();await sheet(d).waitFor({state:'hidden'})};
   try{
@@ -56,8 +61,15 @@ fs.mkdirSync(out,{recursive:true});
    await a.f('Display name').fill('Nora edited');
    assert.notEqual(await a.page.getByText('Unsaved changes · Save changes to apply',{exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),clean);
    assert.equal(await a.f('Quiet hours start').count(),0,'Unrelated settings stay collapsed');
-   if(w===430){await a.b('Reminder settings').focus();await a.page.keyboard.press('Enter');await a.page.getByTestId('settings-content-reminders').waitFor();}else await group(a,'Reminder settings');
+   if(w===430){await a.b('Reminder settings').focus();await a.page.keyboard.press('Enter');await a.page.getByTestId('settings-content-reminders').waitFor();await assertAnchor(a,'Reminder settings');}else await group(a,'Reminder settings');
    const phoneStatus=a.page.getByTestId('phone-alert-status');await phoneStatus.waitFor();
+   // Do not scroll into this heading before checking. Opening a different
+   // section must not land below the first phone-permission explanation.
+   await a.page.waitForFunction(()=>{
+     const sc=document.querySelector('[data-testid="settings-form-scroll"]'),heading=document.querySelector('[data-testid="phone-alert-heading"]');
+     if(!sc||!heading)return false;const a=sc.getBoundingClientRect(),b=heading.getBoundingClientRect();
+     return b.top>=a.top&&b.bottom<=a.bottom;
+   });await a.page.screenshot({path:out+'/reminder-opening-'+w+'.png'});
    assert.equal(await phoneStatus.getByTestId('phone-alert-heading').innerText(),'Phone alerts · browser');assert.match(await phoneStatus.innerText(),/cannot deliver phone alerts/);
    assert.equal(await phoneStatus.getByTestId('phone-alert-saved').innerText(),'Saved X reminders: On');
    assert.equal(await phoneStatus.getByTestId('phone-alert-draft').count(),0);
