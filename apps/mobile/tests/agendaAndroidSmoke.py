@@ -1073,7 +1073,7 @@ def study_card_smoke():
     # date explicitly so the planned-total persistence assertion is stable.
     epoch = int(adb("shell", "date", "+%s").decode().strip())
     future_day = (datetime.fromtimestamp(epoch, timezone(timedelta(hours=5))) + timedelta(days=1)).date().isoformat()
-    study_input("Chapter study day", future_day)
+    study_replace_input("Chapter study day", future_day, 10)
     study_tap("Save chapter study block")
     study_find("Study block added to Agenda.")
     study_find("0 studied · 30 planned · 0 min unplanned")

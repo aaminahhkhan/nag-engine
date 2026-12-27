@@ -1,3 +1,4 @@
+import {applyProgressBatchReview} from '@foundation/core';
 import StudyRecallScreen from './src/components/StudyRecallScreen';
 import {verifyStudyRecallSeed,type StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
@@ -683,6 +684,17 @@ function SignedInShell({
               return applied.cards;
             });
             return ok?outcome:'unconfirmed';
+          }} onCaptureProgressBatch={async(review,guard)=>{
+            const origin=currentPlan.current;
+            const current=()=>{const live=currentPlan.current;return guard()&&live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&live.cards===origin.cards&&profileDayKey(new Date(),review.zone)===review.day;};
+            if(!projects.ready||projects.saving||!current()||!await projects.verifyCurrent(origin.cards)||!current())return {error:'Saved cards or your calendar changed. Reload Cards before trying again.'};
+            let outcome:{count:number}|{error:string}={error:'Could not confirm the note review.'};
+            const ok=await projects.write(before=>{
+              const result=applyProgressBatchReview(review,review.owner,review.day,review.zone,before);
+              if('error'in result){outcome=result;return before;}
+              outcome={count:result.count};return result.cards;
+            },current);
+            return ok?outcome:{error:'Could not confirm the save. Check Cards before trying again.'};
           }} onCaptureCards={async (items,guard,strictNewBatch)=>{
             let result: ReviewedCardResult|null = {added:0,dated:0,skipped:0};
             const ok = await projects.write(before=>{

@@ -1274,30 +1274,7 @@ def project_chat_capture():
     button("Agenda");button("Coming up");ui.scroll_find("Cedar biology notes");ui.scroll_find("Cedar later review")
     ui.capture("native-dated-task-batch-agenda");button("← Home");ui.find("0 Coins")
     print("PASS: installed X multi-date task review, exact saved Agenda readback, no reward.",flush=True)
-    # One mixed message uses two real reviewed editors, not a combined
-    # write. Choose Cards first on Android, discard the unsaved task,
-    # and cold-read the exact card without awarding Coins.
-    button("Chat with X",scroll=True)
-    fill_chat_command("Add to my plans: task: Cedar mixed reading; project: Cedar mixed report")
-    button("Send message")
-    button("Go to mixed plan review")
-    ui.find("A place for each plan")
-    ui.scroll_find("1 task to review");ui.scroll_find("1 card to review")
-    ui.capture("native-mixed-plan-hub")
-    button("Review exam and project cards",scroll=True)
-    ui.scroll_find("Review your new cards");ui.scroll_find("Cedar mixed report",exact=False)
-    button("Save selected cards",scroll=True)
-    ui.scroll_find("1 card saved");ui.scroll_find("1 task to review")
-    button("Review Agenda tasks",scroll=True)
-    ui.scroll_find("Review your tasks");ui.scroll_find("Cedar mixed reading",exact=False)
-    button("Discard task review",scroll=True)
-    ui.scroll_find("Discarded",exact=True)
-    button("Finish mixed review",scroll=True)
-    button("Home");ui.find("0 Coins");button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True)
-    ui.scroll_find("Cedar mixed report");ui.capture("native-mixed-card-readback")
-    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True)
-    ui.scroll_find("Cedar mixed report");button("Home");ui.find("0 Coins")
-    print("PASS: installed mixed plan independent card save/task discard and cold card readback, no reward.",flush=True)
+
 
 
 
@@ -2246,6 +2223,68 @@ def evidence_phase(existing=False):
     print("PASS: evidence phase, installed exam/project reviews, real folder and text pickers, reviewed metadata and note persistence, logout",flush=True)
 
 
+
+def planning_review_phase(existing=False):
+    # The earlier evidence phase already consumed over 31 of its 35
+    # available minutes. Independently run the unchanged mixed review
+    # assertions and the new progress review; aggregate requires both.
+    if existing:
+        credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
+    else:
+        fresh_cedar()
+    # One mixed message uses two real reviewed editors, not a combined
+    # write. Choose Cards first on Android, discard the unsaved task,
+    # and cold-read the exact card without awarding Coins.
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add to my plans: task: Cedar mixed reading; project: Cedar mixed report")
+    button("Send message")
+    button("Go to mixed plan review")
+    ui.find("A place for each plan")
+    ui.scroll_find("1 task to review");ui.scroll_find("1 card to review")
+    ui.capture("native-mixed-plan-hub")
+    button("Review exam and project cards",scroll=True)
+    ui.scroll_find("Review your new cards");ui.scroll_find("Cedar mixed report",exact=False)
+    button("Save selected cards",scroll=True)
+    ui.scroll_find("1 card saved");ui.scroll_find("1 task to review")
+    button("Review Agenda tasks",scroll=True)
+    ui.scroll_find("Review your tasks");ui.scroll_find("Cedar mixed reading",exact=False)
+    button("Discard task review",scroll=True)
+    ui.scroll_find("Discarded",exact=True)
+    button("Finish mixed review",scroll=True)
+    button("Home");ui.find("0 Coins");button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True)
+    ui.scroll_find("Cedar mixed report");ui.capture("native-mixed-card-readback")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True)
+    ui.scroll_find("Cedar mixed report");button("Home");ui.find("0 Coins")
+    print("PASS: installed mixed plan independent card save/task discard and cold card readback, no reward.",flush=True)
+    # Author another saved exam and project via the real review, then record
+    # notes on two existing named cards without moving tasks or crediting time.
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add cards: exam: Cedar review exam; project: Cedar review extra");button("Send message")
+    ui.scroll_find("Review your new cards");button("Save selected cards",scroll=True)
+    ui.scroll_find("Saved 2 new cards.",exact=False)
+    fill_chat_command("Log progress: exam Cedar review exam: Revised chapter; project Cedar mixed report: Drafted outline")
+    button("Send message");button("Go to progress review")
+    ui.find("What you worked on");ui.scroll_find("2 of 2 selected",exact=False)
+    ui.scroll_find("Revised chapter");ui.scroll_find("Drafted outline")
+    ui.capture("native-progress-batch")
+    button("Save 2 progress notes",scroll=True)
+    ui.scroll_find("Saved 2 progress notes on your cards.",exact=False)
+    if not existing:
+        fill_chat_command("Show my card notes today");button("Send message")
+        ui.scroll_find("You recorded 2 card notes today.",exact=False)
+        ui.scroll_find("Cedar review exam: Revised chapter",exact=False)
+        ui.scroll_find("Cedar mixed report: Drafted outline",exact=False)
+        ui.capture("native-progress-recap")
+    button("Open project cards",scroll=True);button("Open card: Cedar review exam",scroll=True)
+    ui.study_card_section("Records");ui.scroll_find("Revised chapter")
+    ui.capture("native-progress-exam-readback");button("Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Fresh Cedar")
+    button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True);ui.study_card_section("Records")
+    ui.scroll_find("Drafted outline");ui.capture("native-progress-project-cold-readback")
+    button("Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed shared-card progress batch exact authored notes and cold readback, no reward.",flush=True)
+
+
 def restart_online_care():
     # 8a14176's actual native artifact showed the correct offline read-only
     # Agenda after transport loss removed adb reverse. Preserve that evidence,
@@ -2769,7 +2808,7 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","learning","domain","evidence","care","reminders"):
+    if phase not in ("all","account","learning","domain","evidence","care","reminders","planning-review"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -2778,6 +2817,8 @@ def run():
         learning_phase(existing=phase=="all")
     if phase in ("all","evidence"):
         evidence_phase(existing=phase=="all")
+    if phase in ("all","planning-review"):
+        planning_review_phase(existing=phase=="all")
     if phase in ("all","domain"):
         domain_phase()
     if phase in ("all","care"):
