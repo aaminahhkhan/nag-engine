@@ -813,7 +813,18 @@ def room_plane_aim_smoke():
     )
     tap("‹ Back")
     find(opener)
-    print("PASS: native airplane aim, vertical drag ignored, full physical flick and pickup")
+    tap(opener)
+    tap("Fold the paper")
+    for label in ("Balanced", "High arc", "Low glide"):
+        tap(f"Aim: {label}")
+    find("Aim: Side table")
+    tap("Throw folded airplane into room")
+    find("X: “It landed on the side table.”")
+    tap("Pick up airplane from the side table")
+    find("Throw folded airplane into room")
+    tap("‹ Back")
+    find(opener)
+    print("PASS: native airplane aim, vertical drag ignored, full physical flick, side table landing and pickup")
 
 
 def room_smoke():

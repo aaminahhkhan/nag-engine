@@ -507,6 +507,74 @@ async function checkPlaneApproach(browser,width,height,reduceMotion) {
   }
 }
 
+async function checkPlaneTableShot(browser,width,height,reduceMotion) {
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,
+    reducedMotion:reduceMotion?'reduce':'no-preference'});
+  page.setDefaultTimeout(9000);
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const held=button('Throw folded airplane into room');
+  const tablePickup=button('Pick up airplane from the side table');
+  const floorPickup=button('Pick up airplane from the floor');
+  const flight=page.getByTestId('plane-in-flight');
+  const readSave=()=>page.evaluate(()=>localStorage.getItem('@lifequest/room-activities/v1/offline-room-preview'));
+  const inspectLayer=async()=>{
+    await flight.waitFor();
+    return flight.evaluate(plane=>{
+      const furniture=document.querySelector('[data-testid="plane-flight-furniture"]');
+      const world=plane.closest('[data-testid="room-plane-dialog"]').getBoundingClientRect();
+      const crop=furniture.getBoundingClientRect();
+      return {plane:Number(getComputedStyle(plane).zIndex),furniture:Number(getComputedStyle(furniture).zIndex),
+        left:(crop.left-world.left)/world.width,top:(crop.top-world.top)/world.height,
+        touch:getComputedStyle(furniture).pointerEvents,
+        artwork:furniture.querySelector('img')?.currentSrc};
+    });
+  };
+  try{
+    await page.goto(url);
+    await button("Fold paper airplane on X's desk").tap();
+    await button('Fold the paper').tap();
+    await held.waitFor();
+    for(const label of ['Balanced','High arc','Low glide'])await button('Aim: '+label).tap();
+    await button('Aim: Side table').waitFor();
+    await held.tap();
+    if(!reduceMotion){
+      const layers=await inspectLayer();
+      assert.ok(layers.plane>layers.furniture,'The table shot approaches in front of the furniture');
+      assert.ok(Math.abs(layers.left-294/390)<.002&&Math.abs(layers.top-318/520)<.002,'Foreground is registered to the room art');
+      assert.ok(layers.artwork?.includes('x-room-crossing-furniture'),'Uses the original painted foreground cutout');
+      assert.equal(layers.touch,'none');
+    }
+    await tablePickup.waitFor();
+    await page.getByText('X: “It landed on the side table.”',{exact:true}).waitFor();
+    assert.equal(await floorPickup.count(),0,'A table landing never draws a duplicate on the floor');
+    assert.equal(await readSave(),null,'A table shot does not award a rug score');
+    const tabletop=await tablePickup.evaluate(node=>{
+      const pickup=node.getBoundingClientRect();
+      const room=node.closest('[data-testid="room-plane-dialog"]').getBoundingClientRect();
+      return {x:(pickup.left+pickup.width/2-room.left)/room.width,
+        y:(pickup.top+pickup.height/2-room.top)/room.height,w:pickup.width,h:pickup.height};
+    });
+    assert.ok(Math.abs(tabletop.x-320/390)<.002&&Math.abs(tabletop.y-371/520)<.002&&tabletop.w>=44&&tabletop.h>=44,
+      'The 44px pickup is on the exposed tabletop before the clay pot: '+JSON.stringify(tabletop));
+    await tablePickup.tap();
+    await held.waitFor();
+    await button('Aim: Side table').tap();
+    await button('Aim: Balanced').waitFor();
+    await held.tap();
+    if(!reduceMotion){
+      const layers=await inspectLayer();
+      assert.ok(layers.plane<layers.furniture,'A rug shot crosses behind the foreground');
+    }
+    await floorPickup.waitFor();
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('@lifequest/room-activities/v1/offline-room-preview'))?.airplaneBest>0);
+    await button('‹ Back').tap();
+    await button("Fold paper airplane on X's desk").waitFor();
+    await page.reload();
+    assert.ok(JSON.parse(await readSave()).airplaneBest>0,'The real rug score remains after reload');
+    console.log(`PASS: ${width}px ${reduceMotion?'reduced':'normal'} table landing and pickup, separate rug depth and score`);
+  }finally{await page.close();}
+}
+
 async function checkPlaneFlick(browser, width, height, touch) {
   const page = await browser.newPage({
     viewport:{width,height}, isMobile:touch, hasTouch:touch, reducedMotion:'reduce',
@@ -740,6 +808,9 @@ async function checkRainZoomLayout(browser,width,height) {
   try {
     for (const [width,height] of [[320,640],[390,844],[430,900]]) {
       for (const reduceMotion of [false,true]) await checkPlaneApproach(browser,width,height,reduceMotion);
+    }
+    for(const [width,height,reduceMotion] of [[320,640,false],[390,844,false],[430,900,true],[640,320,false]]) {
+      await checkPlaneTableShot(browser,width,height,reduceMotion);
     }
     await checkPlaneFlick(browser,320,640,true);
     await checkPlaneFlick(browser,390,844,true);

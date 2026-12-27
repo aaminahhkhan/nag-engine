@@ -17,7 +17,7 @@ import RoomShelfKeepsakes, {RoomKeepsakeArt} from './RoomShelfKeepsakes';
 import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
-import RoomAtmosphereOverlay, {PlantWatering} from './RoomAtmosphereOverlay';
+import RoomAtmosphereOverlay, {PlantWatering,roomDuskOpacity} from './RoomAtmosphereOverlay';
 import { useRoomDaylight } from '../lib/useRoomDaylight';
 import OutfittedX from './XOutfitLayer';
 import { useRoomLiving } from '../lib/useRoomLiving';
@@ -781,7 +781,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </View>
 
       {showPlane && <InRoomPaperAirplane reduceMotion={reduceMotion} outfit={outfit}
-        pose={spot} onLanded={onFlightLanding}
+        pose={spot} onLanded={onFlightLanding} furnitureShade={roomDuskOpacity(roomLiving.state,daylight)}
         onClose={()=>setPlaneActive(false)}/>}
 
     {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen && <View style={styles.bottom}>

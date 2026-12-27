@@ -8,12 +8,23 @@ import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS, 
 import WalkingRoomSprite from './WalkingRoomSprite';
 import OutfittedX from './XOutfitLayer';
 import { roomPoseLayout } from './roomPoseLayout';
+import { foregroundArtCrop } from './roomCrossing';
+import { roomDuskColor } from './RoomAtmosphereOverlay';
 
 type Phase = 'paper' | 'rise' | 'approach' | 'folding' | 'folded' | 'release' | 'flying' | 'landed' | 'retrieve' | 'carry' | 'return' | 'sit';
 const chairArt=require('../../assets/room-props/x-attic-chair.png');
 const idleArt=require('../../assets/room-props/x-attic-idle.png');
 const holdArt=require('../../assets/room-props/x-attic-plane-hold.png');
 const releaseArt=require('../../assets/room-props/x-attic-plane-release.png');
+const foregroundArt=require('../../assets/room-props/x-room-crossing-furniture.webp');
+// Exposed tabletop on the original artwork, to the left of the clay pot.
+const sideTableSurface={x:320/390,y:371/520};
+const roomFurniture={
+  left: `${foregroundArtCrop.x/390*100}%`,
+  top: `${foregroundArtCrop.y/520*100}%`,
+  width: `${foregroundArtCrop.width/390*100}%`,
+  height: `${foregroundArtCrop.height/520*100}%`,
+} as const;
 const deskFoot={x:.50,y:.694};
 // Resting X uses the idle image at its natural size, aligned to the rug box.
 const idleSize={width:80,height:112};
@@ -26,16 +37,23 @@ type Point=Readonly<{x:number;y:number}>;
 type Frame = Readonly<{x:number;y:number;rotation:number}>;
 const samples=Array.from({length:26},(_,i)=>i/25);
 const aimPresets = [
-  { label:'Balanced', power:.8, angle:40 },
-  { label:'High arc', power:1, angle:67 },
-  { label:'Low glide', power:.46, angle:20 },
+  { label:'Balanced', power:.8, angle:40, table:false },
+  { label:'High arc', power:1, angle:67, table:false },
+  { label:'Low glide', power:.46, angle:20, table:false },
+  { label:'Side table', power:1, angle:46, table:true },
 ] as const;
-export function sampledPath(power:number, angleDeg:number, origin:Point):readonly Frame[] {
+export function sampledPath(power:number, angleDeg:number, origin:Point, table=false):readonly Frame[] {
+  const throwParams={power,angleDeg,wind:.08};
+  const floorEnd=roomAirplanePose({...throwParams,elapsedMs:ROOM_AIRPLANE_DURATION_MS});
   return samples.map(t=>{
-    const f=roomAirplanePose({power,angleDeg,wind:0.08,elapsedMs:t*ROOM_AIRPLANE_DURATION_MS});
+    const f=roomAirplanePose({...throwParams,elapsedMs:t*ROOM_AIRPLANE_DURATION_MS});
     // Transfer the launch point to X's palm while leaving the landing point
     // (and therefore the existing score) unchanged.
-    return {x:f.x+(origin.x-.25)*(1-t),y:f.y+(origin.y-.51)*(1-t)**2,rotation:f.rotationDeg};
+    return {
+      x:f.x+(origin.x-.25)*(1-t)+(table?(sideTableSurface.x-floorEnd.x)*t:0),
+      y:f.y+(origin.y-.51)*(1-t)**2+(table?(sideTableSurface.y-floorEnd.y)*t**2:0),
+      rotation:f.rotationDeg-(table?44*t**2:0),
+    };
   });
 }
 function flickAim(dx:number,dy:number) {
@@ -52,8 +70,8 @@ function PaperPlane() {
     resizeMode="contain" accessible={false}/>;
 }
 /** The airplane is drawn in world space above the actual room, not on a score card. */
-export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,outfit}:{
-  reduceMotion:boolean;onClose:()=>void;pose:'chair'|'rug';onLanded?:(score:number)=>void;outfit?:WardrobeItemId|null;
+export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,outfit,furnitureShade}:{
+  reduceMotion:boolean;furnitureShade:number;onClose:()=>void;pose:'chair'|'rug';onLanded?:(score:number)=>void;outfit?:WardrobeItemId|null;
 }) {
   const [phase,setPhase]=useState<Phase>('paper');
   const closeRef=useRef(onClose);
@@ -77,6 +95,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const aim=aimPresets[aimIndex];
   const [power,setPower]=useState<number>(aimPresets[0].power);
   const [angle,setAngle]=useState<number>(aimPresets[0].angle);
+  const [tableShot,setTableShot]=useState(false);
   const [throwCount,setThrowCount]=useState(0);
   const landedRef=useRef(onLanded);
   landedRef.current=onLanded;
@@ -105,7 +124,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     y:(atDesk.top+wrist.y*height)/Math.max(1,size.height)});
   const held=hand(holdWrist);
   const release=hand(releaseWrist);
-  const path=useMemo(()=>sampledPath(power,angle,release),[power,angle,release.x,release.y]);
+  const path=useMemo(()=>sampledPath(power,angle,release,tableShot),[power,angle,release.x,release.y,tableShot]);
   const last=path[path.length-1];
   // Stop just beside the plane, with feet on the floor rather than on its shadow.
   const pickup={left:last.x*size.width-width*.92,top:(last.y+.025)*size.height-height,width,height};
@@ -124,6 +143,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     launching.current=true;
     setPower(nextPower ?? aim.power);
     setAngle(nextAngle ?? aim.angle);
+    setTableShot(nextPower===undefined&&aim.table);
     progress.setValue(0);
     setPhase(reduceMotion?'flying':'release');
   };
@@ -294,7 +314,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       progress.setValue(1);
       setPhase('landed');
       setThrowCount(n=>n+1);
-      landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
+      if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
       return;
     }
     const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
@@ -303,10 +323,10 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       if(!active||!finished)return;
       setPhase('landed');
       setThrowCount(n=>n+1);
-      landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
+      if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
     });
     return ()=>{active=false;movement.stop();};
-  },[phase,progress,reduceMotion,roomMeasured,power,angle,web]);
+  },[phase,progress,reduceMotion,roomMeasured,power,angle,tableShot,web]);
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const retry=()=>{
     if(phase!=='landed'||exitRequested.current)return;
@@ -349,6 +369,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     ? 'X walks back from the desk.'
     : sitting
     ? 'X settles into the chair.'
+    : tableShot
+    ? 'X: “It landed on the side table.”'
     : throwCount>1
     ? 'X: “That one had more confidence than the last.”'
     : 'X: “It actually flew. Do you want it back?”';
@@ -417,9 +439,15 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
         </Pressable>
       </View>}
       {phase==='release'&&<View pointerEvents="none" style={[styles.animatedPlane,{left:release.x*size.width-planeWidth/2,top:release.y*size.height-planeHeight/2}]}><PaperPlane/></View>}
-      {phase==='flying' && <Animated.View accessible accessibilityRole="image"
+      {phase==='flying' && <View pointerEvents="none" style={[styles.flightFurniture,roomFurniture]}
+        testID="plane-flight-furniture" accessible={false}>
+        <Image source={foregroundArt} accessible={false} resizeMode="stretch" style={styles.furnitureImage}/>
+        <Image source={foregroundArt} accessible={false} resizeMode="stretch"
+          style={[styles.furnitureImage,{tintColor:roomDuskColor,opacity:furnitureShade}]}/>
+      </View>}
+      {phase==='flying' && <Animated.View accessible accessibilityRole="image" testID="plane-in-flight"
         accessibilityLabel="Paper airplane flying across X's room" pointerEvents="none"
-        style={[styles.animatedPlane,web
+        style={[styles.animatedPlane,!tableShot&&styles.behindFurniture,web
           ? {left,top,marginLeft:-planeWidth/2,marginTop:-planeHeight/2,transform:[{rotate:rotation}]}
           : {transform:[{translateX:x},{translateY:y},{rotate:rotation}]}]}>
         <PaperPlane/>
@@ -427,11 +455,13 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {(phase==='landed'||phase==='retrieve'||leftOnFloor.current) && <Pressable
         testID="plane-waits-on-floor"
         accessibilityRole={phase==='landed'?'button':undefined}
-        accessibilityLabel={phase==='landed'?'Pick up airplane from the floor':undefined}
+        accessibilityLabel={phase==='landed'
+          ? tableShot?'Pick up airplane from the side table':'Pick up airplane from the floor'
+          : undefined}
         accessible={phase==='landed'} disabled={phase!=='landed'}
         onPress={retry}
         style={[styles.landedPlane,{left:last.x*size.width-25,top:last.y*size.height-22}]}>
-        <View style={styles.floorShadow}/>
+        <View style={[styles.floorShadow,tableShot&&styles.tableShadow]}/>
         {phase==='landed'&&<View pointerEvents="none" style={styles.landingHalo} testID="plane-landing-highlight"/>}
         <PaperPlane/>
         {phase==='landed'&&<Text accessible={false} pointerEvents="none" style={styles.worldCue}>Pick up</Text>}
@@ -446,12 +476,12 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       <Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>
     </View>}
     <View pointerEvents="box-none" style={[styles.bottomRow,landed&&styles.landingDock,
-      landed&&size.height<=360&&styles.compactLandingDock]}>
+      size.height<=360&&styles.compactDock]}>
       {!landed&&<Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>}
       {phase==='paper'&&button('Fold the paper',startFolding)}
       {phase==='folded'&&<View style={styles.aimRow} pointerEvents="box-none">
         <Pressable accessibilityRole="button" accessibilityLabel={`Aim: ${aim.label}`}
-          accessibilityHint="Switches between balanced, high arc, and low glide"
+          accessibilityHint="Switches between balanced, high arc, low glide, and side table"
           onPress={()=>setAimIndex(index=>(index+1)%aimPresets.length)}
           style={({pressed})=>[styles.action,styles.aimAction,pressed&&styles.pressed]}>
           <Text style={styles.aimText}>{`Aim: ${aim.label}`}</Text>
@@ -465,14 +495,14 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
 const styles=StyleSheet.create({
   actor:{position:'absolute'},
   overlay:{...StyleSheet.absoluteFill,zIndex:9},
-  topRow:{position:'absolute',top:12,left:8,right:8,flexDirection:'row',
+  topRow:{position:'absolute',zIndex:11,top:12,left:8,right:8,flexDirection:'row',
     alignItems:'center',justifyContent:'space-between',gap:8},
   title:{fontSize:11,letterSpacing:2,fontWeight:'900',color:'#f9e5b8',
     paddingHorizontal:6,paddingVertical:6,backgroundColor:'#25212ad9',borderRadius:4},
-  bottomRow:{position:'absolute',bottom:68,left:10,right:10,alignItems:'center',gap:6},
+  bottomRow:{position:'absolute',zIndex:11,bottom:68,left:10,right:10,alignItems:'center',gap:6},
   landingReaction:{position:'absolute',left:10,width:'48%',maxWidth:220},
   landingDock:{bottom:12},
-  compactLandingDock:{right:'48%',alignItems:'flex-start'},
+  compactDock:{bottom:12,right:'48%',alignItems:'flex-start'},
   aimRow:{flexDirection:'row',alignItems:'stretch',justifyContent:'center',gap:6},
   aimAction:{width:108,backgroundColor:'#dbe9e8',borderColor:'#7eafac',paddingHorizontal:6},
   aimText:{fontSize:12,color:'#233c42',fontWeight:'800',textAlign:'center'},
@@ -495,6 +525,10 @@ const styles=StyleSheet.create({
   planePress:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center',
     ...(Platform.OS==='web'?{touchAction:'none',userSelect:'none'}:{})},
   animatedPlane:{position:'absolute',top:0,left:0,width:planeWidth,height:planeHeight,zIndex:10},
+  behindFurniture:{zIndex:6},
+  flightFurniture:{position:'absolute',zIndex:7},
+  furnitureImage:{width:'100%',height:'100%',position:'absolute'},
+  tableShadow:{bottom:11,width:24,height:4},
   landedPlane:{position:'absolute',width:50,height:44,alignItems:'center',justifyContent:'center'},
   worldCue:{position:'absolute',bottom:'95%',minWidth:68,textAlign:'center',backgroundColor:'#332644f7',
     color:'#fff1cf',borderColor:'#c3a478',borderWidth:1,borderRadius:5,paddingVertical:3,paddingHorizontal:4,fontSize:10,fontWeight:'800'},
