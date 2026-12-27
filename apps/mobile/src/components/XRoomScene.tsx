@@ -30,6 +30,7 @@ import RoomMicMoment from './RoomMicMoment';
 import { useRoomSurprise } from '../lib/useRoomSurprise';
 import { usePaperStarJar } from '../lib/usePaperStarJar';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
+import { useRoomActionsKeyboard } from '../lib/useRoomActionsKeyboard';
 import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
@@ -607,6 +608,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
+  const showChairActions = open && !detail && !error && !leaving && !hasNote && !momentPlaying && !planeActive
+    && !teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen;
+  const chairActions = useRoomActionsKeyboard(showChairActions && roomToolsOpen && !crossing, setRoomToolsOpen);
   const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || lettersOpen || showPlane || playingHideSeek || activityModalOpen;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
@@ -790,9 +794,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {control('Chat with X',onChat)}
       </View>}
       {open && sulking && !detail && !error && <Text accessibilityLiveRegion="polite" style={styles.quiet}>X wants a moment.</Text>}
-      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && !planeActive &&
-      <View style={styles.roomActions}>
-        {roomToolsOpen && <View style={styles.roomTools} accessibilityLabel="Room actions">
+      {showChairActions && <View style={styles.roomActions}>
+        {roomToolsOpen && <View ref={chairActions.panel} nativeID="chair-room-actions" style={styles.roomTools} accessibilityLabel="Room actions">
           <View style={styles.roomToolsRow}>
             {control(showRoomHints?'Hide labels':'Show labels',()=>setShowRoomHints(v=>!v))}
             <Pressable accessibilityRole="button" accessibilityLabel="Decorate the room"
@@ -810,8 +813,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <View style={styles.roomPrimaryRow}>
           {canCross && control('Cupboard ›',goAcross,false,undefined,'room-crossing-open')}
           {control('Chat',onChat)}
-          <Pressable accessibilityRole="button" accessibilityLabel={roomToolsOpen?'Hide room actions':'More room actions'}
-            accessibilityState={{expanded:roomToolsOpen}}
+          <Pressable ref={chairActions.trigger} accessibilityRole="button" accessibilityLabel={roomToolsOpen?'Hide room actions':'More room actions'}
+            accessibilityState={{expanded:roomToolsOpen}} aria-expanded={roomToolsOpen} aria-controls={roomToolsOpen?"chair-room-actions":undefined}
             onPress={()=>{noteRoomInteraction();setRoomToolsOpen(open=>!open);}} style={styles.control}
             testID="room-actions-toggle">
             <Text style={styles.controlText}>{roomToolsOpen?'✕':'⋯'}</Text>

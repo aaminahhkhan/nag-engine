@@ -1,6 +1,25 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 
+async function verifyRoomActions(page, firstLabel, secondLabel) {
+  const button = name => page.getByRole('button',{name,exact:true});
+  const open = button('More room actions');
+  const first = button(firstLabel);
+  await open.focus();
+  await page.keyboard.press('Enter');
+  await first.waitFor();
+  assert.equal(await first.evaluate(element=>element===document.activeElement),true,
+    'Opening room actions with Enter should move focus to the first action');
+  assert.equal(await button('Hide room actions').getAttribute('aria-expanded'),'true');
+  await page.keyboard.press('Tab');
+  assert.equal(await button(secondLabel).evaluate(element=>element===document.activeElement),true);
+  await page.keyboard.press('Escape');
+  await first.waitFor({state:'hidden'});
+  assert.equal(await open.evaluate(element=>element===document.activeElement),true,
+    'Escape should close room actions and restore the same opener');
+  assert.equal(await open.getAttribute('aria-expanded'),'false');
+}
+
 async function verify(browser, width, height) {
   const context = await browser.newContext({viewport:{width,height},reducedMotion:width===430?'reduce':'no-preference'});
   try {
@@ -11,6 +30,7 @@ async function verify(browser, width, height) {
     await button('Cupboard ›').focus();
     await page.keyboard.press('Enter');
     await focusId('room-crossing-back');
+    await verifyRoomActions(page, 'Play with X', 'Letters');
     for(let i=0;i<36;i++){
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('[aria-hidden=true]')), false,
@@ -19,6 +39,14 @@ async function verify(browser, width, height) {
     await button('‹ Chair').focus();
     await page.keyboard.press('Enter');
     await focusId('room-crossing-open');
+    await verifyRoomActions(page, 'Show labels', 'Decorate the room');
+    await button('More room actions').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog',{name:'Make it yours',exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await focusId('room-actions-toggle');
 
     await button('Drawer').focus();
     await page.keyboard.press('Enter');

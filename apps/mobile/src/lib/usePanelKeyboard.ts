@@ -56,7 +56,8 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
       doc.defaultView?.requestAnimationFrame(() => {
         if (doc.activeElement !== doc.body && !node.contains(doc.activeElement)) return;
         const target = opener?.isConnected ? opener : kind === 'decor'
-          ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]')
+          ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]') ??
+            doc.querySelector<HTMLElement>('[data-testid="room-actions-toggle"]')
           : kind === 'task-move' ? doc.querySelector<HTMLElement>('[data-testid="agenda-planner-toggle"]') : kind === 'paper-airplane'
             ? doc.querySelector<HTMLElement>('[data-testid="room-plane-opener"]') : kind === 'tea'
               ? doc.querySelector<HTMLElement>('[data-testid="side-table-kettle"]') ??

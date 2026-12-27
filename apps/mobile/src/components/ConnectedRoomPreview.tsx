@@ -2,6 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Animated, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
+import { useRoomActionsKeyboard } from '../lib/useRoomActionsKeyboard';
 import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction,type WardrobeItemId} from '@foundation/core';
 import CupboardDoors, {CupboardItems} from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
@@ -124,6 +125,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
   useEffect(()=>{if(scene==='beside'&&livingReady)arriveRef.current?.();},[scene,livingReady]);
   useEffect(()=>{onPresence(scene==='beside');},[onPresence,scene]);
   const second=scene==='beside'||scene==='leaving'||scene==='empty';
+  const cupboardActions = useRoomActionsKeyboard(second && cupboardToolsOpen && !controlsBlocked && !duel, setCupboardToolsOpen);
   const independentDeparture=scene==='leaving'&&!exit.current;
   const traveling=scene==='out'||scene==='leaving';
   const moving=traveling && !reduceMotion;
@@ -272,9 +274,14 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
     {!duel&&!hideSeekActive&&<View style={styles.header}>
       {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty','‹ Chair','room-crossing-back')}
       {second&&open&&(!active||independentDeparture)&&toggle('Shut doors',()=>moveDoors(false),false,'Close cupboard doors','room-cupboard-close')}
-      {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),active,'More room actions')}
+      <Pressable ref={cupboardActions.trigger} accessibilityRole="button"
+        accessibilityLabel={cupboardToolsOpen?'Hide room actions':'More room actions'}
+        accessibilityState={{expanded:cupboardToolsOpen}} aria-expanded={cupboardToolsOpen} aria-controls={cupboardToolsOpen?"cupboard-room-actions":undefined}
+        style={styles.button} onPress={()=>setCupboardToolsOpen(v=>!v)} disabled={active}>
+        <Text style={styles.label}>{cupboardToolsOpen?'✕':'⋯'}</Text>
+      </Pressable>
     </View>}
-    {second&&cupboardToolsOpen&&<View style={styles.cupboardMenu}>
+    {second&&cupboardToolsOpen&&<View ref={cupboardActions.panel} nativeID="cupboard-room-actions" style={styles.cupboardMenu}>
       {toggle('Play with X',()=>{setCupboardToolsOpen(false);onPlay();})}
       {toggle('Letters',()=>{setCupboardToolsOpen(false);onLetters();})}
       {toggle('Furniture',()=>{setCupboardToolsOpen(false);onExplore();})}
