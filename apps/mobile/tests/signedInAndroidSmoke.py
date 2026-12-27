@@ -1384,6 +1384,30 @@ def native_folder_evidence():
 
 
 
+def cancel_open_document():
+    """Back can move up a directory before leaving ACTION_OPEN_DOCUMENT.
+
+    Require a visible picker first and a real return to our file-review UI.
+    Never issue another Back once the app (or an unexpected app) is visible.
+    """
+    deadline=time.monotonic()+25
+    for _ in range(7):
+        if time.monotonic()>=deadline:break
+        tree=ui.ui_tree()
+        packages={node.get("package","") for node in tree.iter("node")}
+        if not any("documentsui" in package.lower() for package in packages):
+            if ui.PACKAGE not in packages:
+                raise AssertionError("Unexpected foreground while cancelling the real document picker")
+            # The file chooser may return to a scrolled reviewer. Never
+            # navigate Back in our app just because its heading is clipped.
+            ui.scroll_find("Review a local text file")
+            return
+        ui.adb("shell","input","keyevent","KEYCODE_BACK")
+        time.sleep(.4)
+    # The final Back may have returned to the app; still require its UI.
+    ui.find("Review a local text file",timeout=8)
+
+
 def native_selected_text_evidence():
     # Real Android DocumentsUI chooser using only fictional emulator files.
     # The existing metadata picker does not open file contents.
@@ -1442,8 +1466,10 @@ def native_selected_text_evidence():
         if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
         time.sleep(.2)
     else:raise AssertionError("Native text action did not open Android DocumentsUI")
-    ui.adb("shell","input","keyevent","KEYCODE_BACK")
+    ui.capture("native-selected-text-cancel-picker")
+    cancel_open_document()
     ui.scroll_find("File selection cancelled. Nothing was saved.")
+    ui.capture("native-selected-text-cancelled")
     choose_document(big.name);ui.scroll_find("Choose a nonempty text file of at most 16 KB.")
     choose_document(bad.name);ui.scroll_find("This file is not valid UTF-8 plain text.")
     choose_document(good.name)
@@ -1495,6 +1521,33 @@ def submit_fresh_signup():
         ui.find("What X should call you")
 
 
+ONBOARDING_CONNECT_REFUSAL="Error: fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:18765"
+
+
+def finish_fresh_onboarding():
+    # Real 4ba18ea failure showed explicit connection refusal and missing
+    # reverse listener after an adb transport interruption. Repair only that
+    # isolated transport, never an app/server rejection or unknown outcome.
+    button("Start",scroll=True)
+    outcome=ui.wait_either(["Fresh Cedar",ONBOARDING_CONNECT_REFUSAL])
+    if outcome=="Fresh Cedar":return
+    ui.capture("fresh-onboarding-transport-refusal")
+    foreground=ui.foreground_package(ui.adb("shell","dumpsys","window").decode(errors="replace"))
+    assert foreground==ui.PACKAGE,"QA app is not the foreground window"
+    mapping=f"tcp:{PORT}"
+    listed=ui.adb("reverse","--list").decode(errors="replace").splitlines()
+    assert not any(mapping in line.split()[1:] for line in listed),"Reverse still exists; connection refusal is not a verified lost-listener case"
+    with urlopen(f"http://127.0.0.1:{PORT}/health",timeout=5) as response:
+        assert json.load(response)=={"fixture":True},"Fictional QA fixture unhealthy"
+    ui.adb("reverse",mapping,mapping)
+    listing=ui.adb("reverse","--list").decode(errors="replace").splitlines()
+    assert any(line.split()[-2:]==[mapping,mapping] for line in listing),"Could not restore exact loopback listener"
+    ui.find(ONBOARDING_CONNECT_REFUSAL)
+    print("Confirmed missing isolated adb reverse listener; restored it and retrying the explicit refused onboarding action once",flush=True)
+    button("Start",scroll=True)
+    ui.find("Fresh Cedar")
+
+
 def fresh_cedar():
     # The evidence phase uses a genuinely new fictional owner and the same
     # installed signup/onboarding UI as the account phase, not injected data.
@@ -1513,8 +1566,7 @@ def fresh_cedar():
     button("Quiet hours (optional)",scroll=True)
     ui.find("Start")
     ui.capture("fresh-onboarding")
-    button("Start",scroll=True)
-    ui.find("Fresh Cedar")
+    finish_fresh_onboarding()
     absent("PRAYERS")
     ui.find("Make first plan");ui.find("First promise");ui.find("Not now");ui.capture("home-first-plan-choices")
     button("Not now")

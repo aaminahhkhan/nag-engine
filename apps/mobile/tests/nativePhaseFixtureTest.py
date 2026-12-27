@@ -40,6 +40,34 @@ class NativePhaseFixture(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,"unrelated error"):smoke.submit_fresh_signup()
             credential.assert_called_once();capture.assert_not_called()
 
+    def test_document_cancel_walks_back_only_through_real_picker(self):
+        # Exact failure artifact showed Download after the first Back.
+        picker=ET.fromstring('<hierarchy><node package="com.google.android.documentsui" text="Download" bounds="[0,24][320,72]"/></hierarchy>')
+        returned=ET.fromstring('<hierarchy><node package="com.aaminahhkhan.lifequest.authqa" text="Review a local text file" bounds="[0,24][320,72]"/></hierarchy>')
+        other=ET.fromstring('<hierarchy><node package="com.example.other" text="Other app" bounds="[0,24][320,72]"/></hierarchy>')
+        with patch.object(smoke.ui,"ui_tree",side_effect=[picker,picker,returned]),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"),patch.object(smoke.ui,"scroll_find") as heading:
+            smoke.cancel_open_document()
+            heading.assert_called_once_with("Review a local text file")
+            self.assertEqual(adb.call_count,2)
+            self.assertTrue(all(c.args==("shell","input","keyevent","KEYCODE_BACK") for c in adb.call_args_list))
+        with patch.object(smoke.ui,"ui_tree",return_value=other),patch.object(smoke.ui,"adb") as adb:
+            with self.assertRaisesRegex(AssertionError,"Unexpected foreground"):smoke.cancel_open_document()
+            adb.assert_not_called()
+
+    def test_onboarding_retry_requires_exact_refusal_and_missing_listener(self):
+        refusal=smoke.ONBOARDING_CONNECT_REFUSAL
+        with patch.object(smoke,"button") as button,patch.object(smoke.ui,"wait_either",return_value="Fresh Cedar"),patch.object(smoke.ui,"adb") as adb:
+            smoke.finish_fresh_onboarding()
+            button.assert_called_once_with("Start",scroll=True);adb.assert_not_called()
+        with patch.object(smoke,"button") as button,patch.object(smoke.ui,"wait_either",return_value=refusal),patch.object(smoke.ui,"capture"),patch.object(smoke.ui,"foreground_package",return_value=smoke.ui.PACKAGE),patch.object(smoke.ui,"adb",side_effect=[b"window",b"emulator tcp:18765 tcp:18765"]) as adb,patch.object(smoke,"urlopen") as health:
+            with self.assertRaisesRegex(AssertionError,"Reverse still exists"):smoke.finish_fresh_onboarding()
+            button.assert_called_once_with("Start",scroll=True);health.assert_not_called()
+        with patch.object(smoke,"button") as button,patch.object(smoke.ui,"wait_either",return_value=refusal),patch.object(smoke.ui,"capture"),patch.object(smoke.ui,"foreground_package",return_value=smoke.ui.PACKAGE),patch.object(smoke.ui,"adb",side_effect=[b"window",b"",b"",b"emulator tcp:18765 tcp:18765"]) as adb,patch.object(smoke,"urlopen"),patch.object(smoke.json,"load",return_value={"fixture":True}),patch.object(smoke.ui,"find") as find:
+            smoke.finish_fresh_onboarding()
+            self.assertEqual(button.call_count,2)
+            self.assertEqual(adb.call_args_list[2].args,("reverse","tcp:18765","tcp:18765"))
+            find.assert_any_call(refusal);find.assert_any_call("Fresh Cedar")
+
     def test_documentsui_overflow_is_not_the_folder_grid(self):
         # Minimized from real API 36 failure hierarchy ae52fc0.
         menu=ET.fromstring('<hierarchy><node class="android.widget.ListView" package="com.google.android.documentsui"><node resource-id="com.google.android.documentsui:id/title" package="com.google.android.documentsui" text="Show hidden files"/></node></hierarchy>')
