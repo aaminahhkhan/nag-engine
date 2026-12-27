@@ -9,12 +9,16 @@ import WalkingRoomSprite from './WalkingRoomSprite';
 import OutfittedX from './XOutfitLayer';
 import { roomPoseLayout } from './roomPoseLayout';
 
-type Phase = 'paper' | 'approach' | 'folding' | 'folded' | 'release' | 'flying' | 'landed' | 'retrieve' | 'carry';
+type Phase = 'paper' | 'rise' | 'approach' | 'folding' | 'folded' | 'release' | 'flying' | 'landed' | 'retrieve' | 'carry';
 const chairArt=require('../../assets/room-props/x-attic-chair.png');
 const idleArt=require('../../assets/room-props/x-attic-idle.png');
 const holdArt=require('../../assets/room-props/x-attic-plane-hold.png');
 const releaseArt=require('../../assets/room-props/x-attic-plane-release.png');
 const deskFoot={x:.50,y:.694};
+// Resting X uses the idle image at its natural size, aligned to the rug box.
+const idleSize={width:80,height:112};
+const rugTop=1-.24-.216;
+const rugLeft=.415;
 const releaseWrist={x:75/80,y:39/112};
 const holdWrist={x:73/80,y:53/112};
 const planeWidth=51, planeHeight=35;
@@ -65,17 +69,23 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   landedRef.current=onLanded;
   const progress=useRef(new Animated.Value(0)).current;
   const foldProgress=useRef(new Animated.Value(0)).current;
+  const rise=useRef(new Animated.Value(0)).current;
   const walk=useRef(new Animated.Value(0)).current;
   const retrieveProgress=useRef(new Animated.Value(0)).current;
   const carryProgress=useRef(new Animated.Value(0)).current;
   const stride=useRef(new Animated.Value(0)).current;
-  const startingPose=useRef(pose).current;
+  const fromChair=useRef(pose).current==='chair';
+  const restingLayout=fromChair?roomPoseLayout.chair:roomPoseLayout.rug;
+  const roomMeasured=size.width>0&&size.height>0;
+  const startFolding=()=>setPhase(reduceMotion?'folded':fromChair?'rise':'approach');
   const launching=useRef(false);
   const height=Math.min(size.width*.245*112/80,size.height*.216);
   const width=height*80/112;
   const atDesk={left:deskFoot.x*size.width-width/2,top:deskFoot.y*size.height-height,width,height};
-  const start={left:(startingPose==='chair'?.815:.5375)*size.width-width/2,
-    top:(startingPose==='chair'?.68:.76)*size.height-height,width,height};
+  const start=fromChair
+    ? {left:.815*size.width-width/2,top:.68*size.height-height,width,height}
+    : {left:rugLeft*size.width+(idleSize.width-width)/2,
+       top:rugTop*size.height+(idleSize.height-height)/2,width,height};
   const hand=(wrist:Point)=>({x:(atDesk.left+wrist.x*width)/Math.max(1,size.width),
     y:(atDesk.top+wrist.y*height)/Math.max(1,size.height)});
   const held=hand(holdWrist);
@@ -88,6 +98,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const routeProgress=phase==='retrieve'?retrieveProgress:phase==='carry'?carryProgress:walk;
   const routeStart=phase==='approach'?start:phase==='retrieve'?atDesk:pickup;
   const routeEnd=phase==='retrieve'?pickup:atDesk;
+  const approachingFromRug=phase==='approach'&&!fromChair&&roomMeasured;
   const requestThrow=useRef<(power?:number,angle?:number)=>void>(()=>{});
   requestThrow.current=(nextPower,nextAngle)=>{
     if(phase!=='folded'||launching.current)return;
@@ -98,7 +109,15 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     setPhase(reduceMotion?'flying':'release');
   };
   useEffect(()=>{
-    if(!walking)return;
+    if(phase!=='rise'||!roomMeasured)return;
+    if(reduceMotion){setPhase('folded');return;}
+    const motion=Animated.timing(rise,{toValue:1,duration:330,easing:Easing.inOut(Easing.quad),
+      useNativeDriver:true,isInteraction:false});
+    motion.start(({finished})=>{if(finished)setPhase('approach');});
+    return ()=>motion.stop();
+  },[phase,reduceMotion,rise,roomMeasured]);
+  useEffect(()=>{
+    if(!walking||!roomMeasured)return;
     const next=phase==='approach'?'folding':phase==='retrieve'?'carry':'folded';
     if(reduceMotion){setPhase(next);return;}
     routeProgress.setValue(0);
@@ -110,7 +129,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     steps.start();
     route.start(({finished})=>{if(finished)setPhase(next);});
     return ()=>{route.stop();steps.stop();};
-  },[phase,walking,reduceMotion,routeProgress,stride]);
+  },[phase,walking,reduceMotion,routeProgress,stride,roomMeasured]);
   useEffect(()=>{
     if(phase!=='release')return;
     const timer=setTimeout(()=>setPhase('flying'),180);
@@ -226,9 +245,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const top=progress.interpolate({inputRange,outputRange:path.map(p=>p.y*100+'%'),extrapolate:'clamp'});
   const rotation=progress.interpolate({inputRange,
     outputRange:path.map(p=>p.rotation+'deg'),extrapolate:'clamp'});
-  const worldMeasured = size.width > 0 && size.height > 0;
   useEffect(()=>{
-    if(phase!=='flying'||!worldMeasured)return;
+    if(phase!=='flying'||!roomMeasured)return;
     // Progress belongs to the throw, not the viewport. Layout changes
     // reproject the path above without restarting the animation or score.
     let active=true;
@@ -250,7 +268,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
     });
     return ()=>{active=false;movement.stop();};
-  },[phase,progress,reduceMotion,worldMeasured,power,angle,web]);
+  },[phase,progress,reduceMotion,roomMeasured,power,angle,web]);
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const retry=()=>{
     if(phase!=='landed')return;
@@ -273,6 +291,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const landed=phase==='landed';
   const status=phase==='paper'
     ? 'X: “Shall I fold this?”'
+    : phase==='rise'
+    ? 'X gets up from the chair.'
     : phase==='approach'
     ? 'X walks over to the desk.'
     : phase==='folding'
@@ -304,26 +324,37 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});
     }}>
     <RoomInteractionBackdrop/>
-    {size.width>0&&size.height>0&&<>
-      {phase==='paper' && <OutfittedX source={startingPose==='chair'?chairArt:idleArt} outfit={outfit}
-        pose={startingPose==='chair'?'seated':'standing'} style={[styles.actor,startingPose==='chair'?roomPoseLayout.chair:roomPoseLayout.rug]}/>}
-      {walking && <Animated.View
+    {roomMeasured&&<>
+      {phase==='paper' && <OutfittedX testID="x-before-folding-plane" source={fromChair?chairArt:idleArt} outfit={outfit}
+        pose={fromChair?'seated':'standing'} style={[styles.actor,restingLayout]}/>}
+      {phase==='rise' && <Animated.View testID="x-rises-for-paper" pointerEvents="none"
+        style={[styles.actor,roomPoseLayout.chair,{transform:[
+          {translateX:rise.interpolate({inputRange:[0,1],outputRange:[0,-5]})},
+          {translateY:rise.interpolate({inputRange:[0,1],outputRange:[0,6]})},
+          {rotate:rise.interpolate({inputRange:[0,1],outputRange:['0deg','-9deg']})},
+        ]}]}>
+        <OutfittedX source={chairArt} outfit={outfit} pose="seated" style={StyleSheet.absoluteFill}/>
+      </Animated.View>}
+      {walking && roomMeasured && <Animated.View
         testID={phase==='approach'?'x-walks-to-paper':phase==='retrieve'?'x-walks-to-landed-plane':'x-carries-plane-back'}
         pointerEvents="none" style={[styles.actor,routeStart,{transform:[
         {translateX:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.left-routeStart.left]})},
         {translateY:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.top-routeStart.top]})},
+        {scale:approachingFromRug
+          ? routeProgress.interpolate({inputRange:[0,1],outputRange:[idleSize.width/width,1]})
+          : 1},
       ]}]}>
         <WalkingRoomSprite width={width} height={height} stride={stride} outfit={outfit}
           facing={phase==='retrieve'?1:-1} sprite={phase==='carry'?holdArt:undefined}/>
         {phase==='carry'&&<View pointerEvents="none" style={[styles.animatedPlane,
           {left:width*(1-holdWrist.x)-planeWidth/2,top:height*holdWrist.y-planeHeight/2}]}><PaperPlane/></View>}
       </Animated.View>}
-      {phase!=='paper'&&!walking&&<OutfittedX
+      {phase!=='paper'&&phase!=='rise'&&!walking&&<OutfittedX
         testID={phase==='release'||phase==='flying'?'x-releases-plane':'x-holds-plane'}
         source={phase==='landed'?idleArt:phase==='release'||phase==='flying'?releaseArt:holdArt}
         outfit={outfit} pose={phase==='landed'?'standing':'plane'} resizeMode="stretch" style={[styles.actor,atDesk]}/>}
       {phase==='paper' && <Pressable accessibilityRole="button" accessibilityLabel="Fold paper on X's desk"
-        onPress={()=>setPhase('approach')} style={styles.deskPaper}>
+        onPress={startFolding} style={styles.deskPaper}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Pressable>}
       {phase==='folding' && <Animated.View pointerEvents="none" style={[styles.deskPaper,{left:held.x*size.width-27,top:held.y*size.height-22,
@@ -373,7 +404,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     <View pointerEvents="box-none" style={[styles.bottomRow,landed&&styles.landingDock,
       landed&&size.height<=360&&styles.compactLandingDock]}>
       {!landed&&<Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>}
-      {phase==='paper'&&button('Fold the paper',()=>setPhase('approach'))}
+      {phase==='paper'&&button('Fold the paper',startFolding)}
       {phase==='folded'&&<View style={styles.aimRow} pointerEvents="box-none">
         <Pressable accessibilityRole="button" accessibilityLabel={`Aim: ${aim.label}`}
           accessibilityHint="Switches between balanced, high arc, and low glide"

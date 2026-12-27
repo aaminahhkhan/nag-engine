@@ -384,6 +384,78 @@ async function checkLetterSaves(browser,width,height) {
   }
 }
 
+async function checkPlaneApproach(browser,width,height,reduceMotion) {
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,
+    reducedMotion:reduceMotion?'reduce':'no-preference'});
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const open=button("Fold paper airplane on X's desk");
+  const initial=page.getByTestId('x-before-folding-plane');
+  const actorInRoom=actor=>actor.evaluate(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    const backdrop=document.querySelector('[data-testid="room-chair-art"]').getBoundingClientRect();
+    return {x:x-backdrop.x,y:y-backdrop.y,width,height};
+  });
+  const assertSamePosition=(before,after,spot)=>{
+    assert.ok(before&&after, 'X must be painted on both sides of the handoff');
+    for (const edge of ['x','y','width','height']) assert.ok(Math.abs(before[edge]-after[edge])<1,
+      `Opening airplane should keep X on the ${spot}, with the same ${edge}: ${JSON.stringify({before,after})}`);
+  };
+  try {
+    await page.goto(url);
+    await open.waitFor();
+    await page.evaluate(()=>{
+      const beats='[data-testid="x-rises-for-paper"],[data-testid="x-walks-to-paper"],[data-testid="x-holds-plane"]';
+      window.planeApproach=[];
+      window.planeWalkStart=null;
+      new MutationObserver(records=>{
+        for(const {addedNodes} of records) for(const node of addedNodes){
+          if(!(node instanceof HTMLElement))continue;
+          for(const actor of node.matches(beats)?[node]:node.querySelectorAll(beats)){
+            window.planeApproach.push(actor.dataset.testid);
+            if(actor.dataset.testid==='x-walks-to-paper'){
+              const {x,y,width,height}=actor.getBoundingClientRect();
+              const art=document.querySelector('[data-testid="room-chair-art"]').getBoundingClientRect();
+              window.planeWalkStart={x:x-art.x,y:y-art.y,width,height};
+            }
+          }
+        }
+      }).observe(document.body,{subtree:true,childList:true});
+    });
+    const chair=await actorInRoom(page.getByTestId('x-chair'));
+    await open.tap();
+    await initial.waitFor();
+    assertSamePosition(chair,await actorInRoom(initial),'chair');
+    await button('Fold the paper').tap();
+    await button('Throw folded airplane into room').waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.planeApproach),reduceMotion
+      ? ['x-holds-plane'] : ['x-rises-for-paper','x-walks-to-paper','x-holds-plane']);
+    await button('‹ Back').tap();
+    await button('Cupboard ›').tap();
+    await button('‹ Chair').tap();
+    const rug=page.getByTestId('x-rug');
+    await rug.waitFor();
+    const rugPosition=await actorInRoom(rug);
+    await open.tap();
+    await initial.waitFor();
+    assertSamePosition(rugPosition,await actorInRoom(initial),'rug');
+    await button('‹ Back').tap();
+    await rug.waitFor();
+    assertSamePosition(rugPosition,await actorInRoom(rug),'rug');
+    await open.tap();
+    await initial.waitFor();
+    const restingSprite=await actorInRoom(initial.locator(':scope > div').first());
+    await page.evaluate(()=>{window.planeApproach.length=0;window.planeWalkStart=null;});
+    await button('Fold the paper').tap();
+    await button('Throw folded airplane into room').waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.planeApproach),reduceMotion
+      ? ['x-holds-plane'] : ['x-walks-to-paper','x-holds-plane']);
+    if(!reduceMotion) assertSamePosition(restingSprite,await page.evaluate(()=>window.planeWalkStart),'rug at the first step');
+    console.log(`PASS: ${width}px ${reduceMotion?'reduced motion':'normal motion'} plane preserves X’s chair and rug poses before folding`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkPlaneFlick(browser, width, height, touch) {
   const page = await browser.newPage({
     viewport:{width,height}, isMobile:touch, hasTouch:touch, reducedMotion:'reduce',
@@ -615,6 +687,9 @@ async function checkRainZoomLayout(browser,width,height) {
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
+    for (const [width,height] of [[320,640],[390,844],[430,900]]) {
+      for (const reduceMotion of [false,true]) await checkPlaneApproach(browser,width,height,reduceMotion);
+    }
     await checkPlaneFlick(browser,320,640,true);
     await checkPlaneFlick(browser,390,844,true);
     await checkPlaneFlick(browser,430,900,true);

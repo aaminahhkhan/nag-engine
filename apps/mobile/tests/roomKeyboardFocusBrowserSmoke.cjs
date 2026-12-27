@@ -217,7 +217,8 @@ async function verify(browser, width, height) {
     await page.keyboard.press('Enter');
     await button('Play with X').focus();
     await page.keyboard.press('Enter');
-    const challenge = button('Challenge X by his chair');
+    const xIsOnRug = await page.getByTestId('x-rug').isVisible();
+    const challenge = button(xIsOnRug ? 'Challenge X on the rug' : 'Challenge X by his chair');
     await challenge.focus();
     await page.keyboard.press('Enter');
     const duel = page.getByRole('dialog', {name:'Rock, paper, scissors'});

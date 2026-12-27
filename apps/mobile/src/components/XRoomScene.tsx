@@ -706,7 +706,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           onPress={()=>{
             if(!canFoldPlane||closing.current)return;
             noteRoomInteraction();clear();setAside('');setSideEye(false);
-            setPlaneActive(true);setSpot('chair');
+            setPlaneActive(true);
           }}
           style={styles.planePaperHotspot}>
           {showRoomHints && <Text numberOfLines={1} style={styles.planePaperLabel}>Fold paper</Text>}
