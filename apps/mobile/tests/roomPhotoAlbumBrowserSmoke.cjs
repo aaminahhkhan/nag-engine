@@ -7,6 +7,77 @@ const fixture=name=>{const u=new URL(url);u.searchParams.set('fixture','room-pho
 const names=['Caught napping','Private rehearsal','Definitely not embarrassed'];
 const ids=['nap','mic','caught'];
 
+async function checkSharedAlbum(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
+  try{
+    const a=await context.newPage(),b=await context.newPage();
+    const button=(page,name)=>page.getByRole('button',{name,exact:true});
+    const album=page=>page.getByTestId('room-photo-album');
+    async function open(page){
+      await page.goto(fixture('earned'));
+      const note=button(page,'Pick up the folded note');
+      const drawer=button(page,'Drawer');
+      await note.or(drawer).first().waitFor();
+      if(await note.isVisible()){
+        await note.tap();
+        await button(page,'Return unread').tap();
+      }
+      await drawer.tap();
+      await page.getByTestId('room-drawer-photo-packet').tap();
+      await album(page).getByText('3 of 3 photos earned',{exact:true}).waitFor();
+    }
+    await open(a);
+    await open(b);
+    const read=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+    const lock='lifequest:'+key;
+    async function openTogether(first,second,previousViews){
+      await a.evaluate(async lock=>{
+        await new Promise(held=>{
+          void navigator.locks.request(lock,()=>new Promise(release=>{
+            window.releaseAlbumLock=release;
+            held();
+          }));
+        });
+      },lock);
+      await button(a,'Inspect photo: '+first).tap();
+      await button(b,'Inspect photo: '+second).tap();
+      assert.deepEqual(new Set((await read(a)).viewed),new Set(previousViews),'Both opens wait for the shared album write lock');
+      const pending=await a.evaluate(async lock=>{
+        const deadline=performance.now()+5000;
+        let count=0;
+        while(performance.now()<deadline){
+          count=(await navigator.locks.query()).pending.filter(item=>item.name===lock).length;
+          if(count===2)return count;
+          await new Promise(next=>setTimeout(next,50));
+        }
+        return count;
+      },lock);
+      assert.equal(pending,2,'Both already-tapped photos queued against the exact owner album');
+      assert.deepEqual(new Set((await read(a)).viewed),new Set(previousViews));
+      await a.evaluate(()=>window.releaseAlbumLock());
+    }
+    await openTogether(names[0],names[1],[]);
+    for(const page of [a,b]){
+      await album(page).getByText('X: “why did you see them?!”',{exact:true}).waitFor();
+    }
+    assert.deepEqual(new Set((await read(b)).viewed),new Set(['nap','mic']),'Both concurrent views survive');
+    for(const page of [a,b])await button(page,'Return photo to album').tap();
+    await openTogether(names[2],names[2],['nap','mic']);
+    const firstLine='X: “why did you see them?!”',repeatLine='X: “again? really?”';
+    await album(a).getByText(firstLine,{exact:true}).or(album(a).getByText(repeatLine,{exact:true})).waitFor();
+    await album(b).getByText(firstLine,{exact:true}).or(album(b).getByText(repeatLine,{exact:true})).waitFor();
+    assert.equal(await album(a).getByText(firstLine,{exact:true}).count()+await album(b).getByText(firstLine,{exact:true}).count(),1,'A concurrently opened photo gets one first-view reaction');
+    assert.deepEqual(new Set((await read(b)).viewed),new Set(ids));
+    await open(b);
+    await button(b,'Inspect photo: Caught napping').tap();
+    await album(b).getByText('X: “again? really?”',{exact:true}).waitFor();
+    await button(b,'Return photo to album').tap();
+    await button(b,'Inspect photo: Private rehearsal').tap();
+    await album(b).getByText('X: “again? really?”',{exact:true}).waitFor();
+    console.log(width+'px: two independent tabs keep distinct views, share one first-view reaction, and reload saved views');
+  }finally{await context.close();}
+}
+
 (async()=>{
   fs.mkdirSync(output,{recursive:true});const browser=await chromium.launch({headless:true});
   try{
@@ -76,6 +147,7 @@ const ids=['nap','mic','caught'];
         await page.goto(fixture('other'));await assertLocked();
         assert.deepEqual(errors,[]);console.log(width+'×'+height+': earned physical photos, view reactions, retained unlocked album and separate account storage');
       }finally{await context.close();}
+      await checkSharedAlbum(browser,width,height);
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

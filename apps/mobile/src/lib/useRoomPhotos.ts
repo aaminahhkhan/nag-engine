@@ -1,13 +1,32 @@
 import {useEffect,useRef,useState} from 'react';
+import {Platform} from 'react-native';
 import AsyncStorage from './accountStorage';
 import {decodeRoomPhotoAlbum,earnRoomPhotos,emptyRoomPhotoAlbum,mergeRoomPhotoAlbums,parseRoomPhotoProgress,viewRoomPhoto,type RoomPhotoAlbum,type RoomPhotoId} from '@foundation/core';
 import {supabase} from './supabase';
-const writes=new Map<string,Promise<RoomPhotoAlbum>>();
-function update(key:string,change:(album:RoomPhotoAlbum)=>RoomPhotoAlbum){
- const next=(writes.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
-  const before=decodeRoomPhotoAlbum(await AsyncStorage.getItem(key));const after=change(before);
-  if(after!==before)await AsyncStorage.setItem(key,JSON.stringify(after));return after;
- });writes.set(key,next);const clean=()=>{if(writes.get(key)===next)writes.delete(key);};void next.then(clean,clean);return next;
+type PhotoUpdate={before:RoomPhotoAlbum;after:RoomPhotoAlbum};
+const writes=new Map<string,Promise<PhotoUpdate>>();
+
+function update(key:string,change:(album:RoomPhotoAlbum)=>RoomPhotoAlbum,isCurrent:()=>boolean){
+ const apply=async():Promise<PhotoUpdate>=>{
+  for(let attempt=0;attempt<3;attempt++){
+   if(!isCurrent())break;
+   const raw=await AsyncStorage.getItem(key);
+   if(!isCurrent())break;
+   const before=decodeRoomPhotoAlbum(raw);
+   const after=change(before);
+   if(after===before||await AsyncStorage.compareAndSetItem(key,raw,JSON.stringify(after),isCurrent)){
+    return {before,after};
+   }
+  }
+  throw Error('Saved photos changed before this update was applied.');
+ };
+ const next=(writes.get(key)??Promise.resolve()).catch(()=>{}).then(()=>
+  Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks
+   ?navigator.locks.request('lifequest:'+key,apply):apply());
+ writes.set(key,next);
+ const clean=()=>{if(writes.get(key)===next)writes.delete(key);};
+ void next.then(clean,clean);
+ return next;
 }
 const accountId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function accountProgress(owner:string,view:RoomPhotoId|null,isCurrent:()=>boolean){
@@ -35,7 +54,7 @@ export function useRoomPhotos(owner:string,level:number|null,trust:number|null){
  useEffect(()=>{
   if(!key)return;let active=true;setFailure(null);setSync(null);
   const live=()=>active&&current(key);
-  void update(key,album=>earnRoomPhotos(album,level,trust)).then(async local=>{
+  void update(key,album=>earnRoomPhotos(album,level,trust),live).then(async ({after:local})=>{
    if(!live())return;publish(key,local);
    try{
     let remote=await accountProgress(owner,null,live);if(!remote||!live())return;
@@ -43,7 +62,8 @@ export function useRoomPhotos(owner:string,level:number|null,trust:number|null){
     for(const id of local.viewed.filter(id=>remote!.album.earned.includes(id)&&!remote!.album.viewed.includes(id))){
      const marked=await accountProgress(owner,id,live);if(!marked||!live())return;remote=marked;
     }
-    const merged=await update(key,album=>mergeRoomPhotoAlbums(album,remote!.album));if(live()){publish(key,merged);syncMessage(key,merged,remote.album);}
+    const {after:merged}=await update(key,album=>mergeRoomPhotoAlbums(album,remote!.album),live);
+    if(live()){publish(key,merged);syncMessage(key,merged,remote.album);}
    }catch{if(live())setSync({key,info:'Account photo sync could not be confirmed. Your saved photos stay available on this device.'});}
   }).catch(()=>{if(live()){setFailure(key);setLoaded(before=>before?.key===key?null:before);}});
   return()=>{active=false;};
@@ -51,9 +71,20 @@ export function useRoomPhotos(owner:string,level:number|null,trust:number|null){
  const ready=!!key&&loaded?.key===key&&failure!==key;
  const view=async(id:RoomPhotoId)=>{
   if(!key||!ready||!current(key))throw Error('Photo album is not ready');
-  let localFirst=false;let album=await update(key,before=>{localFirst=!before.viewed.includes(id);return viewRoomPhoto(before,id);});publish(key,album);
+  const active=()=>current(key);
+  const {before,after}=await update(key,album=>viewRoomPhoto(album,id),active);
+  if(!active())throw Error('Account changed');
+  const localFirst=!before.viewed.includes(id);
+  publish(key,after);
   try{
-   const remote=await accountProgress(owner,id,()=>current(key));if(remote&&current(key)){album=await update(key,before=>mergeRoomPhotoAlbums(before,remote.album));publish(key,album);syncMessage(key,album,remote.album);if(remote.outcome==='viewed')return localFirst&&remote.firstView;}
+   const remote=await accountProgress(owner,id,active);
+   if(remote&&active()){
+    const {after:merged}=await update(key,album=>mergeRoomPhotoAlbums(album,remote.album),active);
+    if(!active())throw Error('Account changed');
+    publish(key,merged);
+    syncMessage(key,merged,remote.album);
+    if(remote.outcome==='viewed')return localFirst&&remote.firstView;
+   }
   }catch{if(current(key))setSync({key,info:'Account photo sync could not be confirmed. Your saved photos stay available on this device.'});}
   if(!current(key))throw Error('Account changed');return localFirst;
  };
