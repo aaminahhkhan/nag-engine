@@ -2,6 +2,8 @@ import { validProjectDate } from './projects';
 
 export type MemoryScope = 'study' | 'routine' | 'rest';
 export type MemoryDraft = { text:string; scope:MemoryScope };
+export type MemoryCaptureReview=MemoryDraft|{drafts:MemoryDraft[]};
+export const MAX_MEMORY_BATCH=8;
 export type MemoryKind = 'preference' | 'commitment' | 'temporary';
 export interface MemoryEntry {
   id: string;
@@ -43,9 +45,59 @@ export function selectMemory(entries: readonly MemoryEntry[], scope: MemoryScope
 }
 
 export function draftMemoryFromChat(message: string): MemoryDraft | null {
-  const match=/^remember(?: for (study|routine|rest)\s*:\s*| that\s+|\s*:\s*)(.+)$/i.exec(message.trim());
+  const match=/^(?:please\s+)?remember(?: for (study|routine|rest)\s*:\s*| that\s+|\s*:\s*)(.+)$/i.exec(message.trim());
   if(!match) return null;
   return {scope:(match[1]?.toLowerCase() ?? 'routine') as MemoryScope,text:match[2].trim()};
+}
+
+/** A memory request is private even while still being typed or malformed.
+ * It never needs to enter the optional device chat transcript or a model. */
+export function isPrivateMemoryText(text:string):boolean{
+  return /^\s*(?:please\s+)?remember(?:\b|$)/i.test(text);
+}
+export function privateMemoryHistoryDraft(text:string):string{
+  return isPrivateMemoryText(text)?'':text;
+}
+
+/** Only explicit, separated memory clauses become a batch. Mixed or
+ * incomplete requests are refused as a whole, not partially interpreted. */
+export function draftMemoryBatchFromChat(message:string):{drafts:MemoryDraft[]}|{clarify:true}|null{
+  const clean=message.trim();
+  if(!isPrivateMemoryText(clean))return null;
+  const grouped=/^(?:please\s+)?remember these\s*:\s*/i.exec(clean);
+  if(!grouped&&!/[;\n]\s*(?:please\s+)?remember\b/i.test(clean))return null;
+  const parts=(grouped?clean.slice(grouped[0].length):clean).split(/[;\n]/).map(part=>part.trim());
+  if(parts.length<2||parts.length>MAX_MEMORY_BATCH||parts.some(part=>!part))return {clarify:true};
+  const drafts=parts.map(part=>{
+    if(grouped){const match=/^(study|routine|rest)\s*:\s*(.+)$/i.exec(part);
+      return match?{scope:match[1].toLowerCase() as MemoryScope,text:match[2].trim()}:null;}
+    return draftMemoryFromChat(part);
+  });
+  if(drafts.some(draft=>!draft||!draft.text||draft.text.length>180))return {clarify:true};
+  return {drafts:drafts as MemoryDraft[]};
+}
+
+/** A batch only adds explicitly reviewed preferences; it has no task,
+ * reminder, expiry or planner-buffer side effects. A conflicting existing
+ * note requires individual review instead of guessing consent or overwriting. */
+export function saveMemoryBatch(entries:MemoryEntry[],inputs:readonly MemoryEntry[],today:string):
+ {entries:MemoryEntry[];saved:number;duplicates:number}|{error:string}{
+  if(!validProjectDate(today)||inputs.length<1||inputs.length>MAX_MEMORY_BATCH)return {error:'Choose 1 to 8 notes on a verified profile day.'};
+  if(new Set(inputs.map(note=>note.id)).size!==inputs.length)return {error:'These draft identities overlap. Start a fresh review.'};
+  let next=entries,saved=0,duplicates=0;
+  for(const input of inputs){
+    if(!input.id||entries.some(note=>note.id===input.id)||!['study','routine','rest'].includes(input.scope)||
+      input.kind!=='preference'||input.expiresOn!==null||input.plannerRestMinutes!==undefined||
+      typeof input.useInChat!=='boolean'||!Number.isFinite(Date.parse(input.updatedAt)))return {error:'A draft is no longer valid. Review the notes again.'};
+    const error=validateMemoryEntry(input,today);if(error)return {error};
+    const text=input.text.trim();
+    const matching=next.filter(note=>note.scope===input.scope&&note.text.trim()===text);
+    if(matching.some(note=>note.kind!==input.kind||note.expiresOn!==null||note.plannerRestMinutes!==undefined||note.useInChat!==input.useInChat))
+      return {error:'A matching note has different settings. Edit that saved note individually, or exclude this draft.'};
+    if(matching.length){duplicates++;continue;}
+    next=[...next,{...input,text}];saved++;
+  }
+  return {entries:next,saved,duplicates};
 }
 
 export function saveMemoryEntry(

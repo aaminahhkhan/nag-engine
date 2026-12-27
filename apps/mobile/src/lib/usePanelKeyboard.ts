@@ -11,7 +11,7 @@ function panelOptions(node: HTMLElement) {
 }
 
 export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-window-moment' | 'room-mic-moment' | 'room-nap-moment' | 'room-star-replay' | 'room-star-jar' | 'room-closeup' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
-  dismiss: () => void, contentPhase?: string) {
+  dismiss: () => void, contentPhase?: string, initialFocusTestId?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
@@ -52,7 +52,8 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
       }
     };
 
-    focusStart();
+    const initial=initialFocusTestId?candidates().find(option=>option.dataset.testid===initialFocusTestId):null;
+    (initial??candidates()[0]??node).focus({preventScroll:true});
     doc.addEventListener('keydown', onKey, captureKeys);
     doc.addEventListener('focusin', onFocus);
     return () => {
@@ -60,7 +61,15 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
       doc.removeEventListener('focusin', onFocus);
       doc.defaultView?.requestAnimationFrame(() => {
         if (doc.activeElement !== doc.body && !node.contains(doc.activeElement)) return;
-        const target = opener?.isConnected ? opener : kind === 'decor'
+        // A drawer can become active again in the same Escape event that
+        // closes future letters. Prefer its real visible envelope over an
+        // opener captured after the drawer became inert.
+        const returnedEnvelope=kind==='future-letters'
+          ? [...doc.querySelectorAll<HTMLElement>('[data-testid="room-drawer-letters"]')]
+              .find(element=>!element.closest('[inert], [aria-hidden="true"]')&&element.getClientRects().length>0)
+          : null;
+        const usableOpener=opener?.isConnected&&(kind!=='future-letters'||(!opener.closest('[inert], [aria-hidden="true"]')&&opener.getClientRects().length>0));
+        const target = returnedEnvelope ?? (usableOpener ? opener : kind === 'decor'
           ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]') ??
             doc.querySelector<HTMLElement>('[data-testid="room-actions-toggle"]')
           : kind === 'task-move' ? doc.querySelector<HTMLElement>('[data-testid="agenda-planner-toggle"]') : kind === 'paper-airplane'
@@ -83,7 +92,7 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
                           : kind === 'room-window-moment' || kind === 'room-nap-moment' || kind === 'room-star-replay'
                             ? doc.querySelector<HTMLElement>('[aria-label="Desk"]')
                             : kind === 'room-star-jar'
-                              ? doc.querySelector<HTMLElement>('[aria-label="Paper star jar on the shelf"]') : null;
+                              ? doc.querySelector<HTMLElement>('[aria-label="Paper star jar on the shelf"]') : null);
         target?.focus({ preventScroll:true });
       });
     };

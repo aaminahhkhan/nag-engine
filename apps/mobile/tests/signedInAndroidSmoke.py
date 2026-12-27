@@ -2359,6 +2359,29 @@ def focused_memory():
     button("Forget memory",scroll=True);ui.find("Forget this exact note?");button("Keep memory",scroll=True);ui.scroll_find(note)
     button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
     ui.capture("memory-forgotten")
+    # Multiple explicit notes have a real private review, not a combined
+    # transcript or a silent planner write. Keep one chat permission off.
+    button("Chat")
+    fill("Message X","Remember these: study: Native batch practice; rest: Native batch quiet",clear=True);button("Send message")
+    ui.find("Review your notes")
+    assert ui.editable_input("Memory note 1").get("text")=="Native batch practice"
+    ui.scroll_find("Let X use note 1 in chat");first=ui.find("Let X use note 1 in chat",checkable=True)
+    assert first.get("checked")=="false"
+    button("Let X use note 1 in chat",scroll=True)
+    assert ui.find("Let X use note 1 in chat",checkable=True).get("checked")=="true"
+    ui.scroll_find("Let X use note 2 in chat");second=ui.find("Let X use note 2 in chat",checkable=True)
+    assert second.get("checked")=="false"
+    ui.capture("memory-multi-note-review")
+    button("Save 2 notes");ui.scroll_find("2 notes saved on this device.",exact=False)
+    button("Chat");fill("Message X","What do you remember about my study?",clear=True);button("Send message")
+    ui.scroll_find("From your saved notes: Native batch practice")
+    fill("Message X","What do you remember about my rest?",clear=True);button("Send message")
+    ui.scroll_find("No current notes are enabled for chat in that selection.")
+    button("X’s memory");ui.scroll_find("Native batch quiet")
+    ui.capture("memory-multi-note-saved")
+    for _ in range(2):
+        button("Forget memory",scroll=True);button("Confirm forget",scroll=True)
+    ui.scroll_find("No saved memories yet.")
     button("Chat");button("Home");sign_out()
     print("PASS: installed focused device memory from X, draft keep, private save/readback, cold restore, no-op and explicit forget.",flush=True)
 

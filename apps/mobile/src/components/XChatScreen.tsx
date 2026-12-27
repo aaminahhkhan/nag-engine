@@ -51,7 +51,7 @@ import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parse
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import EarlyDepartureReview from './EarlyDepartureReview';
@@ -90,7 +90,7 @@ type ChatProps = {
   memories: MemoryEntry[];
   onMemory: (note?:MemoryEntry) => void;
   onVerifyMemory: (snapshot:string)=>Promise<boolean>;
-  onDraftMemory: (draft:MemoryDraft) => void;
+  onDraftMemory: (draft:MemoryCaptureReview) => void;
   memoryReady: boolean;
   projectsReady: boolean; projectsSaving?:boolean;
   agendaLoading: boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onParkDraft?:(batch:ChatTaskBatch)=>Promise<boolean>;onPromises?:(draft?:string)=>void;
@@ -152,7 +152,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   useEffect(()=>{socialSeed.current=null;return()=>{socialSeed.current=null;};},[ownerId,today,timeZone,active]);
   useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')socialSeed.current=null;});return()=>sub.remove();},[]);
   const [input, setInput] = useState('');
-  const history=useDeviceChatHistory(ownerId,messages,parseMemoryTopicIntent(input)?'':privateCareHistoryDraft(privateReminderHistoryDraft(input)),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,parseMemoryTopicIntent(input)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   const activeHistoryConfirm=historyConfirm&&historyConfirm.epoch===history.reviewEpoch&&
@@ -1095,14 +1095,29 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const privateIntent=parseChatPrivateReminder(trimmed,today);
     const careIntent=parseChatDailyCare(trimmed,today,timeZone,new Date());
     const memoryTopic=parseMemoryTopicIntent(trimmed);
+    const isMemoryCapture=isPrivateMemoryText(trimmed);
     const support = detectChatSupport(trimmed);
     if (support) {
       closeRoutineReview();cancelRestFollow();keepBreak(null);setBreakMenu(false);
-      setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent?'Private reminder request':memoryTopic?'Find a saved memory by topic':trimmed}]);
+      setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent?'Private reminder request':memoryTopic?'Find a saved memory by topic':isMemoryCapture?'Review a memory':trimmed}]);
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    if(isMemoryCapture){
+      // Never put the note's contents in chat history, AI prompts or another
+      // intent parser. Memory editing is its own explicit private review.
+      const intent=interpretPlannerMessage(trimmed);
+      setMessages(previous=>[...previous,{from:'you',text:intent.kind==='draft_memory_batch'?'Review several memories':'Review a memory'}]);
+      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing was saved.');return;}
+      if(intent.kind!=='draft_memory'&&intent.kind!=='draft_memory_batch'){
+        say('Tell me what to remember, like “Remember for study: I prefer practice questions.” For several, try “Remember these: study: I prefer examples; rest: I like quiet evenings.” Nothing was saved.');return;
+      }
+      if(!memoryReady){say('I can’t open your saved notes right now. Nothing was saved.');return;}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      say(intent.kind==='draft_memory_batch'?'I separated those into '+intent.drafts.length+' notes. Review each one and choose whether I can use it in chat. Nothing is saved yet.':'Here’s your note to review. It won’t be saved until you confirm.');
+      onDraftMemory(intent.kind==='draft_memory_batch'?{drafts:intent.drafts}:intent.draft);return;
     }
     if(memoryTopic){
       setMessages(previous=>[...previous,{from:'you',text:'Find a saved memory by topic'}]);
@@ -1864,7 +1879,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       return;
     }
     setCheckIn(null);
-    setMessages(previous=>[...previous,{from:'you',text:intent.kind==='draft_memory'?'Review a memory':trimmed}]);
+    setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
     if (catchUpOpen && (intent.kind === 'draft' || intent.kind === 'clarify')) { say('Finish or close the catch-up review first. Nothing has moved.'); return; }
     if(intent.kind==='clarify'&&intent.reason){
       say(intent.reason==='window_clock'
@@ -1925,12 +1940,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         : 'I pulled out the teaching work into draft cards. Check what’s still left to do. Nothing is saved yet.');
       return;
     }
-    if (intent.kind === 'draft_memory') {
-      if (workload || draft || catchUpOpen) {say('Finish or close the open review first. Nothing was saved.');return;}
-      if (!memoryReady) {say('I can’t open your saved memories right now. Nothing was saved.');return;}
-      say('Here’s your note to review. It won’t be saved until you confirm.');
-      onDraftMemory(intent.draft);
-    } else if (intent.kind === 'move_task') {
+    if (intent.kind === 'move_task') {
       if (workload || draft || catchUpOpen) {say('Finish or close the open review first. Nothing moved.');return;}
       if (busy) {say('Agenda is saving another change. Try again in a moment.');return;}
       const destination=resolveChatMoveDestination(intent.request,today);

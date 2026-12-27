@@ -511,23 +511,17 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     else closeFurniture();
   }
   const lettersFromDrawer = closeUp==='drawer' && lettersOpen;
-  const closeUpRef = usePanelKeyboard(closeUp && !lettersFromDrawer ? 'room-closeup' : null, dismissFurnitureLayer);
   const restoreLetterEnvelope = useRef(false);
+  // The resumed trap itself selects the envelope. A separate focus effect
+  // used to race the old letter trap's cleanup and the new drawer trap.
+  const closeUpRef = usePanelKeyboard(closeUp && !lettersFromDrawer ? 'room-closeup' : null, dismissFurnitureLayer,
+    undefined,restoreLetterEnvelope.current&&closeUp==='drawer'?'room-drawer-letters':'room-closeup-back');
   useLayoutEffect(()=>{
     if(Platform.OS==='web') (closeUpRef.current as unknown as HTMLElement|null)?.toggleAttribute('inert',lettersFromDrawer);
   },[closeUp,closeUpRef,lettersFromDrawer]);
   useEffect(()=>{
-    if(lettersFromDrawer) {
-      restoreLetterEnvelope.current=true;
-      return;
-    }
-    if(!restoreLetterEnvelope.current)return;
-    restoreLetterEnvelope.current=false;
-    if(Platform.OS==='web'&&closeUp==='drawer') {
-      const drawer=closeUpRef.current as unknown as HTMLElement|null;
-      drawer?.querySelector<HTMLElement>('[data-testid="room-drawer-letters"]')?.focus({preventScroll:true});
-    }
-  },[closeUp,closeUpRef,lettersFromDrawer]);
+    if(!lettersFromDrawer)restoreLetterEnvelope.current=false;
+  },[lettersFromDrawer]);
   // Frame the same room artwork around its actual furniture, not a separate menu backdrop.
   const zoom = closeUp === 'shelf' ? {scale:2.6,left:-152.8,top:-35}
     : {scale:2.25,left:0,top:-97};
@@ -911,7 +905,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
         onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
         hasPhotos={photos.album.earned.length>0} onPhotos={inCloseUpDetail?undefined:()=>setPhotoAlbumOpen(true)}
-        onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setLettersOpen(true);}}/>}
+        onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();restoreLetterEnvelope.current=true;setLettersOpen(true);}}/>}
       {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !photos.album.earned.length) &&
       <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (

@@ -141,6 +141,17 @@ async function verify(browser, width, height) {
     await page.keyboard.press('Escape');
     await drawer.waitFor();
     await focusId('room-drawer-letters');
+    // Verify the target survives trap setup and old requestAnimationFrame
+    // cleanup. Repeated keyboard entry/exit catches delayed focus steals.
+    for(let attempt=0;attempt<(width===320?3:1);attempt++){
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-testid')),'room-drawer-letters');
+      await page.keyboard.press('Enter');
+      await letters.waitFor();
+      await page.keyboard.press('Escape');
+      await drawer.waitFor();
+      await focusId('room-drawer-letters');
+    }
     await page.keyboard.press('Shift+Tab');
     await focusId('room-closeup-back');
     for(const key of ['Shift+Tab','Tab','Tab','Shift+Tab']){

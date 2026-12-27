@@ -33,7 +33,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, type MemoryRecallSeed, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,creationPrivateReview,routineEditPrivateReview,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow,type StudySlotDayWindow,type ChatAgendaWindowSeed,type LaterAgendaSeed, type ChatCardReviewSeed, type ChatArchiveSeed,verifyChatArchiveSeed, type ChatLearningRoadmapSeed, type ChatRevisionBatchSeed, type RecallNavigationSeed, isRecallWeekSeed, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryCaptureReview, type MemoryRecallSeed, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,creationPrivateReview,routineEditPrivateReview,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow,type StudySlotDayWindow,type ChatAgendaWindowSeed,type LaterAgendaSeed, type ChatCardReviewSeed, type ChatArchiveSeed,verifyChatArchiveSeed, type ChatLearningRoadmapSeed, type ChatRevisionBatchSeed, type RecallNavigationSeed, isRecallWeekSeed, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -284,7 +284,7 @@ function SignedInShell({
   useEffect(()=>listenForPlannerReminderOpens(session.user.id,target=>{setPlannerAlert(target);setAlertCheck(null);}),[session.user.id]);
   useEffect(()=>{if(route!=='agenda')setAgendaAlert(null);},[route]);
   const [prayerLocationOpen,setPrayerLocationOpen]=useState(false);
-  const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
+  const [memoryDraft,setMemoryDraft] = useState<MemoryCaptureReview|undefined>();
   const [memoryRecallSeed,setMemoryRecallSeed]=useState<MemoryRecallSeed|undefined>();
   useEffect(()=>{if(route!=='memory'){setMemoryDraft(undefined);setMemoryRecallSeed(undefined);}},[route]);
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void;reviewZone:string;reviewDay:string}|null>(null);

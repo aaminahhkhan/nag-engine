@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {interpretPlannerMessage,selectMemory,validateMemoryEntry,disableDeviceChatMemory,saveMemoryEntry,plannerRestPreference,plannerRestPreferenceNote,memoryNoteStatus,parseMemoryTopicIntent,selectTopicMemory,type MemoryEntry} from '../src';
+import {interpretPlannerMessage,saveMemoryBatch,privateMemoryHistoryDraft,selectMemory,validateMemoryEntry,disableDeviceChatMemory,saveMemoryEntry,plannerRestPreference,plannerRestPreferenceNote,memoryNoteStatus,parseMemoryTopicIntent,selectTopicMemory,type MemoryEntry} from '../src';
 const base:MemoryEntry={id:'a',text:'Prefer 20 minutes of practice',scope:'study',kind:'preference',
   updatedAt:'2026-12-08T09:30:00Z',expiresOn:null,useInChat:true};
 describe('editable memory',()=>{
@@ -114,5 +114,41 @@ describe('device-wide chat consent',()=>{
   expect(selectMemory(next,'all','2026-12-01')).toEqual([]);
   expect(disableDeviceChatMemory(next)).toBe(next);
   expect(before[0].useInChat).toBe(true);
+ });
+});
+
+describe('reviewed multi-note memory capture',()=>{
+ const day='2026-12-27';
+ it('recognizes only exact, separately labeled clauses, preserving wording and scope',()=>{
+  const drafts=[{scope:'study',text:'Practice arrays first'},{scope:'rest',text:'Quiet after class'}];
+  expect(interpretPlannerMessage('Remember for study: Practice arrays first; remember for rest: Quiet after class')).toEqual({kind:'draft_memory_batch',drafts});
+  expect(interpretPlannerMessage('Remember these: study: Practice arrays first; rest: Quiet after class')).toEqual({kind:'draft_memory_batch',drafts});
+  expect(interpretPlannerMessage('Please remember that I teach after class.')).toEqual({kind:'draft_memory',draft:{scope:'routine',text:'I teach after class.'}});
+  expect(interpretPlannerMessage('Remember for study: Practice arrays; examples are helpful')).toEqual({kind:'draft_memory',draft:{scope:'study',text:'Practice arrays; examples are helpful'}});
+  for(const msg of ['Remember these: study: Arrays; add task: Homework','Remember for study: Arrays; remember for rest:','Remember for study: Arrays; add task: Homework; remember for rest: Quiet','Remember these: study: '+ 'x'.repeat(181)+'; rest: Quiet','Remember these: '+Array.from({length:9},(_,i)=>'study: Note '+i).join('; ')])
+   expect(interpretPlannerMessage(msg)).toEqual({kind:'clarify_memory'});
+ });
+ it('redacts explicit memory text before it is sent, including incomplete drafts',()=>{
+  expect(privateMemoryHistoryDraft('Remember these: study: secret')).toBe('');
+  expect(privateMemoryHistoryDraft('Please remember for')).toBe('');
+  expect(privateMemoryHistoryDraft('I remember that day')).toBe('I remember that day');
+ });
+ it('adds each reviewed preference once, with independent chat consent and no implied rest rule',()=>{
+  const a={...base,id:'new-study',text:'  Read examples '},b={...base,id:'new-rest',scope:'rest' as const,text:'Quiet',useInChat:false};
+  const existing=[base];
+  const result=saveMemoryBatch(existing,[a,b],day);
+  expect(result).toEqual({entries:[base,{...a,text:'Read examples'},b],saved:2,duplicates:0});
+  expect(plannerRestPreference('entries' in result?result.entries:[],day)).toBe(0);
+  expect(selectMemory('entries' in result?result.entries:[],'rest',day)).toEqual([]);
+  expect(saveMemoryBatch(existing,[{...base,id:'dupe'},a],day)).toEqual({entries:[base,{...a,text:'Read examples'}],saved:1,duplicates:1});
+  expect(existing).toEqual([base]);
+ });
+ it('rejects the entire batch on blank, invalid identity, conflicting consent, type or calendar, without mutation',()=>{
+  const a={...base,id:'new',text:'New note'},existing=[base];
+  const clone=JSON.stringify(existing);
+  for(const bad of [{...base,id:'different',useInChat:false},{...a,id:'invalid',text:' '},{...a,id:'invalid',kind:'commitment' as const},{...a,id:'invalid',plannerRestMinutes:30},{...base,text:'Overwrite'},{...a,useInChat:false}])
+   expect(saveMemoryBatch(existing,[a,bad],day)).toHaveProperty('error');
+  expect(saveMemoryBatch(existing,[a],'')).toHaveProperty('error');
+  expect(JSON.stringify(existing)).toBe(clone);
  });
 });

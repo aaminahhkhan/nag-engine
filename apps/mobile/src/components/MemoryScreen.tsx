@@ -8,7 +8,7 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react';
 import * as Crypto from 'expo-crypto';
 import {BackHandler,Keyboard,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {saveMemoryEntry,disableDeviceChatMemory,sameMemoryNote,validateMemoryEntry,memoryNoteStatus,plannerRestPreferenceNote,profileDayKey,type MemoryRecallSeed,type MemoryNoteStatus,type MemoryDraft,type MemoryEntry} from '@foundation/core';
+import {saveMemoryEntry,saveMemoryBatch,disableDeviceChatMemory,sameMemoryNote,validateMemoryEntry,memoryNoteStatus,plannerRestPreferenceNote,profileDayKey,type MemoryRecallSeed,type MemoryNoteStatus,type MemoryDraft,type MemoryCaptureReview,type MemoryEntry} from '@foundation/core';
 import MemoryCloudSync from './MemoryCloudSync';
 import type {usePlannerMemory} from '../lib/usePlannerMemory';
 
@@ -26,11 +26,14 @@ export type MemoryLeaveGuard=(next:()=>void)=>boolean;
 const exact=(a:MemoryEntry|undefined,b:MemoryEntry)=>!!a&&sameMemoryNote(a,b);
 
 export default function MemoryScreen({memory,today,zone,onHome,draft,initialRecall,ownerId,registerLeave}:{
- memory:ReturnType<typeof usePlannerMemory>;today:string;zone:string;onHome:()=>void;draft?:MemoryDraft;initialRecall?:MemoryRecallSeed;ownerId:string;
+ memory:ReturnType<typeof usePlannerMemory>;today:string;zone:string;onHome:()=>void;draft?:MemoryCaptureReview;initialRecall?:MemoryRecallSeed;ownerId:string;
  registerLeave?:(guard:MemoryLeaveGuard|null)=>void;
 }){
  const s=usePaletteStyles(base),art=usePaletteStyles(buttons);
- const [edit,setEdit]=useState<MemoryEntry|null>(()=>draft?blankMemory(draft):null);
+ const [edit,setEdit]=useState<MemoryEntry|null>(()=>draft&&!('drafts' in draft)?blankMemory(draft):null);
+ const [batch,setBatch]=useState<{entry:MemoryEntry;selected:boolean}[]|null>(()=>draft&&'drafts' in draft
+  ?draft.drafts.map(note=>({entry:blankMemory(note),selected:true})):null);
+ const chosen=batch?.filter(row=>row.selected).length??0;
  const [original,setOriginal]=useState<MemoryEntry|null>(null);
  const [forget,setForget]=useState<MemoryEntry|null>(null);
  const [pauseReview,setPauseReview]=useState<{snapshot:string;day:string;zone:string;notes:MemoryEntry[]}|null>(null);
@@ -58,15 +61,15 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
   ? /^\d{1,3}$/.test(restMinutes.trim())?Number(restMinutes):NaN:undefined;
  const planned=edit?{...edit,text:edit.text.trim(),expiresOn:edit.kind==='temporary'?edit.expiresOn:null,plannerRestMinutes:minutes}:null;
  const unchanged=!!original&&!!planned&&sameMemoryNote(original,{...planned,updatedAt:original.updatedAt});
- const editing=!!edit||!!forget||!!pauseReview;
+ const editing=!!edit||!!batch||!!forget||!!pauseReview;
  const pauseStale=!!pauseReview&&(pauseReview.day!==today||pauseReview.zone!==zone||pauseReview.snapshot!==JSON.stringify(memory.entries));
- const dirty=!!edit&&(original?!unchanged:!!edit.text.trim()||edit.scope!=='study'||edit.kind!=='preference'||edit.useInChat||!!restMinutes.trim());
+ const dirty=!!batch||!!edit&&(original?!unchanged:!!edit.text.trim()||edit.scope!=='study'||edit.kind!=='preference'||edit.useInChat||!!restMinutes.trim());
  const action=(label:string,fn:()=>void,disabled=memory.busy,style:'tile'|'primary'|'danger'|'secondary'='tile',selected=false,fill=false,compact=false)=>
   <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled}
    onPress={fn} style={({pressed})=>[s.action,style==='primary'&&art.primary,style==='danger'&&s.danger,style==='secondary'&&s.secondary,selected&&s.selected,fill&&s.fill,(label==='Add memory'||label==='Check cloud memory')&&s.startAction,disabled&&s.disabled,pressed&&art.pressed]}>
    <Text style={[style==='danger'?s.dangerLabel:style==='secondary'?s.secondaryLabel:art.label,selected&&s.selectedLabel,compact&&s.compactLabel]}>{selected?'✓ ':''}{label==='Turn off chat access'?'Turn off':label==='Keep chat access'?'Keep access':label}</Text>
   </Pressable>;
- function clearEditor(){++recallInteraction.current;setEdit(null);setOriginal(null);setForget(null);setPauseReview(null);setRestMinutes('');setValidation('');setLeave(null);restoreOffset.current=true;}
+ function clearEditor(){++recallInteraction.current;setEdit(null);setBatch(null);setOriginal(null);setForget(null);setPauseReview(null);setRestMinutes('');setValidation('');setLeave(null);restoreOffset.current=true;}
  function start(entry?:MemoryEntry){
   ++recallInteraction.current;setNotice('');setValidation('');setForget(null);setOriginal(entry??null);setEdit(entry?{...entry}:blankMemory());
   setRestMinutes(entry?.plannerRestMinutes===undefined?'':String(entry.plannerRestMinutes));restoreOffset.current=true;
@@ -101,7 +104,7 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
   if(Platform.OS==='web')return;
   const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
    if(cloud){const next=()=>{setCloud(false);restoreOffset.current=true;};if(!guard(next))next();}
-   else if(edit){if(!guard(clearEditor))clearEditor();}
+   else if(edit||batch){if(!guard(clearEditor))clearEditor();}
    else if(forget||pauseReview)clearEditor();else if(!guard(onHome))onHome();
    return true;
   });
@@ -137,6 +140,31 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
    if(status!=='all'&&status!==memoryNoteStatus(entry,today))setStatus('all');
    if(search&&!entry.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))setSearch('');
    setNotice(outcome.outcome==='duplicate'?'This exact memory is already saved.':entry.useInChat?'Saved on this device. X can use it in chat.':'Saved on this device. X won’t use it in chat.');
+  }finally{lock.current=false;}
+ }
+ function updateBatch(id:string,patch:Partial<MemoryEntry>,selected?:boolean){
+  setValidation('');setBatch(current=>current?.map(row=>row.entry.id===id
+   ?{entry:{...row.entry,...patch},selected:selected??row.selected}:row)??null);
+ }
+ async function confirmBatch(){
+  if(!batch||!chosen||!memory.ready||memory.busy||lock.current)return;
+  if(profileDayKey(new Date(),zone)!==today){setValidation('Refresh your profile calendar before saving. Nothing was saved.');return;}
+  const entries=batch.filter(row=>row.selected).map(row=>({...row.entry,updatedAt:new Date().toISOString()}));
+  const preflight=saveMemoryBatch(memory.entries,entries,today);
+  if('error' in preflight){setValidation(preflight.error);return;}
+  lock.current=true;setValidation('');
+  let result:ReturnType<typeof saveMemoryBatch>|null=null;
+  try{
+   const ok=await memory.write(items=>{
+    result=saveMemoryBatch(items,entries,today);
+    return 'error' in result?items:result.entries;
+   },()=>profileDayKey(new Date(),zone)===today);
+   if(!alive.current||!ok)return;
+   const completed=result as ReturnType<typeof saveMemoryBatch>|null;
+   if(!completed||'error' in completed){setValidation(completed?.error??'Nothing was saved. Try again.');return;}
+   clearEditor();setFilter('all');setStatus('all');setSearch('');
+   setNotice(completed.saved+' '+(completed.saved===1?'note':'notes')+' saved on this device.'+
+    (completed.duplicates?' '+completed.duplicates+' already saved.':'')+' Chat consent follows your individual choices.');
   }finally{lock.current=false;}
  }
  async function confirmForget(){
@@ -188,7 +216,7 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
  return <View style={s.root} testID="memory-screen">
   <BlueHourHeader title="X’s memory" back={{label:'Chat',onPress:back,disabled:memory.busy||!!leave}} action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:undefined}/>
   {leave?<View style={s.leave} testID="memory-leave-review">
-   <Text accessibilityRole="header" style={s.heading}>Leave this unfinished note?</Text>
+   <Text accessibilityRole="header" style={s.heading}>{batch?'Leave these unfinished notes?':'Leave this unfinished note?'}</Text>
    <Text style={s.copy}>Nothing will be saved. Keep editing to retain your draft.</Text>
    {action('Keep editing',()=>setLeave(null),false,'tile',true,true)}
    {action('Discard draft and continue',()=>{const next=leave;clearEditor();next();},false,'danger',false,true)}
@@ -197,11 +225,31 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
     contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
     {!!memory.error&&<View style={s.card}><Text accessibilityRole="alert" style={s.error}>{memory.error}</Text>
      {!memory.ready&&action('Reload saved memory',()=>{setValidation('');memory.retry();},memory.busy,'tile',false,true)}
-     {!memory.ready&&!!edit&&<Text style={s.detail}>Your unfinished note stays here. If the saved original changed or disappeared, reopen it before saving.</Text>}
+     {!memory.ready&&(!!edit||!!batch)&&<Text style={s.detail}>{batch?'Your reviewed drafts are still here. Reload the saved notes before trying again; no notes were overwritten.':'Your unfinished note stays here. If the saved original changed or disappeared, reopen it before saving.'}</Text>}
     </View>}
     {!memory.ready&&!memory.error&&<Text style={s.light}>Opening private notes…</Text>}
     {!!memory.syncNotice&&<Text accessibilityLiveRegion="polite" style={s.light}>{memory.syncNotice}</Text>}
-    {edit?<View style={s.card} testID="memory-note-editor">
+    {batch?<View style={s.card} testID="memory-batch-review">
+     <Text accessibilityRole="header" style={s.heading}>Review your notes</Text>
+     <Text style={s.copy}>Keep what matters. Each note is a separate device preference, not a task, reminder or automatic rest rule.</Text>
+     <Text style={s.detail} accessibilityLiveRegion="polite">{chosen} of {batch.length} selected · {batch.filter(row=>row.selected&&row.entry.useInChat).length} chat-enabled</Text>
+     {batch.map(({entry,selected},index)=>{
+      const tone=memoryTone(entry.scope),number=index+1;
+      return <View key={entry.id} style={[s.record,!selected&&s.skippedNote]} testID={'memory-batch-note-'+number}>
+       <View style={s.batchHeading}><Text style={[s.kind,{backgroundColor:tone.surface,color:tone.ink}]}>NOTE {number} · {scopes[entry.scope]}</Text>
+        <Pressable accessibilityRole="checkbox" accessibilityLabel={'Include note '+number} accessibilityState={{checked:selected,disabled:memory.busy}} aria-checked={selected} disabled={memory.busy}
+         onPress={()=>updateBatch(entry.id,{},!selected)} style={[s.action,s.secondary,s.batchInclude]}><Text style={s.secondaryLabel}>{selected?'✓ Keep':'Skip'}</Text></Pressable></View>
+       {selected?<><TextInput accessibilityLabel={'Memory note '+number} style={[s.input,s.batchInput]} value={entry.text}
+         editable={!memory.busy} onChangeText={text=>updateBatch(entry.id,{text})} maxLength={180} multiline/>
+        <View style={s.row}>{Object.entries(scopes).map(([key,label])=><View style={s.choice} key={key}>{action(label,()=>updateBatch(entry.id,{scope:key as MemoryEntry['scope']}),memory.busy,'tile',entry.scope===key,true,true)}</View>)}</View>
+        <Pressable accessibilityRole="switch" accessibilityLabel={'Let X use note '+number+' in chat'} accessibilityState={{checked:entry.useInChat,disabled:memory.busy}}
+         aria-checked={entry.useInChat} disabled={memory.busy} onPress={()=>updateBatch(entry.id,{useInChat:!entry.useInChat})}
+         style={[s.consent,s.batchConsent,entry.useInChat?s.enabledConsent:s.privateConsent]}><Text style={s.batchConsentLabel}>Let X use this in chat</Text><Text style={[s.consentStatus,!entry.useInChat&&s.privateConsentStatus]}>{entry.useInChat?'On':'Off'}</Text></Pressable>
+       </>:<Text style={s.detail}>{entry.text} · Won’t be saved</Text>}
+      </View>;
+     })}
+     <Text style={s.detail}>Cloud sharing, temporary dates and rest minutes are separate choices in the saved library.</Text>
+    </View>:edit?<View style={s.card} testID="memory-note-editor">
      <Text accessibilityRole="header" style={s.heading}>{original?'Edit saved note':'New memory'}</Text>
      {!original&&draft&&<Text style={s.detail}>Review this note from chat. It won’t create a task or reminder.</Text>}
      {stale&&<Text accessibilityRole="alert" style={s.error}>The original saved note changed or was removed. Your draft cannot overwrite or recreate it. Keep this text if needed, then discard and choose the current note.</Text>}
@@ -261,9 +309,9 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
      <Text style={s.light}>Notes stay on this device unless you explicitly share them. Copying to the cloud does not grant chat consent.</Text>
     </>:null}
    </ScrollView>
-   {editing&&<View style={s.footer} testID="memory-editor-actions"><View style={s.row}>
-    <View style={s.choice}>{action(edit?'Cancel':pauseReview?'Keep chat access':'Keep memory',()=>{if(edit){if(!guard(clearEditor))clearEditor();}else clearEditor();},memory.busy,'tile',false,true)}</View>
-    <View style={s.choice}>{edit?action('Save memory',()=>void save(),!editable,'primary',false,true):pauseReview?action('Turn off chat access',()=>void confirmPause(),!memory.ready||memory.busy||pauseStale,'primary',false,true):action('Confirm forget',()=>void confirmForget(),!memory.ready||memory.busy||forgetStale,'danger',false,true)}</View>
+   {editing&&<View style={s.footer} testID="memory-editor-actions">{batch&&!!validation&&<Text accessibilityRole="alert" style={s.batchError}>{validation}</Text>}<View style={s.row}>
+    <View style={s.choice}>{action(edit||batch?'Cancel':pauseReview?'Keep chat access':'Keep memory',()=>{if(edit||batch){if(!guard(clearEditor))clearEditor();}else clearEditor();},memory.busy,'tile',false,true)}</View>
+    <View style={s.choice}>{batch?action('Save '+chosen+' '+(chosen===1?'note':'notes'),()=>void confirmBatch(),!memory.ready||memory.busy||chosen===0,'primary',false,true):edit?action('Save memory',()=>void save(),!editable,'primary',false,true):pauseReview?action('Turn off chat access',()=>void confirmPause(),!memory.ready||memory.busy||pauseStale,'primary',false,true):action('Confirm forget',()=>void confirmForget(),!memory.ready||memory.busy||forgetStale,'danger',false,true)}</View>
    </View></View>}
   </>}
  </View>;
@@ -278,6 +326,7 @@ const base=StyleSheet.create({
  row:{flexDirection:'row',gap:7,alignItems:'center'},choice:{flex:1,minWidth:0},startChoice:{flex:1,minWidth:0,height:52},compactLabel:{fontSize:12,textAlign:'center'},action:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},fill:{alignSelf:'stretch'},startAction:{flex:1},
  disabled:{opacity:.55},error:{color:blue.ember,fontWeight:'700',lineHeight:19},notice:{color:semantic.done.ink,backgroundColor:semantic.done.surface,padding:8,borderRadius:7,fontSize:13,fontWeight:'700',lineHeight:19},
  privacyAction:{gap:5,padding:8,borderRadius:8,backgroundColor:semantic.muted.surface,borderWidth:1,borderColor:semantic.muted.border},restSummary:{flexDirection:'row',alignItems:'center',gap:10,padding:10,borderRadius:9,borderWidth:1,borderColor:semantic.care.border,backgroundColor:blue.paper},restSummaryText:{flex:1,minWidth:0,gap:2},restTitle:{fontSize:14,fontWeight:'800',color:semantic.care.ink},restAmount:{fontSize:19,fontWeight:'800',color:semantic.care.ink},restSetting:{fontSize:12,lineHeight:17,fontWeight:'700',borderRadius:5,padding:6},filterSummary:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},filterText:{flex:1,minWidth:0},filterBox:{borderWidth:1,borderColor:blue.paperBorder,padding:8,gap:7,borderRadius:8,backgroundColor:'#fff8e7'},
+ batchHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:7},batchInclude:{minWidth:74,minHeight:48},batchInput:{minHeight:66,textAlignVertical:'top'},batchConsent:{minHeight:48},batchConsentLabel:{flex:1,fontSize:13,fontWeight:'700',color:blue.ink},privateConsentStatus:{color:semantic.muted.ink},batchError:{fontSize:13,lineHeight:18,fontWeight:'700',color:blue.ember,backgroundColor:blue.paper,padding:7,borderRadius:6},privateConsent:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},enabledConsent:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},skippedNote:{opacity:.76},
  record:{borderWidth:1,borderColor:blue.paperBorder,borderRadius:9,padding:10,gap:6},kind:{fontSize:12,fontWeight:'800',alignSelf:'flex-start',borderRadius:5,paddingHorizontal:6,paddingVertical:4},consentBadge:{fontSize:12,fontWeight:'700',lineHeight:17,borderRadius:5,padding:6},chatAllowed:{color:semantic.care.ink,backgroundColor:semantic.care.surface},chatPrivate:{color:semantic.muted.ink,backgroundColor:semantic.muted.surface},expired:{color:semantic.pending.ink,backgroundColor:semantic.pending.surface},noteText:{fontSize:15,lineHeight:21,color:blue.ink,fontWeight:'700'},
  input:{minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,paddingHorizontal:10,paddingVertical:8,fontSize:15,color:blue.ink,backgroundColor:'#fff8e7'},
  noteInput:{minHeight:100,textAlignVertical:'top'},consent:{flexDirection:'row',alignItems:'center',gap:8,borderWidth:1,borderColor:semantic.care.border,borderRadius:8,padding:10,backgroundColor:semantic.care.surface},consentText:{flex:1},consentToggle:{width:48,minHeight:44,alignItems:'center',justifyContent:'center',gap:4},consentTrack:{width:40,height:23,borderRadius:13,borderWidth:1,borderColor:semantic.muted.ink,backgroundColor:semantic.muted.surface,padding:2,justifyContent:'center'},consentTrackOn:{backgroundColor:semantic.care.ink,borderColor:semantic.care.ink},consentKnob:{width:17,height:17,borderRadius:9,backgroundColor:semantic.muted.ink,alignSelf:'flex-start'},consentKnobOn:{backgroundColor:blue.paper,alignSelf:'flex-end'},consentStatus:{fontSize:11,fontWeight:'800',color:semantic.care.ink},

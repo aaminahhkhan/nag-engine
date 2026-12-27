@@ -4,7 +4,7 @@ import {CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,normalizeChatDuration,normalizeCh
 import type {StudySlotWindow} from './studySlots';
 import { parseTaskMoveRequest, type ChatTaskMoveRequest } from './taskMove';
 import type { CheckInStage } from './dayCheckIn';
-import { draftMemoryFromChat, type MemoryDraft, type MemoryScope } from './memory';
+import { draftMemoryFromChat, draftMemoryBatchFromChat, type MemoryDraft, type MemoryScope } from './memory';
 
 export type PlannerChatIntent =
   | { kind: 'draft'; title: string; durationMinutes: number | null }
@@ -12,6 +12,8 @@ export type PlannerChatIntent =
   | { kind: 'rest' }
   | { kind: 'recall_memory'; scope: MemoryScope|'all' }
   | { kind: 'draft_memory'; draft: MemoryDraft }
+  | { kind:'draft_memory_batch';drafts:MemoryDraft[] }
+  | { kind:'clarify_memory' }
   | { kind: 'next_deadline'; examOnly: boolean }
   | { kind: 'study_progress' }
   | { kind: 'study_next' }
@@ -59,6 +61,8 @@ function parseFreeWindow(text:string):AvailabilityIntent|null{
 
 export function interpretPlannerMessage(text: string): PlannerChatIntent {
   const message = text.trim().replace(/\s+/g, ' ');
+  const batch=draftMemoryBatchFromChat(text);
+  if(batch)return 'drafts' in batch?{kind:'draft_memory_batch',drafts:batch.drafts}:{kind:'clarify_memory'};
   const draft = draftMemoryFromChat(text);
   if (draft) return {kind:'draft_memory',draft};
   if (/^what do you remember about me[.?!]?$/i.test(message)) return {kind:'recall_memory',scope:'all'};
