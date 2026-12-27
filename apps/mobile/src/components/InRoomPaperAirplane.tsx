@@ -21,6 +21,11 @@ const planeWidth=51, planeHeight=35;
 type Point=Readonly<{x:number;y:number}>;
 type Frame = Readonly<{x:number;y:number;rotation:number}>;
 const samples=Array.from({length:26},(_,i)=>i/25);
+const aimPresets = [
+  { label:'Balanced', power:.8, angle:40 },
+  { label:'High arc', power:1, angle:67 },
+  { label:'Low glide', power:.46, angle:20 },
+] as const;
 export function sampledPath(power:number, angleDeg:number, origin:Point):readonly Frame[] {
   return samples.map(t=>{
     const f=roomAirplanePose({power,angleDeg,wind:0.08,elapsedMs:t*ROOM_AIRPLANE_DURATION_MS});
@@ -41,8 +46,10 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const panel = usePanelKeyboard('paper-airplane', onClose);
   const [phase,setPhase]=useState<Phase>('paper');
   const [size,setSize]=useState({width:0,height:0});
-  const [power,setPower]=useState(.8);
-  const [angle,setAngle]=useState(40);
+  const [aimIndex,setAimIndex]=useState(0);
+  const aim=aimPresets[aimIndex];
+  const [power,setPower]=useState<number>(aimPresets[0].power);
+  const [angle,setAngle]=useState<number>(aimPresets[0].angle);
   const [throwCount,setThrowCount]=useState(0);
   const landedRef=useRef(onLanded);
   landedRef.current=onLanded;
@@ -75,8 +82,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   requestThrow.current=(nextPower,nextAngle)=>{
     if(phase!=='folded'||launching.current)return;
     launching.current=true;
-    if(nextPower!==undefined)setPower(nextPower);
-    if(nextAngle!==undefined)setAngle(nextAngle);
+    setPower(nextPower ?? aim.power);
+    setAngle(nextAngle ?? aim.angle);
     progress.setValue(0);
     setPhase(reduceMotion?'flying':'release');
   };
@@ -164,6 +171,17 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     carryProgress.setValue(0);
     setPhase(reduceMotion?'folded':'retrieve');
   };
+  useEffect(()=>{
+    if (Platform.OS !== 'web' || phase === 'paper') return;
+    const node = panel.current as unknown as HTMLElement | null;
+    if (!node) return;
+    const doc = node.ownerDocument;
+    // The initiating control disappears as X starts moving. Keep keyboard
+    // focus in the scene, then offer the next action when it becomes available.
+    if (doc.activeElement !== doc.body && doc.activeElement !== node) return;
+    (node.querySelector<HTMLElement>('[data-testid="plane-next-action"]') ?? node)
+      .focus({preventScroll:true});
+  },[panel,phase]);
   const status=phase==='paper'
     ? 'X: “Shall I fold this?”'
     : phase==='approach'
@@ -171,7 +189,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     : phase==='folding'
     ? 'X is folding the paper at his desk.'
     : phase==='folded'
-    ? 'X: “Flick it across the room, or tap to throw.”'
+    ? 'X: “Pick an aim, or flick the plane from my hand.”'
     : phase==='release'
     ? 'X takes aim.'
     : phase==='flying'
@@ -183,8 +201,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     : throwCount>1
     ? 'X: “That one had more confidence than the last.”'
     : 'X: “It actually flew. Do you want it back?”';
-  const button=(label:string,handler:()=>void)=>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={handler}
+  const button=(label:string,handler:()=>void,testID?:string)=>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={handler} testID={testID}
       style={({pressed})=>[styles.action,pressed&&styles.pressed]}>
       <Text style={styles.actionText}>{label}</Text>
     </Pressable>;
@@ -259,8 +277,16 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     <View style={styles.bottomRow}>
       <Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>
       {phase==='paper'&&button('Fold the paper',()=>setPhase('approach'))}
-      {phase==='folded'&&button('Tap to throw · or flick the plane',()=>requestThrow.current())}
-      {phase==='landed'&&button('Pick it up and try again',retry)}
+      {phase==='folded'&&<View style={styles.aimRow} pointerEvents="box-none">
+        <Pressable accessibilityRole="button" accessibilityLabel={`Aim: ${aim.label}`}
+          accessibilityHint="Switches between balanced, high arc, and low glide"
+          onPress={()=>setAimIndex(index=>(index+1)%aimPresets.length)}
+          style={({pressed})=>[styles.action,styles.aimAction,pressed&&styles.pressed]}>
+          <Text style={styles.aimText}>{`Aim: ${aim.label}`}</Text>
+        </Pressable>
+        {button('Tap to throw · or flick the plane',()=>requestThrow.current(),'plane-next-action')}
+      </View>}
+      {phase==='landed'&&button('Pick it up and try again',retry,'plane-next-action')}
     </View>
   </View>;
 }
@@ -272,8 +298,9 @@ const styles=StyleSheet.create({
   title:{fontSize:11,letterSpacing:2,fontWeight:'900',color:'#f9e5b8',
     paddingHorizontal:6,paddingVertical:6,backgroundColor:'#25212ad9',borderRadius:4},
   bottomRow:{position:'absolute',bottom:68,left:10,right:10,alignItems:'center',gap:6},
-  aimRow:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:5},
-  aimText:{fontSize:12,color:'#f5e3c2',fontWeight:'800',textAlign:'center'},
+  aimRow:{flexDirection:'row',alignItems:'stretch',justifyContent:'center',gap:6},
+  aimAction:{width:108,backgroundColor:'#dbe9e8',borderColor:'#7eafac',paddingHorizontal:6},
+  aimText:{fontSize:12,color:'#233c42',fontWeight:'800',textAlign:'center'},
   speech:{fontSize:13,color:'#f9e8cd',lineHeight:19,fontWeight:'600',
     backgroundColor:'#1b2735db',borderRadius:8,paddingHorizontal:9,paddingVertical:5,
     textAlign:'center',overflow:'hidden'},

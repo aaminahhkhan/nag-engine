@@ -742,6 +742,32 @@ def selected_usage_smoke():
     print("PASS: selected-app native consent, real closed Settings activity, actual foreground notification and tray Stop, permission revocation, owner isolation and stop")
 
 
+def room_plane_aim_smoke():
+    opener = "Fold paper airplane on X's desk"
+    pickup = "Pick up airplane from the floor"
+    tap(opener)
+    tap("Fold the paper")
+    tap("Aim: Balanced")
+    find("Aim: High arc")
+    capture("room-plane-high-aim")
+    tap("Throw folded airplane into room")
+    far_plane = find(pickup)
+    far_left, _, far_right, _ = visible_bounds(far_plane)
+    capture("room-plane-far-landing")
+    touch(far_plane)
+    tap("Aim: High arc")
+    find("Aim: Low glide")
+    tap("Throw folded airplane into room")
+    near_left, _, near_right, _ = visible_bounds(find(pickup))
+    assert (far_left + far_right) - (near_left + near_right) > near_right - near_left, (
+        "The high and low throws must land at different in-room positions"
+    )
+    capture("room-plane-near-landing")
+    tap("‹ Back")
+    find(opener)
+    print("PASS: native airplane aim, different physical landings and pickup")
+
+
 def room_smoke():
     # The only route into this fixture is the hard-coded .invalid Android QA
     # build. No personal account or real reward ledger is accessed.
@@ -777,6 +803,7 @@ def room_smoke():
     find("Pour tea")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("Kettle on the side table")
+    room_plane_aim_smoke()
     hide_seek_round(["Look behind the desk", "Look behind the armchair",
                      "Look behind the table plant"], "room-hide-seek-chair")
     tap("Cupboard ›")

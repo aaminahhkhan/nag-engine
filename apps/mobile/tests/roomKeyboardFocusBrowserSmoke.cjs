@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { chromium } = require('playwright');
 
 async function verifyRoomActions(page, firstLabel, secondLabel) {
@@ -18,6 +19,81 @@ async function verifyRoomActions(page, firstLabel, secondLabel) {
   assert.equal(await open.evaluate(element=>element===document.activeElement),true,
     'Escape should close room actions and restore the same opener');
   assert.equal(await open.getAttribute('aria-expanded'),'false');
+}
+
+async function verifyPlaneAiming(page, width) {
+  const plane = page.getByRole('dialog', {name:'Paper airplane',exact:true});
+  const button = name => plane.getByRole('button', {name,exact:true});
+  const folded = button('Throw folded airplane into room');
+  const pickup = button('Pick up airplane from the floor');
+  const focusLabel = label => page.waitForFunction(label =>
+    document.activeElement?.getAttribute('aria-label') === label,label,{timeout:3000});
+  const landFraction = target => target.evaluate(node => {
+    const {left,width} = node.closest('[data-testid="room-plane-dialog"]').getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    return (rect.left + rect.width / 2 - left) / width;
+  });
+  await button('Fold the paper').focus();
+  await page.keyboard.press('Enter');
+  await folded.waitFor();
+  const balanced = button('Aim: Balanced');
+  assert.equal(await balanced.isVisible(), true, 'Non-gesture aim should be available once folded');
+  assert((await balanced.boundingBox()).height >= 44,'Aim must have a full-size target');
+  await focusLabel('Tap to throw · or flick the plane');
+  await page.keyboard.press('Shift+Tab');
+  await focusLabel('Aim: Balanced');
+  await page.keyboard.press('Enter');
+  await focusLabel('Aim: High arc');
+  if (process.env.LIFEQUEST_PLANE_SHOTS) {
+    await page.screenshot({path:path.join(process.env.LIFEQUEST_PLANE_SHOTS,`aim-high-${width}.png`)});
+  }
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  if (width!==430) {
+    await plane.getByRole('img',{name:"Paper airplane flying across X's room"}).waitFor();
+    assert.equal(await plane.evaluate(node=>node.contains(document.activeElement)),true);
+    if (process.env.LIFEQUEST_PLANE_SHOTS) {
+      await page.screenshot({path:path.join(process.env.LIFEQUEST_PLANE_SHOTS,`in-flight-${width}.png`)});
+    }
+  }
+  await focusLabel('Pick it up and try again');
+  const far = await landFraction(pickup);
+  await page.keyboard.press('Enter');
+  await focusLabel('Tap to throw · or flick the plane');
+  await page.keyboard.press('Shift+Tab');
+  await focusLabel('Aim: High arc');
+  await page.keyboard.press('Enter');
+  await focusLabel('Aim: Low glide');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await focusLabel('Pick it up and try again');
+  const near = await landFraction(pickup);
+  if (process.env.LIFEQUEST_PLANE_SHOTS) {
+    await page.screenshot({path:path.join(process.env.LIFEQUEST_PLANE_SHOTS,`landed-${width}.png`)});
+  }
+  assert(far > .78 && near < .72 && far - near > .07,
+    'Keyboard trajectories must visibly land at different world positions: '+JSON.stringify({far,near}));
+  await page.waitForFunction(()=>Object.keys(localStorage).some(key=>
+    key.includes('/room-activities/v1/') && JSON.parse(localStorage.getItem(key)).airplaneBest===98));
+}
+
+async function verifyDesktopPlane(browser) {
+  const page = await browser.newPage({viewport:{width:1280,height:900}});
+  try {
+    await page.goto(process.env.LIFEQUEST_QA_URL ?? 'http://127.0.0.1:8765/');
+    const opener=page.getByRole('button',{name:"Fold paper airplane on X's desk",exact:true});
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await verifyPlaneAiming(page,1280);
+    await page.reload();
+    await opener.waitFor();
+    assert(await page.evaluate(()=>Object.keys(localStorage).some(key=>
+      key.includes('/room-activities/v1/') && JSON.parse(localStorage.getItem(key)).airplaneBest===98)),
+    'The exact best landing remains after a cold room return');
+    console.log('PASS: desktop airplane keyboard aim, physical landing and persisted best');
+  } finally {
+    await page.close();
+  }
 }
 
 async function verify(browser, width, height) {
@@ -88,6 +164,7 @@ async function verify(browser, width, height) {
       await page.keyboard.press(key);
       assert.equal(await focusInPlane(), true, 'Keyboard focus escaped the plane activity');
     }
+    await verifyPlaneAiming(page,width);
     await page.keyboard.press('Escape');
     await focusId('room-plane-opener');
     await page.keyboard.press('Enter');
@@ -462,6 +539,7 @@ async function retryMissingRoomArt(browser) {
   const browser = await chromium.launch({headless:true});
   try {
     for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) await verify(browser,width,height);
+    await verifyDesktopPlane(browser);
     await retryMissingRoomArt(browser);
   } finally {
     await browser.close();
