@@ -405,11 +405,16 @@ async function checkPlaneApproach(browser,width,height,reduceMotion) {
     await open.waitFor();
     await page.evaluate(()=>{
       const beats='[data-testid="x-rises-for-paper"],[data-testid="x-walks-to-paper"],[data-testid="x-holds-plane"]';
+      const returnBeats='[data-testid="x-walks-back-from-plane"],[data-testid="x-sits-after-plane"]';
+      window.planeReturn=[];
       window.planeApproach=[];
       window.planeWalkStart=null;
       new MutationObserver(records=>{
         for(const {addedNodes} of records) for(const node of addedNodes){
           if(!(node instanceof HTMLElement))continue;
+          for(const actor of node.matches(returnBeats)?[node]:node.querySelectorAll(returnBeats)){
+            window.planeReturn.push(actor.dataset.testid);
+          }
           for(const actor of node.matches(beats)?[node]:node.querySelectorAll(beats)){
             window.planeApproach.push(actor.dataset.testid);
             if(actor.dataset.testid==='x-walks-to-paper'){
@@ -430,6 +435,31 @@ async function checkPlaneApproach(browser,width,height,reduceMotion) {
     assert.deepEqual(await page.evaluate(()=>window.planeApproach),reduceMotion
       ? ['x-holds-plane'] : ['x-rises-for-paper','x-walks-to-paper','x-holds-plane']);
     await button('‹ Back').tap();
+    const returnWalk=page.getByTestId('x-walks-back-from-plane');
+    const dialog=page.getByTestId('room-plane-dialog');
+    if(!reduceMotion){
+      await returnWalk.waitFor();
+      assert.equal(await open.count(),0,'Room props stay unavailable during the return walk');
+      assert.equal(await button('Throw folded airplane into room').count(),0,'X cannot throw from the return route');
+      await page.keyboard.press('Escape');
+    }
+    await dialog.waitFor({state:'detached'});
+    assert.deepEqual(await page.evaluate(()=>window.planeReturn),reduceMotion
+      ? [] : ['x-walks-back-from-plane','x-sits-after-plane']);
+    assertSamePosition(chair,await actorInRoom(page.getByTestId('x-chair')),'chair after returning');
+
+    const cancelFlight=width===390&&!reduceMotion;
+    if(cancelFlight){
+      await open.tap();
+      await button('Fold the paper').tap();
+      await button('Throw folded airplane into room').tap();
+      await page.getByRole('img',{name:"Paper airplane flying across X's room",exact:true}).waitFor();
+      await button('‹ Back').tap();
+      await returnWalk.waitFor();
+      assert.equal(await button('Pick up airplane from the floor').count(),0,'Canceling flight must never create a landing');
+      await dialog.waitFor({state:'detached'});
+    }
+
     await button('Cupboard ›').tap();
     await button('‹ Chair').tap();
     const rug=page.getByTestId('x-rug');
@@ -450,7 +480,28 @@ async function checkPlaneApproach(browser,width,height,reduceMotion) {
     assert.deepEqual(await page.evaluate(()=>window.planeApproach),reduceMotion
       ? ['x-holds-plane'] : ['x-walks-to-paper','x-holds-plane']);
     if(!reduceMotion) assertSamePosition(restingSprite,await page.evaluate(()=>window.planeWalkStart),'rug at the first step');
-    console.log(`PASS: ${width}px ${reduceMotion?'reduced motion':'normal motion'} plane preserves X’s chair and rug poses before folding`);
+    if(cancelFlight){
+      assert.equal(await page.evaluate(()=>localStorage.getItem('@lifequest/room-activities/v1/offline-room-preview')),null,
+        'Canceling a flight must leave the saved best untouched even after the original landing time');
+    }
+    await button('Throw folded airplane into room').tap();
+    await button('Pick up airplane from the floor').waitFor();
+    const floor=page.getByTestId('plane-waits-on-floor');
+    const landing=await actorInRoom(floor);
+    const desk=await actorInRoom(page.getByTestId('x-holds-plane'));
+    await page.evaluate(()=>window.planeReturn.length=0);
+    await page.keyboard.press('Escape');
+    if(!reduceMotion){
+      await returnWalk.waitFor();
+      assertSamePosition(landing,await actorInRoom(floor),'landing during return');
+      assert.equal(await button('Pick up airplane from the floor').count(),0,'The floor plane is inert during return');
+      assert.ok(Math.abs((await actorInRoom(returnWalk)).x-desk.x)<4,'Return starts at the desk');
+    }
+    await dialog.waitFor({state:'detached'});
+    assert.deepEqual(await page.evaluate(()=>window.planeReturn),reduceMotion ? [] : ['x-walks-back-from-plane']);
+    assertSamePosition(rugPosition,await actorInRoom(rug),'rug after returning');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-plane-opener');
+    console.log(`PASS: ${width}px ${reduceMotion?'reduced motion':'normal motion'} plane approaches and returns to X’s original chair or rug pose`);
   } finally {
     await page.close();
   }
