@@ -130,6 +130,19 @@ async function verify(browser, width, height) {
     const drawer=page.getByRole('dialog',{name:'The drawer'});
     await drawer.waitFor();
     assert.equal(await button('Keepsakes').count(),0,'Room controls are outside the drawer dialog');
+    // The exit must be first even when the first physical object is now an
+    // interactive future-letter envelope. Reach it by Tab, not forced focus.
+    await page.keyboard.press('Tab');
+    await focusId('room-drawer-letters');
+    await page.keyboard.press('Enter');
+    const letters=page.getByRole('dialog',{name:'Letters to future you',exact:true});
+    await letters.waitFor();
+    assert.equal(await drawer.count(),0,'Drawer is hidden from accessibility while letters are open');
+    await page.keyboard.press('Escape');
+    await drawer.waitFor();
+    await focusId('room-drawer-letters');
+    await page.keyboard.press('Shift+Tab');
+    await focusId('room-closeup-back');
     for(const key of ['Shift+Tab','Tab','Tab','Shift+Tab']){
       await page.keyboard.press(key);
       assert(await drawer.evaluate(node=>node.contains(document.activeElement)),'Tab stays inside the drawer');

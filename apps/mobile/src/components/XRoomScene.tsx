@@ -892,6 +892,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
       }}/>
+      {/* Put the exit in reading/tab order before the physical objects. */}
+      <View style={styles.zoomHeader}>
+        {control('Back to room',closeFurniture,false,undefined,'room-closeup-back')}
+        <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
+          <Text accessibilityRole="header" style={styles.name}>{closeUpLabel}</Text>
+        </View>
+      </View>
       {closeUp==='shelf' && achievementDefs.map((item,index)=>state?.claimed.includes(item.id) ?
         <View key={item.id} pointerEvents="none" style={[styles.trophy,{
           left:`${zoom.left + (69 + 9 * index)*zoom.scale}%`,top:`${zoom.top + 22.4*zoom.scale}%`,
@@ -905,12 +912,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
         hasPhotos={photos.album.earned.length>0} onPhotos={inCloseUpDetail?undefined:()=>setPhotoAlbumOpen(true)}
         onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setLettersOpen(true);}}/>}
-      <View style={styles.zoomHeader}>
-        {control('Back to room',closeFurniture,false,undefined,'room-closeup-back')}
-        <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
-          <Text accessibilityRole="header" style={styles.name}>{closeUpLabel}</Text>
-        </View>
-      </View>
       {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !photos.album.earned.length) &&
       <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
