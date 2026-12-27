@@ -10,7 +10,9 @@ function wording(note:PlanAdviceNote){
   case 'long':return '“'+note.title+'” is '+time(note.minutes)+'. That’s a long stretch. Maybe break it into smaller pieces?';
   case 'capacity':return 'The known estimates for today add up to '+time(note.plannedMinutes)+', but at most '+time(note.availableMinutes)+' remains'+(note.sleepMinutes?' after your saved sleep window':' before the profile day ends')+'. Other commitments may take more time.';
   case 'heavy':return 'This would put '+note.planned+' saved tasks on today’s plan. You checked off '+note.recentDone+' across the previous seven closed days ('+(note.recentDone/7).toFixed(1)+' per day). That’s over twice the recent daily average.';
-  case 'history':return '“'+note.title+'” ('+time(note.minutes)+') was marked skipped on '+formatProjectDate(note.day)+'. You can try a smaller step this time if that helps.';
+  case 'history':return note.consecutiveSkips&&note.consecutiveSkips>1?
+    '“'+note.title+'” was marked skipped on '+formatProjectDate(note.day)+'. That’s '+note.consecutiveSkips+' recent comparable entries. Maybe start with just one small part this time.':
+    '“'+note.title+'” ('+time(note.minutes)+') was marked skipped on '+formatProjectDate(note.day)+'. You can try a smaller step this time if that helps.';
  }
 }
 /** Single understated section, with an explicit non-blocking second choice.
@@ -25,7 +27,7 @@ export default function TaskPlanAdvicePanel({advisor}:{advisor:TaskPlanAdvisor})
  if(!report&&!advisor.checking&&!advisor.failure&&!notes.length)return <View testID="task-plan-advice"><Pressable accessibilityRole="button" accessibilityLabel="Check plan with X" onPress={()=>void advisor.check()} style={s.idle}>
     <Text style={s.linkText}>Check plan with X</Text>
   </Pressable></View>;
- const partial=report&&(report.todayRequested&&(!report.weekChecked||!report.capacityChecked)||report.pastChecked<report.pastRequested);
+ const partial=report&&(report.todayRequested&&((!report.weekChecked&&!report.weekPaced)||!report.capacityChecked)||report.pastChecked<report.pastRequested);
  return <View testID="task-plan-advice" style={[s.root,notes.length>0&&s.attention]}>
   <View style={s.head}><Text style={s.kicker}>X · PLAN CHECK</Text>
   <Pressable accessibilityRole="button" accessibilityLabel={report?'Refresh plan check':'Check plan with X'} disabled={advisor.checking} onPress={()=>void advisor.check()} style={s.link}>

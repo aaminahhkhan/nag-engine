@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {planAdviceDrafts,planAdvicePastRange,planAdviceTitleKey,reviewTaskPlan,parseProgressHistory,parseSavedTaskLookup,profileDayKey,type PlanAdviceInput,type PlanAdviceReport,type HomeTaskItem,type ProtectedTime,type SavedTaskResult,type ProgressHistory} from '@foundation/core';
 import {supabase} from './supabase';
+import {planAdviceAlreadyAcknowledged,rememberPlanAdviceAcknowledgement} from './planAdvicePacing';
 
 export type TaskAdviceContext={tasks:readonly HomeTaskItem[];protectedTimes:readonly ProtectedTime[];ready:boolean;verify?:()=>Promise<boolean>};
 const validityMs=120_000,lookupTimeoutMs=4500;
@@ -29,7 +30,7 @@ export function useTaskPlanAdvice({owner,today,zone,active,revision,inputs,conte
  const report=fresh?.report??null;
  const localLong=enabled&&drafts?drafts.filter(row=>row.minutes!==null&&row.minutes>480).map(row=>({title:row.title,minutes:row.minutes!})):[];
  const current=(startKey:string)=>mounted.current&&live.current.key===startKey&&live.current.enabled&&profileDayKey(new Date(),live.current.zone)===live.current.today;
- async function check():Promise<PlanAdviceReport|null>{
+ async function check(mode:'explicit'|'automatic'='explicit'):Promise<PlanAdviceReport|null>{
   const start=live.current;
   if(!start.enabled||!start.drafts||!start.owner||!start.context||pending.current)return null;
   const {key:startKey,owner:uid,today:day,zone:tz,drafts:rows,context:ctx}=start;const controller=new AbortController();
@@ -44,8 +45,13 @@ export function useTaskPlanAdvice({owner,today,zone,active,revision,inputs,conte
     if(!exact()||controller.signal.aborted)return null;
     if(before.error||before.data.session?.user.id!==uid)return null;
     const args={expected_owner:uid,expected_today:day,expected_zone:tz},pastRange=planAdvicePastRange(day);
+    const includesToday=rows.some(row=>row.day===day);
+    // An acknowledged daily comparison does not need another cloud read
+    // on each automatic Add. A deliberate Check plan still refreshes it.
+    const paced=mode==='automatic'&&includesToday&&await planAdviceAlreadyAcknowledged(uid,day);
+    if(!exact()||controller.signal.aborted)return null;
     const unique=new Map(rows.filter(row=>row.minutes!==null).map(row=>[planAdviceTitleKey(row),row]));
-    const history=(async()=>{if(!rows.some(row=>row.day===day))return null;try{const r=await client.rpc('progress_history_snapshot',{...args,window_days:14}).abortSignal(controller.signal);return r.error?null:parseProgressHistory(r.data,uid,day,tz,14);}catch{return null;}})();
+    const history=(async()=>{if(!includesToday||paced)return null;try{const r=await client.rpc('progress_history_snapshot',{...args,window_days:14}).abortSignal(controller.signal);return r.error?null:parseProgressHistory(r.data,uid,day,tz,14);}catch{return null;}})();
     const past=Promise.all([...unique].map(async([name,row])=>{
      try{const r=await client.rpc('chat_saved_task_lookup',{...args,p_title:row.title,start_day:pastRange.start,end_day:pastRange.end}).abortSignal(controller.signal);
       return [name,r.error?null:parseSavedTaskLookup(r.data,uid,day,tz,{title:row.title,...pastRange})] as const;
@@ -55,7 +61,15 @@ export function useTaskPlanAdvice({owner,today,zone,active,revision,inputs,conte
     const [progress,pastRows,waking]=await Promise.all([history,past,verified]);
     const after=await client.auth.getSession();
     if(!exact()||controller.signal.aborted||after.error||after.data.session?.user.id!==uid)return null;
-    return local(waking,progress,new Map(pastRows));
+    const result=local(waking,progress,new Map(pastRows));
+    if(paced)result.weekPaced=true;
+    else if(mode==='automatic'&&result.notes.some(n=>n.kind==='heavy')){
+      // Another document could have acknowledged while this check ran.
+      const acknowledged=await planAdviceAlreadyAcknowledged(uid,day);
+      if(!exact()||controller.signal.aborted)return null;
+      if(acknowledged){result.notes=result.notes.filter(n=>n.kind!=='heavy');result.weekPaced=true;}
+    }
+    return result;
    };
    const timeout=new Promise<PlanAdviceReport|null>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(exact()?local():null);},lookupTimeoutMs)});
    const value=await Promise.race([load().catch(()=>exact()?local():null),timeout]);
@@ -69,10 +83,32 @@ export function useTaskPlanAdvice({owner,today,zone,active,revision,inputs,conte
  async function beforeSave(){
   if(!enabled)return true;
   if(!current(key)||pending.current)return false;
-  if(fresh)return true; // A subsequent explicit Add confirms the unchanged review.
-  const reviewed=await check();
+  if(fresh){
+   // An explicit Keep acknowledges the daily advisory, not the task's
+   // success. Cancellation/closing never writes this receipt. Other advice
+   // remains eligible on every draft, and explicit checks may still show C3.
+   if(fresh.report.notes.some(n=>n.kind==='heavy')&&owner){
+    const run={key,controller:new AbortController()};pending.current=run;setPendingKey(key);
+    const liveGuard=()=>current(key)&&pending.current===run,writeGuard=()=>liveGuard()&&!run.controller.signal.aborted;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+     const write=async()=>{
+      const auth=await supabase?.auth.getSession();
+      if(!writeGuard()||!auth||auth.error||auth.data.session?.user.id!==owner)return 'invalid' as const;
+      // Storage loss is not a reason to prevent an ordinary confirmed save.
+      await rememberPlanAdviceAcknowledgement(owner,today,writeGuard);
+      return 'acknowledged' as const;
+     };
+     const timeout=new Promise<'timeout'>(resolve=>{timer=setTimeout(()=>{run.controller.abort();resolve('timeout');},1500)});
+     const result=await Promise.race([write().catch(()=> 'unavailable' as const),timeout]);
+     return result!=='invalid'&&liveGuard();
+    }finally{if(timer)clearTimeout(timer);run.controller.abort();if(pending.current===run){pending.current=null;if(mounted.current)setPendingKey(null);}}
+   }
+   return true;
+  }
+  const reviewed=await check('automatic');
   return !!reviewed&&current(key)&&reviewed.notes.length===0;
  }
- return {enabled,report,localLong,checking:pendingKey===key,failure,check,beforeSave,keep:!!report?.notes.length};
+ return {enabled,report,localLong,checking:pendingKey===key,failure,check:()=>check('explicit'),beforeSave,keep:!!report?.notes.length};
 }
 export type TaskPlanAdvisor=ReturnType<typeof useTaskPlanAdvice>;

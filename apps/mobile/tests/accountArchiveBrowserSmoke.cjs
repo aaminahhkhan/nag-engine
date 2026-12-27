@@ -32,6 +32,8 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      localStorage.setItem(k('chat-syllabus-review',B),'{B-private-syllabus-review');
      localStorage.setItem(k('device-chat-history',A),JSON.stringify({version:1,owner:A,messages:[],draft:'A-private-saved-chat'}));
      localStorage.setItem(k('device-chat-history',B),JSON.stringify({version:1,owner:B,messages:[],draft:'B-private-saved-chat'}));
+     localStorage.setItem(k('plan-advice-pacing',A),JSON.stringify({version:1,owner:A,days:['2026-12-23']}));
+     localStorage.setItem(k('plan-advice-pacing',B),JSON.stringify({version:1,owner:B,days:['2026-12-22']}));
      localStorage.setItem(k('planner-memory',A),'{A-damaged-private-note');
      localStorage.setItem(k('planner-memory',B),'{B-damaged-private-note');
      localStorage.setItem(k('medications',A),'{"version":1,"reminders":[],"records":[]}');
@@ -110,6 +112,10 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await select('Plans and notes on this device');await select('Achievement proof photos and notes');await source('cloud');await source('device');assert.equal(await box('Plans and notes on this device').getAttribute('aria-checked'),'true');assert.equal(await paint(box('Plans and notes on this device')),'rgb(224, 234, 241)');assert.deepEqual(await settledDock(),dock);
    await prepare('Achievement proof photos and notes: 1 saved section');
    const local=await download(),raw=JSON.stringify(local);
+   const pacingEntries=local.sections.find(s=>s.id==='device-plans').device.filter(r=>r.key.includes('/plan-advice-pacing/'));
+   assert.deepEqual(pacingEntries,[{key:key('plan-advice-pacing',A),encoding:'raw-utf8',value:JSON.stringify({version:1,owner:A,days:[today]})}]);
+   assert(!raw.includes(key('plan-advice-pacing',B)));
+
    assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');assert.equal(memoryReads,0,'device copy must not call memory archive RPC');
    assert(raw.includes('A-private-card-reference')&&!raw.includes('B-private-card-reference'));assert(raw.includes('A-private-offline-draft'));assert(!raw.includes('B-private-offline-draft'));assert(!raw.includes('agenda-readback/v1'));assert(!raw.includes('A-technical-reward-retry')&&!raw.includes('A-technical-agenda-retry'));assert(raw.includes('A-damaged-private-note'));assert(raw.includes('A-private-syllabus-review'));assert(!raw.includes('B-private-syllabus-review'));assert(raw.includes('A-proof-photo'));
    assert(!raw.includes('B-damaged-private-note')&&!raw.includes('B-proof-photo')&&!raw.includes('legacy-private-unowned')&&!raw.includes('never-export-secret')&&!raw.includes('fixture-only-refresh'));

@@ -52,6 +52,15 @@ describe('reviewable factual plan advice',()=>{
   const out=reviewTaskPlan({drafts:[{...draft,minutes:15}],today,zone,now,tasks:[],progress:zero});
   expect(out.weekChecked).toBe(false);expect(out.notes).toEqual([]);
  });
+ it('reports the exact sequence of comparable skipped entries but clears it on newer positive or ambiguous evidence',()=>{
+  const earlier={...previous,day:'2026-12-21'},drafts=[{...draft,minutes:120}],key=planAdviceTitleKey(draft);
+  const input={drafts,today,zone,now,tasks:[]};
+  expect(reviewTaskPlan({...input,past:new Map([[key,result([earlier,previous])]])}).notes)
+    .toEqual([{kind:'history',title:draft.title,day:previous.day,minutes:90,consecutiveSkips:2}]);
+  for(const newer of [{...previous,day:'2026-12-22',status:'done' as const,minutes:null},{...previous,day:'2026-12-22',minutes:500},{...previous,day:'2026-12-22',status:'pending' as const}]){
+   expect(reviewTaskPlan({...input,past:new Map([[key,result([earlier,newer])]])}).notes).toEqual([]);
+  }
+ });
  it('does not count elapsed timed tasks or fabricate actual duration; no old skip after a correction, carry, later completion or uncertain pending entry',()=>{
   for(const latest of [
    {...previous,corrected_status:'done' as const},

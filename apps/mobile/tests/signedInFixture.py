@@ -27,6 +27,7 @@ PASSIVE_USER = "passive@example.invalid"
 RHYTHM_USER = "rhythm@example.invalid"
 PLAN_USER = "plan@example.invalid"
 ADVICE_USER = "advice@example.invalid"
+ADVICE_OTHER = "advice-other@example.invalid"
 LATE_USER = "late@example.invalid"
 EARLY_USER = "early@example.invalid"
 ON_TIME_USER = "on-time@example.invalid"
@@ -126,8 +127,8 @@ def add_task(a, title, date, effort=1, important=False, duration=None):
     return tid
 
 
-def advice_account():
-    a=account(ADVICE_USER,"Advice Rowan")
+def advice_account(email=ADVICE_USER):
+    a=account(email,"Advice Rowan" if email==ADVICE_USER else "Advice Willow")
     today=now().date()
     for distance in range(1,8):
         date=(today-timedelta(days=distance)).isoformat()
@@ -135,8 +136,8 @@ def advice_account():
         next(o for o in a["occurrences"].values() if o["task_id"]==tid).update(status="done",completed_at=date+"T09:00:00Z")
         a["closures"].add(date)
     for name,dist,minutes,corrected,carried in [
-        ("Write report",1,90,None,None),
-        ("Write report",3,90,None,None),
+        ("Write report" if email==ADVICE_USER else "Other report",1,90,None,None),
+        ("Write report" if email==ADVICE_USER else "Other report",3,90,None,None),
         ("Carry exercise",2,30,None,today.isoformat()),
         ("Correction exercise",2,30,"done",None)
     ]:
@@ -664,7 +665,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a.get("timed_attempts",a["passive_attempts"]),"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,LATE_USER,*COMPLETION_USERS)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,*COMPLETION_USERS)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -690,8 +691,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=gift_account()
                 if email==PLAN_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=plan_account()
-                if email==ADVICE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
-                    ACCOUNTS[email]=advice_account()
+                if email in (ADVICE_USER,ADVICE_OTHER) and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=advice_account(email)
                 if email==LATE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=late_account()
                 if email in TIMED_USERS and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:

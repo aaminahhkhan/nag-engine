@@ -1816,8 +1816,27 @@ def focused_task_plan_advice():
     ui.capture("native-plan-advice-heavy")
     button("Discard task review",scroll=True)
     ui.scroll_find("Discarded the review. Nothing was sent.")
+    # Discard did not acknowledge today's heavy-day warning. A deliberate
+    # Keep does, and a cold process must not repeat it for a modest next task.
+    fill_exact("Message X","Add tasks: QA read notes for 25 minutes; QA outline for 25 minutes");button("Send message")
+    button("Add 2 selected tasks",scroll=True)
+    ui.scroll_find("checked off 7 across the previous seven closed days",exact=False)
+    button("Keep and add selected tasks",scroll=True)
+    ui.scroll_find("Saved 2 tasks to your Agenda. No reminders set.")
+    button("Home");ui.launch_clean_qa();ui.find("Advice Rowan")
+    button("Add task");fill_exact("Task title","Native paced small");fill_exact("Work time in minutes","15")
+    button("Add task",scroll=True);ui.find("Advice Rowan")
+    button("Agenda");checked("Native paced small",False);ui.capture("native-plan-advice-paced-cold")
+    button("← Home");button("Chat with X",scroll=True)
+    fill_exact("Message X","Add: Write report");button("Send message")
+    fill_exact("Draft task minutes","120");button("Keep draft on device",scroll=True)
+    ui.scroll_find("Kept your tasks on this device",exact=False)
+    button("Quick actions");button("Tasks");button("Open saved task drafts",scroll=True)
+    ui.scroll_find("Task drafts on this device");button("Review and add selected tasks",scroll=True)
+    ui.scroll_find("2 recent comparable entries",exact=False);ui.capture("native-plan-advice-parked")
+    button("Discard offline drafts",scroll=True);ui.scroll_find("Local draft closed.",exact=False)
     button("Home");ui.find("0 Coins");sign_out()
-    print("PASS: installed exact comparable skipped record and closed-week plan advice, cancel, smaller task saved, heavy batch discarded, no Coins.",flush=True)
+    print("PASS: installed exact comparable skipped record, closed-week heavy advice discard/keep, one daily acknowledgement across cold restart, parked-draft C2 and no Coins.",flush=True)
 
 
 def evidence_phase(existing=False):

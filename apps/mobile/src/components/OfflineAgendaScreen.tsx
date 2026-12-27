@@ -8,6 +8,8 @@ import {blueHourButtons as buttonBase} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import BlueHourHeader from './BlueHourHeader';
 import ChatTaskBatchReview,{type ChatTaskReviewRow} from './ChatTaskBatchReview';
+import TaskPlanAdvicePanel from './TaskPlanAdvicePanel';
+import {useTaskPlanAdvice,type TaskAdviceContext} from '../lib/useTaskPlanAdvice';
 import type {useOfflineAgendaDraft} from '../lib/useOfflineAgendaDraft';
 import type {useOfflineTaskStatus} from '../lib/useOfflineTaskStatus';
 import {OFFLINE_STATUS_LIMIT} from '@foundation/core';
@@ -16,7 +18,7 @@ import OfflineMovePanel from './OfflineMovePanel';
 import OfflineReviewStatus from './OfflineReviewStatus';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
-type Props={owner:string;online:boolean;refreshing:boolean;snapshot:AgendaReadback|null;today:string|null;zone:string|null;
+type Props={owner:string;online:boolean;refreshing:boolean;adviceContext?:TaskAdviceContext;snapshot:AgendaReadback|null;today:string|null;zone:string|null;
  drafts:ReturnType<typeof useOfflineAgendaDraft>;statusIntent:ReturnType<typeof useOfflineTaskStatus>;moveIntent:ReturnType<typeof useOfflineMoveIntent>;onRetry:()=>void;onHome:()=>void;onOpen:()=>void;onChat:()=>void;onCards:()=>void;onAgenda:()=>void;onSignOut:()=>void;
  onHealth?:()=>void;onSettings?:()=>void;onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;explicit:boolean};
 const rowsOf=(record:OfflineAgendaDraft|null):ChatTaskReviewRow[]=>record?.batch.rows.map((row,index)=>({...row,key:String(index),duration:row.durationMinutes===null?'':String(row.durationMinutes),selected:true}))??[];
@@ -34,6 +36,10 @@ export default function OfflineAgendaScreen(props:Props){
  const record=props.drafts.record,uncertain=record?.stage==='uncertain',intent=props.statusIntent;
  const [loadedRecord,setLoadedRecord]=useState<OfflineAgendaDraft|null|undefined>(undefined);
  const rowsReady=props.drafts.ready&&loadedRecord===record;
+ const advisor=useTaskPlanAdvice({owner:props.owner,today:props.today??'',zone:props.zone??'',active:props.online&&!uncertain&&editing&&rowsReady,
+  revision:JSON.stringify([record?.batch.id??null,record?.savedDay??null,record?.savedZone??null,rows]),
+  inputs:rows.filter(row=>row.selected).map(row=>({title:row.title,day:row.day.trim(),duration:row.duration,kind:'one_off' as const})),context:props.adviceContext});
+
  useEffect(()=>{
   if(!props.drafts.ready){setLoadedRecord(undefined);return;}
   setRows(rowsOf(record));setEditing(!!record);setConfirmDiscard(false);setLoadedRecord(record);
@@ -62,6 +68,10 @@ export default function OfflineAgendaScreen(props:Props){
   }
   const same=()=>alive.current&&latest.current.owner===origin.owner&&
     (!origin.online||latest.current.online&&latest.current.today===origin.today&&latest.current.zone===origin.zone);
+  if(origin.online&&!uncertain){
+    const proceed=await advisor.beforeSave();
+    if(!proceed||!same()||latest.current.drafts.record!==cur||submitting.current)return;
+  }
   submitting.current=true;setBusy(true);setNotice('');setConfirmDiscard(false);
   try{
    if(uncertain&&!origin.online){setNotice('This exact request may already be saved. Connect to check or retry it.');return;}
@@ -152,9 +162,10 @@ export default function OfflineAgendaScreen(props:Props){
     {rowsReady&&!uncertain&&rows.length<8&&action(editing?'Add another draft':'New task draft',addRow,busy)}
     {!!notice&&<Text style={review.body} accessibilityLiveRegion="polite">{notice}</Text>}
    </View>
-   {rowsReady&&editing&&rows.length>0&&<ChatTaskBatchReview rows={rows} frozen={uncertain} saving={busy||props.drafts.saving} error="" today={props.today??''}
+   {rowsReady&&editing&&rows.length>0&&<ChatTaskBatchReview rows={rows} frozen={uncertain} saving={busy||props.drafts.saving||advisor.checking} error="" today={props.today??''}
+    advice={props.online&&!uncertain?<TaskPlanAdvicePanel advisor={advisor}/>:undefined}
     note={uncertain?'The request is frozen. A retry checks the same exact payload.':props.online?'Check each date and estimate. Sending requires confirmation; no phone reminder is created.':'These are local drafts. Save them here, then review before adding to Agenda.'}
-    saveDisabled={uncertain&&!props.online} saveLabel={uncertain?(props.online?'Retry exact task request':'Connect to retry exact request'):props.online?'Review and add selected tasks':'Save drafts on this device'}
+    saveDisabled={uncertain&&!props.online} saveLabel={uncertain?(props.online?'Retry exact task request':'Connect to retry exact request'):props.online?(advisor.keep?'Keep and add selected tasks':'Review and add selected tasks'):'Save drafts on this device'}
     discardLabel={uncertain?'Close retry copy':'Discard offline drafts'}
     onChange={(key,patch)=>setRows(v=>v.map(row=>row.key===key?{...row,...patch}:row))}
     onSave={()=>void save()} onDiscard={()=>void discard()} onAgenda={props.onAgenda}/>}

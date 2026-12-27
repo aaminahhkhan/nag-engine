@@ -11,9 +11,9 @@ export type PlanAdviceInput=Omit<PlanAdviceDraft,'minutes'>&{duration:string};
 export type PlanAdviceNote=
  |{kind:'long';title:string;minutes:number}
  |{kind:'capacity';plannedMinutes:number;availableMinutes:number;sleepMinutes:number}
- |{kind:'history';title:string;day:string;minutes:number}
+ |{kind:'history';title:string;day:string;minutes:number;consecutiveSkips?:number}
  |{kind:'heavy';planned:number;recentDone:number};
-export type PlanAdviceReport={notes:PlanAdviceNote[];todayRequested:boolean;capacityChecked:boolean;weekChecked:boolean;pastChecked:number;pastRequested:number};
+export type PlanAdviceReport={notes:PlanAdviceNote[];todayRequested:boolean;capacityChecked:boolean;weekChecked:boolean;weekPaced?:boolean;pastChecked:number;pastRequested:number};
 const minute=60_000,dayMs=86_400_000;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*dayMs).toISOString().slice(0,10);
 const normalizedTitle=(s:string)=>s.trim().replace(/\s+/g,' ').toLowerCase();
@@ -95,11 +95,22 @@ export function reviewTaskPlan(input:{drafts:readonly PlanAdviceDraft[];today:st
   if(source?.outcome!=='found')continue;
   result.pastChecked++;
   const comparable=source.rows.filter(r=>r.day>=shift(today,-30)&&r.day<today&&r.kind===row.kind&&
-    normalizedTitle(r.title)===normalizedTitle(row.title)&&validMinutes(r.minutes)&&r.minutes<=row.minutes!);
-  const latest=comparable.reduce<string|null>((a,r)=>!a||r.day>a?r.day:a,null);
-  if(!latest)continue;
-  const last=comparable.filter(r=>r.day===latest);
-  if(last.length===1&&last[0].status==='skipped'&&!last[0].carried_on&&!last[0].corrected_status)result.notes.push({kind:'history',title:row.title,day:last[0].day,minutes:last[0].minutes!});
+    normalizedTitle(r.title)===normalizedTitle(row.title));
+  const dates=[...new Set(comparable.map(r=>r.day))].sort().reverse();
+  let consecutiveSkips=0;
+  for(const date of dates){
+   const entries=comparable.filter(r=>r.day===date);
+   // Even a newer same-name completion without an estimate is a reason
+   // not to revive an older skipped-task warning. Only exact comparable
+   // skipped entries support the advisory.
+   if(entries.length!==1||entries[0].status!=='skipped'||entries[0].carried_on||entries[0].corrected_status||
+     !validMinutes(entries[0].minutes)||entries[0].minutes>row.minutes!)break;
+   consecutiveSkips++;
+  }
+  if(consecutiveSkips){
+   const last=comparable.find(r=>r.day===dates[0])!;
+   result.notes.push({kind:'history',title:row.title,day:last.day,minutes:last.minutes!,...(consecutiveSkips>1?{consecutiveSkips}:{})});
+  }
  }
  return result;
 }
