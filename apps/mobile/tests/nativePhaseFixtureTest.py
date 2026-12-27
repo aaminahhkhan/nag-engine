@@ -68,6 +68,20 @@ class NativePhaseFixture(unittest.TestCase):
             self.assertEqual(adb.call_args_list[2].args,("reverse","tcp:18765","tcp:18765"))
             find.assert_any_call(refusal);find.assert_any_call("Fresh Cedar")
 
+    def test_text_picker_navigates_physical_storage_not_virtual_downloads(self):
+        labels=["qa-oversized-source.txt","qa-oversized-source"]
+        show,root,download,folder,file=object(),object(),object(),object(),object()
+        with patch.object(smoke,"document_node",side_effect=[AssertionError("not visible"),show,root,AssertionError("not there"),AssertionError("not there"),download,folder,file]) as find,patch.object(smoke.ui,"adb",return_value=b"sdk_gphone64_x86_64\n"),patch.object(smoke.ui,"capture"),patch.object(smoke.ui,"touch") as touch:
+            self.assertIs(smoke.locate_text_fixture_document(labels[0]),file)
+            self.assertEqual(find.call_args_list[2].args[0],["sdk_gphone64_x86_64","Internal storage"])
+            self.assertEqual(find.call_args_list[5].args[0],["Download"])
+            self.assertEqual([c.args[0] for c in touch.call_args_list],[show,root,download,folder])
+            self.assertNotIn(["Downloads"],[c.args[0] for c in find.call_args_list])
+        with patch.object(smoke,"document_node",return_value=file) as find,patch.object(smoke.ui,"adb") as adb,patch.object(smoke.ui,"touch") as touch:
+            self.assertIs(smoke.locate_text_fixture_document(labels[0]),file)
+            find.assert_called_once_with(labels,timeout=6,scroll=True)
+            adb.assert_not_called();touch.assert_not_called()
+
     def test_documentsui_overflow_is_not_the_folder_grid(self):
         # Minimized from real API 36 failure hierarchy ae52fc0.
         menu=ET.fromstring('<hierarchy><node class="android.widget.ListView" package="com.google.android.documentsui"><node resource-id="com.google.android.documentsui:id/title" package="com.google.android.documentsui" text="Show hidden files"/></node></hierarchy>')

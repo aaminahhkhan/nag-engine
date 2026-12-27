@@ -1408,6 +1408,42 @@ def cancel_open_document():
     ui.find("Review a local text file",timeout=8)
 
 
+def locate_text_fixture_document(name):
+    """Navigate the actual external storage provider, not virtual Downloads.
+
+    In the 0866a29 artifact the Downloads provider's directory existed but
+    contained no items: adb pushed raw files that its index did not expose.
+    The storage provider reads that actual filesystem directory.
+    """
+    labels=[name,name.removesuffix(".txt")]
+    try:
+        return document_node(labels,timeout=6,scroll=True)
+    except AssertionError:
+        pass
+    # Open the live root drawer and choose the emulator's own storage title
+    # reported by Android. Never use Downloads (virtual indexed provider).
+    model=ui.adb("shell","getprop","ro.product.model").decode(errors="replace").strip()
+    assert model and len(model)<100,"Could not identify test emulator storage root"
+    ui.touch(document_node(["Show roots","Open navigation drawer"],timeout=15))
+    root=document_node([model,"Internal storage"],timeout=20)
+    ui.capture("native-selected-text-physical-storage-root")
+    ui.touch(root)
+    # The root may restore the remembered real directory rather than its
+    # top-level list. Check the exact file in that case.
+    try:
+        return document_node(labels,timeout=6,scroll=True)
+    except AssertionError:
+        pass
+    try:
+        directory=document_node(["LifeQuestTextQA"],timeout=6,scroll=True)
+    except AssertionError:
+        download=document_node(["Download"],timeout=30,scroll=True)
+        ui.touch(download)
+        directory=document_node(["LifeQuestTextQA"],timeout=30,scroll=True)
+    ui.touch(directory)
+    return document_node(labels,timeout=30,scroll=True)
+
+
 def native_selected_text_evidence():
     # Real Android DocumentsUI chooser using only fictional emulator files.
     # The existing metadata picker does not open file contents.
@@ -1424,31 +1460,7 @@ def native_selected_text_evidence():
 
     def choose_document(name):
         button("Choose text file",scroll=True)
-        # Some DocumentsUI versions hide the extension in a file row. Both
-        # exact labels identify this unique fictional basename only.
-        labels=[name,name.removesuffix(".txt")]
-        try:
-            target=document_node(labels,timeout=6,scroll=True)
-        except AssertionError:
-            try:
-                directory=document_node(["LifeQuestTextQA"],timeout=8,scroll=True)
-            except AssertionError:
-                # Downloads may already be shown as a directory at the
-                # storage root. If it is not, reach the exact drawer entry.
-                try:
-                    downloads=document_node(["Downloads","Download"],timeout=12,scroll=True)
-                except AssertionError:
-                    for _ in range(3):
-                        ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=12))
-                        try:
-                            downloads=document_node(["Downloads","Download"],timeout=6)
-                            break
-                        except AssertionError:continue
-                    else:raise AssertionError("System text picker did not expose Downloads")
-                ui.touch(downloads)
-                directory=document_node(["LifeQuestTextQA"],timeout=45,scroll=True)
-            ui.touch(directory)
-            target=document_node(labels,timeout=45,scroll=True)
+        target=locate_text_fixture_document(name)
         ui.capture("native-selected-text-picker-"+name.replace(".txt",""))
         ui.touch(target)
 
