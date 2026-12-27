@@ -1283,6 +1283,43 @@ def compressed_document_picker_tree():
     return tree if document_picker_directory(tree) is not None else None
 
 
+
+def document_node(labels,timeout=25,scroll=False):
+    end=time.monotonic()+timeout;moves=0;keyboard_steps=0
+    while time.monotonic()<end:
+        tree=ui.ui_tree()
+        if document_overflow_open(tree):
+            ui.capture("native-folder-overflow-visible")
+            ui.adb("shell","input","keyevent","KEYCODE_BACK")
+            time.sleep(.3)
+            continue
+        target=document_picker_target(tree,labels,directory_only=scroll)
+        if target is not None:return target
+        directory=document_picker_directory(tree) if scroll else None
+        if directory is not None:
+            # The real aa2f881 screen showed Download but the default
+            # dump omitted it, with duplicate grid rows and overlapping
+            # toolbar coordinates. Try a fresh compressed dump before
+            # scrolling. Never guess a row or choose the toolbar by XY.
+            compressed=compressed_document_picker_tree()
+            if compressed is not None:
+                target=document_picker_target(compressed,labels,directory_only=True)
+                if target is not None:return target
+            if moves<4 and directory.get("scrollable")=="true":
+                footer_top=document_picker_footer(tree)
+                left,top,right,bottom=ui.visible_bounds(directory)
+                safe_bottom=min(bottom,footer_top-10) if footer_top is not None else bottom
+                x=(left+right)//2;y1=top+(safe_bottom-top)*9//10;y2=top+(safe_bottom-top)*2//5
+                if moves>=2:y1,y2=y2,y1
+                ui.adb("shell","input","swipe",str(x),str(y1),str(x),str(y2),"400");moves+=1
+            elif keyboard_steps<12:
+                # Tab only navigates focus within the confirmed picker;
+                # it cannot grant the folder. A subsequent fresh tree
+                # must expose the exact enabled target above the footer.
+                ui.adb("shell","input","keyevent","KEYCODE_TAB");keyboard_steps+=1
+        time.sleep(.2)
+    raise AssertionError("System folder picker did not expose "+str(labels))
+
 def native_folder_evidence():
     # Only synthetic emulator files. The actual DocumentsUI activity is used,
     # not injected metadata, app state, broad storage permission or a fake picker.
@@ -1294,41 +1331,6 @@ def native_folder_evidence():
     ui.adb("push",str(fixture),candidate)
     ui.adb("push",str(fixture),folder+"/unrelated fixture.txt")
 
-    def document_node(labels,timeout=25,scroll=False):
-        end=time.monotonic()+timeout;moves=0;keyboard_steps=0
-        while time.monotonic()<end:
-            tree=ui.ui_tree()
-            if document_overflow_open(tree):
-                ui.capture("native-folder-overflow-visible")
-                ui.adb("shell","input","keyevent","KEYCODE_BACK")
-                time.sleep(.3)
-                continue
-            target=document_picker_target(tree,labels,directory_only=scroll)
-            if target is not None:return target
-            directory=document_picker_directory(tree) if scroll else None
-            if directory is not None:
-                # The real aa2f881 screen showed Download but the default
-                # dump omitted it, with duplicate grid rows and overlapping
-                # toolbar coordinates. Try a fresh compressed dump before
-                # scrolling. Never guess a row or choose the toolbar by XY.
-                compressed=compressed_document_picker_tree()
-                if compressed is not None:
-                    target=document_picker_target(compressed,labels,directory_only=True)
-                    if target is not None:return target
-                if moves<4 and directory.get("scrollable")=="true":
-                    footer_top=document_picker_footer(tree)
-                    left,top,right,bottom=ui.visible_bounds(directory)
-                    safe_bottom=min(bottom,footer_top-10) if footer_top is not None else bottom
-                    x=(left+right)//2;y1=top+(safe_bottom-top)*9//10;y2=top+(safe_bottom-top)*2//5
-                    if moves>=2:y1,y2=y2,y1
-                    ui.adb("shell","input","swipe",str(x),str(y1),str(x),str(y2),"400");moves+=1
-                elif keyboard_steps<12:
-                    # Tab only navigates focus within the confirmed picker;
-                    # it cannot grant the folder. A subsequent fresh tree
-                    # must expose the exact enabled target above the footer.
-                    ui.adb("shell","input","keyevent","KEYCODE_TAB");keyboard_steps+=1
-            time.sleep(.2)
-        raise AssertionError("System folder picker did not expose "+str(labels))
 
     button("Agenda");button("Study");button("Open project cards",scroll=True);button("Check project files")
     button("Choose a folder")
@@ -1379,6 +1381,96 @@ def native_folder_evidence():
     assert ui.adb("shell","cat",shlex.quote(candidate)).decode(errors="replace")==fixture.read_text(encoding="utf-8")
     button("Home");ui.find("0 Coins")
     print("PASS: installed system folder chooser cancel, nested filename metadata, explicit selected save and cold restore; no reward or fixture modification.",flush=True)
+
+
+
+def native_selected_text_evidence():
+    # Real Android DocumentsUI chooser using only fictional emulator files.
+    # The existing metadata picker does not open file contents.
+    folder="/sdcard/Download/LifeQuestTextQA"
+    ui.adb("shell","mkdir","-p",folder)
+    good=ui.OUTPUT/"qa-progress-source.txt"
+    chosen="Chapter notes reviewed correctly."
+    hidden="FICTIONAL unchosen line."
+    good.write_text(hidden+"\n"+chosen+"\n"+"x"*401+"\n",encoding="utf-8")
+    big=ui.OUTPUT/"qa-oversized-source.txt";big.write_bytes(b"x"*16385)
+    bad=ui.OUTPUT/"qa-invalid-source.txt";bad.write_bytes(bytes([255,254,128]))
+    for file in (good,big,bad):
+        ui.adb("push",str(file),folder+"/"+file.name)
+
+    def choose_document(name):
+        button("Choose text file",scroll=True)
+        # Some DocumentsUI versions hide the extension in a file row. Both
+        # exact labels identify this unique fictional basename only.
+        labels=[name,name.removesuffix(".txt")]
+        try:
+            target=document_node(labels,timeout=6,scroll=True)
+        except AssertionError:
+            try:
+                directory=document_node(["LifeQuestTextQA"],timeout=8,scroll=True)
+            except AssertionError:
+                # Downloads may already be shown as a directory at the
+                # storage root. If it is not, reach the exact drawer entry.
+                try:
+                    downloads=document_node(["Downloads","Download"],timeout=12,scroll=True)
+                except AssertionError:
+                    for _ in range(3):
+                        ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=12))
+                        try:
+                            downloads=document_node(["Downloads","Download"],timeout=6)
+                            break
+                        except AssertionError:continue
+                    else:raise AssertionError("System text picker did not expose Downloads")
+                ui.touch(downloads)
+                directory=document_node(["LifeQuestTextQA"],timeout=45,scroll=True)
+            ui.touch(directory)
+            target=document_node(labels,timeout=45,scroll=True)
+        ui.capture("native-selected-text-picker-"+name.replace(".txt",""))
+        ui.touch(target)
+
+    def open_editor():
+        button("Agenda");button("Study");button("Open project cards",scroll=True)
+        button("Open card: Cedar relative exam",scroll=True);ui.study_card_section("Records")
+        ui.scroll_find("No progress notes yet. Your notes, focus and recall.")
+        button("Log progress",scroll=True);button("Review a text file",scroll=True)
+        ui.scroll_find("Review a local text file")
+
+    open_editor()
+    button("Choose text file",scroll=True)
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
+        time.sleep(.2)
+    else:raise AssertionError("Native text action did not open Android DocumentsUI")
+    ui.adb("shell","input","keyevent","KEYCODE_BACK")
+    ui.scroll_find("File selection cancelled. Nothing was saved.")
+    choose_document(big.name);ui.scroll_find("Choose a nonempty text file of at most 16 KB.")
+    choose_document(bad.name);ui.scroll_find("This file is not valid UTF-8 plain text.")
+    choose_document(good.name)
+    ui.scroll_find("qa-progress-source.txt");ui.scroll_find("2 selectable lines · 1 line over 400 characters omitted.",exact=False)
+    ui.scroll_find(hidden)
+    label="Select line 2 from file: "+chosen
+    button(label,scroll=True);button("Use selected line",scroll=True)
+    ui.scroll_find("Review note from your file")
+    assert ui.editable_input("Progress note").get("text")==chosen
+    ui.capture("native-selected-text-reviewed")
+    button("Cancel note",scroll=True)
+    # Cancelling after choosing a line must not create a record.
+    ui.scroll_find("No progress notes yet. Your notes, focus and recall.");absent(chosen)
+    button("Log progress",scroll=True);button("Review a text file",scroll=True)
+    choose_document(good.name);button(label,scroll=True);button("Use selected line",scroll=True)
+    assert ui.editable_input("Progress note").get("text")==chosen
+    button("Save progress",scroll=True)
+    ui.scroll_find("1 saved record. Your notes, focus and recall.");ui.scroll_find(chosen)
+    ui.capture("native-selected-text-saved")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True);button("Open card: Cedar relative exam",scroll=True)
+    ui.study_card_section("Records");ui.scroll_find("1 saved record. Your notes, focus and recall.");ui.scroll_find(chosen);absent(hidden);absent(good.name)
+    assert ui.adb("shell","cat",shlex.quote(folder+"/"+good.name)).decode(errors="replace")==good.read_text(encoding="utf-8")
+    button("Home");ui.find("0 Coins")
+    sign_out();credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    ui.scroll_find("Project cards");absent("Cedar relative exam");absent(chosen)
+    button("Home");sign_out();credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar");ui.find("0 Coins")
+    print("PASS: installed explicit text document picker, cancel/oversize/invalid UTF-8 refusal, exact selected note review/cancel/save/cold restore, owner isolation, no filename, unchosen line, fixture modification or Coins.",flush=True)
 
 
 def setup_native():
@@ -1957,6 +2049,7 @@ def evidence_phase(existing=False):
         fresh_cedar()
     relative_exam_review()
     native_folder_evidence()
+    native_selected_text_evidence()
     project_chat_capture()
     sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
@@ -1966,7 +2059,7 @@ def evidence_phase(existing=False):
     focused_gift_keepsakes()
     focused_plan_checkin()
     focused_late_completion_checkin()
-    print("PASS: evidence phase, installed exam/project reviews, real folder picker and selected metadata persistence, logout",flush=True)
+    print("PASS: evidence phase, installed exam/project reviews, real folder and text pickers, reviewed metadata and note persistence, logout",flush=True)
 
 
 def private_reminder_chat():

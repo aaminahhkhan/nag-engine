@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {checkSelectedTextFile,previewSelectedText,MAX_SELECTED_TEXT_BYTES} from '../src/planner/selectedTextEvidence';
+import {checkSelectedTextFile,previewSelectedText,previewNativeSelectedText,MAX_SELECTED_TEXT_BYTES} from '../src/planner/selectedTextEvidence';
 const enc=(s:string)=>new TextEncoder().encode(s);
 const preview=(s:string,name='test.md',mime='text/markdown')=>{const bytes=enc(s);return previewSelectedText(name,mime,bytes.length,bytes);};
 describe('explicit bounded text file evidence',()=>{
@@ -13,6 +13,15 @@ describe('explicit bounded text file evidence',()=>{
   expect(previewSelectedText('notes.txt','',2,enc('x'))).toEqual({error:'The selected file changed or could not be read completely.'});
   expect(preview('one\u0000two')).toHaveProperty('error');
   expect(preview('one\u202Etwo')).toHaveProperty('error');
+ });
+ it('rejects malformed native payloads and decodes the same Unicode on both runtimes',()=>{
+  const bytes=Array.from(enc('Notes: اردو 🌿'));
+  const payload={status:'ok',name:'work.txt',mimeType:'text/plain',size:bytes.length,bytes,uri:'never included'};
+  expect(previewNativeSelectedText(payload)).toEqual(preview('Notes: اردو 🌿','work.txt','text/plain'));
+  for(const bad of [{...payload,size:bytes.length+1},{...payload,bytes:[256]},{...payload,bytes:Array.from({length:bytes.length},()=>-1)},{...payload,name:'../work.txt'},{...payload,status:'cancelled'},{...payload,status:'__proto__'}])
+   expect(previewNativeSelectedText(bad)).toHaveProperty('error');
+  for(const seq of [[0xc0,0x80],[0xed,0xa0,0x80],[0xe2,0x82],[0x80],[0xf4,0x90,0x80,0x80]])
+   expect(previewNativeSelectedText({status:'ok',name:'bad.txt',mimeType:'text/plain',size:seq.length,bytes:seq})).toEqual({error:'This file is not valid UTF-8 plain text.'});
  });
  it('does not silently truncate long lines or create blank notes',()=>{
   expect(preview('  \n'+ 'x'.repeat(401))).toHaveProperty('error');

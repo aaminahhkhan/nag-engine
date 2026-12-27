@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.provider.OpenableColumns
 import expo.modules.kotlin.activityresult.AppContextActivityResultContract
 import expo.modules.kotlin.activityresult.AppContextActivityResultLauncher
 import expo.modules.kotlin.functions.Coroutine
@@ -16,13 +17,15 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** One explicit user-selected tree, metadata only.
- * The native picker never takes persistent grants, exports URIs, opens file
- * contents, or accepts a path from JavaScript. No storage permission is added.
+/** Explicit system pickers for a metadata-only tree or one bounded text file.
+ * No persistent grants, path/URI transfer to JS, broad storage permission,
+ * background reads or content access from the folder chooser.
  */
 class FolderEvidenceModule : Module() {
   private val picking = AtomicBoolean(false)
@@ -31,6 +34,7 @@ class FolderEvidenceModule : Module() {
   private val current = AtomicReference<String?>(null)
   private val activeQuery = AtomicReference<CancellationSignal?>(null)
   private lateinit var launcher: AppContextActivityResultLauncher<String, Uri?>
+  private lateinit var textLauncher: AppContextActivityResultLauncher<String, Uri?>
 
   private fun cancel(token: String) {
     // A cancelled request can reach native before its async choose body.
@@ -47,11 +51,12 @@ class FolderEvidenceModule : Module() {
     Name("LifeQuestFolderEvidence")
     RegisterActivityContracts {
       launcher = registerForActivityResult(FolderContract())
+      textLauncher = registerForActivityResult(TextContract())
     }
     OnDestroy {
       synchronized(pickLock) { current.set(null); cancelled.clear(); activeQuery.getAndSet(null)?.cancel() }
     }
-    Function("cancel") { token: String -> if (token.matches(Regex("^folder-[0-9]+-[0-9]+$"))) cancel(token) }
+    Function("cancel") { token: String -> if (token.matches(Regex("^(folder|text)-[0-9]+-[0-9]+$"))) cancel(token) }
     AsyncFunction("choose") Coroutine { token: String ->
       if (!token.matches(Regex("^folder-[0-9]+-[0-9]+$"))) return@Coroutine status("unavailable")
       synchronized(pickLock) {
@@ -64,6 +69,33 @@ class FolderEvidenceModule : Module() {
         if (current.get() != token || uri == null) return@Coroutine status("cancelled")
         val resolver = appContext.reactContext?.contentResolver ?: return@Coroutine status("unavailable")
         withContext(Dispatchers.IO) { scan(resolver, uri, token) }
+      } catch (error: CancellationException) {
+        throw error
+      } catch (_: Exception) {
+        status(if (current.get() == token) "unavailable" else "cancelled")
+      } finally {
+        synchronized(pickLock) {
+          val active = current.get()
+          if (active == token) current.compareAndSet(active, null)
+          cancelled.remove(token)
+          activeQuery.getAndSet(null)?.cancel()
+          picking.set(false)
+        }
+      }
+    }
+    AsyncFunction("chooseText") Coroutine { token: String ->
+      if (!token.matches(Regex("^text-[0-9]+-[0-9]+$"))) return@Coroutine status("unavailable")
+      synchronized(pickLock) {
+        if (cancelled.remove(token)) return@Coroutine status("cancelled")
+        if (!picking.compareAndSet(false, true)) return@Coroutine status("busy")
+        current.set(token)
+      }
+      try {
+        // Only a result from this single-document system contract is accepted.
+        val uri = textLauncher.launch(token)
+        if (current.get() != token || uri == null) return@Coroutine status("cancelled")
+        val context = appContext.reactContext ?: return@Coroutine status("unavailable")
+        withContext(Dispatchers.IO) { readText(context, uri, token) }
       } catch (error: CancellationException) {
         throw error
       } catch (_: Exception) {
@@ -136,6 +168,92 @@ class FolderEvidenceModule : Module() {
     }
     if (current.get() != token) return status("cancelled")
     return mapOf("status" to "ok", "files" to files)
+  }
+
+  /** The provider may lie about size or omit it. Read at most LIMIT+1
+   * bytes from the explicitly selected document, verify an available size,
+   * and never return a URI, ID, path or any unrelated content. UTF-8 and
+   * control-character verification use the same bounded JS core as web. */
+  private fun readText(context: Context, uri: Uri, token: String): Map<String, Any> {
+    val limit = 16384
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT || DocumentsContract.isTreeUri(uri) ||
+        !DocumentsContract.isDocumentUri(context, uri)) return status("invalid_type")
+    val resolver = context.contentResolver
+    val signal = CancellationSignal()
+    activeQuery.set(signal)
+    return try {
+      if (current.get() != token) return status("cancelled")
+      val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+      val metadata = resolver.query(uri, columns, null, null, null, signal) ?: return status("unavailable")
+      var name = ""
+      var declared: Long? = null
+      metadata.use { rows ->
+        if (!rows.moveToFirst() || rows.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false) ||
+            rows.extras.containsKey(DocumentsContract.EXTRA_ERROR) || rows.extras.containsKey(DocumentsContract.EXTRA_INFO)) return status("unavailable")
+        val nameIndex = rows.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        val sizeIndex = rows.getColumnIndex(OpenableColumns.SIZE)
+        if (nameIndex < 0) return status("unavailable")
+        name = rows.getString(nameIndex) ?: return status("invalid_type")
+        if (sizeIndex >= 0 && !rows.isNull(sizeIndex)) {
+          val reported = rows.getLong(sizeIndex)
+          if (reported < 0) return status("unavailable")
+          declared = reported
+        }
+        if (rows.moveToNext()) return status("unavailable")
+      }
+      if (current.get() != token) return status("cancelled")
+      val mime = resolver.getType(uri)?.lowercase(Locale.ROOT) ?: ""
+      if (name.isEmpty() || name != name.trim() || name.length > 180 ||
+          name.any { it == '/' || it == '\\' || it.code < 32 || it.code == 127 || it.code in 0x202a..0x202e || it.code in 0x2066..0x2069 } ||
+          !name.lowercase(Locale.ROOT).matches(Regex(".*\\.(txt|md)$")) ||
+          mime !in setOf("", "text/plain", "text/markdown", "text/x-markdown")) return status("invalid_type")
+      if (declared != null && (declared!! < 1 || declared!! > limit)) return status("too_large")
+      if (current.get() != token) return status("cancelled")
+      val descriptor = resolver.openAssetFileDescriptor(uri, "r", signal) ?: return status("unavailable")
+      descriptor.use { asset ->
+        val length = asset.declaredLength
+        if (length > limit || length == 0L) return status("too_large")
+        if (length >= 0 && declared != null && length != declared) return status("changed")
+        val output = ByteArrayOutputStream()
+        val chunk = ByteArray(4096)
+        asset.createInputStream().use { stream ->
+          while (output.size() <= limit) {
+            if (current.get() != token) return status("cancelled")
+            val count = stream.read(chunk, 0, minOf(chunk.size, limit + 1 - output.size()))
+            if (count < 0) break
+            if (count == 0) return status("unavailable")
+            output.write(chunk, 0, count)
+            if (output.size() > limit) return status("too_large")
+          }
+        }
+        if (current.get() != token) return status("cancelled")
+        val bytes = output.toByteArray()
+        if (bytes.isEmpty()) return status("too_large")
+        if ((declared != null && declared != bytes.size.toLong()) ||
+            (length >= 0 && length != bytes.size.toLong())) return status("changed")
+        // JSON bridge payload is strictly bounded and contains no persistent handle.
+        mapOf("status" to "ok", "name" to name, "mimeType" to mime,
+          "size" to bytes.size, "bytes" to bytes.map { it.toInt() and 0xff })
+      }
+    } catch (_: Exception) {
+      status(if (current.get() == token) "unavailable" else "cancelled")
+    } finally {
+      activeQuery.compareAndSet(signal, null)
+    }
+  }
+
+  private class TextContract : AppContextActivityResultContract<String, Uri?> {
+    override fun createIntent(context: Context, input: String): Intent =
+      Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        .setType("text/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    override fun parseResult(input: String, resultCode: Int, intent: Intent?): Uri? {
+      if (resultCode != Activity.RESULT_OK) return null
+      val uri = intent?.data ?: return null
+      val clip = intent?.clipData
+      if (clip != null && (clip.itemCount != 1 || clip.getItemAt(0).uri != uri)) return null
+      return uri
+    }
   }
 
   private class FolderContract : AppContextActivityResultContract<String, Uri?> {

@@ -1,25 +1,42 @@
 import {createElement,useEffect,useRef,useState} from 'react';
 import {Platform,Pressable,StyleSheet,Text,View} from 'react-native';
-import {checkSelectedTextFile,previewSelectedText,type TextEvidencePreview} from '@foundation/core';
+import {checkSelectedTextFile,previewSelectedText,previewNativeSelectedText,type TextEvidencePreview} from '@foundation/core';
 import {theme} from '../theme/theme';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {StudyAction} from './StudySessionForm';
+import {folderEvidenceNative} from '../../modules/folder-evidence';
 
 const PAGE=6;
-export function selectedTextPickerAvailable(){return Platform.OS==='web'&&typeof document!=='undefined'&&typeof TextDecoder!=='undefined';}
+let nativeSequence=0;
+export function selectedTextPickerAvailable(){return !!folderEvidenceNative?.chooseText||Platform.OS==='web'&&typeof document!=='undefined';}
 /** Only the user-selected file is read. No path, handle or whole-file text is
  * stored. Selecting a line merely fills a separate unsaved progress review. */
 export default function SelectedTextEvidence({scope,disabled,open,onOpen,onChoose}:{scope:string;disabled:boolean;open:boolean;onOpen:(open:boolean)=>void;onChoose:(line:string,scope:string)=>void}){
  const buttons=usePaletteStyles(buttonArt);
- const input=useRef<HTMLInputElement|null>(null),request=useRef<symbol|null>(null),chooserRequest=useRef<{token:symbol;scope:string}|null>(null),live=useRef(false);
+ const input=useRef<HTMLInputElement|null>(null),request=useRef<symbol|null>(null),chooserRequest=useRef<{token:symbol;scope:string}|null>(null),nativeRequest=useRef<string|null>(null),live=useRef(false);
  const latest=useRef({scope,disabled,open,onChoose});latest.current={scope,disabled,open,onChoose};
  const [preview,setPreview]=useState<TextEvidencePreview|null>(null),[page,setPage]=useState(0),[selected,setSelected]=useState<number|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const clear=()=>{request.current=null;chooserRequest.current=null;setPreview(null);setPage(0);setSelected(null);setError('');setBusy(false);};
- useEffect(()=>{live.current=true;return()=>{live.current=false;request.current=null;chooserRequest.current=null;};},[]);
+ const invalidate=()=>{request.current=null;chooserRequest.current=null;const old=nativeRequest.current;nativeRequest.current=null;if(old)try{folderEvidenceNative?.cancel(old);}catch{}};
+ const clear=()=>{invalidate();setPreview(null);setPage(0);setSelected(null);setError('');setBusy(false);};
+ useEffect(()=>{live.current=true;return()=>{live.current=false;invalidate();};},[]);
  useEffect(()=>{clear();},[scope,open,disabled]);
- const openChooser=()=>{if(!disabled&&!busy&&open&&input.current){chooserRequest.current={token:Symbol('text-chooser'),scope};input.current.click();}};
+ const openChooser=async()=>{
+  if(disabled||busy||!open||nativeRequest.current)return;
+  if(folderEvidenceNative?.chooseText){
+   const token='text-'+Date.now()+'-'+(++nativeSequence),captured=scope;
+   nativeRequest.current=token;setPreview(null);setPage(0);setSelected(null);setError('');setBusy(true);
+   const current=()=>live.current&&nativeRequest.current===token&&latest.current.scope===captured&&!latest.current.disabled&&latest.current.open;
+   try{
+    const payload=await folderEvidenceNative.chooseText(token);
+    if(!current())return;
+    const result=previewNativeSelectedText(payload);
+    if('error'in result)setError(result.error);else setPreview(result.preview);
+   }catch{if(current())setError('Could not read the selected file. Nothing was saved.');}
+   finally{if(current()){nativeRequest.current=null;setBusy(false);}}
+  }else if(input.current){chooserRequest.current={token:Symbol('text-chooser'),scope};input.current.click();}
+ };
  const select=async(event:{currentTarget:HTMLInputElement})=>{
   const chooser=event.currentTarget,choice=chooserRequest.current;chooserRequest.current=null;
   const files=chooser.files,file=files?.length===1?files[0]:null;
@@ -46,8 +63,8 @@ export default function SelectedTextEvidence({scope,disabled,open,onOpen,onChoos
  return <View testID="selected-text-review" style={styles.panel}>
   <Text accessibilityRole="header" style={styles.heading}>Review a local text file</Text>
   <Text style={styles.note}>Choose one UTF-8 .txt or .md file up to 16 KB. Only the line you choose goes into your unsaved note. Nothing is uploaded or sent to AI.</Text>
-  {createElement('input',{ref:input,type:'file',accept:'.txt,.md,text/plain,text/markdown',disabled:disabled||busy,'aria-hidden':true,tabIndex:-1,'data-testid':'selected-text-input',style:{display:'none'},onChange:select})}
-  {!preview&&<StudyAction label={busy?'Reading chosen file…':'Choose text file'} disabled={disabled||busy} onPress={openChooser}/>}
+  {Platform.OS==='web'&&createElement('input',{ref:input,type:'file',accept:'.txt,.md,text/plain,text/markdown',disabled:disabled||busy,'aria-hidden':true,tabIndex:-1,'data-testid':'selected-text-input',style:{display:'none'},onChange:select})}
+  {!preview&&<StudyAction label={busy?'Reading chosen file…':'Choose text file'} disabled={disabled||busy} onPress={()=>void openChooser()}/>}
   {!!error&&<Text accessibilityLiveRegion="polite" style={styles.note}>{error}</Text>}
   {preview&&<>
    <Text style={styles.heading}>{preview.name}</Text>
@@ -65,7 +82,7 @@ export default function SelectedTextEvidence({scope,disabled,open,onOpen,onChoos
     onPress={()=>{if(chosen&&latest.current.scope===scope&&!latest.current.disabled){latest.current.onChoose(chosen.text,scope);clear();onOpen(false);}}}>
     <Text style={buttons.label}>Use selected line</Text>
    </Pressable>
-   <StudyAction label="Choose a different file" disabled={disabled||busy} onPress={()=>{clear();openChooser();}}/>
+   <StudyAction label="Choose a different file" disabled={disabled||busy} onPress={()=>{clear();void openChooser();}}/>
   </>}
   <StudyAction label="Cancel file review" disabled={disabled} onPress={()=>{clear();onOpen(false);}}/>
  </View>;

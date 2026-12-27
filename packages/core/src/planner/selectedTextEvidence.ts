@@ -23,7 +23,13 @@ export function previewSelectedText(name:string,type:string,expectedSize:number,
  if(validation)return {error:validation};
  if(bytes.byteLength!==expectedSize)return {error:'The selected file changed or could not be read completely.'};
  let text:string;
- try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+ try{
+  // The native Hermes runtime may not supply TextDecoder. decodeURIComponent
+  // is strict UTF-8 on both runtimes (rejects overlongs, stray/truncated
+  // continuation bytes and UTF-16 surrogate scalars). Bounded to 3*16KB.
+  text=decodeURIComponent(Array.from(bytes,b=>'%'+b.toString(16).padStart(2,'0')).join(''));
+  if(text.startsWith('\uFEFF'))text=text.slice(1);
+ }
  catch{return {error:'This file is not valid UTF-8 plain text.'};}
  if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text))
   return {error:'This file contains unsupported control characters.'};
@@ -36,4 +42,20 @@ export function previewSelectedText(name:string,type:string,expectedSize:number,
  }
  if(!lines.length)return {error:'No nonempty lines of up to 400 characters were found.'};
  return {preview:{name,lines,skipped}};
+}
+
+/** Validate the bounded native payload again before creating a view. A native
+ * picker status is not proof of successful read, and no URI/path is accepted. */
+export function previewNativeSelectedText(value:unknown):TextEvidenceResult{
+ if(!value||typeof value!=='object')return {error:'Could not read the selected file. Nothing was saved.'};
+ const result=value as Record<string,unknown>;
+ const messages:Record<string,string>={cancelled:'File selection cancelled. Nothing was saved.',busy:'Another file picker is open. Try again when it closes.',invalid_type:'Choose one plain-text .txt or .md file.',too_large:'Choose a nonempty text file of at most 16 KB.',changed:'The selected file changed or could not be read completely.'};
+ if(result.status!=='ok')return {error:typeof result.status==='string'&&Object.hasOwn(messages,result.status)?messages[result.status]:'Could not read the selected file. Nothing was saved.'};
+ if(typeof result.name!=='string'||typeof result.mimeType!=='string'||typeof result.size!=='number'||!Array.isArray(result.bytes))
+  return {error:'Could not verify the selected text file.'};
+ const validation=checkSelectedTextFile(result.name,result.mimeType,result.size);
+ if(validation)return {error:validation};
+ if(result.bytes.length!==result.size||result.bytes.some(b=>typeof b!=='number'||!Number.isInteger(b)||b<0||b>255))
+  return {error:'The selected file changed or could not be read completely.'};
+ return previewSelectedText(result.name,result.mimeType,result.size,Uint8Array.from(result.bytes));
 }

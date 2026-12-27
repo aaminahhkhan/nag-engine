@@ -168,7 +168,7 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertNotIn("multi_day_study",calls)
         self.assertEqual(top_level_calls("learning_phase").count("multi_day_study"),1)
         evidence=top_level_calls("evidence_phase")
-        for required in ["relative_exam_review","native_folder_evidence","project_chat_capture","focused_gift_keepsakes","focused_plan_checkin","focused_late_completion_checkin"]:
+        for required in ["relative_exam_review","native_folder_evidence","native_selected_text_evidence","project_chat_capture","focused_gift_keepsakes","focused_plan_checkin","focused_late_completion_checkin"]:
             self.assertEqual(evidence.count(required),1,required)
             self.assertNotIn(required,calls)
 
