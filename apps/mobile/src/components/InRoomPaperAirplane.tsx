@@ -460,7 +460,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
           : undefined}
         accessible={phase==='landed'} disabled={phase!=='landed'}
         onPress={retry}
-        style={[styles.landedPlane,{left:last.x*size.width-25,top:last.y*size.height-22}]}>
+        style={[styles.landedPlane,{left:`${last.x*100}%`,top:`${last.y*100}%`}]}>
         <View style={[styles.floorShadow,tableShot&&styles.tableShadow]}/>
         {phase==='landed'&&<View pointerEvents="none" style={styles.landingHalo} testID="plane-landing-highlight"/>}
         <PaperPlane/>
@@ -472,7 +472,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       <Text style={styles.title}>PAPER AIRPLANE</Text>
     </View>
     {landed&&<View pointerEvents="none"
-      style={[styles.landingReaction,{bottom:size.height-atDesk.top+8}]}>
+      style={[styles.landingReaction,{bottom:`${(1-atDesk.top/size.height)*100}%`}]}>
       <Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>
     </View>}
     <View pointerEvents="box-none" style={[styles.bottomRow,landed&&styles.landingDock,
@@ -500,7 +500,7 @@ const styles=StyleSheet.create({
   title:{fontSize:11,letterSpacing:2,fontWeight:'900',color:'#f9e5b8',
     paddingHorizontal:6,paddingVertical:6,backgroundColor:'#25212ad9',borderRadius:4},
   bottomRow:{position:'absolute',zIndex:11,bottom:68,left:10,right:10,alignItems:'center',gap:6},
-  landingReaction:{position:'absolute',left:10,width:'48%',maxWidth:220},
+  landingReaction:{position:'absolute',left:10,width:'48%',maxWidth:220,marginBottom:8},
   landingDock:{bottom:12},
   compactDock:{bottom:12,right:'48%',alignItems:'flex-start'},
   aimRow:{flexDirection:'row',alignItems:'stretch',justifyContent:'center',gap:6},
@@ -529,7 +529,10 @@ const styles=StyleSheet.create({
   flightFurniture:{position:'absolute',zIndex:7},
   furnitureImage:{width:'100%',height:'100%',position:'absolute'},
   tableShadow:{bottom:11,width:24,height:4},
-  landedPlane:{position:'absolute',width:50,height:44,alignItems:'center',justifyContent:'center'},
+  // The landing point belongs to the artwork. Percent offsets update in
+  // the same layout pass as the room, before the next onLayout callback.
+  landedPlane:{position:'absolute',width:50,height:44,marginLeft:-25,marginTop:-22,
+    alignItems:'center',justifyContent:'center'},
   worldCue:{position:'absolute',bottom:'95%',minWidth:68,textAlign:'center',backgroundColor:'#332644f7',
     color:'#fff1cf',borderColor:'#c3a478',borderWidth:1,borderRadius:5,paddingVertical:3,paddingHorizontal:4,fontSize:10,fontWeight:'800'},
   landingHalo:{position:'absolute',bottom:3,width:46,height:24,borderRadius:18,borderWidth:2,

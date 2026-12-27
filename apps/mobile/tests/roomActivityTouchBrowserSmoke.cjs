@@ -689,6 +689,26 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate) {
   });
   page.setDefaultTimeout(8000);
   try {
+    if(rotate) await page.addInitScript(()=>{
+      const Original=window.ResizeObserver;
+      let paused=false;
+      let latestLayout;
+      window.pausePlaneLayout=()=>{paused=true;};
+      window.releasePlaneLayout=()=>{
+        paused=false;
+        latestLayout?.();
+        latestLayout=undefined;
+      };
+      window.ResizeObserver=class extends Original{
+        constructor(callback){
+          super((entries,observer)=>{
+            const isPlane=entries.some(entry=>entry.target.getAttribute('data-testid')==='room-plane-dialog');
+            if(paused&&isPlane)latestLayout=()=>callback(entries,observer);
+            else callback(entries,observer);
+          });
+        }
+      };
+    });
     const button=name=>page.getByRole('button',{name,exact:true});
     const floor=button('Pick up airplane from the floor');
     const again=button('Pick it up and try again');
@@ -698,13 +718,21 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate) {
     await button('Fold the paper').tap();
     await button('Throw folded airplane into room').tap();
     await reaction.waitFor();
+    const landingInRoom=()=>floor.evaluate(node=>{
+      const room=node.closest('[data-testid="room-plane-dialog"]').getBoundingClientRect();
+      const prop=node.getBoundingClientRect();
+      return {x:(prop.x+prop.width/2-room.x)/room.width,y:(prop.y+prop.height/2-room.y)/room.height};
+    });
+    const before=await landingInRoom();
     if(rotate) {
+      await page.evaluate(()=>window.pausePlaneLayout());
       await page.setViewportSize({width:height,height:width});
-      await page.waitForFunction(()=>document.querySelector('[data-testid="room-plane-dialog"]')
-        .getBoundingClientRect().height<=360);
+      await page.waitForFunction(shortSide=>document.querySelector('[data-testid="room-plane-dialog"]')
+        .getBoundingClientRect().height<=shortSide,width);
     }
     const [prop,dialogue,action]=await Promise.all([floor.boundingBox(),reaction.boundingBox(),again.boundingBox()]);
-    assert(prop&&dialogue&&action);
+    const room=await page.getByTestId('room-plane-dialog').boundingBox();
+    assert(prop&&dialogue&&action&&room);
     const overlaps=(a,b)=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
     assert(!overlaps(prop,dialogue)&&!overlaps(prop,action),
       'Speech and the alternate action must leave the actual plane visible: '+JSON.stringify({prop,dialogue,action}));
@@ -712,10 +740,16 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate) {
     const target={x:prop.x+prop.width/2,y:prop.y+prop.height-4};
     assert(await floor.evaluate((node,{x,y})=>node.contains(document.elementFromPoint(x,y)),target),
       'The lower part of the plane must receive a real finger tap');
+    assert(dialogue.y>=room.y&&dialogue.y+dialogue.height<=room.y+room.height,
+      'The landing reaction stays visible while the room layout catches up');
     if(process.env.LIFEQUEST_LANDING_SHOTS) {
       await page.screenshot({path:join(process.env.LIFEQUEST_LANDING_SHOTS,`landing-${width}${rotate?'-rotated':''}.png`)});
     }
+    const after=await landingInRoom();
+    assert(Math.abs(after.x-before.x)<.005&&Math.abs(after.y-before.y)<.005,
+      'The landing stays in the same part of the room: '+JSON.stringify({before,after}));
     await page.touchscreen.tap(target.x,target.y);
+    if(rotate) await page.evaluate(()=>window.releasePlaneLayout());
     await button('Throw folded airplane into room').waitFor();
     console.log(`PASS: ${width}px${rotate?' rotated':''} floor plane is visible and directly touchable`);
   } finally {
@@ -848,8 +882,8 @@ async function checkRainZoomLayout(browser,width,height) {
     await checkPlaneFlick(browser,390,844,true);
     await checkPlaneFlick(browser,430,900,true);
     await checkPlaneFlick(browser,1280,900,false);
-    for(const [w,h,rotate] of [[320,640,false],[390,844,false],[430,900,false],[320,640,true]]) {
-      await checkPlaneLandingVisibility(browser,w,h,rotate);
+    for(const [w,h] of [[320,640],[390,844],[430,900]]) {
+      for(const rotate of [false,true])await checkPlaneLandingVisibility(browser,w,h,rotate);
     }
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);
