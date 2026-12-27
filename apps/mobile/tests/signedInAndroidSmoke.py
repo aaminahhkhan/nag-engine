@@ -1236,6 +1236,12 @@ def project_chat_capture():
     later=tomorrow+timedelta(days=1)
     button("Chat with X",scroll=True)
     fill_chat_command("Add tasks: Cedar tomorrow notes tomorrow; Cedar later review on "+later.isoformat());button("Send message")
+    # Exact 72c3c32 failure showed the saved archive dialogue still scrolled
+    # above the new message, with the app's real Jump to latest affordance.
+    # Use that explicit control; neither resend the command nor weaken its
+    # exact review/date/save assertions.
+    if ui.matching_node(ui.ui_tree(),"Jump to latest message",exact=True,checkable=False) is not None:
+        button("Jump to latest message")
     ui.scroll_find("Review your tasks");ui.scroll_find("2 of 2 selected")
     button("Edit task 1",scroll=True)
     assert ui.editable_input("Task 1 date").get("text")==tomorrow.isoformat()

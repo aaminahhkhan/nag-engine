@@ -14,6 +14,8 @@ jobs:
   android-build:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      run_usage_e2e: ${{ steps.usage_e2e.outputs.run_usage_e2e }}
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
@@ -24,6 +26,20 @@ jobs:
       LIFEQUEST_BUILD_VARIANT: agenda-qa
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Check exact review head for opt-in wall-clock usage QA
+        id: usage_e2e
+        env:
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          message="$(git log -1 --format=%B "$REVIEW_HEAD")"
+          if [[ "$message" == *"[usage-e2e]"* ]]; then
+            echo "run_usage_e2e=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_usage_e2e=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -42,6 +58,7 @@ jobs:
           python3 apps/mobile/tests/agendaAndroidScrollTest.py
           python3 apps/mobile/tests/agendaAndroidPhaseTest.py
           python3 apps/mobile/tests/nativeLaunchFixtureTest.py
+          python3 apps/mobile/tests/selectedUsageTimedAndroidTest.py
       - name: Generate the isolated Android QA project
         run: npm exec --workspace mobile -- expo prebuild --platform android --no-install
       - name: Build a QA APK for arm64 phones and x86_64 emulators
@@ -134,6 +151,52 @@ jobs:
         with:
           name: lifequest-agenda-android-qa-phase-${{ matrix.phase }}
           path: /tmp/lifequest-agenda-android/
+          if-no-files-found: error
+          retention-days: 3
+
+  android-usage-timed:
+    # Opt-in on an exact [usage-e2e] review-head commit. The normal required
+    # native matrix runs every push; this independent actual-clock campaign
+    # is intentionally not repeated for unrelated UI/room changes.
+    needs: android-build
+    if: needs.android-build.outputs.run_usage_e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-agenda-qa-binaries
+          path: /tmp/lifequest-agenda-binaries
+      - name: Verify the exact Agenda QA APK and helper
+        run: |
+          sha256sum -c /tmp/lifequest-agenda-binaries/sha256.txt
+          mkdir -p /tmp/lifequest-usage-timed-android
+          cp /tmp/lifequest-agenda-binaries/sha256.txt /tmp/lifequest-usage-timed-android/sha256.txt
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Observe real Android 20 and 30 minute notifications and break
+        timeout-minutes: 43
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 apps/mobile/tests/selectedUsageTimedAndroidSmoke.py /tmp/lifequest-agenda-binaries/app-release.apk
+      - name: Upload separate positive timing evidence or actual failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-usage-timed-android
+          path: /tmp/lifequest-usage-timed-android/
           if-no-files-found: error
           retention-days: 3
 

@@ -11,9 +11,9 @@ export default function SelectedUsagePreviewHarness(){
   const [owner,setOwner]=useState('A');
   const [reads,setReads]=useState(0);
   const [receiptReads,setReceiptReads]=useState(0);
-  const [receiptMode,setReceiptMode]=useState<'empty'|'posted'|'foreign'>('empty');
+  const [receiptMode,setReceiptMode]=useState<'empty'|'posted'|'many'|'foreign'>('empty');
   const [settingsOpened,setSettingsOpened]=useState(false);
-  const state=useRef<{owner:string;allowed:boolean;consent:UsageConsent|null;noticeAllowed:boolean;invalidateNotice:boolean;live:boolean;receipts:'empty'|'posted'|'foreign'}>({owner:'A',allowed:false,consent:null,noticeAllowed:false,invalidateNotice:false,live:false,receipts:'empty'});
+  const state=useRef<{owner:string;allowed:boolean;consent:UsageConsent|null;noticeAllowed:boolean;invalidateNotice:boolean;live:boolean;receipts:'empty'|'posted'|'many'|'foreign'}>({owner:'A',allowed:false,consent:null,noticeAllowed:false,invalidateNotice:false,live:false,receipts:'empty'});
   const bridge=useMemo<SelectedUsageNative>(()=>({
     bindOwner(next){state.current.owner=next??'';state.current.consent=null;state.current.live=false;state.current.receipts='empty';setReceiptMode('empty');return true;},
     status(){return {supported:true,configured:true,permissionGranted:state.current.allowed,liveConfigured:true};},
@@ -33,10 +33,11 @@ export default function SelectedUsagePreviewHarness(){
       if(next!==state.current.owner||!state.current.allowed||!consent||consent.sessionId!==sessionId)return null;
       setReceiptReads(n=>n+1);
       const e=consent.enabledAtMs,m=60_000,checkedAtMs=Date.now();
-      const records=state.current.receipts!=='empty'&&checkedAtMs>=e+34*m?[
+      const single=state.current.receipts!=='empty'&&checkedAtMs>=e+34*m?[
         {episodeStartMs:e+1_000,stage:1,postedAtMs:e+21*m,breakResponsePostedAtMs:null},
         {episodeStartMs:e+1_000,stage:2,postedAtMs:e+31*m,breakResponsePostedAtMs:e+33*m},
       ]:[];
+      const records=state.current.receipts==='many'&&checkedAtMs>=e+240*m?[...single,...[100,200].flatMap(offset=>single.map(row=>({...row,episodeStartMs:row.episodeStartMs+offset*m,postedAtMs:row.postedAtMs+offset*m,breakResponsePostedAtMs:row.breakResponsePostedAtMs===null?null:row.breakResponsePostedAtMs+offset*m})))]:single;
       return {owner:next,...consent,sessionId:state.current.receipts==='foreign'?'unrelated-fixture':sessionId,checkedAtMs,records};
     },
     async startLive(next,epoch){
@@ -76,7 +77,7 @@ export default function SelectedUsagePreviewHarness(){
           <Text style={buttons.label}>Invalidate QA</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Cycle fictional receipt evidence" style={buttons.tile} onPress={()=>{
-          const next=state.current.receipts==='empty'?'posted':state.current.receipts==='posted'?'foreign':'empty';state.current.receipts=next;setReceiptMode(next);
+          const next=state.current.receipts==='empty'?'posted':state.current.receipts==='posted'?'many':state.current.receipts==='many'?'foreign':'empty';state.current.receipts=next;setReceiptMode(next);
         }}><Text style={buttons.label}>Receipt QA</Text></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Switch fictional owner" style={buttons.tile} onPress={()=>{
           const next=owner==='A'?'B':'A';bridge.bindOwner(next);setOwner(next);

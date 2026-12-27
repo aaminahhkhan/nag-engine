@@ -43,6 +43,10 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   const [custom,setCustom]=useState('');
   const [review,setReview]=useState<SelectedUsageReview|null>(null);
   const [receiptReview,setReceiptReview]=useState<UsageReceiptReview|null|undefined>(undefined);
+  const [receiptPage,setReceiptPage]=useState(0);
+  const receiptPageCount=receiptReview?Math.ceil(receiptReview.records.length/5):0;
+  const pageIndex=Math.min(receiptPage,Math.max(0,receiptPageCount-1));
+  useEffect(()=>setReceiptPage(0),[receiptReview]);
   const [live,setLive]=useState<UsageLiveStatus>({state:'off'});
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -132,7 +136,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   });
   const checkReceipts=()=>void run(async current=>{
     if(!bridge?.readLiveReceipts||!consent)return;
-    setReceiptReview(undefined);
+    setReceiptReview(undefined);setReceiptPage(0);
     const scope={owner,...consent};
     const same=(saved:UsageConsent|null)=>saved?.sessionId===consent.sessionId&&saved.packageId===consent.packageId&&saved.enabledAtMs===consent.enabledAtMs;
     const before=bridge.status(),saved=await bridge.getConsent(owner);
@@ -250,7 +254,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
         {consent?<>
           <View style={styles.session}> <Text style={styles.sessionKicker}>SELECTED APP</Text><Text style={styles.appName}>{labelFor(consent.packageId)}</Text></View>
           <Text style={styles.body}>Started {new Date(consent.enabledAtMs).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}. Session expires after 24 hours. A lock, app restart, missing or conflicting events can make the review unavailable.</Text>
-          <Action label="Check selected app activity" primary onPress={check} disabled={busy}/>
+          {receiptReview===undefined&&<Action label="Check selected app activity" primary onPress={check} disabled={busy}/>}
           {receiptReview===undefined&&review?.kind==='observed'&&<View style={styles.result} accessibilityLiveRegion="polite">
             <Text style={styles.resultKicker}>OBSERVED ACTIVITY · {receiptTime(review.checkedAtMs)}</Text>
             <Text accessibilityLabel={'Observed duration '+duration(review.totalMs)} style={styles.measure}>{duration(review.totalMs)}</Text>
@@ -272,15 +276,22 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
               {receiptReview===null?<Text style={styles.body}>Reminder history could not be verified. Nothing was scored.</Text>:receiptReview.records.length===0?
                 <Text style={styles.body}>No posted reminders recorded for this private session.</Text>:<>
                 <Text accessibilityRole="header" style={styles.heading}>{receiptReview.records.length} posted {receiptReview.records.length===1?'reminder':'reminders'}</Text>
-                {receiptReview.records.slice(0,5).map(row=><View key={row.episodeStartMs+':'+row.stage} style={styles.receiptRow}>
+                {receiptReview.records.slice(pageIndex*5,pageIndex*5+5).map(row=><View key={row.episodeStartMs+':'+row.stage} style={styles.receiptRow}>
                   <Text style={styles.receiptTime}>{receiptTime(row.postedAtMs)}</Text>
-                  <Text style={styles.body}>{row.stage===1?'First break reminder':'Second break reminder'} posted</Text>
+                  <Text style={styles.receiptHeading}>{row.stage===1?'First break reminder':'Second break reminder'} posted</Text>
+                  <Text style={styles.small}>Episode started {receiptTime(row.episodeStartMs)} · {duration(row.postedAtMs-row.episodeStartMs)} elapsed to post</Text>
                   {row.breakResponsePostedAtMs!==null&&<Text style={styles.breakReceipt}>✓ X posted a response after a verified break · {receiptTime(row.breakResponsePostedAtMs)}</Text>}
                 </View>)}
-                {receiptReview.records.length>5&&<Text style={styles.small}>Latest 5 of {receiptReview.records.length} posted reminders shown.</Text>}
+                {receiptPageCount>1&&<View style={styles.receiptPages}>
+                  <Text style={styles.small} accessibilityLiveRegion="polite">Showing {pageIndex*5+1}{Math.min(pageIndex*5+5,receiptReview.records.length)>pageIndex*5+1?'–'+Math.min(pageIndex*5+5,receiptReview.records.length):''} of {receiptReview.records.length} posted reminders</Text>
+                  <View style={styles.receiptPageActions}>
+                    <View style={styles.receiptPageAction}><Action label="Newer reminders" disabled={busy||pageIndex===0} onPress={()=>setReceiptPage(pageIndex-1)}/></View>
+                    <View style={styles.receiptPageAction}><Action label="Older reminders" disabled={busy||pageIndex+1>=receiptPageCount} onPress={()=>setReceiptPage(pageIndex+1)}/></View>
+                  </View>
+                </View>}
               </>}
               {receiptReview&&<Text style={styles.small}>Checked {receiptTime(receiptReview.checkedAtMs)} · Device time</Text>}
-              <Text style={styles.small}>Local session only. A posted notification does not prove you saw it. No promise result, Coins or Trust change.</Text>
+              <Text style={styles.small}>Local session only. Elapsed time includes any short gaps; it is not a measure of attention. A posted notification does not prove you saw it. No promise result, Coins or Trust change.</Text>
               <Action label="Close reminder review" primary onPress={()=>setReceiptReview(undefined)} disabled={busy}/>
               <Action label="Refresh reminder review" onPress={checkReceipts} disabled={busy}/>
             </View>}
@@ -340,6 +351,7 @@ const styles=StyleSheet.create({
   input:{backgroundColor:blue.paper,color:blue.ink,minHeight:48,borderRadius:7,borderColor:blue.paperBorder,borderWidth:1,paddingHorizontal:10},
   liveCard:{backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border,borderRadius:9,padding:10,gap:8},
   receiptCard:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:10,gap:8},
+  receiptHeading:{color:blue.ink,fontSize:14,fontWeight:'800'},receiptPages:{gap:5,borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:7},receiptPageActions:{flexDirection:'row',gap:5,flexWrap:'wrap'},receiptPageAction:{flexGrow:1,flexBasis:112},
   receiptKicker:{color:semantic.care.ink,fontSize:11,fontWeight:'800',letterSpacing:.5},receiptRow:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:8,gap:3},receiptTime:{color:blue.secondary,fontSize:12,fontWeight:'700'},breakReceipt:{color:semantic.done.ink,backgroundColor:semantic.done.surface,padding:7,borderRadius:6,fontSize:13,lineHeight:19},
   liveStatus:{fontSize:12,lineHeight:18,color:semantic.muted.ink,backgroundColor:semantic.muted.surface,borderRadius:6,padding:7,fontWeight:'700'},
   result:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:9,padding:12,gap:5},

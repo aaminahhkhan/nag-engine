@@ -647,7 +647,7 @@ def stop_usage_from_tray():
     raise AssertionError("Stop action for visible selected-app notification not found")
 
 
-def selected_usage_smoke():
+def prepare_selected_usage_session():
     # Actual Android Usage Access, actual Settings lifecycle events. Only the
     # isolated emulator and fictional QA owner are used; no historical replay.
     adb("shell", "am", "force-stop", PACKAGE)
@@ -683,6 +683,9 @@ def selected_usage_smoke():
     scroll_find("Private session started.",exact=False)
     capture("selected-usage-consent")
 
+
+def selected_usage_smoke():
+    prepare_selected_usage_session()
     adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
     time.sleep(7)
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")

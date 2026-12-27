@@ -79,12 +79,32 @@ fs.mkdirSync(out,{recursive:true});
    await receipts.getByText('Second break reminder posted',{exact:true}).waitFor();
    await receipts.getByText(/X posted a response after a verified break/).waitFor();
    await receipts.getByText('First break reminder posted',{exact:true}).waitFor();
+   await receipts.getByText(/20 min 59 sec elapsed to post/).waitFor();
+   await receipts.getByText(/30 min 59 sec elapsed to post/).waitFor();
    assert.equal(await page.getByLabel('Observed duration 2 min 0 sec',{exact:true}).count(),0,'Earlier manual snapshot is not mixed with receipt review');
-   for(const label of ['Start live break reminders','Check live service status','Review posted reminders'])assert.equal(await btn(label).count(),0,'Focused review hides inactive session controls');
+   for(const label of ['Start live break reminders','Check live service status','Review posted reminders','Check selected app activity'])assert.equal(await btn(label).count(),0,'Focused review hides inactive session controls');
    for(const label of ['Close reminder review','Refresh reminder review']){const rect=await btn(label).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44,label+' remains an accessible touch target');}
    await page.getByText('Fictional receipt reads 2 · posted',{exact:true}).waitFor();
    await reads(2).waitFor();
    await receipts.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/'+width+'-selected-app-receipts.png'});
+   // Six distinct fictional posts across three episodes. The exact
+   // older page is read from the same review snapshot, not another query.
+   await page.clock.setSystemTime(new Date('2026-12-23T16:05:00Z'));
+   await btn('Cycle fictional receipt evidence').tap();
+   await btn('Refresh reminder review').tap();
+   await receipts.getByRole('heading',{name:'6 posted reminders',exact:true}).waitFor();
+   await receipts.getByText('Showing 1–5 of 6 posted reminders',{exact:true}).waitFor();
+   assert.equal(await btn('Newer reminders').isEnabled(),false);
+   await btn('Older reminders').tap();
+   await receipts.getByText('Showing 6 of 6 posted reminders',{exact:true}).waitFor();
+   assert.equal(await receipts.getByText('First break reminder posted',{exact:true}).count(),1);
+   assert.equal(await receipts.getByText('Second break reminder posted',{exact:true}).count(),0);
+   assert.equal(await btn('Older reminders').isEnabled(),false);
+   await page.getByText('Fictional receipt reads 3 · many',{exact:true}).waitFor();
+   await receipts.getByText('Showing 6 of 6 posted reminders',{exact:true}).scrollIntoViewIfNeeded();
+   await page.screenshot({path:out+'/'+width+'-selected-app-older-receipts.png'});
+   await btn('Newer reminders').tap();
+   await receipts.getByText('Showing 1–5 of 6 posted reminders',{exact:true}).waitFor();
    await btn('Cycle fictional receipt evidence').tap();
    await btn('Refresh reminder review').tap();
    await receipts.getByText('Reminder history could not be verified. Nothing was scored.',{exact:true}).waitFor();
@@ -105,8 +125,7 @@ fs.mkdirSync(out,{recursive:true});
    await receipts.getByText('No posted reminders recorded for this private session.',{exact:true}).waitFor();
    assert.equal(await btn('Stop live break reminders').isEnabled(),true,'Active service has a visible stop control even while viewing receipts');
    await btn('Revoke fictional permission').tap();
-   if(width===430){await btn('Refresh reminder review').tap();await page.getByText('Session or permission changed. No reminder history was displayed.').waitFor();}
-   else{await btn('Check selected app activity').tap();await page.getByText('Session or permission changed. No activity result was displayed.').waitFor();}
+   await btn('Refresh reminder review').tap();await page.getByText('Session or permission changed. No reminder history was displayed.').waitFor();
    assert.equal(await receipts.count(),0);
    assert.equal(await page.getByLabel('Observed duration 2 min 0 sec',{exact:true}).count(),0);
    assert.equal(await btn('Check selected app activity').count(),0);
@@ -116,6 +135,13 @@ fs.mkdirSync(out,{recursive:true});
    await btn('Check permission again').tap();
    await btn('Instagram').tap();await btn('Start private session').tap();
    await page.getByRole('heading',{name:'Your private session'}).waitFor();
+   if(width===320){
+     await btn('Revoke fictional permission').tap();await btn('Check selected app activity').tap();
+     await page.getByText('Session or permission changed. No activity result was displayed.').waitFor();
+     assert.equal(await btn('Check selected app activity').count(),0);
+     await btn('Grant fictional permission').tap();await btn('Check permission again').tap();await btn('Instagram').tap();await btn('Start private session').tap();
+     await page.getByRole('heading',{name:'Your private session'}).waitFor();
+   }
    await btn('Switch fictional owner').tap();
    await page.getByRole('heading',{name:'Choose one app'}).waitFor();
    assert.equal(await btn('Check selected app activity').count(),0);
