@@ -1967,7 +1967,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Let’s finish the review that is already open. No task was added.');return;}
       if(timedCreation.kind==='clarify'){
-        say('Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. Nothing was added.');return;
+        say('Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. You can also say “, important, effort: 4” (1–5). Nothing was added.');return;
       }
       if(!timedDraftReady()||!onTaskCreationDraft){say('I can’t check your saved calendar right now. Nothing was scheduled. Try again when Agenda is ready.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
@@ -1985,7 +1985,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(datedTask){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
-      if(datedTask.kind==='clarify'){say('Tell me one exact day, like “Add task: Review notes on Friday for an hour”. If Friday is today or you mean a different week, give the date. Nothing was added.');return;}
+      if(datedTask.kind==='clarify'){say('Tell me one exact day, like “Add task: Review notes on Friday for an hour”. If Friday is today or you mean a different week, give the date. You can also say “, important, effort: 4” (1–5). Nothing was added.');return;}
       if(!batchReady||agendaLoading||busy||taskError){say('I can’t verify your profile calendar yet. Refresh Agenda and ask again.');return;}
       const row=datedTask.row;revealNewTaskReview.current=Platform.OS!=='web';setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
@@ -1997,14 +1997,15 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
       if(!batchReady){say(batchError||'I’m still checking for an existing task review. Try again in a moment.');return;}
       const list=parseDatedChatTaskList(trimmed,today);
-      if(!list){say('List two to eight tasks separated by semicolons, like “Add tasks: Read notes tomorrow for an hour; Check tests on Friday”. Use today, tomorrow or an exact date; send timed or repeating requests one at a time. Nothing was added.');return;}
+      if(!list){say('List two to eight tasks separated by semicolons, like “Add tasks: Read notes tomorrow for an hour; Check tests on Friday”. Use today, tomorrow or an exact date; send timed or repeating requests one at a time. Add “, important, effort: 4” to any task if you like. Nothing was added.');return;}
       if(list.hasExplicitDates&&profileDayKey(new Date(),timeZone)!==today){say('Your profile calendar changed. Refresh Agenda and ask again. Nothing was added.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
-      datedBatchScope.current=list.hasExplicitDates?{owner:ownerId,day:today,zone:timeZone}:null;
+      const compact=list.hasExplicitDates||list.rows.some(row=>row.important||row.effort!==2);
+      datedBatchScope.current=compact?{owner:ownerId,day:today,zone:timeZone}:null;
       revealNewTaskReview.current=Platform.OS!=='web';
-      setBatchRows(list.rows.map((row,index)=>({...row,key:String(index),selected:true,compact:list.hasExplicitDates,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
-      say('Here are '+list.rows.length+' separate tasks. '+(list.hasExplicitDates?'I kept the dates you gave me; undated tasks are on today’s date. ':'')+'Pick what to keep, change the dates and effort, and review before adding them.');
+      setBatchRows(list.rows.map((row,index)=>({...row,key:String(index),selected:true,compact,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
+      say('Here are '+list.rows.length+' separate tasks. '+(list.hasExplicitDates?'I kept the dates you gave me; undated tasks are on today’s date. ':'')+'Pick what to keep, change the date, importance or effort, and review before adding them.');
       return;
     }
     setRestOfferUntil(null);
@@ -2402,7 +2403,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
       ...(onProtectedBatch?[{label:'Draft fixed commitments',disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('I have ','Try “I have university from 9 am to 3 pm weekdays; tuition from 3 pm to 7 pm weekdays”. Review each window before saving.')}]:[]),
       ...(onProtectedEdit?[{label:'Edit protected time',disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
-      {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ')},
+      {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ','Try “Add tasks: Mark tests tomorrow, important, effort: 4; Read notes for 25 minutes”. You can review each one.')},
       {label:'Draft mixed plans',disabled:!batchReady||!projectsReady||!!mixed,action:()=>fillComposer('Add to my plans: ','Try “Add to my plans: task: Review notes tomorrow; exam: Networks due Friday; project: Portfolio”. Review each group separately.')},
 
       ...(onAgendaBatch?[{label:'Plan several tasks',action:()=>quickSubmit('Plan several tasks')}]:[]),

@@ -2236,7 +2236,7 @@ def planning_review_phase(existing=False):
     # write. Choose Cards first on Android, discard the unsaved task,
     # and cold-read the exact card without awarding Coins.
     button("Chat with X",scroll=True)
-    fill_chat_command("Add to my plans: task: Cedar mixed reading; project: Cedar mixed report")
+    fill_chat_command("Add to my plans: task: Cedar mixed reading | effort: 4 | important; project: Cedar mixed report")
     button("Send message")
     button("Go to mixed plan review")
     ui.find("A place for each plan")
@@ -2248,6 +2248,8 @@ def planning_review_phase(existing=False):
     ui.scroll_find("1 card saved");ui.scroll_find("1 task to review")
     button("Review Agenda tasks",scroll=True)
     ui.scroll_find("Review your tasks");ui.scroll_find("Cedar mixed reading",exact=False)
+    ui.scroll_find("Effort 4/5",exact=False);ui.scroll_find("★ Important")
+    ui.capture("native-mixed-task-priority")
     button("Discard task review",scroll=True)
     ui.scroll_find("Discarded",exact=True)
     button("Finish mixed review",scroll=True)
@@ -2319,7 +2321,15 @@ def planning_review_phase(existing=False):
             if switch is not None:break
         assert switch is not None and switch.get("checked")=="false" and switch.get("enabled")=="true"
         ui.touch(switch);ui.scroll_find("Draft: On · Save changes to apply.")
-        button("Save changes",scroll=True);ui.find("Fresh Cedar")
+        button("Save changes",scroll=True)
+        # Real fresh Android 13+ permission can appear here after explicit
+        # opt-in (cedb failure artifact 18000817039). Exercise the actual
+        # permission choice, not a blind retry or a fictitious Home state.
+        outcome=ui.wait_either(["Allow","Fresh Cedar"],timeout=60)
+        if outcome=="Allow":
+            ui.capture("native-card-cue-phone-permission")
+            ui.touch(ui.find("Allow"))
+        ui.find("Fresh Cedar",timeout=60)
         button("Chat with X",scroll=True)
         fill_chat_command("Morning check-in");button("Send message")
         cue_today=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date().isoformat()

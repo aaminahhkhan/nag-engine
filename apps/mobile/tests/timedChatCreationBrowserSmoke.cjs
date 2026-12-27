@@ -82,21 +82,23 @@ async function check(browser,width,height){
   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-named-date-'+width+'.png'});}
   await dialog().getByRole('button',{name:'Close',exact:true}).tap();
   await dialog().waitFor({state:'hidden'});assert.equal(calls.length,0);
-  await send('Add task: Read notes on Friday at 3pm for an hour');
+  await send('Add task: Read notes on Friday at 3pm for an hour | effort: 4 | important');
   await field('Task title').waitFor();assert.equal(await field('Task title').inputValue(),'Read notes');
   assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await dialog().getByRole('button',{name:'+2 min',exact:true}).isDisabled(),true);assert.equal(await field('Schedule time').inputValue(),'15:00');assert.equal(await field('Work time in minutes').inputValue(),'60');assert.equal(calls.length,0);
+  assert.equal(await field('Effort').inputValue(),'4');assert.equal(await dialog().getByRole('checkbox',{name:'Mark as important (urgent)',exact:true}).getAttribute('aria-checked'),'true');
+  await field('Effort').fill('3');
   await field('Schedule time').fill('15:10');await field('Work time in minutes').fill('30');
   const header=await dialog().getByRole('button',{name:'Close',exact:true}).boundingBox(),footer=await dialog().getByRole('button',{name:'Add task',exact:true}).boundingBox();
   assert(header&&header.y>=0&&header.height>=44&&footer&&footer.y+footer.height<=height&&footer.height>=44,'Fixed close and save remain visible at '+width);
   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-timed-draft-'+width+'.png'});}
   await save();await dialog().getByText(/The save was not confirmed/).waitFor();assert.equal(calls.length,1);assert.equal(tasks.length,1);
-  const first=calls[0];assert.deepEqual(first.p_review,{title:'Read notes',kind:'one_off',effort:2,important:false,duration:30,clock:'15:10',days:null,conflict_policy:'check',target_day:tomorrow});
+  const first=calls[0];assert.deepEqual(first.p_review,{title:'Read notes',kind:'one_off',effort:3,important:true,duration:30,clock:'15:10',days:null,conflict_policy:'check',target_day:tomorrow});
   await dialog().getByRole('button',{name:'Retry same task'}).tap();await dialog().waitFor({state:'hidden'});
   assert.deepEqual(statusReads,[{expected_owner:A,p_request_id:first.p_request_id}]);assert.equal(calls.length,1);assert.equal(tasks.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
   await visibleReceipt(/Saved “Read notes” for .* at 15:10/);
-  await send('Add routine: Drink water every Monday and Friday starting on Friday at 9 am for 5 minutes');
+  await send('Add routine: Drink water every Monday and Friday starting on Friday at 9 am for 5 minutes, effort: 1, normal');
   await field('Task title').waitFor();assert.equal(await field('Task title').inputValue(),'Drink water');
-  assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await field('Schedule time').inputValue(),'09:00');
+  assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await field('Schedule time').inputValue(),'09:00');assert.equal(await field('Effort').inputValue(),'1');assert.equal(await dialog().getByRole('checkbox',{name:'Mark as important (urgent)',exact:true}).getAttribute('aria-checked'),'false');
   assert.equal(await dialog().getByRole('checkbox',{name:'Monday',exact:true}).getAttribute('aria-checked'),'true');
   assert.equal(await dialog().getByRole('checkbox',{name:'Friday',exact:true}).getAttribute('aria-checked'),'true');
   assert.equal(await dialog().getByRole('checkbox',{name:'Tuesday',exact:true}).getAttribute('aria-checked'),'false');
@@ -105,7 +107,7 @@ async function check(browser,width,height){
   assert.equal(calls.length,1);
   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-routine-draft-'+width+'.png'});
   await save();await dialog().waitFor({state:'hidden'});
-  assert.deepEqual(calls[1].p_review,{title:'Drink water',kind:'routine',effort:2,important:false,duration:5,clock:'09:00',days:[1,2,3,4,5],conflict_policy:'check',target_day:tomorrow});
+  assert.deepEqual(calls[1].p_review,{title:'Drink water',kind:'routine',effort:1,important:false,duration:5,clock:'09:00',days:[1,2,3,4,5],conflict_policy:'check',target_day:tomorrow});
   await visibleReceipt(/Saved “Drink water” for .* at 09:00, starting/);
   // Noon/midnight and named dates are shown before any write.
   await send('Add task: Review slides on Monday at noon for 1 hour 30 minutes');await field('Task title').waitFor();

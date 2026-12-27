@@ -68,7 +68,7 @@ export default function AddTaskModal({
   const [title, setTitle] = useState(task?.title ?? initialDraft?.title ?? '');
   const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? initialDraft?.kind ?? 'one_off');
   const [routineDays, setRoutineDays] = useState<number[]>(initialRoutineProposal?.days ?? task?.routineDays ?? initialDraft?.routineDays ?? (task?.kind === 'routine' ? [] : [...ISO_WEEKDAYS]));
-  const [effort, setEffort] = useState(String(task?.effort ?? 2));
+  const [effort, setEffort] = useState(String(task?.effort ?? initialDraft?.effort ?? 2));
   const routineEdit=task?.kind==='routine';
   const originalClock=task?.routineScheduleTime!==undefined?task.routineScheduleTime:task?.schedule_time;
   const [scheduleTime, setScheduleTime] = useState(initialRoutineProposal?.clock!==undefined?(initialRoutineProposal.clock??''):originalClock?.slice(0, 5) ?? initialDraft?.clock ?? '');
@@ -76,7 +76,7 @@ export default function AddTaskModal({
   const [targetDay,setTargetDay]=useState(initialDraft?.targetDay??initialAgendaDate??clockReview.day??'');
   const [quickSelection, setQuickSelection] = useState<{ at: number; timeZone: string } | null>(null);
   const [duration, setDuration] = useState(task?.duration_min ? String(task.duration_min) : initialDraft?.durationMinutes!=null?String(initialDraft.durationMinutes):'');
-  const [important, setImportant] = useState(task?.important ?? false);
+  const [important, setImportant] = useState(task?.important ?? initialDraft?.important ?? false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [template, setTemplate] = useState<RoutineTemplate | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -455,7 +455,8 @@ export default function AddTaskModal({
 
           <Pressable
             accessibilityRole="checkbox"
-            accessibilityState={{ checked: important }}
+            accessibilityLabel="Mark as important (urgent)"
+            accessibilityState={{ checked: important }} aria-checked={important}
             onPress={() => setImportant((v) => !v)}
             style={styles.checkRow}
           >

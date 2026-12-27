@@ -17,7 +17,7 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  step='refuse entire invalid mixed list';
  await send('Add to my plans: task: Read notes tomorrow at 8 pm; exam: Networks');await page.getByText(/I won’t save part of a mixed list/).waitFor();assert.equal(await hub.count(),0);assert.deepEqual(writes,[]);assert.deepEqual(await store(),base);
  step='separate groups and require independent reviews';
- await send('Add to my plans: task: QA mixed teaching test tomorrow for 25 minutes; task: QA mixed optional reading; exam: QA mixed Networks due 2027-01-04; project: QA mixed portfolio | next: Draft questions');
+ await send('Add to my plans: task: QA mixed teaching test tomorrow for 25 minutes | effort: 3 | important; task: QA mixed optional reading; exam: QA mixed Networks due 2027-01-04; project: QA mixed portfolio | next: Draft questions');
  await hub.waitFor();await hub.getByText('2 tasks to review',{exact:true}).waitFor();await hub.getByText('2 cards to review',{exact:true}).waitFor();
  assert.equal(await tasks.count()+await cards.count(),0);assert.deepEqual(writes,[]);assert.deepEqual(await store(),base);
  await b('Go to mixed plan review').tap();await hub.getByRole('heading',{name:'A place for each plan',exact:true}).waitFor();
@@ -30,12 +30,12 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth));
  // Two different group activations in one input turn cannot mount both editors.
  await page.evaluate(()=>{for(const label of ['Review Agenda tasks','Review exam and project cards']){const el=[...document.querySelectorAll('[data-testid="mixed-plan-hub"] [role="button"]')].find(e=>e.textContent===label);if(el)el.click();}});
- await tasks.waitFor();assert.equal(await cards.count(),0);await b('Edit task 1').tap();assert.equal(await f('Task 1 date').inputValue(),'2026-12-24');assert.equal(await f('Task 1 minutes').inputValue(),'25');
+ await tasks.waitFor();assert.equal(await cards.count(),0);await b('Edit task 1').tap();assert.equal(await f('Task 1 date').inputValue(),'2026-12-24');assert.equal(await f('Task 1 minutes').inputValue(),'25');assert.equal(await tasks.getByRole('radio',{name:'Task 1 effort 3',exact:true}).getAttribute('aria-checked'),'true');assert.equal(await tasks.getByRole('checkbox',{name:'Task 1 important',exact:true}).getAttribute('aria-checked'),'true');
  await f('Task 1 minutes').fill('30');await tasks.getByRole('radio',{name:'Task 1 effort 4',exact:true}).tap();await b('Close task editor 1').tap();await tasks.getByRole('checkbox',{name:'Include task 2',exact:true}).tap();
  assert.deepEqual(writes,[]);assert.deepEqual(await store(),base);
  await b('Add 1 selected task').tap();await hub.getByText('1 task saved',{exact:true}).waitFor();await tasks.waitFor({state:'hidden'});
  assert.equal(writes.length,1,JSON.stringify(writes));assert.equal(writes[0].path,'/rest/v1/rpc/create_chat_task_batch');assert.equal(writes[0].body.p_expected_owner,owner);
- assert.deepEqual(writes[0].body.p_rows,[{title:'QA mixed teaching test',day:'2026-12-24',durationMinutes:30,effort:4,important:false}]);assert.deepEqual(await store(),base);
+ assert.deepEqual(writes[0].body.p_rows,[{title:'QA mixed teaching test',day:'2026-12-24',durationMinutes:30,effort:4,important:true}]);assert.deepEqual(await store(),base);
  await b('Review exam and project cards').tap();await cards.waitFor();await b('Edit card 2').tap();await f('Project next step 2').fill('Outline case study');await b('Close card editor 2').tap();
  assert.deepEqual(await store(),base);await b('Save selected cards').tap();await hub.getByText('2 cards saved',{exact:true}).waitFor();await cards.waitFor({state:'hidden'});
  const actual=await store();assert.deepEqual(actual.slice(0,base.length),base);assert.deepEqual(actual.slice(base.length).map(({id,...row})=>row),[

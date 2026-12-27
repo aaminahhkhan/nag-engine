@@ -1,4 +1,5 @@
 import { validProjectDate } from './projects';
+import {parseChatTaskMetadata} from './chatTaskMetadata';
 import { normalizeRoutineDays } from './routineDays';
 import {CHAT_DAY_SOURCE,splitChatDuration,resolveChatTaskDay,containsUnresolvedChatSchedule,hasChatCalendarDateHint} from './chatTimeWords';
 
@@ -28,7 +29,7 @@ function splitTaskList(message:string,minimum:1|2=2):string[]|null{
 function parsePlainTaskLine(line:string):ChatTaskLine|null{
   const parsed=splitChatDuration(line.replace(/[.!]+$/,'').trim());
   const title=parsed.body.trim(),durationMinutes=parsed.minutes;
-  return parsed.invalid||!title||title.length>120||containsUnresolvedChatSchedule(title)?null:{title,durationMinutes};
+  return parsed.invalid||title.includes('|')||!title||title.length>120||containsUnresolvedChatSchedule(title)?null:{title,durationMinutes};
 }
 
 /** Keep individually authored dates in the same exact reviewed task batch.
@@ -40,12 +41,14 @@ export function parseDatedChatTaskList(message:string,today:string,minimum:1|2=2
   const rows:ChatTaskBatchRow[]=[];
   let hasExplicitDates=false;
   for(const line of lines){
-    const dated=parseDatedChatTask('Add task: '+line,today);
+    const attributes=parseChatTaskMetadata(line);
+    if(!attributes)return null;
+    const dated=parseDatedChatTask('Add task: '+attributes.body,today);
     if(dated?.kind==='clarify')return null;
-    if(dated?.kind==='draft'){rows.push(dated.row);hasExplicitDates=true;continue;}
-    const plain=parsePlainTaskLine(line);
+    if(dated?.kind==='draft'){rows.push({...dated.row,...attributes.metadata});hasExplicitDates=true;continue;}
+    const plain=parsePlainTaskLine(attributes.body);
     if(!plain)return null;
-    rows.push({...plain,effort:2,important:false,day:today});
+    rows.push({...plain,effort:2,important:false,day:today,...attributes.metadata});
   }
   return {rows,hasExplicitDates};
 }
@@ -58,15 +61,21 @@ export function parseDatedChatTask(message:string,today:string):DatedChatTask|nu
  const n=message.trim().replace(/’/g,"'").replace(/\s+/g,' ').replace(/[.!?]+$/,'');
  const explicit=/^(?:please )?(?:add(?: a)? task\s*[:–-]\s*|add\s*:\s*|i need to |i have to )(.+)$/i.exec(n);
  if(!explicit||!validProjectDate(today))return null;
- const body=explicit[1].trim();
+ const attributes=parseChatTaskMetadata(explicit[1]);
+ if(!attributes)return {kind:'clarify'};
+ const {body,metadata}=attributes;
  const dateWords=/\b(?:today|tomorrow|tonight|(?:this|next) (?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i;
- if(!dateWords.test(body)&&!hasChatCalendarDateHint(body))return null;
+ if(!dateWords.test(body)&&!hasChatCalendarDateHint(body)){
+  if(!Object.keys(metadata).length)return null;
+  const plain=parsePlainTaskLine(body);
+  return plain&&!/[;\n]/.test(message)?{kind:'draft',row:{...plain,effort:2,important:false,day:today,...metadata}}:{kind:'clarify'};
+ }
  const parsed=splitChatDuration(body),minutes=parsed.minutes;
  const match=new RegExp('^(.+?)\\s+('+CHAT_DAY_SOURCE+')$','i').exec(parsed.body);
  if(parsed.invalid||!match||/[;\n]/.test(message))return {kind:'clarify'};
  const title=match[1].trim(),day=resolveChatTaskDay(match[2],today);
  if(!title||title.length>120||containsUnresolvedChatSchedule(title)||!day)return {kind:'clarify'};
- return {kind:'draft',row:{title,durationMinutes:minutes,effort:2,important:false,day}};
+ return {kind:'draft',row:{title,durationMinutes:minutes,effort:2,important:false,day,...metadata}};
 }
 export function validateChatTaskBatch(value: unknown): value is ChatTaskBatch {
   if(!value || typeof value!=='object')return false;

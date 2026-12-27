@@ -23,14 +23,15 @@ export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false
     <View style={styles.intro}><Text style={styles.kicker}>X · YOUR PLAN</Text><Text accessibilityRole="header" style={styles.heading}>Review your tasks</Text><Text style={styles.count}>{count} of {rows.length} selected</Text></View>
     <Text style={styles.note}>{note??(frozen
       ? 'This exact review is saved on this device. Retry safely without creating another copy.'
-      : compact?'Dates are kept separately. Edit a task or leave it out, then add the selected tasks. No reminder is set.':'Choose what to add, the date, estimated effort and time. Nothing has been saved yet; these tasks will have no reminder.')}</Text>
+      : compact?'Check each date, estimate, effort and importance. Edit a task or leave it out. No reminder is set.':'Choose what to add, the date, estimated effort and time. Nothing has been saved yet; these tasks will have no reminder.')}</Text>
     {rows.map((row,index)=><View key={row.key} style={[styles.card,!row.selected&&styles.excludedCard]}>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel={'Include task '+(index+1)} accessibilityHint={compact?row.title:undefined} accessibilityState={{checked:row.selected,disabled}} disabled={disabled}
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={'Include task '+(index+1)} accessibilityHint={compact?row.title:undefined} accessibilityState={{checked:row.selected,disabled}} aria-checked={row.selected} disabled={disabled}
         onPress={()=>onChange(row.key,{selected:!row.selected})} style={[styles.control,row.selected?styles.included:styles.unselected]}>
         <Text style={row.selected?styles.includedText:styles.paperActionLabel}>{row.selected?'✓':'□'} {compact?row.title:'Task '+(index+1)+(!row.selected?' · '+row.title:'')}</Text>
       </Pressable>
       {compact&&<>
-        <Text style={styles.summary}>{validProjectDate(row.day)?row.day===today?'Today · '+formatProjectDate(row.day):formatProjectDate(row.day):'Check date'} · {row.duration?row.duration+' min':'No estimate'} · Effort {row.effort}/5{row.important?' · ★ Important':''}</Text>
+        <Text style={styles.summary}>{validProjectDate(row.day)?row.day===today?'Today · '+formatProjectDate(row.day):formatProjectDate(row.day):'Check date'} · {row.duration?row.duration+' min':'No estimate'} · Effort {row.effort}/5</Text>
+        {row.important&&<View style={styles.priorityBadge}><Text style={styles.priorityLabel}>★ Important</Text></View>}
         {row.selected&&<Pressable accessibilityRole="button" accessibilityLabel={(editor===row.key?'Close task editor ':'Edit task ')+(index+1)}
           accessibilityState={{expanded:editor===row.key,disabled}} disabled={disabled} onPress={()=>setEditor(editor===row.key?null:row.key)}
           style={[styles.control,styles.unselected,styles.editButton]}><Text style={styles.paperActionLabel}>{editor===row.key?'Done':'Edit details'}</Text></Pressable>}
@@ -42,10 +43,10 @@ export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false
         <Text style={styles.label}>Estimated minutes (optional)</Text>
         <TextInput accessibilityLabel={'Task '+(index+1)+' minutes'} value={row.duration} onChangeText={duration=>onChange(row.key,{duration})} maxLength={4} keyboardType="number-pad" editable={!disabled} style={styles.input}/>
         <Text style={styles.label}>Effort · {row.effort}/5</Text>
-        <View style={styles.effortActions}>{[1,2,3,4,5].map(effort=><Pressable key={effort} accessibilityRole="radio" accessibilityLabel={'Task '+(index+1)+' effort '+effort}
-          accessibilityState={{checked:row.effort===effort,disabled}} disabled={disabled} onPress={()=>onChange(row.key,{effort})}
+        <View style={styles.effortActions} accessibilityRole="radiogroup" accessibilityLabel={'Task '+(index+1)+' effort'}>{[1,2,3,4,5].map(effort=><Pressable key={effort} accessibilityRole="radio" accessibilityLabel={'Task '+(index+1)+' effort '+effort}
+          accessibilityState={{checked:row.effort===effort,disabled}} aria-checked={row.effort===effort} disabled={disabled} onPress={()=>onChange(row.key,{effort})}
           style={[styles.effort,row.effort===effort?styles.effortSelected:styles.unselected]}><Text style={row.effort===effort?styles.effortSelectedLabel:styles.paperActionLabel}>{effort}</Text></Pressable>)}</View>
-        <Pressable accessibilityRole="checkbox" accessibilityLabel={'Task '+(index+1)+' important'} accessibilityState={{checked:row.important,disabled}} disabled={disabled}
+        <Pressable accessibilityRole="checkbox" accessibilityLabel={'Task '+(index+1)+' important'} accessibilityState={{checked:row.important,disabled}} aria-checked={row.important} disabled={disabled}
           onPress={()=>onChange(row.key,{important:!row.important})} style={[styles.control,row.important?styles.effortSelected:styles.unselected]}><Text style={row.important?styles.effortSelectedLabel:styles.paperActionLabel}>{row.important?'★ Important':'☆ Mark important'}</Text></Pressable>
       </>}
     </View>)}
@@ -72,6 +73,8 @@ const styles=StyleSheet.create({
   card:{gap:7,padding:8,borderRadius:6,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},
   excludedCard:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},
   summary:{color:semantic.plan.ink,fontSize:13,lineHeight:19,paddingHorizontal:3},
+  priorityBadge:{alignSelf:'flex-start',paddingHorizontal:8,paddingVertical:4,borderRadius:5,borderWidth:1,borderColor:semantic.pending.border,backgroundColor:semantic.pending.surface},
+  priorityLabel:{color:semantic.pending.ink,fontSize:12,fontWeight:'800'},
   editButton:{alignSelf:'flex-start',backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},
   label:{color:blue.ink,fontSize:13,fontWeight:'600'},
   dateCard:{gap:5,padding:6,borderRadius:5,borderWidth:1,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},

@@ -1,8 +1,9 @@
+import {parseChatTaskMetadata,type ChatTaskMetadata} from './chatTaskMetadata';
 import {validReviewedTaskDate} from './reviewedTaskCreation';
 import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_REPEAT_SOURCE,normalizeChatClock,resolveChatTaskDay,splitChatDuration,containsUnresolvedChatSchedule,containsChatTimingCue,normalizeChatRepeatDays} from './chatTimeWords';
 import type {CardNextTaskSeed} from './cardNextTask';
 import type {LearningScheduleSeed} from './learningSchedule';
-export type ChatTaskCreationDraft={title:string;kind:'one_off'|'routine';clock:string|null;durationMinutes:number|null;targetDay:string;routineDays:number[]|null;learningSource?:LearningScheduleSeed;cardNextSource?:CardNextTaskSeed};
+export type ChatTaskCreationDraft=ChatTaskMetadata & {title:string;kind:'one_off'|'routine';clock:string|null;durationMinutes:number|null;targetDay:string;routineDays:number[]|null;learningSource?:LearningScheduleSeed;cardNextSource?:CardNextTaskSeed};
 export type ChatTaskCreationRequest={kind:'draft';draft:ChatTaskCreationDraft}|{kind:'clarify'};
 
 const safeTitle=(title:string)=>!!title&&title.length<=120&&!containsUnresolvedChatSchedule(title)&&!/[;\n]/.test(title);
@@ -16,7 +17,9 @@ export function parseTimedChatCreation(message:string,today:string):ChatTaskCrea
  if(!validReviewedTaskDate(today,today))return null;
  const exact=/^(?:please )?(?:add(?: a)? (task|routine)\s*[:–-]\s*|add\s*:\s*|i need to |i have to )(.+)$/i.exec(message.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,''));
  if(!exact)return null;
- const body=exact[2].trim(),explicitRoutine=exact[1]?.toLowerCase()==='routine';
+ const attributes=parseChatTaskMetadata(exact[2]);
+ if(!attributes)return {kind:'clarify'};
+ const {body,metadata}=attributes,explicitRoutine=exact[1]?.toLowerCase()==='routine';
  if(!explicitRoutine&&!containsChatTimingCue(body))return null;
  if(/[;\n]/.test(message))return {kind:'clarify'};
  const duration=splitChatDuration(body);if(duration.invalid)return {kind:'clarify'};
@@ -35,12 +38,12 @@ export function parseTimedChatCreation(message:string,today:string):ChatTaskCrea
   const title=routine[1].trim(),days=normalizeChatRepeatDays(routine[2]);if(!days||!safeTitle(title))return {kind:'clarify'};
   const startDay=resolveChatTaskDay(start?.[1]??'today',today);
   if(!startDay)return {kind:'clarify'};
-  return {kind:'draft',draft:{title,kind:'routine',clock,durationMinutes:minutes,targetDay:startDay,routineDays:days}};
+  return {kind:'draft',draft:{title,kind:'routine',clock,durationMinutes:minutes,targetDay:startDay,routineDays:days,...metadata}};
  }
  if(explicitRoutine||start||!clock)return {kind:'clarify'};
  const dated=dateSuffix.exec(rest);
  const title=(dated?.[1]??rest).trim(),when=dated?.[2].toLowerCase();
  const day=resolveChatTaskDay(when??'today',today);
  if(!safeTitle(title)||!day)return {kind:'clarify'};
- return {kind:'draft',draft:{title,kind:'one_off',clock,durationMinutes:minutes,targetDay:day,routineDays:null}};
+ return {kind:'draft',draft:{title,kind:'one_off',clock,durationMinutes:minutes,targetDay:day,routineDays:null,...metadata}};
 }

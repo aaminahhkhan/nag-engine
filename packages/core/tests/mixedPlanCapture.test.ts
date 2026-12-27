@@ -5,10 +5,10 @@ import {captureCardBatch} from '../src/planner/workloadCapture';
 const today='2026-12-23';
 describe('mixed plan capture',()=>{
  it('keeps separate exact tasks and cards',()=>{
-  const result=captureMixedPlan('Add to my plans: task: Read notes tomorrow for an hour; task: Mark tests; exam: Databases due 2027-01-06; project: Portfolio | next: Draft introduction',today);
+  const result=captureMixedPlan('Add to my plans: task: Read notes tomorrow for an hour | important | effort: 4; task: Mark tests; exam: Databases due 2027-01-06; project: Portfolio | next: Draft introduction',today);
   expect(result?.kind).toBe('draft');
   if(result?.kind!=='draft')throw Error('expected draft');
-  expect(result.tasks.map(({title,day,durationMinutes})=>({title,day,durationMinutes}))).toEqual([{title:'Read notes',day:'2026-12-24',durationMinutes:60},{title:'Mark tests',day:today,durationMinutes:null}]);
+  expect(result.tasks).toEqual([{title:'Read notes',day:'2026-12-24',durationMinutes:60,important:true,effort:4},{title:'Mark tests',day:today,durationMinutes:null,important:false,effort:2}]);
   expect(result.cards.map(x=>x.item)).toEqual([{kind:'exam',title:'Databases',dueDate:'2027-01-06',nextStep:''},{kind:'project',title:'Portfolio',dueDate:'',nextStep:'Draft introduction'}]);
  });
  it('recognizes separated natural clauses, including distinct personal exam',()=>{

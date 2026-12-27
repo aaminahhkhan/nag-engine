@@ -26,6 +26,13 @@ describe('explicit clock and repeating task drafts',()=>{
   expect(parse('Add task: Read notes every Monday and Friday at 7pm')).toMatchObject({kind:'draft',draft:{kind:'routine',routineDays:[1,5],clock:'19:00'}});
   expect(parse('Add routine: Drink water every day starting tomorrow at 09:00')).toMatchObject({kind:'draft',draft:{title:'Drink water',targetDay:'2026-12-25',clock:'09:00'}});
  });
+ it('preserves explicit effort and importance on normal timed and recurring reviews',()=>{
+  expect(parse('Add task: Review on January 4, 2027 at 3 pm, effort: 5, important')).toMatchObject({kind:'draft',draft:{title:'Review',targetDay:'2027-01-04',clock:'15:00',effort:5,important:true}});
+  expect(parse('Add routine: Review notes every Monday at 7pm | priority: normal | effort: 1')).toMatchObject({kind:'draft',draft:{title:'Review notes',kind:'routine',effort:1,important:false,routineDays:[1]}});
+  expect(parse('Add task: Review tomorrow at 3 pm | effort: 6')).toEqual({kind:'clarify'});
+  expect(parse('Add task: Review tomorrow at 3 pm | important | normal')).toEqual({kind:'clarify'});
+  expect(parse('Add task: Review tomorrow | important')).toBeNull();
+ });
  it('refuses ambiguous and invalid timing, recurrence, unrelated multi-task inputs',()=>{
   for(const input of ['Add task: Read at 4','Add task: Read on Thursday at 3pm','Add task: Read next Friday at 3pm','Add task: Read on Monday and Friday at 3pm','Add task: Read Friday at 3pm','Add task: Read by 3pm Friday','Add task: Read at 13pm','Add task: Read tomorrow at 12:60pm','Add task: Read tomorrow at 3:30','Add task: Read at noon and 3pm','Add task: Read at 3pm for 1 hour 70 minutes','Add task: Read at 3pm for about an hour','Add task: Read at 3pm for 2h','Add task: Read at 3pm tomorrow for 20 min today','Add task: Read at half past three','Add routine: Read at dawn every day','Add task: Read tomorrow at 24:00','Add routine: Read on Monday and Monday at 10:00','Add routine: Read every week','Add task: Read next week at 15:00','Add task: Read tomorrow at 10:00 for 1441 minutes','Add task: Read on 2027-12-25 at 15:00','Add task: Read on 2026-02-30 at 15:00','Add task: Read at 15:00; Check papers','Add task: Read today at 15:00\nCheck papers'])
    expect(parse(input),input).toEqual({kind:'clarify'});
