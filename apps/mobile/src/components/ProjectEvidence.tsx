@@ -68,7 +68,7 @@ export default function ProjectEvidence({saved,title,scope,zone,disabled,onChang
   <StudyAction label={open?'Hide file evidence':'File evidence'} disabled={blocked} onPress={()=>{if(open){clearReview();}else setSection(initialSection());setOpen(!open);}}/>
   {saved&&<Text style={styles.note}>File clue: {saved.name}. This does not mark {title} complete.</Text>}
   {open&&<>
-   <Text style={styles.note}>Save one filename as a clue. LifeQuest does not open, upload, or monitor your files.</Text>
+   <Text style={styles.note}>Save one filename as a clue. Filename checks do not open, upload, or monitor your files.</Text>
    {draft?<View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>{sameFolderCheck?'Confirm folder check':draft.value?'Review file clue':'Remove file clue'}</Text>
     <Text style={styles.note}>{sameFolderCheck?'Save a fresh filename check for “'+draft.value!.name+'”?':draft.value?(draft.prior?'Replace “'+draft.prior.name+'” with “'+draft.value.name+'”?':'Save “'+draft.value.name+'” as the file clue?'):'Forget “'+draft.prior?.name+'” from this card?'}</Text>

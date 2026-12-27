@@ -29,6 +29,7 @@ import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isReca
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
+import SelectedTextEvidence,{selectedTextPickerAvailable} from './SelectedTextEvidence';
 import ProjectProgressHistory from './ProjectProgressHistory';
 import ProjectReferenceLinks from './ProjectReferenceLinks';
 import FolderEvidenceReview from './FolderEvidenceReview';
@@ -116,8 +117,12 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const sameChatCalendar=(seed:ChatCardReviewSeed)=>focusScope.current.owner===seed.owner&&focusScope.current.today===seed.day&&
     focusScope.current.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day;
 
-  const [progress, setProgress] = useState<{ id: string; note: string; entryId:string; owner:string;day:string;zone:string;seed?:ChatCardProgressSeed } | null>(()=>initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,entryId:Crypto.randomUUID(),owner:initialProgressSeed.owner,day:initialProgressSeed.day,zone:initialProgressSeed.zone,seed:initialProgressSeed}:null);
+  const [progress, setProgress] = useState<{ id: string; note: string; entryId:string; owner:string;day:string;zone:string;seed?:ChatCardProgressSeed;fileSource?:boolean;original?:ProjectCard } | null>(()=>initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,entryId:Crypto.randomUUID(),owner:initialProgressSeed.owner,day:initialProgressSeed.day,zone:initialProgressSeed.zone,seed:initialProgressSeed}:null);
   const progressStale=!!progress&&(!ready||!profileReady||progress.owner!==projects.ownerId||progress.day!==today||progress.zone!==projects.timeZone||!!progress.seed&&!verifyChatCardProgressSeed(progress.seed,projects.ownerId,today,projects.timeZone,cards));
+  const [fileReviewOpen,setFileReviewOpen]=useState(false);
+  useEffect(()=>setFileReviewOpen(false),[progress?.entryId]);
+  const fileOriginalCurrent=!!progress?.original&&!progress.original.completed&&cards.filter(c=>c.id===progress.id&&JSON.stringify(c)===JSON.stringify(progress.original)).length===1;
+  const fileReviewScope=JSON.stringify([progress?.entryId,progress?.owner,progress?.day,progress?.zone,progress?.original??null,fileOriginalCurrent,progressStale]);
   const [progressNotice,setProgressNotice]=useState('');
   const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
@@ -217,7 +222,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     if(blocker){setValidation(blocker);return;}
     if(ok){setFocusCard(progress.id);setProgress(null);setValidation('');setDetailSection('records');setProgressNotice('Progress note saved for '+formatProjectDate(entry.date)+'. No tasks or rewards changed.');}
   }
-  const beginProgress=(card:ProjectCard)=>askLeave('log progress',()=>{setProgressNotice('');setValidation('');setProgress({id:card.id,note:'',entryId:Crypto.randomUUID(),owner:projects.ownerId,day:today,zone:projects.timeZone});setEditing(null);setChatDeadline(undefined);clearMoves();});
+  const beginProgress=(card:ProjectCard)=>askLeave('log progress',()=>{setProgressNotice('');setValidation('');setProgress({id:card.id,note:'',entryId:Crypto.randomUUID(),owner:projects.ownerId,day:today,zone:projects.timeZone,original:card});setEditing(null);setChatDeadline(undefined);clearMoves();});
 
   async function saveLearningRoadmap(review:LearningRoadmapReview){
     let changed=false,blocker='';
@@ -438,16 +443,27 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />
         </View>
       </View>}
-        {progress&&<View style={styles.card} testID={progress.seed?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.seed?'Review progress note from Chat':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
+        {progress&&<View style={styles.card} testID={progress.seed&&!progress.fileSource?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.fileSource?'Review note from your file':progress.seed?'Review progress note from Chat':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
           <Text style={styles.muted}>{formatProjectDate(progress.day)} · A note only. Your deadline, tasks and rewards stay the same.</Text>
           {progressStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved card or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
+          {!progress.seed&&selectedTextPickerAvailable()&&fileOriginalCurrent&&<SelectedTextEvidence
+            key={progress.entryId} scope={fileReviewScope} open={fileReviewOpen} onOpen={setFileReviewOpen}
+            disabled={saving||progressStale||!!progress.note.trim()} onChoose={(line,captured)=>{
+             if(captured!==fileReviewScope||!progress.original||!fileOriginalCurrent||progressStale||!validChatProgressNote(line))return;
+             const seed:ChatCardProgressSeed={owner:progress.owner,day:progress.day,zone:progress.zone,original:progress.original,progressNote:line};
+             if(!verifyChatCardProgressSeed(seed,projects.ownerId,today,projects.timeZone,cards)){setValidation('The saved card changed. Open a fresh review. Nothing was saved.');return;}
+             setProgress({...progress,note:line,seed,fileSource:true});setValidation('');
+            }}/> }
+          {fileReviewOpen&&!fileOriginalCurrent&&<><Text style={styles.error}>This saved card changed. Reopen the progress editor to review a file.</Text><Action label="Cancel file review" onPress={()=>setFileReviewOpen(false)}/></>}
+          {!fileReviewOpen&&<>
+          {progress.fileSource&&<Text style={styles.muted}>Only this reviewed note will be stored with your card. You can edit it before saving.</Text>}
           <TextInput accessibilityLabel="Progress note" value={progress.note} onChangeText={note => {setValidation('');setProgress({...progress,note});}}
             placeholder="What moved forward? What got in the way?" placeholderTextColor={theme.colors.textMuted}
             style={[styles.input, styles.multiline]} maxLength={400} editable={!saving} multiline />
           <View style={styles.row}>
             <Action label="Save progress" primary disabled={!validChatProgressNote(progress.note)||saving||!ready||progressStale} onPress={() => void saveProgress()} />
             <Action label="Cancel note" disabled={saving} onPress={() => {setProgress(null);setValidation('');}} />
-          </View>
+          </View></>}
         </View>}
       {!!progressNotice&&!editorOpen&&!recordReviewActive&&detailSection==='records'&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{progressNotice}</Text>}
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
