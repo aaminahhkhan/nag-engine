@@ -568,6 +568,20 @@ async function checkPlaneTableShot(browser,width,height,reduceMotion) {
     await held.waitFor();
     for(const label of ['Balanced','High arc','Low glide'])await button('Aim: '+label).tap();
     await button('Aim: Side table').waitFor();
+    if(!reduceMotion)await page.evaluate(()=>{
+      const samples=[];
+      let appeared=false;
+      const capture=()=>{
+        const glance=document.querySelector('[data-testid="x-airplane-flight-glance"]');
+        if(glance){
+          appeared=true;
+          samples.push(Number(getComputedStyle(glance).opacity));
+        }
+        if(glance||!appeared)requestAnimationFrame(capture);
+      };
+      window.airplaneGlanceSamples=samples;
+      requestAnimationFrame(capture);
+    });
     await held.tap();
     if(!reduceMotion){
       const layers=await inspectLayer();
@@ -578,6 +592,15 @@ async function checkPlaneTableShot(browser,width,height,reduceMotion) {
     }
     await tablePickup.waitFor();
     await page.getByText('X: “It landed on the side table.”',{exact:true}).waitFor();
+    const expression=page.getByTestId('x-holds-plane').getByTestId('x-airplane-landing-expression');
+    await expression.waitFor();
+    assert.equal(await expression.getAttribute('aria-hidden'),'true','The face does not add an accessibility stop');
+    assert.equal(await page.getByTestId('x-airplane-flight-glance').count(),0,'The flight glance ends at landing');
+    if(!reduceMotion){
+      const glance=await page.evaluate(()=>window.airplaneGlanceSamples);
+      assert(glance.some(opacity=>opacity<.15)&&glance.some(opacity=>opacity>.65),
+        'X raises his eyes during the arc and looks down as it lands');
+    }
     assert.equal(await floorPickup.count(),0,'A table landing never draws a duplicate on the floor');
     assert.equal(await readSave(),null,'A table shot does not award a rug score');
     const tabletop=await tablePickup.evaluate(node=>{
@@ -590,6 +613,7 @@ async function checkPlaneTableShot(browser,width,height,reduceMotion) {
       'The 44px pickup is on the exposed tabletop before the clay pot: '+JSON.stringify(tabletop));
     await tablePickup.tap();
     await held.waitFor();
+    assert.equal(await expression.count(),0,'The landing expression clears when the plane is back in his hand');
     await button('Aim: Side table').tap();
     await button('Aim: Balanced').waitFor();
     await held.tap();

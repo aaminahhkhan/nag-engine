@@ -26,9 +26,9 @@ export function XOutfitLayer({outfit,pose='standing'}:{outfit?:WardrobeItemId|nu
 }
 
 export type XImageLayout={x:number;y:number;width:number;height:number};
-export default function OutfittedX({source,outfit,pose='standing',style,resizeMode='contain',testID,overlay}:{
+export default function OutfittedX({source,outfit,pose='standing',style,resizeMode='contain',testID,overlay,children}:{
   source:ImageSourcePropType;outfit?:WardrobeItemId|null;pose?:XOutfitPose;style?:StyleProp<ViewStyle>;
-  resizeMode?:'contain'|'cover'|'stretch'|'center';testID?:string;overlay?:(layout:XImageLayout)=>ReactNode;
+  resizeMode?:'contain'|'cover'|'stretch'|'center';testID?:string;overlay?:(layout:XImageLayout)=>ReactNode;children?:ReactNode;
 }){
   const [imageLayout,setImageLayout]=useState<XImageLayout|null>(null);
   return <View testID={testID} style={style} pointerEvents="none">
@@ -36,6 +36,7 @@ export default function OutfittedX({source,outfit,pose='standing',style,resizeMo
       testID={overlay?'x-chair-sprite-image':undefined} onLayout={overlay?({nativeEvent:{layout}})=>setImageLayout(before=>before&&before.x===layout.x&&before.y===layout.y&&before.width===layout.width&&before.height===layout.height?before:layout):undefined}/>
     <XOutfitLayer outfit={outfit} pose={pose}/>
     {overlay&&imageLayout&&overlay(imageLayout)}
+    {children}
   </View>;
 }
 

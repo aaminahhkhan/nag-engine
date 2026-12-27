@@ -2,7 +2,7 @@ import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
+import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ViewProps, type ViewStyle } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS, type WardrobeItemId } from '@foundation/core';
 
 import WalkingRoomSprite from './WalkingRoomSprite';
@@ -69,6 +69,28 @@ function PaperPlane() {
   return <Image source={paperPlaneArt} style={styles.paperCraft}
     resizeMode="contain" accessible={false}/>;
 }
+
+function facePixel(x:number,y:number,width:number,height:number,backgroundColor:string):ViewStyle {
+  return {position:'absolute',left:`${x/idleSize.width*100}%`,top:`${y/idleSize.height*100}%`,
+    width:`${width/idleSize.width*100}%`,height:`${height/idleSize.height*100}%`,backgroundColor};
+}
+
+// These strokes sit over the eyes and mouth shared by the release and idle
+// sprites. The throw's Animated.Value also drives the downward glance.
+function AirplaneExpression({glance,landed}:{glance:number|Animated.AnimatedInterpolation<number>;landed:boolean}) {
+  return <Animated.View pointerEvents="none" accessible={false} aria-hidden
+    testID={landed?'x-airplane-landing-expression':'x-airplane-flight-glance'}
+    style={[StyleSheet.absoluteFill,{opacity:glance}]}>
+    <View style={facePixel(47,21,2,2,'#f6e4c5')}/>
+    <View style={facePixel(47,24,2,2,'#291b14')}/>
+    <View style={facePixel(55,21,2,2,'#f6e4c5')}/>
+    <View style={facePixel(55,24,2,2,'#291b14')}/>
+    {landed&&<>
+      <View style={facePixel(52,30,2,1,'#8d472b')}/>
+      <View style={facePixel(54,29,1,1,'#8d472b')}/>
+    </>}
+  </Animated.View>;
+}
 /** The airplane is drawn in world space above the actual room, not on a score card. */
 export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,outfit,furnitureShade}:{
   reduceMotion:boolean;furnitureShade:number;onClose:()=>void;pose:'chair'|'rug';onLanded?:(score:number)=>void;outfit?:WardrobeItemId|null;
@@ -126,6 +148,9 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const release=hand(releaseWrist);
   const path=useMemo(()=>sampledPath(power,angle,release,tableShot),[power,angle,release.x,release.y,tableShot]);
   const last=path[path.length-1];
+  const eyeHeight=(atDesk.top+height*23/idleSize.height)/Math.max(1,size.height);
+  const flightGlance=progress.interpolate({inputRange:samples,extrapolate:'clamp',
+    outputRange:path.map(point=>Math.max(0,Math.min(1,(point.y-eyeHeight-.045)/.12)))});
   // Stop just beside the plane, with feet on the floor rather than on its shadow.
   const pickup={left:last.x*size.width-width*.92,top:(last.y+.025)*size.height-height,width,height};
   const returning=phase==='return';
@@ -440,7 +465,10 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
         outfit={outfit} pose={phase==='landed'?'standing':'plane'} resizeMode="stretch"
         style={[styles.actor,web&&phase==='landed'
           ? {left:`${deskFoot.x*100}%`,top:`${deskFoot.y*100}%`,width,height,marginLeft:-width/2,marginTop:-height}
-          : atDesk]}/>}
+          : atDesk]}>
+        {landed?<AirplaneExpression landed glance={1}/>
+          :phase==='flying'&&!reduceMotion?<AirplaneExpression landed={false} glance={flightGlance}/>:null}
+      </OutfittedX>}
       {phase==='paper' && <Pressable accessibilityRole="button" accessibilityLabel="Fold paper on X's desk"
         onPress={startFolding} style={styles.deskPaper}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
