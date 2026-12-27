@@ -91,7 +91,7 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
     if (!node) return;
     const active = node.ownerDocument.activeElement;
     const options = panelOptions(node);
-    const focusChangesWithControls = kind === 'room-nap-moment' || kind === 'room-star-replay' || kind === 'room-star-jar';
+    const focusChangesWithControls = kind === 'tea' || kind === 'room-nap-moment' || kind === 'room-star-replay' || kind === 'room-star-jar';
     const controlDisappeared = focusChangesWithControls && !options.some(option => option === active);
     if (active === node.ownerDocument.body || (kind === 'room-hide-seek' && active === node) || controlDisappeared) {
       (options[0] ?? node).focus({preventScroll:true});

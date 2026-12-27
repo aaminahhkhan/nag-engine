@@ -85,6 +85,16 @@ async function checkSharedTea(browser, width, height) {
       localStorage.getItem(key) !== null || (await navigator.locks.query()).pending.some(entry => entry.name === lock),
     { key, lock });
     assert.equal(await read(), null, 'A completed tea moment must wait for the account’s current save');
+    const teaScene = page.getByRole('dialog',{name:'Tea with X',exact:true});
+    const back = button(page,'Back to room');
+    await page.keyboard.press('Escape');
+    assert.equal(await teaScene.count(),1,'Escape must leave the tea save receipt in view');
+    assert.equal(await back.isDisabled(),true);
+    const target = await back.boundingBox();
+    await page.touchscreen.tap(target.x+target.width/2,target.y+target.height/2);
+    assert.equal(await teaScene.count(),1,'The visible exit cannot close a pending tea save either');
+    await page.keyboard.press('Tab');
+    assert.equal(await teaScene.evaluate(element => element===document.activeElement),true);
     await peer.bringToFront();
     await button(peer, 'Finish the moment').tap();
     await peer.waitForFunction(async lock => (await navigator.locks.query()).pending.filter(entry => entry.name === lock).length === 2, lock);
@@ -92,6 +102,11 @@ async function checkSharedTea(browser, width, height) {
     await peer.evaluate(() => window.releaseTeaSaves());
 
     await page.getByText('Moments shared: 1', { exact: true }).waitFor();
+    await page.bringToFront();
+    await page.waitForFunction(()=>document.activeElement?.textContent==='Back to room');
+    await page.keyboard.press('Escape');
+    await teaScene.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Kettle on the side table');
     await peer.getByText('Moments shared: 2', { exact: true }).waitFor();
     assert.deepEqual(JSON.parse(await read()), { sessions: 2, lastServed: 'snack' });
     await page.reload();
@@ -103,6 +118,8 @@ async function checkSharedTea(browser, width, height) {
     await page.getByText('This moment couldn’t be saved. Try again?', { exact: true }).waitFor();
     assert.equal(await read(), 'unreadable-tea-history', 'A save cannot overwrite unreadable history');
     await peer.evaluate(({ key, peerBytes }) => localStorage.setItem(key, peerBytes), { key, peerBytes });
+    assert.equal(await back.isEnabled(),true,'A failed write can be dismissed or retried');
+    assert.equal(await teaScene.evaluate(element=>element.contains(document.activeElement)),true);
     await button(page, 'Try saving again').tap();
     await page.getByText('Moments shared: 3', { exact: true }).waitFor();
     assert.deepEqual(JSON.parse(await read()), { sessions: 3, lastServed: 'tea' });
