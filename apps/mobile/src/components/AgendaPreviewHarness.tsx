@@ -1,3 +1,6 @@
+import {resolvePlannerReminder,type PlannerReminderTarget,type StudyFocusSeed} from '@foundation/core';
+import PlannerReminderReview from './PlannerReminderReview';
+import StudyFocusScreen from './StudyFocusScreen';
 import {useEffect,useRef,useState} from 'react';
 import {AppState,Platform,Pressable,Text,View} from 'react-native';
 import SelectedUsageScreen from './SelectedUsageScreen';
@@ -50,13 +53,17 @@ const noop=()=>{};
 const protectedOwners=['00000000-0000-4000-8000-000000000031','00000000-0000-4000-8000-000000000032'] as const;
 const protectedProfile:ProfileData={display_name:'Fictional protected owner',gender:'unset',timezone:'UTC',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:true};
 /** Exact Agenda screen, using fictional data only. Selected by the offline build guard in App. */
-export default function AgendaPreviewHarness({blueHourReview = false, androidReminderQA = false}: {blueHourReview?: boolean; androidReminderQA?: boolean} = {}) {
+export default function AgendaPreviewHarness({blueHourReview = false, androidReminderQA = false,plannerReminderQA=false}: {blueHourReview?: boolean; androidReminderQA?: boolean;plannerReminderQA?:boolean} = {}) {
   const projects=useProjectCards('offline-agenda-fixture', 'Asia/Karachi');
   const [rows,setRows]=useState(tasks);
+  const [fixtureReminder,setFixtureReminder]=useState<PlannerReminderTarget|null>(null);
+  const [fixtureFocus,setFixtureFocus]=useState<PlannerReminderTarget|null>(null);
+  const [fixtureStudyFocus,setFixtureStudyFocus]=useState<StudyFocusSeed|undefined>();
+  const reviewNow=plannerReminderQA?new Date(today+'T17:12:00+05:00'):now;
   const [fixtureCards,setFixtureCards]=useState(cards);
   const [cardId,setCardId]=useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline]=useState(false);
-  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'|'usage'|'study-qa'|'protected-qa'|'guest-qa'>('agenda');
+  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'|'usage'|'study-qa'|'protected-qa'|'guest-qa'|'planner-focus'>('agenda');
   const [protectedIndex,setProtectedIndex]=useState(0);
   const protectedOwner=protectedOwners[protectedIndex];
   const protectedPlan=useProtectedTime(protectedOwner);
@@ -112,10 +119,20 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   if (androidReminderQA && view === 'reminders') {
     return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} onOpenUsage={()=>setView('usage')} onOpenStudy={()=>setView('study-qa')} onOpenProtected={()=>setView('protected-qa')} onOpenGuest={()=>setView('guest-qa')}/></PhoneFrame>;
   }
-  return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
+  const fixtureAlertReview=fixtureReminder?resolvePlannerReminder(fixtureReminder,projects.ownerId,today,projects.timeZone,reviewNow,rows,fixtureCards):null;
+  const fixtureAgendaReview=fixtureFocus?resolvePlannerReminder(fixtureFocus,projects.ownerId,today,projects.timeZone,reviewNow,rows,fixtureCards):null;
+  const fixtureTime=Date.parse(today+'T17:10:00+05:00');
+  const fixtureTaskAlert:PlannerReminderTarget={kind:'task-reminder',owner:projects.ownerId,taskId:'call',occurrenceId:'call',day:today,zone:'Asia/Karachi',startsAt:fixtureTime,atMs:fixtureTime,beat:1};
+  const fixtureStudyAlert:PlannerReminderTarget={kind:'study-reminder',owner:projects.ownerId,cardId:'fixture-exam',sessionId:'fixture-study',atMs:Date.parse(today+'T16:46:00+05:00')};
+  if(plannerReminderQA&&view==='planner-focus')return <PhoneFrame><StudyFocusScreen projects={sampleProjects} today={today} seed={fixtureStudyFocus} registerLeave={noop} onBack={()=>setView('agenda')} onOpenCard={id=>{setCardId(id);setView('cards');}}/></PhoneFrame>;
+  return <PhoneFrame>{plannerReminderQA&&<View style={{padding:4,flexDirection:'row',gap:4}}>
+    <Pressable accessibilityRole="button" onPress={()=>setFixtureReminder(fixtureTaskAlert)} style={{...blueHourButtons.tile,flex:1,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>Sample task alert</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>setFixtureReminder(fixtureStudyAlert)} style={{...blueHourButtons.tile,flex:1,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>Sample study alert</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>setFixtureReminder({...fixtureTaskAlert,occurrenceId:'missing'})} style={{...blueHourButtons.tile,flex:1,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>Sample old alert</Text></Pressable>
+  </View>}{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
       onHome={()=>{setReturnToTimeline(false);setView('agenda');}} onAgenda={()=>setView('agenda')} /> :
-    <AgendaScreen initialSection={returnToTimeline?'Timeline':'Today'} blueHourReview={blueHourReview} timeZone="Asia/Karachi" restPreference={0}
-    projects={blueHourReview?sampleProjects:{...projects,ready:true,cards}} todayDate={today} now={now} occurrences={rows}
+    <AgendaScreen initialSection={returnToTimeline?'Timeline':'Today'} reminderFocus={fixtureFocus?{key:JSON.stringify(fixtureFocus),taskId:fixtureAgendaReview?.kind==='task'?fixtureAgendaReview.task.id:null,checking:false}:undefined} onClearReminderFocus={()=>setFixtureFocus(null)} blueHourReview={blueHourReview} timeZone="Asia/Karachi" restPreference={0}
+    projects={blueHourReview?sampleProjects:{...projects,ready:true,cards}} todayDate={today} now={reviewNow} occurrences={rows}
     upcomingOccurrences={blueHourReview?[{...task('future-review','Review tomorrow’s lesson',15,'17:00'),
       occurrence_date:'2026-12-11',scheduled_at:'2026-12-11T12:00:00.000Z'}]:[]}
     userState={null} loading={false} busy={false} error={null} bubbles={[]}
@@ -126,6 +143,11 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     onDeleteTask={blueHourReview?id=>setRows(current=>current.filter(row=>row.task_id!==id)):noop}
     onEditTask={task=>setEditor({task})} onOpenAddTask={()=>setEditor({})}
     onPokeX={noop} onDismissBubbles={noop}/>}
+    {plannerReminderQA&&fixtureReminder&&<PlannerReminderReview target={fixtureReminder} review={fixtureAlertReview} checking={false} unavailable={false} onClose={()=>setFixtureReminder(null)} onRetry={noop} onOpen={()=>{
+      if(fixtureAlertReview?.kind==='task'){setFixtureFocus(fixtureReminder);setView('agenda');}
+      else if(fixtureAlertReview?.kind==='study'&&fixtureAlertReview.focus){setFixtureStudyFocus(fixtureAlertReview.focus);setView('planner-focus');}
+      setFixtureReminder(null);
+    }}/>}
     {editor && <AddTaskModal key={editor.task?.task_id??'create'} visible task={editor.task} timeZone="Asia/Karachi" today={today} error={null} busy={false}
       onClose={()=>setEditor(null)} onSubmit={async input=>saveRow(input)}/>}
     {move && <TaskMoveForm blueHourReview={blueHourReview} key={move.task.id} task={move.task} today={today} timezone="Asia/Karachi" busy={false}

@@ -38,6 +38,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
+  reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
   initialSection?: AgendaSection;timelineFocus?:{date:string;valid:boolean};onClearTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string};onStudySlotsActive?:(active:boolean)=>void;
@@ -92,7 +93,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today', timelineFocus,onClearTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
+  initialSection = 'Today', reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
@@ -139,7 +140,15 @@ export default function AgendaScreen({
   const [taskView,setTaskView]=useState<AgendaTaskView>('all'),[taskQuery,setTaskQuery]=useState(''),[taskSearchOpen,setTaskSearchOpen]=useState(false);
   const resetTaskFilters=()=>{setTaskView('all');setTaskQuery('');setTaskSearchOpen(false);setTaskActionsId(null);};
   useEffect(()=>{resetTaskFilters();},[todayDate,timeZone]);
-  const displayedTasks=blueHourReview?filterAgendaTasks(sortedTasks,taskView,taskQuery):sortedTasks;
+  const focusedAlert=blueHourReview&&section==='Today'?reminderFocus:undefined;
+  useEffect(()=>{
+    if(!reminderFocus)return;
+    setSection('Today');setPlannerOpen(false);setIncomingWindow(undefined);setSelectedStudy(null);setDeleteRoutine(null);resetTaskFilters();
+    // The normal canonical row and its controls are reused, not a second
+    // completion implementation. Put this one occurrence first and alone.
+    list.current?.scrollTo({y:0,animated:false});
+  },[reminderFocus?.key]);
+  const displayedTasks=focusedAlert?sortedTasks.filter(task=>task.id===focusedAlert.taskId):blueHourReview?filterAgendaTasks(sortedTasks,taskView,taskQuery):sortedTasks;
   const filtering=taskView!=='all'||!!taskQuery.trim();
 
   const studyClockIssues=projects.ready?unresolvedStudySessions(projects.cards,todayDate,timeZone):[];
@@ -274,7 +283,7 @@ export default function AgendaScreen({
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{if(stopping.current)return;setSection(item);setSelectedStudy(null);setStudySaveNotice(false);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
+          accessibilityState={{selected:section===item}} onPress={()=>{if(stopping.current)return;onClearReminderFocus?.();setSection(item);setSelectedStudy(null);setStudySaveNotice(false);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
@@ -300,6 +309,7 @@ export default function AgendaScreen({
       {/* Full Task List */}
       <BlueHourReveal trigger={section} still={!blueHourReview} style={styles.listContainer} testID="agenda-panel-motion">
         <ScrollView ref={list} key={blueHourReview?section:'legacy'} contentContainerStyle={[styles.listContent, blueHourReview && review.stream]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {focusedAlert&&<View style={review.panel} testID="agenda-reminder-focus"><Text accessibilityRole="header" style={review.heading}>From your reminder</Text><Text style={review.body}>{focusedAlert.checking?'Checking today’s saved task…':focusedAlert.taskId?'Only the matching task is shown. Check it when you actually finish.':'The original task or time no longer matches. No other task was selected.'}</Text><Pressable accessibilityRole="button" onPress={onClearReminderFocus} style={review.lightButton}><Text style={review.actionText}>Show all tasks</Text></Pressable></View>}
           {privateReminderIssue&&<View style={review.panel}>
             <Text accessibilityLiveRegion="polite" style={review.heading}>Private reminder needs review</Text>
             <Text style={review.body}>Saved reminder times could not be checked. Work suggestions are paused until the records are available and the times are clear.</Text>
@@ -315,7 +325,7 @@ export default function AgendaScreen({
             }}><Text style={review.actionText}>Review study clock</Text></Pressable>
           </View>}
           {!loading && !blueHourReview && freeTimeCard}
-          {!loading && blueHourReview && showToday && <View style={[review.todayBanner,styles.focusSummary]}>
+          {!loading && blueHourReview && showToday && !focusedAlert && <View style={[review.todayBanner,styles.focusSummary]}>
             <View style={[review.taskHeader,styles.summaryHeader]}>
               <View style={styles.summaryIcon}><HomeQuestGlyph id={showingPlan?'plan':'agenda'}/></View>
               <View style={styles.taskOverview}>
@@ -455,14 +465,14 @@ export default function AgendaScreen({
             <ActivityIndicator color={theme.colors.primary} />
             <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Loading today’s tasks…</Text>
           </View> : showToday && !showingPlan && !loading && <>
-            {blueHourReview&&(sortedTasks.length>=2||filtering||taskSearchOpen)&&<AgendaTaskFilter
+            {!focusedAlert&&blueHourReview&&(sortedTasks.length>=2||filtering||taskSearchOpen)&&<AgendaTaskFilter
               view={taskView} query={taskQuery} searchOpen={taskSearchOpen} total={sortedTasks.length} pending={pendingCount} done={completedCount}
               skipped={sortedTasks.length-trackCount} shown={displayedTasks.length}
               onView={value=>{setTaskView(value);setTaskActionsId(null);}}
               onQuery={value=>{setTaskQuery(value);setTaskActionsId(null);}}
               onSearch={()=>{setTaskSearchOpen(value=>!value);if(taskSearchOpen)setTaskQuery('');setTaskActionsId(null);}}
               onReset={resetTaskFilters}/>}
-            {sortedTasks.length===0&&!filtering&&(blueHourReview?<View style={review.panel}>
+            {!focusedAlert&&sortedTasks.length===0&&!filtering&&(blueHourReview?<View style={review.panel}>
               <View style={styles.summaryHeader}><View style={[styles.summaryIcon,styles.restIcon]}><HomeQuestGlyph id="rest"/></View><View style={styles.summaryFlexible}><Text style={review.eyebrow}>A LITTLE BREATHING ROOM</Text>
               <Text accessibilityRole="header" style={review.heading}>No tasks today</Text></View></View>
               <Text style={review.body}>There’s room in your day. Add something if you want, or leave the time free.</Text>
@@ -471,7 +481,7 @@ export default function AgendaScreen({
               <Text style={styles.emptyTitle}>No tasks today</Text>
               <Text style={styles.stateText}>Add a task to start your list.</Text>
             </View>)}
-            {blueHourReview&&filtering&&!displayedTasks.length&&<View style={review.panel}>
+            {!focusedAlert&&blueHourReview&&filtering&&!displayedTasks.length&&<View style={review.panel}>
               <Text accessibilityRole="header" style={review.heading}>No matching tasks</Text>
               <Text style={review.body}>{taskView==='pending'&&!taskQuery.trim()?'Nothing open in this view. Switch to Done if you need to undo a check.':'Try another status or task name. Your saved list is still there.'}</Text>
             </View>}

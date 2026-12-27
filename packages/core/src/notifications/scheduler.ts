@@ -2,6 +2,7 @@ import linesData from '../content/lines.sus.json';
 import { interpolateText, isQuietHours, voicePoolSuffix } from '../rules/engine';
 import { getTaskReminderTimes } from './taskTiming';
 import { TaskContext, UserState } from '../rules/types';
+import {parseTaskReminderTarget,type TaskReminderTarget} from './plannerReminderTarget';
 
 export interface ScheduledNotificationItem {
   id: string;
@@ -10,7 +11,7 @@ export interface ScheduledNotificationItem {
   triggerTime: Date;
   title: string;
   body: string;
-  data: {
+  data: Partial<TaskReminderTarget> & {
     taskId: string;
     occurrenceId?: string;
     beatNumber: number;
@@ -64,6 +65,8 @@ export function computeTaskNotificationSchedule(
   const key = task.occurrence_id ? `occurrence:${task.occurrence_id}` : task.id;
   const identity = {taskId: task.id, ...(task.occurrence_id ? {occurrenceId: task.occurrence_id} : {})};
 
+  const routeTarget=(beat:1|2,atMs:number)=>parseTaskReminderTarget({kind:'task-reminder',owner:state.user_id,taskId:task.id,occurrenceId:task.occurrence_id,day:task.occurrence_date,zone:state.timezone,startsAt:timing.startsAt,atMs,beat})??{};
+
   // Beat 1: Exactly at task scheduled time
   const beat1Time = new Date(timing.startsAt);
   if (beat1Time > now && !isQuietHours(beat1Time, state.quiet_hours, state.timezone)) {
@@ -77,6 +80,7 @@ export function computeTaskNotificationSchedule(
       body: text,
       data: {
         ...identity,
+        ...routeTarget(1,timing.startsAt),
         beatNumber: 1,
         ruleId: 'B1_task_due_at_time'
       }
@@ -94,7 +98,7 @@ export function computeTaskNotificationSchedule(
         triggerTime: checkIn,
         title: 'LifeQuest',
         body: getLine('B1_beat_2', 'Still working on {task}, or is it done?'),
-        data: { ...identity, beatNumber: 2, ruleId: 'B1_task_due_unmarked' },
+        data: { ...identity, ...routeTarget(2,timing.checkInAt), beatNumber: 2, ruleId: 'B1_task_due_unmarked' },
       });
     }
   }

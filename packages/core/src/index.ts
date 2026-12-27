@@ -5,6 +5,7 @@ export * from './rules/rules';
 export * from './rules/detectors';
 export * from './rules/engine';
 export * from './notifications/scheduler';
+export * from './notifications/plannerReminderTarget';
 export * from './notifications/studyReminders';
 export * from './home/taskOrdering';
 export * from './home/taskPlannedWindow';

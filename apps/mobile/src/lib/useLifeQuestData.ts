@@ -1066,7 +1066,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           if (completeAgenda) {
             const reminderResult = await syncAllTaskReminders(
               toTaskContexts(mergedRows),
-              toEngineState(nextProfile, nextState),
+              {...toEngineState(nextProfile, nextState),user_id:session.user.id},
               new Date(),
               isCurrent,
             );
@@ -2535,6 +2535,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     bubbles,
     dismissBubbles,
     refreshData,
+    reminderTaskSourceReady:()=>taskSnapshotReadyRef.current&&!calendarChangeRef.current&&refreshOwnerMounted.current,
     pokeX,
     endRoomPokeVisit: () => controllerRef.current.endRoomPokeVisit(getNow()),
     toggleOccurrence,

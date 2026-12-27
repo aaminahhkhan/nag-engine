@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [account, learning, domain, evidence, care]
+        phase: [account, learning, domain, evidence, care, reminders]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

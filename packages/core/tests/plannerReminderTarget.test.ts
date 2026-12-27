@@ -1,0 +1,61 @@
+import {describe,expect,it} from 'vitest';
+import {computeTaskNotificationSchedule,computeStudyReminderPlan,plannerReminderResponse,parsePlannerReminderTarget,parseStudyReminderIdentifier,resolvePlannerReminder,type HomeTaskItem,type ProjectCard,type UserState} from '../src';
+const owner='owner-A',day='2026-12-27',zone='Asia/Karachi';
+const starts=new Date(day+'T15:00:00+05:00'),check=new Date(starts.getTime()+30*60000);
+const row:HomeTaskItem={id:'occ-1',task_id:'task-1',title:'Revise arrays',kind:'routine',schedule_time:'15:00',scheduled_at:starts.toISOString(),occurrence_date:day,duration_min:25,effort:1,important:false,status:'pending',xp_awarded:0,coins_awarded:0};
+const context={id:row.task_id,occurrence_id:row.id,occurrence_date:day,scheduled_at:row.scheduled_at,duration_min:row.duration_min,title:row.title,status:row.status};
+const state:UserState={user_id:owner,timezone:zone,trust:20,level:1,nags_enabled:true};
+const alarms=computeTaskNotificationSchedule(context,state,new Date(starts.getTime()-60000));
+const response=(identifier:string,data:unknown,other:Record<string,unknown>={})=>({actionIdentifier:'expo.modules.notifications.actions.DEFAULT',notification:{date:starts.getTime(),request:{identifier,content:{data,...other}}}});
+const card:ProjectCard={id:'exam',title:'Algorithms',kind:'exam',dueDate:'2026-12-30',nextStep:'',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'study-1',day,minutes:25,topic:'Graphs',complete:false,onAgenda:true,plannedTime:'15:00',reminderTime:'15:00'}]}};
+describe('exact planner notification navigation',()=>{
+ it('binds both task beats to the exact owner, occurrence, day and original instant',()=>{
+  expect(alarms).toHaveLength(2);
+  const first=plannerReminderResponse(response(alarms[0].id,alarms[0].data))!;
+  expect(first.target).toEqual({kind:'task-reminder',owner,taskId:row.task_id,occurrenceId:row.id,day,zone,startsAt:starts.getTime(),atMs:starts.getTime(),beat:1});
+  const second=plannerReminderResponse(response(alarms[1].id,alarms[1].data))!;
+  expect(second.target).toMatchObject({beat:2,atMs:alarms[1].triggerTime.getTime(),startsAt:starts.getTime()});
+  expect(first.key).not.toBe(second.key);
+  expect(plannerReminderResponse(response(alarms[0].id,{}, {dataString:JSON.stringify(alarms[0].data)}))).toEqual(first);
+  expect(plannerReminderResponse({...response(alarms[0].id,alarms[0].data),notification:{...response(alarms[0].id,alarms[0].data).notification,date:0}})).toEqual(first);
+ });
+ it('refuses wrong identifier, malformed data, non-default action and legacy task alert',()=>{
+  const a=alarms[0];
+  for(const data of [{...a.data,owner:''},{...a.data,day:'2026-12-26'},{...a.data,zone:'bad'},{...a.data,atMs:Infinity},{...a.data,beat:2},{taskId:row.task_id,occurrenceId:row.id}])expect(plannerReminderResponse(response(a.id,data))).toBeNull();
+  expect(plannerReminderResponse(response('task_occurrence:other_beat1',a.data))).toBeNull();
+  expect(plannerReminderResponse({...response(a.id,a.data),actionIdentifier:'complete'})).toBeNull();
+  expect(plannerReminderResponse(response(a.id,null,{dataString:'not JSON'}))).toBeNull();
+  expect(computeTaskNotificationSchedule(context,{...state,user_id:undefined},new Date(starts.getTime()-60000))[0].data).not.toHaveProperty('owner');
+ });
+ it('opens only the matching saved task, including settled status, with no mutation',()=>{
+  const original=JSON.stringify(row),target=plannerReminderResponse(response(alarms[0].id,alarms[0].data))!.target;
+  const other={...row,id:'other',task_id:'other'};
+  expect(resolvePlannerReminder(target,owner,day,zone,starts,[other,row],[])).toEqual({kind:'task',task:row});
+  expect(resolvePlannerReminder(target,owner,day,zone,starts,[{...row,status:'done'}],[])).toMatchObject({task:{status:'done'}});
+  expect(JSON.stringify(row)).toBe(original);
+  for(const tasks of [[other],[row,row],[{...row,scheduled_at:new Date(starts.getTime()+60000).toISOString(),schedule_time:'15:01'}],[{...row,scheduled_at:null}]])expect(resolvePlannerReminder(target,owner,day,zone,starts,tasks,[])).toBeNull();
+  expect(resolvePlannerReminder(target,'other-owner',day,zone,starts,[row],[])).toBeNull();
+  expect(resolvePlannerReminder(target,owner,day,'UTC',starts,[row],[])).toBeNull();
+  expect(resolvePlannerReminder(target,owner,day,zone,new Date(starts.getTime()-120000),[row],[])).toBeNull();
+  expect(resolvePlannerReminder(target,owner,'2026-12-28',zone,new Date(starts.getTime()+86400000),[row],[])).toBeNull();
+  const beat2=plannerReminderResponse(response(alarms[1].id,alarms[1].data))!.target;
+  expect(resolvePlannerReminder(beat2,owner,day,zone,alarms[1].triggerTime,[{...row,duration_min:30}],[])).toBeNull();
+  expect(resolvePlannerReminder(beat2,owner,day,zone,alarms[1].triggerTime,[row],[])).toMatchObject({task:row});
+ });
+ it('opens the exact saved study block without starting or crediting a timer',()=>{
+  const plan=computeStudyReminderPlan([card],owner,new Date(starts.getTime()-60000),{enabled:true,timeZone:zone});
+  const alarm=plan.items[0],parsed=plannerReminderResponse(response(alarm.id,{kind:'study-reminder'}))!;
+  expect(parsed.target).toEqual({kind:'study-reminder',owner,cardId:card.id,sessionId:'study-1',atMs:starts.getTime()});
+  expect(resolvePlannerReminder(parsed.target,owner,day,zone,starts,[],[card])).toMatchObject({kind:'study',focus:{owner,cardId:card.id,target:{id:'study-1',complete:false}}});
+  expect(card.focusSession).toBeUndefined();
+  const edited=(fields:Record<string,unknown>)=>({...card,studyPlan:{...card.studyPlan!,sessions:[{...card.studyPlan!.sessions[0],...fields}]}});
+  expect(resolvePlannerReminder(parsed.target,owner,day,zone,starts,[],[edited({complete:true})])).toMatchObject({kind:'study',focus:null,session:{complete:true}});
+  expect(resolvePlannerReminder(parsed.target,owner,day,zone,starts,[],[edited({onAgenda:false})])).toMatchObject({kind:'study',focus:null});
+  for(const fields of [{reminderTime:null},{reminderTime:'15:01'},{id:'other'},{day:'2026-12-28'}])expect(resolvePlannerReminder(parsed.target,owner,day,zone,starts,[],[edited(fields)])).toBeNull();
+  expect(resolvePlannerReminder(parsed.target,'other',day,zone,starts,[],[card])).toBeNull();
+  expect(parsePlannerReminderTarget(parsed.target)).toEqual(parsed.target);
+  expect(parseStudyReminderIdentifier('lq-study:fixture')).toBeNull();
+  expect(parseStudyReminderIdentifier('lq-study:'+JSON.stringify([owner,card.id,'study-1','not a number']))).toBeNull();
+  expect(plannerReminderResponse(response(alarm.id,{kind:'other'}))).toBeNull();
+ });
+});

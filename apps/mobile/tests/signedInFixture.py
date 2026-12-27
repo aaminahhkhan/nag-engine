@@ -757,9 +757,11 @@ class Handler(BaseHTTPRequestHandler):
                     if a["profile"].get("onboarded_at"):return self.respond(None)
                     a["profile"].update(b)
                     return self.respond({"user_id":owner,"onboarded_at":a["profile"]["onboarded_at"],"nags_enabled":a["profile"]["nags_enabled"]})
-                # Explicitly enabled only for the isolated browser exam-cue
-                # journey. This is not an alert permission or a production path.
-                if os.environ.get("LIFEQUEST_QA_EXAM_CUE")=="1" and email==FRESH and set(b)=={"nags_enabled"}:
+                # Explicitly enabled only for an isolated exam-cue browser
+                # or installed planner-alert phase, with distinct test owners.
+                # This is not an alert permission or a production path.
+                reminder_fixture=(os.environ.get("LIFEQUEST_QA_EXAM_CUE")=="1" and email==FRESH) or (os.environ.get("LIFEQUEST_QA_PLANNER_ALERTS")=="1" and email==EXISTING)
+                if reminder_fixture and set(b)=={"nags_enabled"}:
                     if type(b["nags_enabled"]) is not bool or not a["profile"].get("onboarded_at"):
                         return self.reject("Exact authored fictional reminder preference required")
                     if q.get("user_id")!=["eq."+owner] or q.get("timezone")!=["eq."+a["profile"]["timezone"]]:

@@ -1,21 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {computeProtectedReminderPlan,type ProjectCard,type UserState} from '@foundation/core';
 import { clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData } from '../src/lib/notifications';
+  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
 
 import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/studyReminderReconciliation';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
+  listen:vi.fn(),lastResponse:vi.fn(),clearResponse:vi.fn(),removeListener:vi.fn(),appListen:vi.fn(),removeAppListener:vi.fn(),storageGet:vi.fn(),storageRemove:vi.fn(),
   schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),request:vi.fn(),handler:vi.fn(),channel:vi.fn(),readChannel:vi.fn(),dismiss:vi.fn(),platform:{OS:'android'},
 }));
 // Use the core source from this checkout, including under linked local dependencies.
 vi.mock('@foundation/core', () => import('../../../packages/core/src/index'));
-vi.mock('react-native', () => ({ Platform: phone.platform }));
+vi.mock('react-native', () => ({ Platform: phone.platform,AppState:{addEventListener:phone.appListen} }));
 vi.mock('@react-native-async-storage/async-storage',()=>({default:{
-  getItem:vi.fn().mockResolvedValue(null),removeItem:vi.fn().mockResolvedValue(undefined),
+  getItem:phone.storageGet,removeItem:phone.storageRemove,
 }}));
 vi.mock('expo-notifications', () => ({
+  addNotificationResponseReceivedListener:phone.listen,getLastNotificationResponseAsync:phone.lastResponse,clearLastNotificationResponseAsync:phone.clearResponse,
   getAllScheduledNotificationsAsync: phone.read, cancelScheduledNotificationAsync: phone.cancel,
   scheduleNotificationAsync: phone.schedule, getPermissionsAsync: phone.permissions,
   dismissAllNotificationsAsync:phone.dismiss,setNotificationHandler:phone.handler,setNotificationChannelAsync:phone.channel,requestPermissionsAsync:phone.request,getNotificationChannelAsync:phone.readChannel,AndroidImportance:{HIGH:6,MIN:3,NONE:2},
@@ -28,6 +30,8 @@ const id = 'task_fictional_beat1';
 
 beforeEach(() => {
   vi.setSystemTime(now);
+  phone.listen.mockReset().mockReturnValue({remove:phone.removeListener});phone.appListen.mockReset().mockReturnValue({remove:phone.removeAppListener});
+  phone.lastResponse.mockReset().mockResolvedValue(null);phone.clearResponse.mockReset().mockResolvedValue(undefined);phone.storageGet.mockReset().mockResolvedValue(null);phone.storageRemove.mockReset().mockResolvedValue(undefined);phone.removeListener.mockClear();phone.removeAppListener.mockClear();
   phone.records.clear();phone.platform.OS='android';phone.readChannel.mockReset().mockResolvedValue({importance:6});
   phone.dismiss.mockReset().mockResolvedValue(undefined);
   phone.read.mockReset().mockImplementation(async () => [...phone.records.values()]);
@@ -394,3 +398,51 @@ it('schedules only explicit protected meal/water alerts, replaces owner queue an
  expect([...phone.records.keys()]).toEqual(['lq-study:keep']);
 });
 function assertProtected(value:boolean){expect(value).toBe(true);}
+
+describe('owner-bound task and study tray navigation adapter',()=>{
+ const owner='tray-fixture-owner';
+ const at=new Date(now.getTime()+60000),day='2026-12-08';
+ const dated={...task,occurrence_id:'tray-occurrence',occurrence_date:day,scheduled_at:at};
+ const owned={...state,user_id:owner,timezone:'UTC'};
+ const occurrenceId='task_occurrence:tray-occurrence_beat1';
+ const response=(identifier:string,data:unknown)=>({actionIdentifier:'expo.modules.notifications.actions.DEFAULT',notification:{date:at.getTime(),request:{identifier,content:{data}}}});
+ it('replaces a legacy alarm even with identical body and time, then retains exact target without duplicates',async()=>{
+  await syncAllTaskReminders([dated],{...owned,user_id:undefined});
+  expect(phone.records.get(occurrenceId)?.content.data).not.toHaveProperty('owner');
+  await syncAllTaskReminders([dated],owned);
+  expect(phone.cancel).toHaveBeenCalledExactlyOnceWith(occurrenceId);
+  expect(phone.records.get(occurrenceId)?.content.data).toMatchObject({kind:'task-reminder',owner,occurrenceId:'tray-occurrence',day,zone:'UTC',startsAt:at.getTime(),atMs:at.getTime(),beat:1});
+  await syncAllTaskReminders([dated],owned);
+  expect(phone.schedule).toHaveBeenCalledTimes(2);
+ });
+ it('deduplicates a foreground or cold task tap, refuses foreign owner and never schedules or completes from the tap',async()=>{
+  await syncAllTaskReminders([dated],owned);
+  const req=phone.records.get(occurrenceId)!;
+  vi.setSystemTime(at);
+  const raw=response(occurrenceId,req.content.data),open=vi.fn();
+  phone.lastResponse.mockResolvedValue(raw);
+  const stop=listenForPlannerReminderOpens(owner,open);
+  await vi.waitFor(()=>expect(open).toHaveBeenCalledTimes(1));
+  const receive=phone.listen.mock.calls.at(-1)?.[0];
+  receive(raw);receive(response(occurrenceId,{...req.content.data,owner:'other'}));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(open.mock.calls[0][0]).toMatchObject({kind:'task-reminder',owner,occurrenceId:'tray-occurrence'});
+  stop();receive(raw);
+  expect(phone.removeListener).toHaveBeenCalledTimes(1);expect(phone.removeAppListener).toHaveBeenCalledTimes(1);
+  expect(phone.schedule).toHaveBeenCalledTimes(1);expect(phone.cancel).not.toHaveBeenCalled();
+ });
+ it('restores only fresh owner-matching background study response, never a generic legacy control',async()=>{
+  const identifier='lq-study:'+JSON.stringify([owner,'exam','session',at.getTime()]);
+  const open=vi.fn(),target={kind:'study-reminder',owner,cardId:'exam',sessionId:'session',atMs:at.getTime()};
+  vi.setSystemTime(at);
+  const raw=JSON.stringify({target,key:JSON.stringify([identifier,owner,at.getTime()]),openedAt:at.getTime()});
+  phone.storageGet.mockImplementation(async key=>key===PLANNER_NOTIFICATION_OPEN_KEY?raw:null);
+  const stop=listenForPlannerReminderOpens(owner,open);
+  await vi.waitFor(()=>expect(open).toHaveBeenCalledExactlyOnceWith(target));
+  expect(phone.storageRemove).toHaveBeenCalledWith(PLANNER_NOTIFICATION_OPEN_KEY);
+  const receive=phone.listen.mock.calls.at(-1)?.[0];
+  receive(response(identifier,{kind:'study-reminder'}));receive(response('lq-study:legacy',{kind:'study-reminder'}));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(phone.schedule).not.toHaveBeenCalled();stop();
+ });
+});

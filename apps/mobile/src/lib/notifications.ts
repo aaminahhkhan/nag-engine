@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   computeAllNotificationSchedules,
+  parseTaskReminderTarget,parsePlannerReminderTarget,plannerReminderResponse,plannerReminderFresh,type PlannerReminderTarget,
   computeMedicationNotificationSchedules,
   diffMedicationNotificationSchedules,
   diffStudyReminders, studyCompanionCopy, type StudyReminderItem, diffProtectedReminders, type ProtectedReminderItem, parseProtectedReminderTarget, type ProtectedReminderTarget,
@@ -234,10 +235,12 @@ function reconcileTaskReminders(items: ScheduledNotificationItem[], isCurrent: (
     const enabled = !items.length || hasNotificationPermission(await Notifications.getPermissionsAsync());
     if (!isCurrent()) return 'ok';
     const now = Date.now();
+    const wanted=new Map(items.map(item=>[item.id,item]));
     const diff = diffNotificationSchedules(
       scheduled.filter(({identifier}) => taskReminderId.test(identifier)).map(({identifier, content}) => ({
         id: identifier,
-        triggerMs: typeof content.data?.lifeQuestAtMs === 'number' ? content.data.lifeQuestAtMs : null,
+        // Migrate legacy pending alarms to an exact owner-bound tap route.
+        triggerMs: typeof content.data?.lifeQuestAtMs === 'number' && JSON.stringify(parseTaskReminderTarget(content.data))===JSON.stringify(parseTaskReminderTarget(wanted.get(identifier)?.data)) ? content.data.lifeQuestAtMs : null,
         title: content.title,
         body: content.body,
       })),
@@ -490,7 +493,7 @@ export async function clearDeletedAccountAlerts(isCurrent:()=>boolean){
  const results=await Promise.allSettled([clearTaskReminders(isCurrent),syncStudyReminders([],isCurrent),clearMedicationReminders(isCurrent),syncProtectedReminders([],isCurrent)]);
  let ok=results.every(result=>result.status==='fulfilled'&&result.value!=='error'&&result.value!=='permission');
  if(Platform.OS!=='web'&&isCurrent()){
-   try{await Notifications.dismissAllNotificationsAsync();if(isCurrent()){await AsyncStorage.removeItem(MEDICATION_NOTIFICATION_OPEN_KEY);await AsyncStorage.removeItem(PROTECTED_NOTIFICATION_OPEN_KEY);}}
+   try{await Notifications.dismissAllNotificationsAsync();if(isCurrent()){await AsyncStorage.removeItem(MEDICATION_NOTIFICATION_OPEN_KEY);await AsyncStorage.removeItem(PROTECTED_NOTIFICATION_OPEN_KEY);await AsyncStorage.removeItem(PLANNER_NOTIFICATION_OPEN_KEY);}}
    catch{ok=false;}
  }
  return ok;
@@ -558,4 +561,42 @@ export function listenForProtectedReminderOpens(owner:string,onOpen:(target:Prot
  const sub=Notifications.addNotificationResponseReceivedListener(readResponse);
  const app=AppState.addEventListener('change',state=>{if(state==='active'){read();for(const delay of [250,1000,3000,5000]){const timer=setTimeout(()=>{timers.delete(timer);read();},delay);timers.add(timer);}}});
  read();return()=>{active=false;sub.remove();app.remove();for(const t of timers)clearTimeout(t);};
+}
+
+
+export const PLANNER_NOTIFICATION_OPEN_KEY='@lifequest/planner-notification-open/v1';
+const handledPlannerResponses=new Set<string>();
+
+/** Foreground, resumed, and cold Android actions share one exact owner and
+ * occurrence identity. No task completion or timer starts from a tray tap. */
+export function listenForPlannerReminderOpens(owner:string,onOpen:(target:PlannerReminderTarget)=>void){
+ if(Platform.OS==='web')return ()=>{};
+ let active=true;
+ const timers=new Set<ReturnType<typeof setTimeout>>();
+ const deliver=(parsed:{target:PlannerReminderTarget;key:string}|null)=>{
+  if(!active||!parsed||!plannerReminderFresh(parsed.target,owner,new Date())||handledPlannerResponses.has(parsed.key))return;
+  if(handledPlannerResponses.size>=128)handledPlannerResponses.delete(handledPlannerResponses.values().next().value!);
+  handledPlannerResponses.add(parsed.key);onOpen(parsed.target);
+ };
+ const readResponse=(response:Notifications.NotificationResponse|null|undefined)=>{
+  const parsed=plannerReminderResponse(response);
+  if(!active||!parsed)return;
+  deliver(parsed);
+  void Notifications.clearLastNotificationResponseAsync().catch(()=>{});
+ };
+ const consume=async()=>{
+  const raw=await AsyncStorage.getItem(PLANNER_NOTIFICATION_OPEN_KEY);
+  if(!active||!raw)return;
+  // Avoid deleting a newer action written while this callback was waiting.
+  if(await AsyncStorage.getItem(PLANNER_NOTIFICATION_OPEN_KEY)!==raw||!active)return;
+  await AsyncStorage.removeItem(PLANNER_NOTIFICATION_OPEN_KEY);
+  const value=JSON.parse(raw) as {target?:unknown;key?:unknown;openedAt?:unknown};
+  const target=parsePlannerReminderTarget(value.target);
+  if(target&&typeof value.key==='string'&&typeof value.openedAt==='number'&&value.openedAt<=Date.now()+60000&&Date.now()-value.openedAt<=10*60000)deliver({target,key:value.key});
+ };
+ const read=()=>{void Notifications.getLastNotificationResponseAsync().then(readResponse).catch(()=>{});void consume().catch(()=>{});};
+ const sub=Notifications.addNotificationResponseReceivedListener(readResponse);
+ const app=AppState.addEventListener('change',state=>{if(state==='active'){read();for(const delay of [250,1000,3000,5000]){const timer=setTimeout(()=>{timers.delete(timer);read();},delay);timers.add(timer);}}});
+ read();
+ return()=>{active=false;sub.remove();app.remove();for(const timer of timers)clearTimeout(timer);};
 }

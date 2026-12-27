@@ -276,6 +276,22 @@ class FixtureContract(unittest.TestCase):
             self.assertEqual(self.call(base+"&nags_enabled=eq.true",token,{"nags_enabled":False},"PATCH")[0],200)
             self.assertFalse(self.call("/rest/v1/profiles",token)[1]["nags_enabled"])
 
+    def test_planner_alert_fixture_reminder_opt_in_is_narrow_and_compare_checked(self):
+        token,owner=self.login(fixture.EXISTING)
+        foreign,_=self.login(fixture.AGENDA_USER)
+        base="/rest/v1/profiles?user_id=eq."+owner+"&timezone=eq.UTC&select=user_id"
+        path=base+"&nags_enabled=eq.false"
+        with patch.dict(os.environ,{"LIFEQUEST_QA_PLANNER_ALERTS":"0"}):
+            self.assertEqual(self.call(path,token,{"nags_enabled":True},"PATCH")[0],400)
+        with patch.dict(os.environ,{"LIFEQUEST_QA_PLANNER_ALERTS":"1"}):
+            self.assertEqual(self.call(path,foreign,{"nags_enabled":True},"PATCH")[0],403)
+            self.assertEqual(self.call(base,token,{"nags_enabled":True},"PATCH")[0],406)
+            self.assertEqual(self.call(path,token,{"nags_enabled":True},"PATCH")[0],200)
+            self.assertTrue(self.call("/rest/v1/profiles",token)[1]["nags_enabled"])
+            self.assertEqual(self.call(path,token,{"nags_enabled":False},"PATCH")[0],406)
+            self.assertEqual(self.call(base+"&nags_enabled=eq.true",token,{"nags_enabled":False},"PATCH")[0],200)
+            self.assertFalse(self.call("/rest/v1/profiles",token)[1]["nags_enabled"])
+
     def test_settings_peer_compare(self):
         token,owner=self.login(fixture.EXISTING)
         other,_=self.login(fixture.EXISTING)

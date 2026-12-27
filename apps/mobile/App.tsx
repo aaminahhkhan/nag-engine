@@ -1,3 +1,5 @@
+import {resolvePlannerReminder,type PlannerReminderTarget,type TaskReminderTarget} from '@foundation/core';
+import PlannerReminderReview from './src/components/PlannerReminderReview';
 import {studySlotDay} from '@foundation/core';
 import {offlineMoveRecoveryMatches} from '@foundation/core';
 import {editableRoutineSource,type ChatRoutineSeed,type ChatMoveSeed} from '@foundation/core';
@@ -28,7 +30,7 @@ import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
-import { clearDeletedAccountAlerts, listenForMedicationNotificationOpens, listenForProtectedReminderOpens, initNotifications, setAppForeground,
+import { clearDeletedAccountAlerts, listenForMedicationNotificationOpens, listenForProtectedReminderOpens, listenForPlannerReminderOpens, initNotifications, setAppForeground,
   type MedicationNotificationTarget } from './src/lib/notifications';
 import { useLifeQuestData,localDateForTimezone } from './src/lib/useLifeQuestData';
 import {useStarterPlan} from './src/lib/useStarterPlan';
@@ -163,13 +165,14 @@ function SignedInShell({
   const registerStarterLeave=useCallback((guard:MemoryLeaveGuard|null)=>{starterLeave.current=guard;},[]);
   const studyFocusLeave=useRef<MemoryLeaveGuard|null>(null);
   const registerStudyFocusLeave=useCallback((guard:MemoryLeaveGuard|null)=>{studyFocusLeave.current=guard;},[]);
-  const setRoute=useCallback((next:AppRoute)=>{
-    if(routeRef.current==='memory'&&next!=='memory'&&memoryLeave.current?.(()=>setRouteRaw(next)))return false;
-    if(routeRef.current==='achievements'&&next!=='achievements'&&achievementLeave.current?.(()=>setRouteRaw(next)))return false;
-    if(routeRef.current==='starter'&&next!=='starter'&&starterLeave.current?.(()=>setRouteRaw(next)))return false;
-    if(routeRef.current==='study-focus'&&next!=='study-focus'&&studyFocusLeave.current?.(()=>setRouteRaw(next)))return false;
-    setRouteRaw(next);return true;
+  const guardedRoute=useCallback((next:AppRoute,transition:()=>void)=>{
+    if(routeRef.current==='memory'&&next!=='memory'&&memoryLeave.current?.(transition))return false;
+    if(routeRef.current==='achievements'&&next!=='achievements'&&achievementLeave.current?.(transition))return false;
+    if(routeRef.current==='starter'&&next!=='starter'&&starterLeave.current?.(transition))return false;
+    if(routeRef.current==='study-focus'&&next!=='study-focus'&&studyFocusLeave.current?.(transition))return false;
+    transition();return true;
   },[]);
+  const setRoute=useCallback((next:AppRoute)=>guardedRoute(next,()=>setRouteRaw(next)),[guardedRoute]);
   const [agendaBatchOffset,setAgendaBatchOffset]=useState(0);
   const [returnToUpcoming,setReturnToUpcoming]=useState(false);
   useEffect(()=>{if(route!=='agenda')setReturnToUpcoming(false);},[route]);
@@ -254,6 +257,12 @@ function SignedInShell({
   useEffect(()=>{if(route!=='care'){setCareFromHelp(false);setCareFromChat(false);setCareChatSeed(undefined);careChatReply.current=null;}},[route]);
   const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [plannerAlert,setPlannerAlert]=useState<PlannerReminderTarget|null>(null);
+  const [agendaAlert,setAgendaAlert]=useState<TaskReminderTarget|null>(null);
+  const [alertCheck,setAlertCheck]=useState<{target:PlannerReminderTarget;ok:boolean;cards?:readonly unknown[]}|null>(null);
+  const [alertRetry,setAlertRetry]=useState(0);
+  useEffect(()=>listenForPlannerReminderOpens(session.user.id,target=>{setPlannerAlert(target);setAlertCheck(null);}),[session.user.id]);
+  useEffect(()=>{if(route!=='agenda')setAgendaAlert(null);},[route]);
   const [prayerLocationOpen,setPrayerLocationOpen]=useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [memoryRecallSeed,setMemoryRecallSeed]=useState<MemoryRecallSeed|undefined>();
@@ -265,7 +274,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
+  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent});
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
@@ -297,6 +306,73 @@ function SignedInShell({
   const localAI=useLocalAISettings(session.user.id);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.calendarChanging?null:data.profile,{companion:equippedPlayerCompanion(data.userState?.equipped_companion,data.userState?.title_level_reached)?.id??null,ready:!!data.userState});
   const projects = { ...savedProjects, reminderStatus };
+  // A notification is a navigation request, not evidence that a task was
+  // done. Load the authoritative source before even showing its title.
+  const alertProfileReady=!!data.profile?.onboarded_at&&!data.calendarChanging;
+  const studyAlertReady=savedProjects.ready&&!savedProjects.saving&&!savedProjects.error;
+  useEffect(()=>{
+    if(!plannerAlert||!alertProfileReady)return;
+    if(plannerAlert.kind==='study-reminder'&&!studyAlertReady)return;
+    let active=true;const target=plannerAlert,cards=savedProjects.cards;
+    if(target.kind==='task-reminder'){
+      void data.refreshData().then(()=>{if(active)setAlertCheck({target,ok:data.reminderTaskSourceReady()});}).catch(()=>{if(active)setAlertCheck({target,ok:false});});
+    }else{
+      void savedProjects.verifyCurrent(cards).then(ok=>{if(active)setAlertCheck({target,ok,cards});}).catch(()=>{if(active)setAlertCheck({target,ok:false,cards});});
+    }
+    return()=>{active=false;};
+  },[plannerAlert,alertProfileReady,alertRetry,plannerAlert?.kind==='study-reminder'?studyAlertReady:null,plannerAlert?.kind==='study-reminder'?savedProjects.cards:null]);
+  const alertApiReady=alertProfileReady&&!data.loading&&!data.agendaUnavailable&&data.reminderTaskSourceReady();
+  const alertUnavailable=!!plannerAlert&&((!alertProfileReady&&!data.loading)||(plannerAlert.kind==='task-reminder'?(data.agendaUnavailable||(!data.loading&&alertCheck?.target===plannerAlert&&!alertCheck.ok)):!!savedProjects.error||(!savedProjects.saving&&alertCheck?.target===plannerAlert&&!alertCheck.ok)));
+  const alertVerified=!!plannerAlert&&alertCheck?.target===plannerAlert&&alertCheck.ok&&
+    (plannerAlert.kind==='task-reminder'?alertApiReady:studyAlertReady&&alertCheck.cards===savedProjects.cards);
+  const alertReview=plannerAlert&&alertVerified?resolvePlannerReminder(plannerAlert,session.user.id,data.todayDate,data.timezone,new Date(),data.occurrences,savedProjects.cards):null;
+  const alertFocus=agendaAlert&&alertApiReady?resolvePlannerReminder(agendaAlert,session.user.id,data.todayDate,data.timezone,new Date(),data.occurrences,[]):null;
+  const closePlannerAlert=()=>{setPlannerAlert(null);setAlertCheck(null);};
+  const retryPlannerAlert=()=>{setAlertCheck(null);if(!alertProfileReady)void data.refreshData();if(plannerAlert?.kind==='study-reminder'&&savedProjects.error)savedProjects.retryLoad();setAlertRetry(k=>k+1);};
+  const liveAlert=useRef({target:plannerAlert,owner:session.user.id,day:data.todayDate,zone:data.timezone,tasks:data.occurrences,cards:savedProjects.cards,taskReady:alertApiReady,studyReady:studyAlertReady&&alertProfileReady,verify:savedProjects.verifyCurrent});
+  liveAlert.current={target:plannerAlert,owner:session.user.id,day:data.todayDate,zone:data.timezone,tasks:data.occurrences,cards:savedProjects.cards,taskReady:alertApiReady,studyReady:studyAlertReady&&alertProfileReady,verify:savedProjects.verifyCurrent};
+  const openingAlert=useRef(false);
+  const openPlannerAlert=async()=>{
+    const target=plannerAlert;
+    if(!target||!alertVerified||openingAlert.current)return;
+    openingAlert.current=true;
+    try{
+      const before=liveAlert.current;
+      if(target.kind==='study-reminder'&&!await before.verify(before.cards)){
+        if(liveAlert.current.target===target)setAlertCheck({target,ok:false,cards:before.cards});
+        return;
+      }
+      const latest=liveAlert.current;
+      if(latest.target!==target||(target.kind==='study-reminder'&&latest.cards!==before.cards))return;
+      const current=resolvePlannerReminder(target,latest.owner,latest.day,latest.zone,new Date(),latest.tasks,latest.cards);
+      if(!current)return;
+      const next:AppRoute=current.kind==='task'?'agenda':current.focus?'study-focus':'cards';
+      closePlannerAlert();
+      // If an existing editor needs a discard decision, defer the actual
+      // selection until that decision. Cancel must not leave a hidden focus
+      // seed that unexpectedly takes over the person's next ordinary visit.
+      const transition=()=>{
+        const live=liveAlert.current;
+        if(live.target&&live.target!==target)return;
+        const fresh=(target.kind==='task-reminder'?live.taskReady:live.studyReady)&&resolvePlannerReminder(target,live.owner,live.day,live.zone,new Date(),live.tasks,live.cards);
+        if(!fresh||(fresh.kind==='study'&&(fresh.focus?'study-focus':'cards')!==next)){
+          setPlannerAlert(target);setAlertCheck(null);return;
+        }
+        if(fresh.kind==='task'&&target.kind==='task-reminder'){
+          setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(false);setRecoveryOrigin(null);setInitialRecovery(false);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setAgendaAlert(target);
+        }else if(fresh.kind==='study'){
+          setReturnToTimeline(false);setReturnToStudy(true);
+          if(fresh.focus)setStudyFocusSeed(fresh.focus);
+          else{setTimelineCardId(fresh.card.id);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);}
+        }
+        setRouteRaw(next);
+      };
+      if(routeRef.current==='study-focus'&&next==='study-focus'&&studyFocusLeave.current?.(transition))return;
+      guardedRoute(next,transition);
+    }finally{openingAlert.current=false;}
+  };
+
+
   const memory = usePlannerMemory(session.user.id,data.todayDate,data.timezone);
   const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile, data.profile?.legacy_medication_zone??data.profile?.timezone??data.timezone);
   const starter=useStarterPlan(session.user.id);
@@ -665,6 +741,7 @@ function SignedInShell({
           recoveryOwner={session.user.id} initialRecovery={initialRecovery} initialRecoveryDay={initialRecoveryDay} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}
           blueHourReview
           initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : returnToUpcoming?'Coming up':'Today'}
+          reminderFocus={agendaAlert?{key:JSON.stringify(agendaAlert),taskId:alertFocus?.kind==='task'?alertFocus.task.id:null,checking:data.loading}:undefined} onClearReminderFocus={()=>setAgendaAlert(null)}
           timelineFocus={returnToTimeline&&timelineChatFocus?.date?{date:timelineChatFocus.date,valid:timelineChatFocus.owner===session.user.id&&timelineChatFocus.today===data.todayDate&&timelineChatFocus.zone===data.timezone&&!data.calendarChanging&&profileDayKey(new Date(),data.timezone)===data.todayDate&&weeklyOverviewContainsDate(data.todayDate,timelineChatFocus.date)}:undefined}
           onClearTimelineFocus={()=>{setTimelineChatFocus(current=>current?{...current,date:undefined}:undefined);setAgendaDateTaskNotice(undefined);}}
           dateCreationNotice={agendaDateTaskNotice&&agendaDateTaskNotice.owner===session.user.id&&agendaDateTaskNotice.day===data.todayDate&&agendaDateTaskNotice.zone===data.timezone?{message:agendaDateTaskNotice.message,date:agendaDateTaskNotice.date,canOpen:weeklyOverviewContainsDate(data.todayDate,agendaDateTaskNotice.date)}:undefined}
@@ -928,6 +1005,10 @@ function SignedInShell({
       {!appLocked&&prayerLocationOpen&&data.profile&&<PrayerLocationModal location={data.profile.prayer_location} timezone={data.timezone}
         onClose={()=>setPrayerLocationOpen(false)} onPreview={data.previewPrayerLocation} onSave={data.savePrayerLocation}/>}
       </View>
+
+      {!!plannerAlert&&(alertProfileReady||alertUnavailable)&&!settingsOpen&&!prayerLocationOpen&&!addModalOpen&&!editedTask&&!oneOffEditor&&!moving&&!guestImportOpen&&!data.needsOnboarding&&route!=='dev'&&<PlannerReminderReview
+        target={plannerAlert} review={alertReview} checking={!alertUnavailable&&!alertVerified} unavailable={alertUnavailable}
+        onRetry={retryPlannerAlert} onClose={closePlannerAlert} onOpen={()=>void openPlannerAlert()}/>}
 
       {appLocked&&<CooldownLockoutOverlay
         remainingMs={data.cooldownRemainingMs}
@@ -1369,6 +1450,7 @@ function AppContent(){
   if (!preview) return <AuthenticatedApp/>;
   const fixture = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fixture') : null;
   if (fixture === 'agenda') return <AgendaPreviewHarness/>;
+  if (fixture === 'planner-reminder-review') return <AgendaPreviewHarness blueHourReview plannerReminderQA/>;
   if (fixture === 'agenda-ui-review') return <AgendaPreviewHarness blueHourReview/>;
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;

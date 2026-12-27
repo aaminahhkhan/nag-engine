@@ -1949,9 +1949,106 @@ def care_phase():
     print("PASS: care phase, private care, memory, achievements, first plan and timing acknowledgments",flush=True)
 
 
+def planner_reminders_phase():
+    # Real OS alarms authored through the installed credential-authenticated
+    # app, not an injected notification or a fixture navigation switch.
+    if os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")=="all":
+        ui.launch_clean_qa();sign_out()
+    credentials(EXISTING,"fixturepass123")
+    ui.find("Returning River")
+    ui.adb("shell","pm","grant",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
+    button("Settings");button("Reminder settings",scroll=True)
+    switch=ui.study_find("X reminders")
+    assert switch.get("checked")=="false"
+    ui.touch(switch)
+    button("Save changes",scroll=True);ui.find("Returning River")
+
+    def future_clock(seconds=150):
+        epoch=int(ui.adb("shell","date","+%s").decode().strip())
+        return datetime.fromtimestamp(((epoch+seconds+59)//60)*60,timezone.utc)
+
+    def wait_and_tap(label,name,at,cold=False):
+        ui.adb("shell","input","keyevent","KEYCODE_HOME")
+        if cold:
+            # Ordinary process death, not force-stop (which cancels alarms).
+            # Require actual process absence before the scheduled alarm fires.
+            deadline=time.monotonic()+20
+            while time.monotonic()<deadline:
+                ui.adb("shell","am","kill",ui.PACKAGE)
+                if not ui.adb("shell",f"pidof {ui.PACKAGE} || true").decode().strip():break
+                time.sleep(.5)
+            else:raise AssertionError("Could not establish cold process for study alert")
+        ui.adb("shell","input","keyevent","KEYCODE_SLEEP")
+        try:
+            deadline=time.monotonic()+270
+            while time.monotonic()<deadline:
+                records=ui.active_notification_records()
+                if label in records:
+                    power=ui.adb("shell","dumpsys","power").decode(errors="replace")
+                    assert re.search(r"mWakefulness=(Asleep|Dozing)",power),"Alert did not arrive while sleeping"
+                    (ui.OUTPUT/(name+"-posted.txt")).write_text(at.isoformat()+"\n"+power+"\n"+records)
+                    break
+                time.sleep(.5)
+            else:raise AssertionError("No real active Android alert for "+name)
+        finally:
+            ui.adb("shell","input","keyevent","KEYCODE_WAKEUP")
+            ui.adb("shell","wm","dismiss-keyguard")
+        ui.adb("shell","cmd","statusbar","expand-notifications")
+        ui.tap_clickable_ancestor(label,capture_prefix=name)
+        ui.find("From your reminder")
+        ui.capture(name+"-exact-review")
+
+    # Use a canonical scheduled task; no task duration so the single start
+    # notification is deterministic. The original untimed River task is a
+    # separate row and must never be selected from the tray.
+    button("Add task");fill("Task title","River tray review")
+    at=future_clock()
+    if at.date()!=datetime.now(timezone.utc).date():
+        fill("Task date",at.date().isoformat(),clear=True,verify_focus=True)
+    fill("Schedule time",at.strftime("%H:%M"),clear=True,verify_focus=True)
+    button("Add task",scroll=True)
+    button("Agenda")
+    if at.date()!=datetime.now(timezone.utc).date():button("Coming up")
+    ui.scroll_find("River tray review",exact=False)
+    button("← Home");ui.find("0 Coins")
+    # The gentle source bank is deterministic, using a fictional title.
+    wait_and_tap("River tray review is up. Want to start with one small bit?","task-tray",at)
+    ui.find("River tray review");ui.find("Pending")
+    ui.find("Opening this alert did not complete anything, start a timer, or change your rewards.")
+    button("Open this task in Agenda");ui.find("From your reminder")
+    checked("River tray review",False)
+    absent("River private task")
+    ui.capture("task-tray-canonical-row")
+    # Exercise the real canonical check, not a simulated successful route.
+    ui.touch(checked("River tray review",False));checked("River tray review",True)
+    button("Show all tasks",scroll=True);checked("River tray review",True)
+    button("← Home")
+
+    # Author an actual time-specific local study reminder and verify the
+    # canonical focus review is opened, without auto-starting its timer.
+    button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("New card");button("Exam",scroll=True);fill("Card name","River tray exam",clear=True);button("Save card",scroll=True)
+    ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+    fill("Study topic","River tray graphs",clear=True)
+    button("Show in Agenda",scroll=True);button("Set a reminder",scroll=True)
+    study_at=future_clock()
+    if study_at.date()!=datetime.now(timezone.utc).date():
+        fill("Study day",study_at.date().isoformat(),clear=True,verify_focus=True)
+    fill("Study reminder time",study_at.strftime("%H:%M"),clear=True,verify_focus=True)
+    button("Add study session",scroll=True);ui.scroll_find("Study session saved")
+    button("Home");ui.find("Returning River")
+    wait_and_tap("Time for your study session.","study-tray",study_at,cold=True)
+    ui.find("River tray graphs");ui.find("River tray exam");ui.find("Not studied yet")
+    button("Review study focus");ui.find("Study focus")
+    ui.scroll_find("River tray graphs");ui.scroll_find("Start planned study focus")
+    ui.capture("study-tray-unstarted-focus")
+    button("Back to Agenda");button("← Home")
+    print("PASS: real timed task and study alerts posted asleep; exact native tray taps open the original task or unstarted study focus; no automatic completion or focus credit.",flush=True)
+
+
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","learning","domain","evidence","care"):
+    if phase not in ("all","account","learning","domain","evidence","care","reminders"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -1964,6 +2061,8 @@ def run():
         domain_phase()
     if phase in ("all","care"):
         care_phase()
+    if phase in ("all","reminders"):
+        planner_reminders_phase()
     print("PASS: signed-in native QA phase "+phase,flush=True)
 
 

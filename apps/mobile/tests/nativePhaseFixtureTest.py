@@ -98,16 +98,17 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_all_original_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","learning_phase","evidence_phase","domain_phase","care_phase"]),
+            ("all",["setup_native","account_phase","learning_phase","evidence_phase","domain_phase","care_phase","planner_reminders_phase"]),
             ("account",["setup_native","account_phase"]),
             ("learning",["setup_native","learning_phase"]),
             ("domain",["setup_native","domain_phase"]),
             ("evidence",["setup_native","evidence_phase"]),
             ("care",["setup_native","care_phase"]),
+            ("reminders",["setup_native","planner_reminders_phase"]),
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"care_phase",calls.care_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
                     if phase in ("all","learning"):
