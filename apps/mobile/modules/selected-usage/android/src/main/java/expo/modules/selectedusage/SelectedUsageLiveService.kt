@@ -23,19 +23,22 @@ import java.util.concurrent.TimeUnit
  * No accessibility, screen overlays, app blocking or cloud data.
  */
 internal object SelectedUsageLiveRuntime {
-  data class Grant(val owner:String,val packageId:String,val epoch:Long,val liveStart:Long,
-    val read:()->Map<String,Any?>?,val valid:()->Boolean)
+  data class Grant(val owner:String,val sessionId:String,val packageId:String,val epoch:Long,val liveStart:Long,
+    val read:()->Map<String,Any?>?,val valid:()->Boolean){
+    val scope=SelectedUsageLivePolicy.ReceiptScope(owner,sessionId,packageId,epoch)
+  }
   private var grant:Grant?=null
   private var state="off"
   private var serviceRunning=false
   private var reason:String?=null
   private var epoch:Long?=null
-  private val receipts=mutableListOf<SelectedUsageLivePolicy.Receipt>()
+  private val receipts=SelectedUsageLivePolicy.ReceiptBook()
   private val tags=mutableSetOf<String>()
 
   @Synchronized fun begin(next:Grant):Boolean{
     if(grant!=null||serviceRunning)return false
-    if(epoch!=next.epoch){receipts.clear();tags.clear();epoch=next.epoch}
+    if(epoch!=next.epoch){tags.clear();epoch=next.epoch}
+    receipts.begin(next.scope)
     grant=next;state="starting";reason=null
     return true
   }
@@ -50,15 +53,16 @@ internal object SelectedUsageLiveRuntime {
     if(grant?.owner==owner&&grant?.epoch==selectedEpoch) mapOf("state" to state,"reason" to reason)
     else mapOf("state" to "off","reason" to if(epoch==selectedEpoch)reason else null)
   @Synchronized fun snapshot(candidate:Grant):List<SelectedUsageLivePolicy.Receipt> =
-    if(grant===candidate)receipts.map{it.copy()} else emptyList()
+    if(grant===candidate)receipts.snapshot(candidate.scope)?:emptyList() else emptyList()
+  @Synchronized fun history(scope:SelectedUsageLivePolicy.ReceiptScope):List<SelectedUsageLivePolicy.Receipt>? = receipts.snapshot(scope)
   @Synchronized fun record(candidate:Grant,receipt:SelectedUsageLivePolicy.Receipt,tag:String){
     if(grant!==candidate)return
-    if(receipts.none{it.epoch==receipt.epoch&&it.episode==receipt.episode&&it.stage==receipt.stage})receipts.add(receipt)
+    receipts.record(candidate.scope,receipt)
     tags.add(tag)
   }
   @Synchronized fun recordStop(candidate:Grant,receipt:SelectedUsageLivePolicy.Receipt,tag:String,at:Long){
     if(grant!==candidate)return
-    receipts.firstOrNull{it.epoch==receipt.epoch&&it.episode==receipt.episode&&it.stage==receipt.stage}?.stopped=at
+    receipts.recordStop(candidate.scope,receipt,at)
     tags.add(tag)
   }
   @Synchronized fun trackTag(candidate:Grant,tag:String):Boolean{

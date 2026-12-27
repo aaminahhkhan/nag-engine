@@ -64,6 +64,34 @@ fs.mkdirSync(out,{recursive:true});
    await btn('Check selected app activity').tap();
    await page.getByLabel('Observed duration 2 min 0 sec',{exact:true}).waitFor();
    await reads(2).waitFor();
+   // Only an explicit receipt review reads the separate local post history.
+   // The fixture supplies synthetic posts, never real Android usage evidence.
+   await page.getByText('Fictional receipt reads 0 · empty',{exact:true}).waitFor();
+   await btn('Review posted reminders').tap();
+   const receipts=page.getByTestId('usage-receipt-review');
+   await receipts.getByText('No posted reminders recorded for this private session.',{exact:true}).waitFor();
+   await reads(2).waitFor();
+   await btn('Close reminder review').tap();assert.equal(await receipts.count(),0);
+   await page.clock.setSystemTime(new Date('2026-12-23T12:35:00Z'));
+   await btn('Cycle fictional receipt evidence').tap();
+   await btn('Review posted reminders').tap();
+   await receipts.getByRole('heading',{name:'2 posted reminders',exact:true}).waitFor();
+   await receipts.getByText('Second break reminder posted',{exact:true}).waitFor();
+   await receipts.getByText(/X posted a response after a verified break/).waitFor();
+   await receipts.getByText('First break reminder posted',{exact:true}).waitFor();
+   assert.equal(await page.getByLabel('Observed duration 2 min 0 sec',{exact:true}).count(),0,'Earlier manual snapshot is not mixed with receipt review');
+   for(const label of ['Start live break reminders','Check live service status','Review posted reminders'])assert.equal(await btn(label).count(),0,'Focused review hides inactive session controls');
+   for(const label of ['Close reminder review','Refresh reminder review']){const rect=await btn(label).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44,label+' remains an accessible touch target');}
+   await page.getByText('Fictional receipt reads 2 · posted',{exact:true}).waitFor();
+   await reads(2).waitFor();
+   await receipts.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/'+width+'-selected-app-receipts.png'});
+   await btn('Cycle fictional receipt evidence').tap();
+   await btn('Refresh reminder review').tap();
+   await receipts.getByText('Reminder history could not be verified. Nothing was scored.',{exact:true}).waitFor();
+   assert.equal(await receipts.getByText(/posted a response after a verified break/).count(),0);
+   await btn('Close reminder review').tap();
+   await page.getByLabel('Observed duration 2 min 0 sec',{exact:true}).waitFor();
+   await reads(2).waitFor();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    const targets=await Promise.all([btn('Check selected app activity').boundingBox(),btn('Start live break reminders').boundingBox(),btn('Stop and remove selection').boundingBox()]);
    assert(targets.every(r=>r&&r.width>=44&&r.height>=44),'Every real session action keeps 44px touch targets');
@@ -72,9 +100,14 @@ fs.mkdirSync(out,{recursive:true});
    await screen.screenshot({path:out+'/'+width+'-selected-app-review.png'});
    await btn('Start live break reminders').tap();
    await page.getByText('Live status: active',{exact:true}).waitFor();
+   await btn('Cycle fictional receipt evidence').tap(); // foreign -> empty
+   await btn('Review posted reminders').tap();
+   await receipts.getByText('No posted reminders recorded for this private session.',{exact:true}).waitFor();
+   assert.equal(await btn('Stop live break reminders').isEnabled(),true,'Active service has a visible stop control even while viewing receipts');
    await btn('Revoke fictional permission').tap();
-   await btn('Check selected app activity').tap();
-   await page.getByText('Session or permission changed. No activity result was displayed.').waitFor();
+   if(width===430){await btn('Refresh reminder review').tap();await page.getByText('Session or permission changed. No reminder history was displayed.').waitFor();}
+   else{await btn('Check selected app activity').tap();await page.getByText('Session or permission changed. No activity result was displayed.').waitFor();}
+   assert.equal(await receipts.count(),0);
    assert.equal(await page.getByLabel('Observed duration 2 min 0 sec',{exact:true}).count(),0);
    assert.equal(await btn('Check selected app activity').count(),0);
    await page.getByText('Live warnings off',{exact:true}).waitFor();
@@ -86,6 +119,8 @@ fs.mkdirSync(out,{recursive:true});
    await btn('Switch fictional owner').tap();
    await page.getByRole('heading',{name:'Choose one app'}).waitFor();
    assert.equal(await btn('Check selected app activity').count(),0);
+   assert.equal(await receipts.count(),0);
+   assert.equal(await btn('Review posted reminders').count(),0);
    await btn('Switch fictional owner').tap();
    await page.getByRole('heading',{name:'Choose one app'}).waitFor();
    await btn('YouTube').tap();await btn('Start private session').tap();
@@ -93,7 +128,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByText('Private session stopped. The saved selection is removed.').waitFor();
    await reads(2).waitFor();
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   console.log(width+'px fictional native-shaped UI: explicit selection/permission, manual read, empty vs positive evidence, revoke, owner switch and stop passed');
+   console.log(width+'px fictional native-shaped UI: explicit selection/permission, manual read, posted-only focused receipt review, foreign refusal, no additional activity read, revoke, owner switch and stop passed');
   }finally{await ctx.close();}
  }
  }finally{await browser.close();}

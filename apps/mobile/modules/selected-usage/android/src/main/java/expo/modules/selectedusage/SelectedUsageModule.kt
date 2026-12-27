@@ -185,6 +185,30 @@ class SelectedUsageModule : Module() {
         else SelectedUsageLiveRuntime.status(owner,p.getLong("epoch",-1L))
       }
     }
+    AsyncFunction("readLiveReceipts") { owner:String, sessionId:String ->
+      synchronized(lock) {
+        val ctx=context()?:return@synchronized null
+        val p=prefs(ctx)
+        if(activeOwner!=owner||!permitted(ctx)||p.getString("owner",null)!=owner||
+          p.getString("sessionId",null)!=sessionId)return@synchronized null
+        val name=p.getString("package",null)?:return@synchronized null
+        val epoch=p.getLong("epoch",-1L)
+        val elapsed=p.getLong("elapsed",-1L)
+        val now=System.currentTimeMillis()
+        val nowElapsed=SystemClock.elapsedRealtime()
+        if(!validSelection(ctx,owner,name)||epoch<0L||elapsed<0L||now<epoch||nowElapsed<elapsed||
+          now-epoch>=maxWindow||kotlin.math.abs((now-epoch)-(nowElapsed-elapsed))>1000L)return@synchronized null
+        val scope=SelectedUsageLivePolicy.ReceiptScope(owner,sessionId,name,epoch)
+        val rows=SelectedUsageLiveRuntime.history(scope)?:return@synchronized null
+        // No query of Android activity history, no persistence, and no
+        // notification is issued by this explicitly requested snapshot.
+        mapOf("owner" to owner,"sessionId" to sessionId,"packageId" to name,"enabledAtMs" to epoch,
+          "checkedAtMs" to System.currentTimeMillis(),"records" to rows.map{
+            mapOf("episodeStartMs" to it.episode,"stage" to it.stage,"postedAtMs" to it.shown,
+              "breakResponsePostedAtMs" to it.stopped)
+          })
+      }
+    }
     AsyncFunction("startLive") { owner:String, sessionId:String ->
       synchronized(lock) {
         fun reject(reason:String):Map<String,Any>{
@@ -221,7 +245,7 @@ class SelectedUsageModule : Module() {
         if(!SelectedUsageLiveNotifications.allowed(ctx))return@synchronized reject("notifications")
         val valid={synchronized(lock){activeOwner==owner&&permitted(ctx)&&prefs(ctx).getString("owner",null)==owner&&
           prefs(ctx).getString("package",null)==name&&prefs(ctx).getString("sessionId",null)==sessionId&&prefs(ctx).getLong("epoch",-1L)==exactEpoch}}
-        val grant=SelectedUsageLiveRuntime.Grant(owner,name,exactEpoch,start,
+        val grant=SelectedUsageLiveRuntime.Grant(owner,sessionId,name,exactEpoch,start,
           read={synchronized(lock){readWindow(owner,name,sessionId)}},valid=valid)
         if(!SelectedUsageLiveRuntime.begin(grant))return@synchronized reject("already-active")
         try{

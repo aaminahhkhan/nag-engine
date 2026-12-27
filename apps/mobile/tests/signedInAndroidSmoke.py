@@ -2369,20 +2369,33 @@ def focused_first_plan():
     print("PASS: installed focused first-plan tabs, immediate header leave, cold reviewed recovery and canonical confirmed Agenda task.",flush=True)
 
 
+def result_composer_clear(tree,display_height):
+    # Real 27aa73f artifact has a completely dismissed keyboard and visible
+    # Close/Open buttons, despite stale mInputShown=true in the IME dump.
+    # Require actual unfocused composer and full-height app geometry instead.
+    nodes=[node for node in tree.iter("node") if node.get("class")=="android.widget.EditText"
+           and node.get("content-desc")=="Message X" and node.get("package")==ui.PACKAGE]
+    if len(nodes)!=1 or nodes[0].get("focused")!="false":return False
+    bounds=ui.visible_bounds(nodes[0])
+    return bool(bounds and bounds[3]>=display_height*.85 and bounds[3]<=display_height)
+
+
+def assert_result_keyboard_closed():
+    display=ui.adb("shell","wm","size").decode(errors="replace")
+    sizes=re.findall(r"size:\s*(\d+)x(\d+)",display)
+    assert sizes,"Cannot verify emulator display geometry"
+    height=int(sizes[-1][1])
+    until=time.monotonic()+15
+    while time.monotonic()<until:
+        if result_composer_clear(ui.ui_tree(),height):return
+        time.sleep(.25)
+    raise AssertionError("Saved promise result did not release composer focus or restore the full viewport")
+
+
 def named_promise_progress():
     credentials(PROMISE_PROGRESS_USER,"fixturepass123");ui.find("Promise Juniper");ui.find("0 Coins")
     button("Chat with X",scroll=True)
     fill_chat_command("Show promise progress: Seven daily pages");button("Send message")
-    # The actual result should release composer focus and clear the IME;
-    # do not issue Back or simulate dismissal in the harness.
-    def assert_result_keyboard_closed():
-        until=time.monotonic()+8
-        while time.monotonic()<until:
-            ime=ui.read_ime_visibility().decode(errors="replace")
-            if "mInputShown=true" not in ime and "mIsInputViewShown=true" not in ime:
-                return
-            time.sleep(.25)
-        raise AssertionError("Saved promise progress still leaves the keyboard covering the result")
     assert_result_keyboard_closed()
     ui.scroll_find("Seven recorded days kept")
     ui.scroll_find("0 broken · 0 corrected · 0 no result saved")

@@ -11,6 +11,28 @@ internal object SelectedUsageLivePolicy {
   const val QUIET=60*MINUTE
   data class Span(val start:Long,val end:Long?)
   data class Receipt(val epoch:Long,val episode:Long,val stage:Int,val shown:Long,var stopped:Long?=null)
+  /** Private in-memory receipts for one opaque consent. The service calls
+   * record only after Android confirms its notification is active. */
+  data class ReceiptScope(val owner:String,val sessionId:String,val packageId:String,val epoch:Long)
+  class ReceiptBook {
+    private var scope:ReceiptScope?=null
+    private val receipts=mutableListOf<Receipt>()
+    fun begin(next:ReceiptScope){
+      if(scope!=next){receipts.clear();scope=next}
+    }
+    fun snapshot(request:ReceiptScope):List<Receipt>? =
+      if(scope==null)emptyList() else if(scope==request)receipts.map{it.copy()} else null
+    fun record(request:ReceiptScope,receipt:Receipt){
+      if(scope!=request||receipt.epoch!=request.epoch)return
+      if(receipts.none{it.episode==receipt.episode&&it.stage==receipt.stage})receipts.add(receipt.copy())
+    }
+    fun recordStop(request:ReceiptScope,receipt:Receipt,at:Long){
+      if(scope!=request||receipt.epoch!=request.epoch)return
+      val saved=receipts.firstOrNull{it.epoch==receipt.epoch&&it.episode==receipt.episode&&it.stage==receipt.stage&&it.shown==receipt.shown}
+      if(saved!=null&&saved.stopped==null&&at>=saved.shown+GRACE)saved.stopped=at
+    }
+    fun clear(){scope=null;receipts.clear()}
+  }
   sealed class Decision {
     object Unavailable:Decision()
     object Quiet:Decision()

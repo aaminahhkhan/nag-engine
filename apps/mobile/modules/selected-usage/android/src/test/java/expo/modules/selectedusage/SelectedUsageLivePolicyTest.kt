@@ -36,6 +36,35 @@ class SelectedUsageLivePolicyTest {
     assertEquals(SelectedUsageLivePolicy.Decision.Quiet,eval(52,listOf(span(31,null)),listOf(r)))
     assertEquals(SelectedUsageLivePolicy.Decision.Warn(1,e+70*m,20*m),eval(90,listOf(span(70,null)),listOf(r)))
   }
+  fun receiptBookScopeAndConfirmedPostDedup(){
+    val book=SelectedUsageLivePolicy.ReceiptBook()
+    val scope=SelectedUsageLivePolicy.ReceiptScope("owner","session","com.example.selected",e)
+    val replacement=scope.copy(sessionId="replacement")
+    val posted=SelectedUsageLivePolicy.Receipt(e,e,1,e+20*m)
+    assertEquals(emptyList<SelectedUsageLivePolicy.Receipt>(),book.snapshot(scope))
+    book.begin(scope)
+    book.record(replacement,posted)
+    assertEquals(emptyList<SelectedUsageLivePolicy.Receipt>(),book.snapshot(scope))
+    book.record(scope,posted)
+    book.record(scope,posted)
+    book.recordStop(scope,posted,e+20*m+1)
+    assertNull(book.snapshot(scope)!!.single().stopped)
+    book.recordStop(scope,posted,e+22*m)
+    book.recordStop(scope,posted,e+23*m)
+    assertEquals(e+22*m,book.snapshot(scope)!!.single().stopped)
+    // Returned copies cannot mutate the receipt book; no session/owner leak.
+    book.snapshot(scope)!!.single().stopped=null
+    assertEquals(e+22*m,book.snapshot(scope)!!.single().stopped)
+    assertNull(book.snapshot(replacement))
+    assertNull(book.snapshot(scope.copy(owner="other")))
+    book.begin(scope)
+    assertEquals(e+22*m,book.snapshot(scope)!!.single().stopped)
+    book.begin(replacement)
+    assertNull(book.snapshot(scope))
+    assertEquals(emptyList<SelectedUsageLivePolicy.Receipt>(),book.snapshot(replacement))
+    book.clear()
+    assertEquals(emptyList<SelectedUsageLivePolicy.Receipt>(),book.snapshot(replacement))
+  }
   fun unknownOrMalformedNeverWarn(){
     assertEquals(SelectedUsageLivePolicy.Decision.Unavailable,eval(25,listOf(span(0,22),span(21,null))))
     val window=mapOf("packageId" to "com.example.selected","fromMs" to e,"toMs" to (e+20*m),
@@ -55,5 +84,6 @@ fun main(){
   test.stopMustBeActualAndSustained()
   test.quietHourAcrossEpisodes()
   test.unknownOrMalformedNeverWarn()
-  println("PASS: 5 native selected-app warning policy checks")
+  test.receiptBookScopeAndConfirmedPostDedup()
+  println("PASS: 6 native selected-app warning and receipt policy checks")
 }

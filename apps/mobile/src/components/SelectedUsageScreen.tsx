@@ -1,7 +1,7 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useCallback,useEffect,useRef,useState,type ComponentRef} from 'react';
 import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {reviewSelectedAppUsage,type SelectedUsageReview} from '@foundation/core';
+import {reviewSelectedAppUsage,parseUsageReceiptReview,type SelectedUsageReview,type UsageReceiptReview} from '@foundation/core';
 import {selectedUsageNative,type SelectedUsageNative,type UsageConsent,type UsageStatus,type UsageLiveStatus} from '../../modules/selected-usage';
 import BlueHourHeader from './BlueHourHeader';
 import {requestNotificationPermissions} from '../lib/notifications';
@@ -18,6 +18,7 @@ const choices=[
 ] as const;
 const packagePattern=/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const labelFor=(id:string)=>choices.find(choice=>choice.packageId===id)?.label??id;
+const receiptTime=(ms:number)=>new Date(ms).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
 const duration=(ms:number)=>{
   const seconds=Math.floor(ms/1000);
   return seconds<60?seconds+' sec':Math.floor(seconds/60)+' min '+seconds%60+' sec';
@@ -41,6 +42,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   const [selected,setSelected]=useState('');
   const [custom,setCustom]=useState('');
   const [review,setReview]=useState<SelectedUsageReview|null>(null);
+  const [receiptReview,setReceiptReview]=useState<UsageReceiptReview|null|undefined>(undefined);
   const [live,setLive]=useState<UsageLiveStatus>({state:'off'});
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -59,7 +61,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     const epoch=liveness.current;
     const current=()=>liveness.current===epoch;
     try{await action(current);}
-    catch{if(current()){setReview(null);setNotice('Could not verify this device session. Try again; no promise result was recorded.');}}
+    catch{if(current()){setReview(null);setReceiptReview(undefined);setNotice('Could not verify this device session. Try again; no promise result was recorded.');}}
     finally{
       if(pending.current===token){
         pending.current=null;
@@ -78,7 +80,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     // owner-scoped stale selection. Never read any events on resume.
     if(!next.permissionGranted)await bridge.getConsent(owner);
     if(!current())return;
-    setStatus(next);setConsent(saved);setReview(null);
+    setStatus(next);setConsent(saved);setReview(null);setReceiptReview(undefined);
     setLive(saved&&next.liveConfigured&&bridge.liveStatus?bridge.liveStatus(owner,saved.sessionId):{state:'off'});
     if(!next.permissionGranted)setNotice('Usage access is off. No app activity is being checked.');
     else setNotice('');
@@ -106,16 +108,16 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     const saved=await bridge.getConsent(owner);
     if(!current())return;
     if(saved?.packageId!==packageId||saved.enabledAtMs!==result.enabledAtMs||saved.sessionId!==result.sessionId){setNotice('Could not verify the saved selection. Check access and try again.');return;}
-    setConsent(saved);setReview(null);setNotice('Private session started. Return here to check after using the selected app.');
+    setConsent(saved);setReview(null);setReceiptReview(undefined);setNotice('Private session started. Return here to check after using the selected app.');
   });
   const check=()=>void run(async current=>{
     if(!bridge||!consent)return;
-    setReview(null);
+    setReview(null);setReceiptReview(undefined);
     const next=bridge.status();const saved=await bridge.getConsent(owner);
     if(!current())return;
     setStatus(next);
     if(!next.permissionGranted||!saved||saved.enabledAtMs!==consent.enabledAtMs||saved.sessionId!==consent.sessionId||saved.packageId!==consent.packageId){
-      setConsent(saved);setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
+      setConsent(saved);setReceiptReview(undefined);setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
     }
     const window=await bridge.readSelectedWindow(owner,consent.packageId,consent.sessionId);
     if(!current())return;
@@ -123,18 +125,40 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!current())return;
     setStatus(latestStatus);setConsent(latest);
     if(!latestStatus.permissionGranted||latest?.enabledAtMs!==consent.enabledAtMs||latest?.sessionId!==consent.sessionId||latest?.packageId!==consent.packageId){
-      setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
+      setReceiptReview(undefined);setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
     }
     setReview(window?reviewSelectedAppUsage(consent,window,Date.now()):{kind:'unavailable',reason:'incomplete'});
+    setNotice('');
+  });
+  const checkReceipts=()=>void run(async current=>{
+    if(!bridge?.readLiveReceipts||!consent)return;
+    setReceiptReview(undefined);
+    const scope={owner,...consent};
+    const same=(saved:UsageConsent|null)=>saved?.sessionId===consent.sessionId&&saved.packageId===consent.packageId&&saved.enabledAtMs===consent.enabledAtMs;
+    const before=bridge.status(),saved=await bridge.getConsent(owner);
+    if(!current())return;
+    if(!before.permissionGranted||!same(saved)){
+      setStatus(before);setConsent(saved);setReview(null);setLive({state:'off'});setNotice('Session or permission changed. No reminder history was displayed.');return;
+    }
+    const raw=await bridge.readLiveReceipts(owner,consent.sessionId);
+    if(!current())return;
+    const after=bridge.status(),latest=await bridge.getConsent(owner);
+    if(!current())return;
+    setStatus(after);setConsent(latest);
+    if(!after.permissionGranted||!same(latest)){
+      setReview(null);setLive({state:'off'});setNotice('Session or permission changed. No reminder history was displayed.');return;
+    }
+    setReceiptReview(parseUsageReceiptReview(raw,scope,Date.now()));
     setNotice('');
   });
   const refreshLive=()=>void run(async current=>{
     if(!bridge||!consent||!bridge.liveStatus)return;
     const status=bridge.liveStatus(owner,consent.sessionId);
-    if(current())setLive(status);
+    if(current()){setLive(status);setReceiptReview(undefined);}
   });
   const startLive=()=>void run(async current=>{
     if(!bridge?.startLive||!bridge.liveStatus||!consent||!status?.liveConfigured)return;
+    setReceiptReview(undefined);
     // An explicit user action is the only path to notification permission.
     const allowed=await requestNoticeAccess();
     if(!current())return;
@@ -183,6 +207,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   });
   const stopLive=()=>void run(async current=>{
     if(!bridge?.stopLive||!bridge.liveStatus||!consent)return;
+    setReceiptReview(undefined);
     const ok=await bridge.stopLive(owner,consent.sessionId);
     if(!current())return;
     setLive(bridge.liveStatus(owner,consent.sessionId));
@@ -193,7 +218,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!consent)return;
     const ok=await bridge.revokeConsent(owner,consent.sessionId);
     if(!current())return;
-    setReview(null);
+    setReview(null);setReceiptReview(undefined);
     if(!ok){setNotice('Could not confirm the selection was removed. Turn off Android Usage Access or try again.');return;}
     setConsent(null);setLive({state:'off'});setSelected('');setCustom('');setNotice('Private session stopped. The saved selection is removed.');
   });
@@ -226,21 +251,40 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
           <View style={styles.session}> <Text style={styles.sessionKicker}>SELECTED APP</Text><Text style={styles.appName}>{labelFor(consent.packageId)}</Text></View>
           <Text style={styles.body}>Started {new Date(consent.enabledAtMs).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}. Session expires after 24 hours. A lock, app restart, missing or conflicting events can make the review unavailable.</Text>
           <Action label="Check selected app activity" primary onPress={check} disabled={busy}/>
-          {review?.kind==='observed'&&<View style={styles.result} accessibilityLiveRegion="polite">
-            <Text style={styles.resultKicker}>OBSERVED ACTIVITY</Text>
+          {receiptReview===undefined&&review?.kind==='observed'&&<View style={styles.result} accessibilityLiveRegion="polite">
+            <Text style={styles.resultKicker}>OBSERVED ACTIVITY · {receiptTime(review.checkedAtMs)}</Text>
             <Text accessibilityLabel={'Observed duration '+duration(review.totalMs)} style={styles.measure}>{duration(review.totalMs)}</Text>
             <Text style={styles.body}>Longest related session: {duration(review.longestEpisodeMs)} · {review.episodes} {review.episodes===1?'session':'sessions'}</Text>
             <Text style={styles.small}>Only closed activity intervals returned by Android. This is not proof of exclusive attention or a kept/broken promise.</Text>
           </View>}
-          {review?.kind==='no-events'&&<View style={[styles.result,styles.resultNeutral]}><Text accessibilityLiveRegion="polite" style={styles.body}>Android returned no closed activity events for this session. That does not prove there was no use.</Text></View>}
-          {review?.kind==='unavailable'&&<View style={[styles.result,styles.resultNeutral]}><Text accessibilityLiveRegion="polite" style={styles.body}>Activity could not be verified. No estimate or penalty was created. Stop and start a new session if you want to try again.</Text></View>}
+          {receiptReview===undefined&&review?.kind==='no-events'&&<View style={[styles.result,styles.resultNeutral]}><Text accessibilityLiveRegion="polite" style={styles.body}>Android returned no closed activity events for this session. That does not prove there was no use.</Text></View>}
+          {receiptReview===undefined&&review?.kind==='unavailable'&&<View style={[styles.result,styles.resultNeutral]}><Text accessibilityLiveRegion="polite" style={styles.body}>Activity could not be verified. No estimate or penalty was created. Stop and start a new session if you want to try again.</Text></View>}
           {status?.liveConfigured&&<View style={styles.liveCard}>
             <Text accessibilityRole="header" style={styles.heading}>Optional live break reminders</Text>
-            <Text style={styles.body}>Turn on a visible Android service for this one app. X can post a break reminder after 20 and 30 observed minutes, then stay quiet for an hour. Stop from the ongoing notification anytime. A lock, restart or uncertain observation stops the service.</Text>
+            {receiptReview===undefined&&<Text style={styles.body}>Turn on a visible Android service for this one app. X can post a break reminder after 20 and 30 observed minutes, then stay quiet for an hour. Stop from the ongoing notification anytime. A lock, restart or uncertain observation stops the service.</Text>}
             <Text accessibilityLiveRegion="polite" style={[styles.liveStatus,live.state==='active'&&styles.activePill]}>Live status: {live.state}{live.reason?' · '+live.reason:''}</Text>
-            {live.state==='off'?<Action label="Start live break reminders" onPress={startLive} disabled={busy}/>:
+            {live.state==='off'?(receiptReview===undefined?<Action label="Start live break reminders" onPress={startLive} disabled={busy}/>:null):
               <Action label="Stop live break reminders" danger onPress={stopLive} disabled={busy}/>}
-            <Action label="Check live service status" onPress={refreshLive} disabled={busy}/>
+            {receiptReview===undefined&&<><Action label="Check live service status" onPress={refreshLive} disabled={busy}/>
+            {!!bridge?.readLiveReceipts&&<Action label="Review posted reminders" onPress={checkReceipts} disabled={busy}/>}</>}
+            {receiptReview!==undefined&&<View testID="usage-receipt-review" style={styles.receiptCard} accessibilityLiveRegion="polite">
+              <Text style={styles.receiptKicker}>X’S BREAK REMINDERS</Text>
+              {receiptReview===null?<Text style={styles.body}>Reminder history could not be verified. Nothing was scored.</Text>:receiptReview.records.length===0?
+                <Text style={styles.body}>No posted reminders recorded for this private session.</Text>:<>
+                <Text accessibilityRole="header" style={styles.heading}>{receiptReview.records.length} posted {receiptReview.records.length===1?'reminder':'reminders'}</Text>
+                {receiptReview.records.slice(0,5).map(row=><View key={row.episodeStartMs+':'+row.stage} style={styles.receiptRow}>
+                  <Text style={styles.receiptTime}>{receiptTime(row.postedAtMs)}</Text>
+                  <Text style={styles.body}>{row.stage===1?'First break reminder':'Second break reminder'} posted</Text>
+                  {row.breakResponsePostedAtMs!==null&&<Text style={styles.breakReceipt}>✓ X posted a response after a verified break · {receiptTime(row.breakResponsePostedAtMs)}</Text>}
+                </View>)}
+                {receiptReview.records.length>5&&<Text style={styles.small}>Latest 5 of {receiptReview.records.length} posted reminders shown.</Text>}
+              </>}
+              {receiptReview&&<Text style={styles.small}>Checked {receiptTime(receiptReview.checkedAtMs)} · Device time</Text>}
+              <Text style={styles.small}>Local session only. A posted notification does not prove you saw it. No promise result, Coins or Trust change.</Text>
+              <Action label="Close reminder review" primary onPress={()=>setReceiptReview(undefined)} disabled={busy}/>
+              <Action label="Refresh reminder review" onPress={checkReceipts} disabled={busy}/>
+            </View>}
+
           </View>}
           <Action label="Stop and remove selection" danger onPress={stop} disabled={busy}/>
         </>:<>
@@ -295,6 +339,8 @@ const styles=StyleSheet.create({
   actionLabel:{color:semantic.plan.ink,fontWeight:'700'},disabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},disabledLabel:{color:semantic.muted.ink},
   input:{backgroundColor:blue.paper,color:blue.ink,minHeight:48,borderRadius:7,borderColor:blue.paperBorder,borderWidth:1,paddingHorizontal:10},
   liveCard:{backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border,borderRadius:9,padding:10,gap:8},
+  receiptCard:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:10,gap:8},
+  receiptKicker:{color:semantic.care.ink,fontSize:11,fontWeight:'800',letterSpacing:.5},receiptRow:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:8,gap:3},receiptTime:{color:blue.secondary,fontSize:12,fontWeight:'700'},breakReceipt:{color:semantic.done.ink,backgroundColor:semantic.done.surface,padding:7,borderRadius:6,fontSize:13,lineHeight:19},
   liveStatus:{fontSize:12,lineHeight:18,color:semantic.muted.ink,backgroundColor:semantic.muted.surface,borderRadius:6,padding:7,fontWeight:'700'},
   result:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:9,padding:12,gap:5},
   resultNeutral:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},resultKicker:{fontSize:10,fontWeight:'800',letterSpacing:.7,color:semantic.pending.ink},

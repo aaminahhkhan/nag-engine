@@ -141,6 +141,7 @@ export * from './planner/dailyCare';
 
 export * from './promises/appUsageSession';
 export * from './promises/appUsageObservation';
+export * from './promises/appUsageReceiptReview';
 export * from './planner/profileTimezoneReview';
 
 export * from './planner/revisionPlan';

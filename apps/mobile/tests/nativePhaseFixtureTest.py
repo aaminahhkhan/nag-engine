@@ -68,6 +68,15 @@ class NativePhaseFixture(unittest.TestCase):
             self.assertEqual(adb.call_args_list[2].args,("reverse","tcp:18765","tcp:18765"))
             find.assert_any_call(refusal);find.assert_any_call("Fresh Cedar")
 
+    def test_promise_result_checks_real_unfocused_composer_geometry(self):
+        def tree(focused="false",bounds="[12,560][242,604]",pkg=smoke.ui.PACKAGE):
+            return ET.fromstring(f'<hierarchy><node class="android.widget.EditText" package="{pkg}" content-desc="Message X" focused="{focused}" bounds="{bounds}"/></hierarchy>')
+        self.assertTrue(smoke.result_composer_clear(tree(),640))
+        self.assertFalse(smoke.result_composer_clear(tree(focused="true"),640))
+        self.assertFalse(smoke.result_composer_clear(tree(bounds="[12,300][242,344]"),640))
+        self.assertFalse(smoke.result_composer_clear(tree(pkg="com.example.other"),640))
+        self.assertFalse(smoke.result_composer_clear(ET.fromstring("<hierarchy/>"),640))
+
     def test_care_restart_refreshes_only_verified_missing_fixture_listener(self):
         with patch.object(smoke.ui,"launch_clean_qa"),patch.object(smoke.ui,"wait_either",return_value="Agenda Birch"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
             smoke.restart_online_care()

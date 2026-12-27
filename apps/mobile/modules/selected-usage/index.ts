@@ -15,6 +15,7 @@ export type SelectedUsageNative={
   revokeConsent(owner:string,sessionId:string):Promise<boolean>;
   readSelectedWindow(owner:string,packageId:string,sessionId:string):Promise<SelectedUsageWindow|null>;
   liveStatus?(owner:string,sessionId:string):UsageLiveStatus;
+  readLiveReceipts?(owner:string,sessionId:string):Promise<unknown>;
   startLive?(owner:string,sessionId:string):Promise<{ok:boolean;reason?:string}>;
   stopLive?(owner:string,sessionId:string):Promise<boolean>;
 };

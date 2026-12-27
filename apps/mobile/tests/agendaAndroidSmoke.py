@@ -718,6 +718,13 @@ def selected_usage_smoke():
     scroll_tap("Check live service status")
     scroll_find("Live status: off",exact=False)
     capture("selected-usage-live-stopped")
+    # Explicit read of native in-memory notification receipts; the real short
+    # activity must not fabricate a 20-minute warning or kept promise.
+    scroll_tap("Review posted reminders")
+    scroll_find("No posted reminders recorded for this private session.")
+    capture("selected-usage-empty-receipt-review")
+    scroll_tap("Close reminder review")
+
     # Restart explicitly, then OS permission revocation must stop the service
     # and invalidate previously displayed review evidence.
     scroll_tap("Start live break reminders")
@@ -729,6 +736,7 @@ def selected_usage_smoke():
     scroll_tap("Check selected app activity")
     scroll_find("Session or permission changed.", exact=False)
     assert not any("Observed duration" in (n.get("content-desc","")+" "+n.get("text","")) for n in ui_tree().iter("node"))
+    assert not matching_node(ui_tree(), "Review posted reminders", exact=True, checkable=False)
     capture("selected-usage-revoked")
     adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "allow")
     scroll_tap("Check permission again")
