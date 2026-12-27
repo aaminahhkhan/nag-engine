@@ -1,3 +1,4 @@
+import {applyStudyStatusReview} from '@foundation/core';
 import {applyProgressBatchReview} from '@foundation/core';
 import StudyRecallScreen from './src/components/StudyRecallScreen';
 import {verifyStudyRecallSeed,type StudyRecallSeed} from '@foundation/core';
@@ -688,6 +689,17 @@ function SignedInShell({
               return applied.cards;
             });
             return ok?outcome:'unconfirmed';
+          }} onCaptureStudyStatus={async(review,choice,guard)=>{
+            const origin=currentPlan.current;
+            const current=()=>{const live=currentPlan.current;return guard()&&live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&live.cards===origin.cards&&profileDayKey(new Date(),review.zone)===review.day;};
+            if(!projects.ready||projects.saving||!current()||!await projects.verifyCurrent(origin.cards)||!current())return {error:'Saved study or your calendar changed. Reopen Cards before trying again.'};
+            let outcome:{complete:boolean;minutes:number}|{error:string}={error:'Could not confirm the study check.'};
+            const ok=await projects.write(before=>{
+              const result=applyStudyStatusReview(review,choice,before,review.owner,review.day,review.zone);
+              if('error'in result){outcome=result;return before;}
+              outcome={complete:result.session.complete,minutes:result.session.minutes};return result.cards;
+            },current);
+            return ok?outcome:{error:'Could not confirm the save. Check Cards before trying again.'};
           }} onCaptureProgressBatch={async(review,guard)=>{
             const origin=currentPlan.current;
             const current=()=>{const live=currentPlan.current;return guard()&&live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&live.cards===origin.cards&&profileDayKey(new Date(),review.zone)===review.day;};

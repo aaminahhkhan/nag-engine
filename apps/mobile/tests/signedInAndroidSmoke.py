@@ -922,6 +922,23 @@ def multi_day_study(review_free_study=False):
     button("← Home");ui.find("0 Coins")
     print("PASS: installed Agenda exact focus duration, paused cold restoration and explicit credit of only the owned planned block, no reward.",flush=True)
 
+    if review_free_study:
+        # The actual focus-credit check can be corrected through X, without
+        # manufacturing a second focus log or changing other sessions.
+        button("Chat with X",scroll=True)
+        fill_chat_command("Undo study session: Cedar direct focus");button("Send message")
+        button("Go to study check");ui.scroll_find("Undo a study check?")
+        ui.capture("native-study-check-undo-review");button("Undo selected study check",scroll=True)
+        ui.scroll_find("Undid that study check.",exact=False)
+        button("Agenda");button("Study");checked("Studied: Cedar direct focus",False)
+        button("← Home");button("Chat with X",scroll=True)
+        fill_chat_command("Mark study session: Cedar direct focus");button("Send message")
+        button("Go to study check");ui.scroll_find("Mark a study session?")
+        button("Mark selected session studied",scroll=True);ui.scroll_find("Marked “Cedar direct focus” studied.",exact=False)
+        ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");checked("Studied: Cedar direct focus",True)
+        ui.capture("native-study-check-cold");button("← Home");ui.find("0 Coins")
+        print("PASS: installed exact reviewed study check undo/re-mark and cold readback, no additional reward.",flush=True)
+
     # The normal signed-in route must prefill the existing project roadmap,
     # not just a fixture panel. No step is checked or written before review.
     button("Agenda");button("Study");button("Open project cards",scroll=True)
@@ -2130,6 +2147,25 @@ def focused_timed_completion_checkin():
 
 def focused_task_plan_advice():
     credentials("advice@example.invalid","fixturepass123");ui.find("Advice Rowan")
+    def finish_advice_capacity_only(expected_minutes):
+        # A real late-evening run may independently exceed the remaining
+        # profile-day minutes. The daily acknowledgement suppresses only
+        # the heavy-week note, never a genuine capacity warning.
+        deadline=time.monotonic()+30
+        while time.monotonic()<deadline:
+            tree=ui.ui_tree()
+            if ui.matching_node(tree,"Advice Rowan",exact=True,checkable=False):return
+            if ui.matching_node(tree,"Keep and add task",exact=True,checkable=False):
+                now=datetime.now(timezone.utc)
+                remaining=((now.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1))-now).total_seconds()/60
+                assert remaining<expected_minutes+2,"Unexpected capacity review when known work fits"
+                ui.scroll_find("The known estimates for today add up to",exact=False)
+                tree=ui.ui_tree()
+                assert not any("checked off 7 across the previous seven closed days" in (n.get("text","")+n.get("content-desc","")) for n in tree.iter("node"))
+                ui.capture("native-plan-advice-capacity-independent-"+str(expected_minutes))
+                button("Keep and add task",scroll=True);ui.find("Advice Rowan");return
+            time.sleep(.25)
+        raise AssertionError("Neither the saved Home nor a genuine capacity-only review appeared")
     button("Add task");fill_exact("Task title","Write report")
     fill_exact("Work time in minutes","540");button("Add task",scroll=True)
     ui.scroll_find("A little much?");ui.scroll_find("marked skipped on",exact=False)
@@ -2138,7 +2174,7 @@ def focused_task_plan_advice():
     button("Close",scroll=True)
     ui.find("Advice Rowan");ui.find("0 Coins")
     button("Add task");fill_exact("Task title","Write report");fill_exact("Work time in minutes","20")
-    button("Add task",scroll=True);ui.scroll_find("Write report",exact=False)
+    button("Add task",scroll=True);finish_advice_capacity_only(50)
     button("Chat with X",scroll=True)
     fill_exact("Message X","Add tasks: QA read notes for 25 minutes; QA outline for 25 minutes");button("Send message")
     button("Add 2 selected tasks",scroll=True)
@@ -2155,7 +2191,8 @@ def focused_task_plan_advice():
     ui.scroll_find("Saved 2 tasks to your Agenda. No reminders set.")
     button("Home");ui.launch_clean_qa();ui.find("Advice Rowan")
     button("Add task");fill_exact("Task title","Native paced small");fill_exact("Work time in minutes","15")
-    button("Add task",scroll=True);ui.find("Advice Rowan")
+    button("Add task",scroll=True)
+    finish_advice_capacity_only(115)
     button("Agenda");checked("Native paced small",False);ui.capture("native-plan-advice-paced-cold")
     button("← Home");button("Chat with X",scroll=True)
     fill_exact("Message X","Add: Write report");button("Send message")
