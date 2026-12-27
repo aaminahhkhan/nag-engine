@@ -1185,6 +1185,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices){say('Finish your current review first. Nothing changed.');return;}
       if(!projectsReady||projectsSaving||busy||!historyProjects||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t check your saved card notes right now. Open Cards when they are ready.');return;}
+      // A requested results recap is for reading; on Android the real IME
+      // covered its lower portion and intercepted attempted scroll gestures.
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       const savedCards=projects,library=historyProjects,serial=++briefSerial.current,day=today,zone=timeZone,owner=ownerId;
       void onVerifyCards(savedCards).then(ok=>{
         const live=archiveLive.current;
@@ -2845,7 +2848,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} historyProjects={historyProjects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           examCueAllowed={restAllowedNow()&&protectedReady&&!offlineAgenda&&isAppForeground()&&!(restOfferEnds!==null&&restOfferEnds>now.getTime())&&!(restFollowUp&&restFollowUp.restEndsAt>now.getTime())&&!(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')&&!protectedBlocks.some(row=>Date.parse(row.starts_at)<=now.getTime()&&Date.parse(row.ends_at)>now.getTime())}
-          verifyCards={onVerifyCards} onReviewExam={id=>onCards(id,true)}
+          verifyCards={onVerifyCards} onReviewCard={id=>onCards(id,true)}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
           onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined} onCarryOver={reviewCarryover}
           onYesterday={onRecovery?()=>openCheckinDay('morning'):undefined} onTomorrow={onWeeklyTimeline?()=>openCheckinDay('evening'):undefined}

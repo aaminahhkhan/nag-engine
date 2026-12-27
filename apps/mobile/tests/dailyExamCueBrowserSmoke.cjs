@@ -75,7 +75,7 @@ const card={id:'exam',kind:'exam',title:'Software exam',dueDate:'2026-12-26',nex
  if(w===430)await page.evaluate(({owner,today})=>localStorage.setItem('@lifequest/protected-time/v1/'+owner,JSON.stringify({version:1,entries:[{id:'rest',kind:'rest',title:'Protected rest',day:today,time:'15:40',minutes:60}]})),{owner,today});
  await page.reload();await page.getByRole('textbox',{name:'Message X'}).waitFor();await send('Evening review');
  await daily.getByText('Next deadline: Earlier project · 2026-12-24',{exact:true}).waitFor();
- await page.waitForTimeout(500);assert.equal(await cue.count(),0,'mute, quiet or rest suppresses cue');
+ await page.waitForTimeout(500);assert.equal(await cue.count(),0,'mute, quiet or rest suppresses exam cue');assert.equal(await daily.getByTestId('daily-card-cue').count(),0,'mute, quiet or rest also suppresses fallback project cue');
  assert.equal(await page.evaluate(k=>localStorage.getItem(k),store),before);
  assert.equal(await page.evaluate(k=>localStorage.getItem(k),'@lifequest/day-reviews/v1/'+owner),null);
  assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);

@@ -893,8 +893,8 @@ class Handler(BaseHTTPRequestHandler):
                     if a["profile"].get("onboarded_at"):return self.respond(None)
                     a["profile"].update(b)
                     return self.respond({"user_id":owner,"onboarded_at":a["profile"]["onboarded_at"],"nags_enabled":a["profile"]["nags_enabled"]})
-                # Explicitly enabled only for an isolated exam-cue browser
-                # or installed planner-alert phase, with distinct test owners.
+                # Explicitly enabled only for isolated card-cue browser/installed
+                # planning review or installed planner-alert phase, with distinct test owners.
                 # This is not an alert permission or a production path.
                 reminder_fixture=(os.environ.get("LIFEQUEST_QA_EXAM_CUE")=="1" and email==FRESH) or (os.environ.get("LIFEQUEST_QA_PLANNER_ALERTS")=="1" and email==EXISTING) or email==OVERDUE_REST
                 if reminder_fixture and set(b)=={"nags_enabled"}:

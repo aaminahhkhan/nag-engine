@@ -1248,10 +1248,18 @@ def study_card_smoke():
         study_card_section("Overview")
         study_tap("Edit Native QA exam")
         study_input("Deadline", today)
+        # The chapter was authored for tomorrow to keep its planned total
+        # stable over a midnight restart. It too is a real conflict when
+        # that day lies after the new deadline. Don't leave a date blank.
+        if future_day > today:
+            study_tap("Use exam date for Testing: Regression")
         study_tap("Use exam date for Quiet QA")
         study_tap("Review exam and study moves")
         study_find("Review exam and study changes")
         study_find("Old reminder and time removed.")
+        if future_day > today:
+            study_find("Testing: Regression · 30 min")
+            study_find("No time or reminder added.")
     deadline_review()
     capture("native-deadline-moves-review")
     study_tap("Cancel")
@@ -1281,6 +1289,12 @@ def study_card_smoke():
     study_find("Set a reminder")
     assert find("Set a reminder", checkable=True).get("checked") == "false"
     study_tap("Cancel edit")
+    if future_day > today:
+        study_tap("Edit study session Testing: Regression")
+        assert study_find("Study day").get("text") == today
+        assert find("Choose a study start time", checkable=True).get("checked") == "false"
+        assert find("Set a reminder", checkable=True).get("checked") == "false"
+        study_tap("Cancel edit")
     find("Native study alarms: 0 verified")
     capture("native-deadline-moves-restored")
     print("PASS: native reviewed deadline move, cancelled original alarm, atomic confirm and cold restore without old alarm")

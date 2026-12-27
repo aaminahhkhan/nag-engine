@@ -2271,11 +2271,12 @@ def planning_review_phase(existing=False):
     ui.scroll_find("Saved 2 progress notes on your cards.",exact=False)
     if not existing:
         fill_chat_command("Show my card notes today");button("Send message")
+        assert_result_keyboard_closed()
         ui.scroll_find("You recorded 2 card notes today.",exact=False)
         ui.scroll_find("Cedar review exam: Revised chapter",exact=False)
         ui.scroll_find("Cedar mixed report: Drafted outline",exact=False)
         ui.capture("native-progress-recap")
-    button("Open project cards",scroll=True);button("Open card: Cedar review exam",scroll=True)
+    button("Open project cards",scroll=True);ui.find("Project cards");button("Open card: Cedar review exam",scroll=True)
     ui.study_card_section("Records");ui.scroll_find("Revised chapter")
     ui.capture("native-progress-exam-readback");button("Home");ui.find("0 Coins")
     ui.launch_clean_qa();ui.find("Fresh Cedar")
@@ -2295,8 +2296,46 @@ def planning_review_phase(existing=False):
     ui.scroll_find("Your card is unchanged.",exact=False)
     fill_chat_command(command);button("Send message");ui.scroll_find("already has a saved entry on",exact=False)
     button("Agenda");button("Coming up");ui.scroll_find("Draft Cedar handoff",exact=False);ui.capture("native-card-next-task-agenda")
-    button("← Home");ui.find("0 Coins");sign_out()
+    button("← Home");ui.find("0 Coins")
     print("PASS: installed exact ordinary card next step to future Agenda, duplicate refusal, no reward.",flush=True)
+    if not existing:
+        # Standalone planning review has no other dated exam. In the full
+        # all-phase run earlier exams may legitimately win the cue priority.
+        button("Chat with X",scroll=True)
+        cue_day=(datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()+timedelta(days=1)).isoformat()
+        fill_chat_command("Add cards: project: Cedar cue due "+cue_day+" | next: Review outline; exam: Cedar cue extra")
+        button("Send message");ui.scroll_find("Review your new cards")
+        button("Save selected cards",scroll=True);ui.scroll_find("Saved 2 new cards.",exact=False)
+        button("Home");ui.find("Fresh Cedar");button("Settings");button("Reminder settings",scroll=True)
+        ui.scroll_find("Saved X reminders: Off")
+        # Same real, exact checkable switch as the native reminder test.
+        switch=None
+        for down in (False,True):
+            for _ in range(8):
+                tree=ui.ui_tree()
+                switch=ui.matching_node(tree,"X reminders",exact=True,checkable=True,min_height=28)
+                if switch is not None:break
+                if not ui.swipe_agenda_list(tree,down=down):break
+            if switch is not None:break
+        assert switch is not None and switch.get("checked")=="false" and switch.get("enabled")=="true"
+        ui.touch(switch);ui.scroll_find("Draft: On · Save changes to apply.")
+        button("Save changes",scroll=True);ui.find("Fresh Cedar")
+        button("Chat with X",scroll=True)
+        fill_chat_command("Morning check-in");button("Send message")
+        cue_today=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date().isoformat()
+        title="Cedar cue has a saved date today." if cue_today==cue_day else "Cedar cue is due tomorrow."
+        ui.scroll_find(title);ui.scroll_find("Your saved next step: Review outline")
+        ui.capture("native-project-date-cue")
+        button("Skip card check-in today",scroll=True);ui.scroll_find("Card prompt hidden for today on this device.")
+        button("Close check-in");ui.find("Message X")
+        button("Home");ui.find("0 Coins");ui.launch_clean_qa();ui.find("Fresh Cedar")
+        button("Chat with X",scroll=True);fill_chat_command("Evening review");button("Send message")
+        ui.scroll_find("Next deadline: Cedar cue · "+cue_day)
+        absent(title);ui.capture("native-card-cue-cold-dismissed")
+        button("Close check-in");ui.find("Message X")
+        button("Home");ui.find("0 Coins")
+        print("PASS: installed actual opted-in project cue, date-only Not today survives restart without reward.",flush=True)
+    sign_out()
 
 
 def restart_online_care():
@@ -2554,7 +2593,7 @@ def assert_result_keyboard_closed():
     while time.monotonic()<until:
         if result_composer_clear(ui.ui_tree(),height):return
         time.sleep(.25)
-    raise AssertionError("Saved promise result did not release composer focus or restore the full viewport")
+    raise AssertionError("Saved read-only result did not release composer focus or restore the full viewport")
 
 
 def named_promise_progress():
