@@ -11,7 +11,11 @@ fs.mkdirSync(out,{recursive:true});
  const login=async(email,name)=>{await page.getByRole('textbox',{name:'Email',exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();};
  const send=async(text)=>{await page.getByRole('textbox',{name:'Message X'}).fill(text);await b('Send message').tap();};
  try{
-  if(process.env.LIFEQUEST_QA_FIXED_NOW)await page.clock.install({time:new Date(process.env.LIFEQUEST_QA_FIXED_NOW)});await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await b('Chat with X').tap();
+  if(process.env.LIFEQUEST_QA_FIXED_NOW)await page.clock.install({time:new Date(process.env.LIFEQUEST_QA_FIXED_NOW)});await page.goto(site);await login('agenda@example.invalid','Agenda Birch');
+  // The Home name appears before its asynchronous Agenda snapshot. Require
+  // the actual owned task to load; X correctly refuses a read during loading.
+  await b('Agenda').tap();await page.getByRole('checkbox',{name:/Birch chat check/}).waitFor();
+  await b('← Home').tap();await b('Chat with X').tap();
   await send('Did I finish Birch chat check?');await panel.getByText('Pending · One-off').waitFor();const initialOwner=queries.at(-1).expected_owner;
   await b('Close task lookup').tap();await send('Find task: Birch archived history');await panel.getByText('Checked off · One-off · Archived').waitFor();await panel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/archived.png'});
   await b('Close task lookup').tap();await send('Find task: Birch later appointment');await panel.getByText('18:25 · 30 min').waitFor();await page.screenshot({path:out+'/future.png'});

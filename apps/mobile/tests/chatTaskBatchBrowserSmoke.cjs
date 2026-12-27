@@ -88,6 +88,12 @@ fs.mkdirSync(out,{recursive:true});
     await review.getByRole('textbox',{name:'Task 1 title',exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({path:out+'/chat-task-review-'+w+'.png'});
     await review.getByRole('button',{name:'Add 2 selected tasks',exact:true}).tap();
+    // This fixture is deliberately 23:50: a 25-minute estimate cannot
+    // fit before midnight. Confirm the new factual advisory, not a changed
+    // payload. The original lost-response and exact-retry assertions follow.
+    await review.getByText(/known estimates for today add up to 25 min, but at most/).waitFor();
+    assert.equal(attempts,0);
+    await review.getByRole('button',{name:'Keep and add selected tasks',exact:true}).tap();
     await review.getByRole('button',{name:'Retry same review',exact:true}).waitFor();
     await review.getByText(/Could not confirm the save/).waitFor();
     assert.equal(attempts,1);assert.equal(canonical.length,2);

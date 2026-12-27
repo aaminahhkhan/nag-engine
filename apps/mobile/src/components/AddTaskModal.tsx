@@ -1,9 +1,11 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
-import { useEffect,useRef,useState } from 'react';
+import { useEffect,useRef,useState,type ComponentRef } from 'react';
 import * as Crypto from 'expo-crypto';
 import {useReviewedTaskCreation} from '../lib/useReviewedTaskCreation';
+import {useTaskPlanAdvice,type TaskAdviceContext} from '../lib/useTaskPlanAdvice';
+import TaskPlanAdvicePanel from './TaskPlanAdvicePanel';
 import {validReviewedTaskDate,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,type ChatTaskCreationDraft,type CreationPrivateResult,type RoutineEditProjection,type ChatRoutineProposal} from '@foundation/core';
 import {
   Keyboard,Modal,
@@ -20,6 +22,7 @@ import { theme } from '../theme/theme';
 
 type AddTaskModalProps = {
   visible: boolean;
+  adviceContext?:TaskAdviceContext;
   owner?:string;
   initialDraft?:ChatTaskCreationDraft;
   initialAgendaDate?:string;
@@ -49,7 +52,7 @@ const routineTemplates = [
 type RoutineTemplate = (typeof routineTemplates)[number];
 
 export default function AddTaskModal({
-  visible,
+  visible,adviceContext,
   owner,onPrepareSeries,onReviewedSubmit,onReviewedStatus,onReviewedCancel,onVerifyCreation,onConflictMessage,initialDraft,initialAgendaDate,initialCalendarReview,onReviewedSaved,initialRoutineProposal,onReviewedSeriesSaved,
   task,
   timeZone,
@@ -82,6 +85,13 @@ export default function AddTaskModal({
   const formIdentity=JSON.stringify({title,kind,routineDays,effort,scheduleTime,targetDay,duration,important,today,timeZone,owner});
   const latestForm=useRef(formIdentity);latestForm.current=formIdentity;
   const recovery=useReviewedTaskCreation(task&&!routineEdit?undefined:owner,onReviewedSubmit,{status:onReviewedStatus,cancel:onReviewedCancel,verify:onVerifyCreation,conflictMessage:onConflictMessage,today,zone:timeZone});
+  const adviceDay=kind==='routine'&&validReviewedTaskDate(targetDay,clockReview.day??'')?
+    Array.from({length:7},(_,i)=>new Date(Date.parse(targetDay+'T00:00:00Z')+i*86400000)).find(date=>routineDays.includes(date.getUTCDay()||7))?.toISOString().slice(0,10)??targetDay:targetDay;
+  const advisor=useTaskPlanAdvice({owner,today:today??clockReview.day??'',zone:timeZone,active:visible&&!task&&!template&&!!onReviewedSubmit&&recovery.ready,
+    revision:formIdentity,inputs:[{title,day:adviceDay,duration,kind}],context:adviceContext});
+  const formScroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  useEffect(()=>{if(advisor.report?.notes.length){Keyboard.dismiss();requestAnimationFrame(()=>formScroll.current?.scrollToEnd({animated:false}));}},[advisor.report]);
+
 
   function resetForm() {
     setTitle('');
@@ -178,6 +188,11 @@ export default function AddTaskModal({
       if(!recovery.ready||!clockReview.day)return;
       if(!routineEdit&&!validReviewedTaskDate(targetDay,clockReview.day)){setLocalError('Choose a date from today through the next 365 days (YYYY-MM-DD).');return;}
       if(routineEdit&&(!task.routineRevision||!task.routineDays||task.routineStartDate===undefined)){setLocalError('Refresh Agenda to open an exact routine review.');return;}
+      if(!task&&!template&&advisor.enabled){
+        Keyboard.dismiss();
+        const proceed=await advisor.beforeSave();
+        if(!proceed||!alive.current||latestForm.current!==formIdentity)return;
+      }
       let request:ReviewedTaskCreation={owner,id:Crypto.randomUUID(),day:clockReview.day,zone:clockReview.timeZone,
        task:{title:trimmed,kind,effort:parsedEffort,important,duration:durationMinutes,clock:time||null,days:kind==='routine'?selectedDays!:null,...(routineEdit?{series:{id:task.task_id,revision:task.routineRevision!,start:task.routineStartDate!,title:task.title,effort:task.effort,important:task.important,duration:task.duration_min??null,clock:originalClock??null,days:normalizeRoutineDays(task.routineDays)!}}:time?{conflict_policy:'check' as const}:{}),...(!routineEdit&&targetDay!==clockReview.day?{target_day:targetDay}:{})}};
       if(routineEdit){
@@ -301,7 +316,7 @@ export default function AddTaskModal({
             </Pressable>
           </View>
 
-          <ScrollView pointerEvents={preparing?'none':'auto'} style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={formScroll} pointerEvents={preparing?'none':'auto'} style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
           {initialAgendaDate&&!task&&!initialDraft&&<View style={styles.xDraftIntro} testID="selected-date-task-intro">
             <Text style={styles.xDraftKicker}>AGENDA · SELECTED DATE</Text>
             <Text accessibilityRole="header" style={styles.xDraftHeading}>{validReviewedTaskDate(targetDay,clockReview.day??'')?'New task for '+formatProjectDate(targetDay):'Check the task date'}</Text>
@@ -450,6 +465,7 @@ export default function AddTaskModal({
           </Pressable>
 
           {!task&&(initialDraft||initialAgendaDate)&&templateContent}
+          {!recovery.pending&&!recovery.conflict&&<TaskPlanAdvicePanel advisor={advisor}/>}
 
           </ScrollView>
           <View style={styles.stickyFooter}>
@@ -463,7 +479,7 @@ export default function AddTaskModal({
 
           <Pressable
             accessibilityRole="button"
-            disabled={busy||recovery.busy||preparing}
+            disabled={busy||recovery.busy||preparing||advisor.checking}
             onPress={() => void handleSave()}
             style={({ pressed }) => [
               styles.submitBtn,
@@ -471,7 +487,7 @@ export default function AddTaskModal({
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.submitText}>{preparing?'Reviewing…':busy ? 'Saving…' : task ? 'Save changes' : 'Add task'}</Text>
+            <Text style={styles.submitText}>{preparing||advisor.checking?'Reviewing…':busy ? 'Saving…' : task ? 'Save changes' : advisor.keep?'Keep and add task':'Add task'}</Text>
           </Pressable>
           </View>
         </View>

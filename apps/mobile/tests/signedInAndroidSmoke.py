@@ -55,6 +55,16 @@ def fill(label, value, clear=False, dismiss=True, verify_focus=False):
             ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 
+def fill_exact(label, value, attempts=3):
+    # Native IME may capitalize/autocorrect or drop a character before focus
+    # settles. Never submit a different task and later blame the scheduler.
+    for _ in range(attempts):
+        fill(label,value,clear=True,verify_focus=True)
+        if ui.editable_input(label).get("text")==value:
+            return
+    raise AssertionError(f"Native input {label!r} did not match exact fictional text before submitting")
+
+
 def button(label, scroll=False):
     # Sign-in has both a heading and a submit button with the same text.
     # Require an actual enabled clickable target, not merely matching text.
@@ -1788,6 +1798,28 @@ def focused_timed_completion_checkin():
         print(f"PASS: installed {rule}, real mark, separate owner, exact claim and cold duplicate refusal, undo without reward.",flush=True)
 
 
+def focused_task_plan_advice():
+    credentials("advice@example.invalid","fixturepass123");ui.find("Advice Rowan")
+    button("Add task");fill_exact("Task title","Write report")
+    fill_exact("Work time in minutes","540");button("Add task",scroll=True)
+    ui.scroll_find("A little much?");ui.scroll_find("marked skipped on",exact=False)
+    ui.capture("native-plan-advice-long-history")
+    ui.scroll_find("Keep and add task")
+    button("Close",scroll=True)
+    ui.find("Advice Rowan");ui.find("0 Coins")
+    button("Add task");fill_exact("Task title","Write report");fill_exact("Work time in minutes","20")
+    button("Add task",scroll=True);ui.scroll_find("Write report",exact=False)
+    button("Chat with X",scroll=True)
+    fill_exact("Message X","Add tasks: QA read notes for 25 minutes; QA outline for 25 minutes");button("Send message")
+    button("Add 2 selected tasks",scroll=True)
+    ui.scroll_find("checked off 7 across the previous seven closed days",exact=False)
+    ui.capture("native-plan-advice-heavy")
+    button("Discard task review",scroll=True)
+    ui.scroll_find("Discarded the review. Nothing was sent.")
+    button("Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed exact comparable skipped record and closed-week plan advice, cancel, smaller task saved, heavy batch discarded, no Coins.",flush=True)
+
+
 def evidence_phase(existing=False):
     # Separate slow real picker and reviewed card journeys from the long
     # account/Agenda chain. The aggregate hosted check still requires all
@@ -1803,6 +1835,7 @@ def evidence_phase(existing=False):
     sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
     ui.capture("evidence-signed-out-after-restart")
+    focused_task_plan_advice()
     focused_gift_keepsakes()
     focused_plan_checkin()
     focused_late_completion_checkin()
@@ -2154,7 +2187,7 @@ def planner_reminders_phase():
     # Use a canonical scheduled task; no task duration so the single start
     # notification is deterministic. The original untimed River task is a
     # separate row and must never be selected from the tray.
-    button("Add task");fill("Task title","River tray review")
+    button("Add task");fill_exact("Task title","River tray review")
     at=future_clock()
     if at.date()!=datetime.now(timezone.utc).date():
         fill("Task date",at.date().isoformat(),clear=True,verify_focus=True)

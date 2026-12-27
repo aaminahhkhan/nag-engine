@@ -965,6 +965,7 @@ function SignedInShell({
         key={editedTask?.task_id ?? 'new'}
         task={editedTask}
         owner={session.user.id}
+        adviceContext={{tasks:data.agendaUnavailable?[]:data.occurrences,protectedTimes:protectedPlan.rows,ready:windowReady&&!data.busy,verify:verifyPlanSnapshot}}
         onReviewedSubmit={data.submitReviewedTaskCreation}
         onPrepareSeries={data.reviewRoutineProjection}
         onConflictMessage={data.reviewedTaskConflictMessage}

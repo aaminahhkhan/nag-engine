@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -7,8 +8,8 @@ import type { ChatTaskBatchRow } from '@foundation/core';
 
 export type ChatTaskReviewRow = Omit<ChatTaskBatchRow,'durationMinutes'> & { key:string; duration:string; selected:boolean };
 
-export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false, error, today, saveLabel, saveDisabled=false, note, discardLabel, onChange, onSave, onDiscard, onAgenda,onPark}: {
-  rows:ChatTaskReviewRow[]; frozen:boolean; saving:boolean; blocked?:boolean; error:string; today:string; saveLabel?:string;saveDisabled?:boolean;note?:string;discardLabel?:string;
+export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false, error, today, saveLabel, saveDisabled=false, note, discardLabel, advice, onChange, onSave, onDiscard, onAgenda,onPark}: {
+  rows:ChatTaskReviewRow[]; frozen:boolean; saving:boolean; blocked?:boolean; error:string; today:string; saveLabel?:string;saveDisabled?:boolean;note?:string;discardLabel?:string;advice?:ReactNode;
   onChange:(key:string,patch:Partial<ChatTaskReviewRow>)=>void; onSave:()=>void; onDiscard:()=>void; onAgenda:()=>void;onPark?:()=>void;
 }) {
   const art=usePaletteStyles(paletteBase_art);
@@ -40,6 +41,7 @@ export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false
           onPress={()=>onChange(row.key,{important:!row.important})} style={[styles.control,row.important?styles.effortSelected:styles.unselected]}><Text style={row.important?styles.effortSelectedLabel:styles.paperActionLabel}>{row.important?'★ Important':'☆ Mark important'}</Text></Pressable>
       </>}
     </View>)}
+    {advice}
     {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     <View style={styles.actions}>
       <Pressable accessibilityRole="button" disabled={saving||blocked||saveDisabled||count===0} onPress={onSave} style={[styles.control,art.primary,styles.primary,(saveDisabled||blocked||count===0)&&{opacity:.55}]}>

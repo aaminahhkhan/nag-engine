@@ -1,0 +1,78 @@
+import {useEffect,useRef,useState} from 'react';
+import {planAdviceDrafts,planAdvicePastRange,planAdviceTitleKey,reviewTaskPlan,parseProgressHistory,parseSavedTaskLookup,profileDayKey,type PlanAdviceInput,type PlanAdviceReport,type HomeTaskItem,type ProtectedTime,type SavedTaskResult,type ProgressHistory} from '@foundation/core';
+import {supabase} from './supabase';
+
+export type TaskAdviceContext={tasks:readonly HomeTaskItem[];protectedTimes:readonly ProtectedTime[];ready:boolean;verify?:()=>Promise<boolean>};
+const validityMs=120_000,lookupTimeoutMs=4500;
+/** One bounded read per exact reviewed draft. Account, calendar, form and
+ * loaded plan changes invalidate the snapshot, not the user's draft. A failed
+ * history read never forces a task to be delayed, judged or marked. */
+export function useTaskPlanAdvice({owner,today,zone,active,revision,inputs,context}:{owner?:string;today:string;zone:string;active:boolean;revision:string;inputs:PlanAdviceInput[];context?:TaskAdviceContext}){
+ const drafts=planAdviceDrafts(inputs,today);
+ const enabled=!!owner&&active&&!!context&&!!drafts&&profileDayKey(new Date(),zone)===today;
+ const rawKey=JSON.stringify([owner,today,zone,revision,active,context?.ready,context?.tasks.map(t=>[t.id,t.occurrence_date,t.status,t.duration_min,t.schedule_time,t.scheduled_at]),context?.protectedTimes.filter(t=>t.kind==='sleep')]);
+ // Reopening identical text after a discard starts a new review. A previous
+ // advisory can never stand in for the user's new confirmation.
+ const incarnation=useRef({rawKey,number:0});
+ if(incarnation.current.rawKey!==rawKey)incarnation.current={rawKey,number:incarnation.current.number+1};
+ const key=rawKey+'#'+incarnation.current.number;
+ const live=useRef({key,enabled,owner,today,zone,context,drafts});live.current={key,enabled,owner,today,zone,context,drafts};
+ const pending=useRef<{key:string;controller:AbortController}|null>(null),mounted=useRef(true);
+ const [state,setState]=useState<{key:string;report:PlanAdviceReport;at:number}|null>(null),[pendingKey,setPendingKey]=useState<string|null>(null),[failure,setFailure]=useState<string|null>(null);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;pending.current?.controller.abort();pending.current=null;};},[]);
+ useEffect(()=>{
+  setFailure(null);
+  // Keep only the current draft's evidence. No stale result displayed.
+  if(pending.current?.key!==key){pending.current?.controller.abort();pending.current=null;setPendingKey(null);}
+ },[key]);
+ const fresh=state?.key===key&&enabled&&Date.now()>=state.at&&Date.now()-state.at<=validityMs?state:null;
+ const report=fresh?.report??null;
+ const localLong=enabled&&drafts?drafts.filter(row=>row.minutes!==null&&row.minutes>480).map(row=>({title:row.title,minutes:row.minutes!})):[];
+ const current=(startKey:string)=>mounted.current&&live.current.key===startKey&&live.current.enabled&&profileDayKey(new Date(),live.current.zone)===live.current.today;
+ async function check():Promise<PlanAdviceReport|null>{
+  const start=live.current;
+  if(!start.enabled||!start.drafts||!start.owner||!start.context||pending.current)return null;
+  const {key:startKey,owner:uid,today:day,zone:tz,drafts:rows,context:ctx}=start;const controller=new AbortController();
+  const run={key:startKey,controller};pending.current=run;setPendingKey(startKey);setFailure(null);setState(null);
+  const exact=()=>current(startKey)&&pending.current===run;
+  const local=(verified=false,progress?:ProgressHistory|null,past?:Map<string,SavedTaskResult|null>)=>reviewTaskPlan({drafts:rows,today:day,zone:tz,now:new Date(),tasks:ctx.tasks,verifiedSleep:verified?ctx.protectedTimes:undefined,progress,past});
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+   const load=async():Promise<PlanAdviceReport|null>=>{
+    if(!ctx.ready||!supabase)return local();
+    const client=supabase,before=await client.auth.getSession();
+    if(!exact()||controller.signal.aborted)return null;
+    if(before.error||before.data.session?.user.id!==uid)return null;
+    const args={expected_owner:uid,expected_today:day,expected_zone:tz},pastRange=planAdvicePastRange(day);
+    const unique=new Map(rows.filter(row=>row.minutes!==null).map(row=>[planAdviceTitleKey(row),row]));
+    const history=(async()=>{if(!rows.some(row=>row.day===day))return null;try{const r=await client.rpc('progress_history_snapshot',{...args,window_days:14}).abortSignal(controller.signal);return r.error?null:parseProgressHistory(r.data,uid,day,tz,14);}catch{return null;}})();
+    const past=Promise.all([...unique].map(async([name,row])=>{
+     try{const r=await client.rpc('chat_saved_task_lookup',{...args,p_title:row.title,start_day:pastRange.start,end_day:pastRange.end}).abortSignal(controller.signal);
+      return [name,r.error?null:parseSavedTaskLookup(r.data,uid,day,tz,{title:row.title,...pastRange})] as const;
+     }catch{return [name,null] as const;}
+    }));
+    const verified=rows.some(row=>row.day===day)&&ctx.verify?ctx.verify().catch(()=>false):Promise.resolve(false);
+    const [progress,pastRows,waking]=await Promise.all([history,past,verified]);
+    const after=await client.auth.getSession();
+    if(!exact()||controller.signal.aborted||after.error||after.data.session?.user.id!==uid)return null;
+    return local(waking,progress,new Map(pastRows));
+   };
+   const timeout=new Promise<PlanAdviceReport|null>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(exact()?local():null);},lookupTimeoutMs)});
+   const value=await Promise.race([load().catch(()=>exact()?local():null),timeout]);
+   if(!exact())return null;
+   if(!value){setFailure('The saved account or calendar changed. Check the draft again. Nothing was added.');return null;}
+   setState({key:startKey,report:value,at:Date.now()});return value;
+  }finally{
+   if(timer)clearTimeout(timer);controller.abort();if(pending.current===run){pending.current=null;if(mounted.current)setPendingKey(null);}
+  }
+ }
+ async function beforeSave(){
+  if(!enabled)return true;
+  if(!current(key)||pending.current)return false;
+  if(fresh)return true; // A subsequent explicit Add confirms the unchanged review.
+  const reviewed=await check();
+  return !!reviewed&&current(key)&&reviewed.notes.length===0;
+ }
+ return {enabled,report,localLong,checking:pendingKey===key,failure,check,beforeSave,keep:!!report?.notes.length};
+}
+export type TaskPlanAdvisor=ReturnType<typeof useTaskPlanAdvice>;

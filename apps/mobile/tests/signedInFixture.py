@@ -26,6 +26,7 @@ OVERNIGHT_USER = "overnight@example.invalid"
 PASSIVE_USER = "passive@example.invalid"
 RHYTHM_USER = "rhythm@example.invalid"
 PLAN_USER = "plan@example.invalid"
+ADVICE_USER = "advice@example.invalid"
 LATE_USER = "late@example.invalid"
 EARLY_USER = "early@example.invalid"
 ON_TIME_USER = "on-time@example.invalid"
@@ -123,6 +124,27 @@ def add_task(a, title, date, effort=1, important=False, duration=None):
                              "status": "pending", "xp_awarded": 0, "coins_awarded": 0,
                              "scheduled_at": None, "planned_clock": None, "clock_override": False, "offline_revision": str(uuid.uuid4())}
     return tid
+
+
+def advice_account():
+    a=account(ADVICE_USER,"Advice Rowan")
+    today=now().date()
+    for distance in range(1,8):
+        date=(today-timedelta(days=distance)).isoformat()
+        tid=add_task(a,"Read a small section",date,duration=20)
+        next(o for o in a["occurrences"].values() if o["task_id"]==tid).update(status="done",completed_at=date+"T09:00:00Z")
+        a["closures"].add(date)
+    for name,dist,minutes,corrected,carried in [
+        ("Write report",1,90,None,None),
+        ("Write report",3,90,None,None),
+        ("Carry exercise",2,30,None,today.isoformat()),
+        ("Correction exercise",2,30,"done",None)
+    ]:
+        date=(today-timedelta(days=dist)).isoformat()
+        tid=add_task(a,name,date,duration=minutes)
+        next(o for o in a["occurrences"].values() if o["task_id"]==tid).update(status="skipped",qa_corrected_status=corrected,qa_carried_on=carried)
+    add_task(a,"Advice pending",today.isoformat(),duration=30)
+    return a
 
 
 def offline_status_source(a, oid):
@@ -642,7 +664,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a.get("timed_attempts",a["passive_attempts"]),"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,LATE_USER,*COMPLETION_USERS)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,LATE_USER,*COMPLETION_USERS)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -668,6 +690,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=gift_account()
                 if email==PLAN_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=plan_account()
+                if email==ADVICE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=advice_account()
                 if email==LATE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=late_account()
                 if email in TIMED_USERS and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
@@ -1326,7 +1350,7 @@ class Handler(BaseHTTPRequestHandler):
                 if " ".join(t["title"].lower().split())!=" ".join(title.lower().split()):continue
                 clock=o.get("planned_clock")
                 rows.append({"id":o["id"],"task_id":t["id"],"day":day,"title":t["title"],"kind":t["kind"],"status":o["status"],"archived":bool(t.get("archived_at")),
-                    "important":t["important"],"minutes":t.get("duration_min"),"clock":clock[:5] if clock else None,"at":o.get("scheduled_at"),"corrected_status":None,"carried_on":None})
+                    "important":t["important"],"minutes":t.get("duration_min"),"clock":clock[:5] if clock else None,"at":o.get("scheduled_at"),"corrected_status":o.get("qa_corrected_status"),"carried_on":o.get("qa_carried_on")})
             rows.sort(key=lambda r:(r["day"],r["id"]))
             return self.respond({"owner_id":owner,"today":today.isoformat(),"zone":zone,"title":title,"start":start.isoformat(),"end":end.isoformat(),
                 "outcome":"too_many" if len(rows)>24 else "found","rows":rows if len(rows)<=24 else []})

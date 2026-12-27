@@ -1,0 +1,51 @@
+import {Pressable,StyleSheet,Text,View} from 'react-native';
+import {formatProjectDate,type PlanAdviceNote} from '@foundation/core';
+import {usePaletteStyles} from '../theme/PlayerPalette';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
+import type {TaskPlanAdvisor} from '../lib/useTaskPlanAdvice';
+const time=(mins:number)=>mins>=60?Math.floor(mins/60)+'h'+(mins%60?' '+mins%60+'m':''):mins+' min';
+function wording(note:PlanAdviceNote){
+ switch(note.kind){
+  case 'long':return '“'+note.title+'” is '+time(note.minutes)+'. That’s a long stretch. Maybe break it into smaller pieces?';
+  case 'capacity':return 'The known estimates for today add up to '+time(note.plannedMinutes)+', but at most '+time(note.availableMinutes)+' remains'+(note.sleepMinutes?' after your saved sleep window':' before the profile day ends')+'. Other commitments may take more time.';
+  case 'heavy':return 'This would put '+note.planned+' saved tasks on today’s plan. You checked off '+note.recentDone+' across the previous seven closed days ('+(note.recentDone/7).toFixed(1)+' per day). That’s over twice the recent daily average.';
+  case 'history':return '“'+note.title+'” ('+time(note.minutes)+') was marked skipped on '+formatProjectDate(note.day)+'. You can try a smaller step this time if that helps.';
+ }
+}
+/** Single understated section, with an explicit non-blocking second choice.
+ * Warnings are factual estimates, not scolding or a reward mechanic. */
+export default function TaskPlanAdvicePanel({advisor}:{advisor:TaskPlanAdvisor}){
+ const s=usePaletteStyles(styles);
+ if(!advisor.enabled)return null;
+ const report=advisor.report;
+ const notes=report?.notes??advisor.localLong.map(row=>({kind:'long' as const,...row}));
+ // Keep an idle draft compact. Expand only for an actual check or warning;
+ // the title and primary decision need to fit together on a narrow phone.
+ if(!report&&!advisor.checking&&!advisor.failure&&!notes.length)return <View testID="task-plan-advice"><Pressable accessibilityRole="button" accessibilityLabel="Check plan with X" onPress={()=>void advisor.check()} style={s.idle}>
+    <Text style={s.linkText}>Check plan with X</Text>
+  </Pressable></View>;
+ const partial=report&&(report.todayRequested&&(!report.weekChecked||!report.capacityChecked)||report.pastChecked<report.pastRequested);
+ return <View testID="task-plan-advice" style={[s.root,notes.length>0&&s.attention]}>
+  <View style={s.head}><Text style={s.kicker}>X · PLAN CHECK</Text>
+  <Pressable accessibilityRole="button" accessibilityLabel={report?'Refresh plan check':'Check plan with X'} disabled={advisor.checking} onPress={()=>void advisor.check()} style={s.link}>
+   <Text style={s.linkText}>{advisor.checking?'Checking…':report?'Check again':'Check plan'}</Text>
+  </Pressable></View>
+  {advisor.checking?<Text accessibilityLiveRegion="polite" style={s.copy}>Checking the saved day and recent entries. Nothing has been added.</Text>:
+   advisor.failure?<Text accessibilityLiveRegion="polite" style={s.copy}>{advisor.failure}</Text>:
+   notes.length?<>
+    <Text accessibilityRole="header" style={s.heading}>A little much?</Text>
+    {notes.map((note,i)=><Text key={note.kind+':'+i} style={s.copy}>{wording(note)}</Text>)}
+    {!!report&&<Text style={s.subtle}>Edit the task, or keep it as written. You choose. No penalty.</Text>}
+   </>:report?<Text accessibilityLiveRegion="polite" style={s.copy}>No confirmed concern from the available records. Your plan is still yours.</Text>:<Text style={s.subtle}>Check the estimates against your saved day and recent work before adding.</Text>}
+  {!!partial&&<Text style={s.subtle}>Some history or time details are unavailable. I won’t guess about them.</Text>}
+ </View>;
+}
+const styles=StyleSheet.create({
+ idle:{minHeight:44,justifyContent:'center',alignItems:'center',borderRadius:6,borderColor:semantic.plan.border,borderWidth:1,backgroundColor:semantic.plan.surface},
+ root:{padding:9,gap:5,borderRadius:8,borderColor:semantic.plan.border,borderWidth:1,backgroundColor:semantic.plan.surface},
+ attention:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
+ head:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},kicker:{color:blue.secondary,fontWeight:'800',fontSize:10,letterSpacing:0.6,flexShrink:1},
+ link:{minHeight:44,minWidth:78,justifyContent:'center',paddingHorizontal:5,alignItems:'flex-end'},linkText:{color:semantic.paperLink,fontWeight:'800',fontSize:13},
+ heading:{fontSize:17,lineHeight:21,fontWeight:'800',color:blue.ink},copy:{fontSize:13,lineHeight:20,color:blue.ink},subtle:{fontSize:12,lineHeight:17,color:blue.secondary},
+});

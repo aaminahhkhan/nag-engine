@@ -21,6 +21,8 @@ import ChatSyllabusReview from './ChatSyllabusReview';
 import {useChatSyllabusReview} from '../lib/useChatSyllabusReview';
 import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabusStatusQuery,syllabusTargets,chapterStudySummary,type ChapterImport,type ChapterImportOutcome} from '@foundation/core';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
+import TaskPlanAdvicePanel from './TaskPlanAdvicePanel';
+import {useTaskPlanAdvice} from '../lib/useTaskPlanAdvice';
 import DailyReviewPanel from './DailyReviewPanel';
 import WeeklyOverviewPanel from './WeeklyOverviewPanel';
 import ChatProjectArchivePanel from './ChatProjectArchivePanel';
@@ -250,6 +252,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [batchRows,setBatchRows]=useState<ChatTaskReviewRow[]|null>(null);
   const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
   const [batchReady,setBatchReady]=useState(false);
+  const adviceRows=batchRows?batchRows.filter(row=>row.selected).map(row=>({title:row.title,day:row.day.trim(),duration:row.duration,kind:'one_off' as const})):
+    draft?[{title:draft.title,day:draft.day,duration:draft.duration,kind:'one_off' as const}]:[];
+  const taskAdvisor=useTaskPlanAdvice({owner:ownerId,today,zone:timeZone,active:active&&!frozenBatch&&!offlineAgenda&&batchReady,revision:JSON.stringify(batchRows??draft),inputs:adviceRows,
+    context:{tasks,protectedTimes,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError&&protectedReady&&projectsReady&&!projectsSaving,verify:onVerifyStudyOffer}});
+
   const [batchError,setBatchError]=useState('');
   const [batchDismissConfirm,setBatchDismissConfirm]=useState(false);
   const [batchDamaged,setBatchDamaged]=useState(false),[damagedConfirm,setDamagedConfirm]=useState(false);
@@ -1997,6 +2004,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!frozenBatch && batch.rows.some(row=>row.day<today||row.day>latest)){
       setBatchError('Choose a date from today through the next year.');return;
     }
+    if(!frozenBatch&&(!await taskAdvisor.beforeSave()||sendLock.current))return;
     await commitReviewedBatch(batch,!!frozenBatch);
   }
   async function discardBatch(){
@@ -2023,6 +2031,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(minutes!==''&&!/^\d{1,4}$/.test(minutes)){setShowError(true);setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
     const batch:ChatTaskBatch={id:Crypto.randomUUID(),rows:[{title:draft.title.trim(),day:draft.day,effort:2,important:false,durationMinutes:minutes===''?null:Number(minutes)}]};
     if(!validateChatTaskBatch(batch)){setShowError(true);setBatchError('Check the title and whole minutes (1–1440).');return;}
+    if(!await taskAdvisor.beforeSave()||sendLock.current)return;
     await commitReviewedBatch(batch,false,batch.rows[0].title);
   };
 
@@ -2380,7 +2389,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>
           <Pressable accessibilityRole="button" onPress={onOfflineDrafts} style={styles.primary}><Text style={styles.primaryText}>Open offline task drafts</Text></Pressable>
         </View>}
-        {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving} blocked={!batchReady} error={batchError} today={today}
+        {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving||taskAdvisor.checking} blocked={!batchReady} error={batchError} today={today}
+          advice={!frozenBatch?<TaskPlanAdvicePanel advisor={taskAdvisor}/>:undefined} saveLabel={taskAdvisor.keep?'Keep and add selected tasks':undefined}
           onChange={(key,patch)=>setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null)}
           onPark={!frozenBatch&&onParkDraft?parkBatch:undefined} onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}
         {draft && <View style={styles.draft}>
@@ -2393,11 +2403,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           {draft.day!==today&&<Text style={styles.error}>Your profile day changed. Discard and request a new draft for today.</Text>}
           {(!batchReady||!!batchRows)&&<Text style={styles.draftInfo}>Finish the saved task review above before adding this draft.</Text>}
           {showError && <Text accessibilityLiveRegion="polite" style={styles.error}>{batchError||taskError || 'Could not save. Your draft is still here.'}</Text>}
+          {!batchRows&&<TaskPlanAdvicePanel advisor={taskAdvisor}/>}
           <View style={styles.examples}>
-            <Pressable accessibilityRole="button" disabled={saving || busy || !draft.title.trim() || !batchReady || !!batchRows || draft.day!==today}
-              accessibilityState={{disabled:saving || busy || !draft.title.trim() || !batchReady || !!batchRows || draft.day!==today}}
+            <Pressable accessibilityRole="button" disabled={saving || taskAdvisor.checking || busy || !draft.title.trim() || !batchReady || !!batchRows || draft.day!==today}
+              accessibilityState={{disabled:saving || taskAdvisor.checking || busy || !draft.title.trim() || !batchReady || !!batchRows || draft.day!==today}}
               style={({pressed})=>[styles.primary,(saving||busy||!draft.title.trim()||!batchReady||!!batchRows||draft.day!==today)&&{opacity:.5},pressed&&buttonArt.pressed]} onPress={() => void saveDraft()}>
-              <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Add to Agenda'}</Text>
+              <Text style={styles.primaryText}>{taskAdvisor.checking?'Reviewing…':saving ? 'Saving…' : taskAdvisor.keep?'Keep and add to Agenda':'Add to Agenda'}</Text>
             </Pressable>
             {!!onParkDraft&&<Pressable accessibilityRole="button" disabled={saving||busy||!draft.title.trim()||!batchReady||!!batchRows||draft.day!==today}
               style={[styles.link,(saving||busy||!batchReady||!!batchRows||draft.day!==today)&&{opacity:.5}]} onPress={parkSingle}><Text style={styles.linkText}>Keep draft on device</Text></Pressable>}
