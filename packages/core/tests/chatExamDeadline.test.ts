@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseChatCardProgress,verifyChatCardProgressSeed,applyChatCardProgress,hasSameProgressNote,parseChatCardNextStep,verifyChatCardReviewSeed,parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardDeadlineSeed,type ProjectCard,type ChatExamDeadlineSeed} from '../src';
+import {parseChatCardFile,verifyChatCardFileSeed,parseChatCardProgress,verifyChatCardProgressSeed,applyChatCardProgress,hasSameProgressNote,parseChatCardNextStep,verifyChatCardReviewSeed,parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardDeadlineSeed,type ProjectCard,type ChatExamDeadlineSeed} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',owner='owner';
 const make=(id:string,title:string,kind:'exam'|'project'='exam'):ProjectCard=>({id,title,kind,dueDate:'2027-01-29',nextStep:'Practice',progress:[]});
 const card=make('a','Software testing'),literal=make('b','Software testing exam'),same=make('c',' SOFTWARE  TESTING '),project=make('p','Software testing','project');
@@ -117,5 +117,29 @@ describe('reviewed card progress notes',()=>{
   expect(applyChatCardProgress({...seed,original:saved},owner,day,zone,[saved],'Same thing','other')).toEqual({error:'This progress note is already saved for today.'});
   expect(applyChatCardProgress(seed,owner,day,zone,[saved],'Different','other')).toHaveProperty('error');
   expect(verifyChatCardProgressSeed({...seed,original:{...original,completed:true}},owner,day,zone,[{...original,completed:true}])).toBeNull();
+ });
+});
+
+
+describe('explicit chat selected text file handoff',()=>{
+ it('matches only an explicitly named project or exam and never interprets a path',()=>{
+  expect(parseChatCardFile('Review a text file for exam Software testing')).toEqual({kind:'review',request:{cardKind:'exam',title:'Software testing',literalTitle:'Software testing'}});
+  expect(parseChatCardFile('Please choose a local text file for project “Portfolio”')).toEqual({kind:'review',request:{cardKind:'project',title:'Portfolio',literalTitle:'Portfolio'}});
+  for(const value of ['Review a text file','Review a text file for exam','Review a text file for project D:\\private','Review a text file for exam /tmp/notes.txt','Review a text file for project "unclosed','Review a text file for project A\nB'])expect(parseChatCardFile(value),value).toEqual({kind:'clarify'});
+  for(const value of ['Check my project files','Open my notes','Review my exam','Log progress for exam Portfolio: draft'])expect(parseChatCardFile(value)).toBeNull();
+ });
+ it('preserves duplicate choice and refuses stale, archived, closed, wrong owner/day or zone',()=>{
+  const result=parseChatCardFile('Review a text file for exam Software testing');if(result?.kind!=='review')throw Error('parse');
+  expect(chatCardDeadlineMatches([card,literal,same,project,{...card,id:'closed',completed:true}],result.request).map(c=>c.id)).toEqual(['a','c']);
+  const seed={owner,day,zone,original:card,fileReview:true as const};
+  expect(verifyChatCardFileSeed(seed,owner,day,zone,[card,same])).toEqual(card);
+  expect(verifyChatCardFileSeed(seed,'other',day,zone,[card])).toBeNull();
+  expect(verifyChatCardFileSeed(seed,owner,'2026-12-24',zone,[card])).toBeNull();
+  expect(verifyChatCardFileSeed(seed,owner,day,'UTC',[card])).toBeNull();
+  expect(verifyChatCardFileSeed(seed,owner,day,zone,[card,card])).toBeNull();
+  expect(verifyChatCardFileSeed(seed,owner,day,zone,[{...card,nextStep:'Newer'}])).toBeNull();
+  const archived={...card,archived:{day,zone}},closed={...card,completed:true};
+  expect(verifyChatCardFileSeed({...seed,original:archived},owner,day,zone,[archived])).toBeNull();
+  expect(verifyChatCardFileSeed({...seed,original:closed},owner,day,zone,[closed])).toBeNull();
  });
 });

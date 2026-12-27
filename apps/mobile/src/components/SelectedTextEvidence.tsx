@@ -64,7 +64,9 @@ export default function SelectedTextEvidence({scope,disabled,open,onOpen,onChoos
   <Text accessibilityRole="header" style={styles.heading}>Review a local text file</Text>
   <Text style={styles.note}>Choose one UTF-8 .txt or .md file up to 16 KB. Only the line you choose goes into your unsaved note. Nothing is uploaded or sent to AI.</Text>
   {Platform.OS==='web'&&createElement('input',{ref:input,type:'file',accept:'.txt,.md,text/plain,text/markdown',disabled:disabled||busy,'aria-hidden':true,tabIndex:-1,'data-testid':'selected-text-input',style:{display:'none'},onChange:select})}
-  {!preview&&<StudyAction label={busy?'Reading chosen file…':'Choose text file'} disabled={disabled||busy} onPress={()=>void openChooser()}/>}
+  {!preview&&<Pressable accessibilityRole="button" disabled={disabled||busy} onPress={()=>void openChooser()} style={[buttons.primary,styles.use,(disabled||busy)&&styles.disabled]}>
+   <Text style={buttons.label}>{busy?'Reading chosen file…':'Choose text file'}</Text>
+  </Pressable>}
   {!!error&&<Text accessibilityLiveRegion="polite" style={styles.note}>{error}</Text>}
   {preview&&<>
    <Text style={styles.heading}>{preview.name}</Text>
@@ -84,7 +86,9 @@ export default function SelectedTextEvidence({scope,disabled,open,onOpen,onChoos
    </Pressable>
    <StudyAction label="Choose a different file" disabled={disabled||busy} onPress={()=>{clear();void openChooser();}}/>
   </>}
-  <StudyAction label="Cancel file review" disabled={disabled} onPress={()=>{clear();onOpen(false);}}/>
+  <Pressable accessibilityRole="button" disabled={disabled} onPress={()=>{clear();onOpen(false);}} style={[buttons.tile,styles.use,disabled&&styles.disabled]}>
+   <Text style={buttons.label}>Cancel file review</Text>
+  </Pressable>
  </View>;
 }
 const styles=StyleSheet.create({

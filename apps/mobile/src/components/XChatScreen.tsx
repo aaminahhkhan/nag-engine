@@ -36,7 +36,7 @@ import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
 import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,verifyRecallNavigationSeed,type RecallNavigationSeed} from '@foundation/core';
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
-import {parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
+import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
 import {projectBrief,projectBriefIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,parseOpenTimeChat,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
@@ -397,18 +397,18 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
   const horizonRows=useMemo(()=>briefContext?.request.range&&!briefStale?projectHorizon(projects,{kind:briefContext.request.kind,range:briefContext.request.range},today,timeZone):null,[briefContext,briefStale,projects,today,timeZone]);
   const briefRows=useMemo(()=>briefContext&&!briefStale&&!briefContext.request.range?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
-  type CardReviewIntent={kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest}|{kind:'learning-task';request:LearningScheduleRequest};
+  type CardReviewIntent={kind:'file';request:ChatCardFileRequest}|{kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest}|{kind:'learning-task';request:LearningScheduleRequest};
   const [deadlineChoices,setDeadlineChoices]=useState<{owner:string;day:string;zone:string;intent:CardReviewIntent;cards:ProjectCard[];selected:string|null}|null>(null);
-  const [deadlineOpening,setDeadlineOpening]=useState<'exam'|'project'|'project-date'|'next-step'|'progress'|'revision'|'learning-task'|false>(false);
+  const [deadlineOpening,setDeadlineOpening]=useState<'exam'|'project'|'project-date'|'next-step'|'progress'|'file'|'revision'|'learning-task'|false>(false);
   const deadlineSerial=useRef(0),deadlineLock=useRef(false);
   const deadlineLive=useRef({ownerId,today,timeZone,active,projects,projectsReady});deadlineLive.current={ownerId,today,timeZone,active,projects,projectsReady};
   const choiceKind=(intent:CardReviewIntent)=>intent.kind==='deadline'?(intent.request.cardKind==='exam'?'exam':'project-date'):intent.kind;
-  const reviewLabel=(kind:'exam'|'project'|'project-date'|'next-step'|'progress'|'revision'|'learning-task')=>kind==='revision'?'recall card':(kind==='project-date'||kind==='learning-task')?'project':kind==='next-step'||kind==='progress'?'card':kind;
+  const reviewLabel=(kind:'exam'|'project'|'project-date'|'next-step'|'progress'|'file'|'revision'|'learning-task')=>kind==='revision'?'recall card':(kind==='project-date'||kind==='learning-task')?'project':kind==='next-step'||kind==='progress'||kind==='file'?'card':kind;
   function seedFor(card:ProjectCard,intent:CardReviewIntent,owner:string,day:string,zone:string):ChatCardReviewSeed|ChatLearningRoadmapSeed|ChatRevisionBatchSeed|LearningScheduleSeed{
-    return intent.kind==='learning-task'?makeLearningScheduleSeed(card,owner,day,zone,intent.request.targetDay):intent.kind==='progress'?{owner,day,zone,original:card,progressNote:intent.request.progressNote}:intent.kind==='next-step'?{owner,day,zone,original:card,nextStep:intent.request.nextStep}:intent.kind==='deadline'?{owner,day,zone,original:card,deadline:intent.request.deadline}:intent.kind==='revision'?{owner,day,zone,original:card,revisionText:intent.request.text}:{owner,day,zone,original:card,text:intent.request.text};
+    return intent.kind==='learning-task'?makeLearningScheduleSeed(card,owner,day,zone,intent.request.targetDay):intent.kind==='file'?{owner,day,zone,original:card,fileReview:true}:intent.kind==='progress'?{owner,day,zone,original:card,progressNote:intent.request.progressNote}:intent.kind==='next-step'?{owner,day,zone,original:card,nextStep:intent.request.nextStep}:intent.kind==='deadline'?{owner,day,zone,original:card,deadline:intent.request.deadline}:intent.kind==='revision'?{owner,day,zone,original:card,revisionText:intent.request.text}:{owner,day,zone,original:card,text:intent.request.text};
   }
   function verifyCardSeed(seed:ChatCardReviewSeed|ChatLearningRoadmapSeed|ChatRevisionBatchSeed|LearningScheduleSeed,owner:string,day:string,zone:string,cards:readonly ProjectCard[]){
-    return 'targetDay'in seed?verifyLearningScheduleSeed(seed,owner,day,zone,cards):'progressNote'in seed?verifyChatCardProgressSeed(seed,owner,day,zone,cards):'deadline'in seed||'nextStep'in seed?verifyChatCardReviewSeed(seed,owner,day,zone,cards):'revisionText'in seed?verifyChatRevisionBatchSeed(seed,owner,day,zone,cards):verifyChatLearningRoadmapSeed(seed,owner,day,zone,cards);
+    return 'targetDay'in seed?verifyLearningScheduleSeed(seed,owner,day,zone,cards):'fileReview'in seed?verifyChatCardFileSeed(seed,owner,day,zone,cards):'progressNote'in seed?verifyChatCardProgressSeed(seed,owner,day,zone,cards):'deadline'in seed||'nextStep'in seed?verifyChatCardReviewSeed(seed,owner,day,zone,cards):'revisionText'in seed?verifyChatRevisionBatchSeed(seed,owner,day,zone,cards):verifyChatLearningRoadmapSeed(seed,owner,day,zone,cards);
   }
   const deadlineStale=!!deadlineChoices&&(deadlineChoices.owner!==ownerId||deadlineChoices.day!==today||deadlineChoices.zone!==timeZone||!projectsReady||
     deadlineChoices.cards.some(card=>!verifyCardSeed(seedFor(card,deadlineChoices.intent,deadlineChoices.owner,deadlineChoices.day,deadlineChoices.zone),ownerId,today,timeZone,projects)));
@@ -417,7 +417,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   }
   useEffect(()=>{closeDeadlineChoices();return()=>{++deadlineSerial.current;deadlineLock.current=false;};},[ownerId,active]);
   async function openCardReview(card:ProjectCard,intent:CardReviewIntent){
-    if(deadlineLock.current||!((intent.kind==='deadline'||intent.kind==='next-step'||intent.kind==='progress')?onCardDeadline:intent.kind==='revision'?onRevisionBatch:intent.kind==='learning-task'?onTaskCreationDraft:onLearningRoadmap)||!onVerifyCards||!projectsReady||busy||agendaLoading||offlineAgenda)return;
+    if(deadlineLock.current||!((intent.kind==='deadline'||intent.kind==='next-step'||intent.kind==='progress'||intent.kind==='file')?onCardDeadline:intent.kind==='revision'?onRevisionBatch:intent.kind==='learning-task'?onTaskCreationDraft:onLearningRoadmap)||!onVerifyCards||!projectsReady||busy||agendaLoading||offlineAgenda)return;
     const kind=choiceKind(intent),subject=kind==='revision'?'card':reviewLabel(kind);
     const seed=seedFor(card,intent,ownerId,today,timeZone);
     const exact=()=>{const live=deadlineLive.current;return live.active&&live.projectsReady&&live.ownerId===seed.owner&&live.today===seed.day&&live.timeZone===seed.zone&&
@@ -453,6 +453,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }else if('nextStep'in seed){
         if(card.nextStep===seed.nextStep){say('That next step is already saved. Nothing changed.');return;}
         say('Here’s the next step for “'+card.title+'”. Review it before saving. Your deadline and progress stay the same.');
+        onCardDeadline?.(seed);
+      }else if('fileReview'in seed){
+        say('I’ve opened the file review for “'+card.title+'”. Choose the text file yourself and review one line before saving. I haven’t opened or saved anything.');
         onCardDeadline?.(seed);
       }else if('progressNote'in seed){
         if(hasSameProgressNote(card,seed.day,seed.progressNote)){say('That progress note is already saved for today. Nothing changed.');return;}
@@ -1127,18 +1130,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(archiveIntent.kind==='clarify'){say('Try “Show my archived cards”, “Archive project Portfolio”, or “Restore archived exam Networks”. I won’t guess a card or archive a group.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);setShowCardsLink(false);void startArchiveContext(archiveIntent.request);return;
     }
-    const progressIntent=parseChatCardProgress(trimmed);
-    const stepIntent=progressIntent?null:parseChatCardNextStep(trimmed);
-    const deadlineIntent=progressIntent||stepIntent?null:parseChatCardDeadline(trimmed,today);
-    if(progressIntent||stepIntent||deadlineIntent){
+    const fileIntent=parseChatCardFile(trimmed);
+    const progressIntent=fileIntent?null:parseChatCardProgress(trimmed);
+    const stepIntent=fileIntent||progressIntent?null:parseChatCardNextStep(trimmed);
+    const deadlineIntent=fileIntent||progressIntent||stepIntent?null:parseChatCardDeadline(trimmed,today);
+    if(fileIntent||progressIntent||stepIntent||deadlineIntent){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
         say('Finish or close your current review first. Nothing changed.');return;
       }
+      if(fileIntent?.kind==='clarify'){say('Tell me the exact saved card, like “Review a text file for exam Networks”. Choose the file yourself after the review opens. Nothing was read or saved.');return;}
       if(progressIntent?.kind==='clarify'){say('Tell me the saved project or exam and your note, like “Log progress for project Portfolio: Finished the outline”. Nothing changed.');return;}
       if(stepIntent?.kind==='clarify'){say('Tell me the saved card and next step, like “Set project Portfolio next step to Draft the case study”. Nothing changed.');return;}
       if(deadlineIntent?.kind==='clarify'){const noun=deadlineIntent.cardKind;say('Tell me the exact '+noun+' name and a future date, like “Move my Software testing '+noun+' to 2027-01-20”. Nothing was changed.');return;}
-      const intent:CardReviewIntent|null=progressIntent?.kind==='review'?{kind:'progress',request:progressIntent.request}:stepIntent?.kind==='review'?{kind:'next-step',request:stepIntent.request}:deadlineIntent?.kind==='review'?{kind:'deadline',request:deadlineIntent.request}:null;
+      const intent:CardReviewIntent|null=fileIntent?.kind==='review'?{kind:'file',request:fileIntent.request}:progressIntent?.kind==='review'?{kind:'progress',request:progressIntent.request}:stepIntent?.kind==='review'?{kind:'next-step',request:stepIntent.request}:deadlineIntent?.kind==='review'?{kind:'deadline',request:deadlineIntent.request}:null;
       if(!intent)return;
       const request=intent.request,noun=request.cardKind;
       if(!projectsReady||busy||agendaLoading||offlineAgenda||!onCardDeadline||!onVerifyCards||profileDayKey(new Date(Date.now()),timeZone)!==today){
@@ -2126,7 +2131,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onStudySlots?[{label:'Plan quiet study time',action:()=>quickSubmit('Plan quiet study time')},{label:'Study delayed',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!protectedReady||!!taskError,action:()=>quickSubmit('Reschedule my delayed study session')}]:[]),
       ...(onCaptureSyllabus?[{label:'Draft exam chapters',action:()=>fillComposer('Add chapters: ')}]:[]),
       {label:'Show my exams',action:()=>quickSubmit('What exams do I have?')},
-      ...(onCardDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{label:'Log card progress',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{label:'Change next step',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{label:'Change project date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),
+      ...(onCardDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{label:'Log card progress',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{label:'Review a text file',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Review a text file for project ','Try “Review a text file for project Portfolio”. Choose one file yourself, then review a line before saving.')},{label:'Change next step',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{label:'Change project date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),
       {label:'Draft a project',disabled:!projectsReady||busy,action:()=>fillComposer('Add project: ','Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. The date and next step are optional.')},
       {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
       ...(historyProjects&&onCardArchive?[{label:'Archived cards',disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda,action:()=>quickSubmit('Show my archived cards')}]:[]),

@@ -8,7 +8,7 @@ const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-ref
 const key='@lifequest/project-cards/v1/'+owner;
 const card=(id,title,dueDate,nextStep,extra={})=>({id,title,kind:'project',dueDate,nextStep,progress:[],...extra});
 const original=card('project','Software testing','2027-02-01','  Project task  ',{progress:[{id:'p',date:today,note:'Read'}],learningPath:[{id:'existing',kind:'skill',title:'Basics',minutes:null,prerequisites:[],completedOn:today},{id:'waiting',kind:'practice',title:'Existing exercise',minutes:25,prerequisites:['existing']}]});
-const baseline=[original,card('dup1','Portfolio','2027-01-15','Draft'),card('dup2','Portfolio project','2027-01-25','Review'),card('undated','Network basics','','Review'),card('closed','Closed project','2027-01-25','',{completed:true}),card('exam','Software testing','2027-02-03','Exam task',{kind:'exam'})];
+const baseline=[original,card('dup1','Portfolio','2027-01-15','Draft'),card('dup2','Portfolio project','2027-01-25','Review'),card('undated','Network basics','','Review'),card('closed','Closed project','2027-01-25','',{completed:true}),card('exam','Software testing','2027-02-03','Exam task',{kind:'exam'}),card('filedup1','Notes duplicate','2027-01-17','Draft'),card('filedup2','Notes duplicate','2027-01-19','Review')];
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.LIFEQUEST_CHROMIUM_PATH||undefined});
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
@@ -51,6 +51,15 @@ const baseline=[original,card('dup1','Portfolio','2027-01-15','Draft'),card('dup
   await send('Log progress for project: Review');await page.getByText(/Tell me the saved project or exam and your note/).waitFor();
   await send('Log progress for project nonexistent: Review');await page.getByText(/couldn’t find an active project with that exact name/).waitFor();
   await send('Log progress for project Closed project: Review');await page.getByText(/couldn’t find an active project with that exact name/).last().waitFor();
+  assert.deepEqual(await stored(),baseline);
+  await send('Review a text file for project Notes duplicate');
+  const fileChoice=page.getByTestId('chat-card-file-choices');
+  await fileChoice.waitFor();assert.equal(await b('Review selected card').isDisabled(),true);
+  await fileChoice.getByRole('radio',{name:/Project 2: Notes duplicate/}).tap();await b('Review selected card').tap();
+  await page.getByRole('heading',{name:'Review file for saved card',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Review a local text file',exact:true}).waitFor();
+  assert.equal(await b('Save progress').count(),0);assert.deepEqual(await stored(),baseline);
+  await b('Cancel file review').tap();await b('Cancel note').tap();await goChat();
   assert.deepEqual(await stored(),baseline);
   if(w===320){
    await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await b('Log card progress').tap();

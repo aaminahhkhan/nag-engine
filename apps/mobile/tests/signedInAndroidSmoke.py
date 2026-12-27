@@ -1495,7 +1495,14 @@ def native_selected_text_evidence():
     button("Cancel note",scroll=True)
     # Cancelling after choosing a line must not create a record.
     ui.scroll_find("No progress notes yet. Your notes, focus and recall.");absent(chosen)
-    button("Log progress",scroll=True);button("Review a text file",scroll=True)
+    # Return through X's actual saved-card route. It must show a focused
+    # reviewer, not open DocumentsUI until the explicit chooser action.
+    button("Home");button("Chat with X",scroll=True)
+    fill_chat_command("Review a text file for exam Cedar relative exam")
+    button("Send message")
+    ui.scroll_find("Review file for saved card")
+    ui.scroll_find("Review a local text file")
+    ui.capture("native-chat-file-entry")
     choose_document(good.name);button(label,scroll=True);button("Use selected line",scroll=True)
     assert ui.editable_input("Progress note").get("text")==chosen
     button("Save progress",scroll=True)

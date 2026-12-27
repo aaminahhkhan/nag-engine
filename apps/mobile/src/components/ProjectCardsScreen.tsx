@@ -12,7 +12,7 @@ import ProjectArchivePanel from './ProjectArchivePanel';
 import {ProjectDraftContext} from './ProjectDraftGuard';
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardReviewSeed, verifyChatCardProgressSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput, applyProjectProgressChange,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardReviewSeed, verifyChatCardProgressSeed, verifyChatCardFileSeed, type ChatCardFileSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput, applyProjectProgressChange,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { theme } from '../theme/theme';
@@ -82,6 +82,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [leave,setLeave]=useState<{label:string;run:()=>void}|null>(null);
   // A Chat seed is a one-time unsaved navigation draft, never a delayed
   // mutation. Refuse it in full if any authored identity has changed.
+  const initialFileSeed=initialDeadlineSeed&&'fileReview'in initialDeadlineSeed?initialDeadlineSeed:undefined;
+  const initialFileCard=ready&&profileReady?verifyChatCardFileSeed(initialFileSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const initialProgressSeed=initialDeadlineSeed&&'progressNote'in initialDeadlineSeed?initialDeadlineSeed:undefined;
   const initialEditSeed=initialDeadlineSeed&&('deadline'in initialDeadlineSeed||'nextStep'in initialDeadlineSeed)?initialDeadlineSeed:undefined;
   const initialProgress=ready?verifyChatCardProgressSeed(initialProgressSeed,projects.ownerId,today,projects.timeZone,cards):null;
@@ -117,14 +119,15 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const sameChatCalendar=(seed:ChatCardReviewSeed)=>focusScope.current.owner===seed.owner&&focusScope.current.today===seed.day&&
     focusScope.current.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day;
 
-  const [progress, setProgress] = useState<{ id: string; note: string; entryId:string; owner:string;day:string;zone:string;seed?:ChatCardProgressSeed;fileSource?:boolean;original?:ProjectCard } | null>(()=>initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,entryId:Crypto.randomUUID(),owner:initialProgressSeed.owner,day:initialProgressSeed.day,zone:initialProgressSeed.zone,seed:initialProgressSeed}:null);
-  const progressStale=!!progress&&(!ready||!profileReady||progress.owner!==projects.ownerId||progress.day!==today||progress.zone!==projects.timeZone||!!progress.seed&&!verifyChatCardProgressSeed(progress.seed,projects.ownerId,today,projects.timeZone,cards));
-  const [fileReviewOpen,setFileReviewOpen]=useState(false);
-  useEffect(()=>setFileReviewOpen(false),[progress?.entryId]);
+  const [progress, setProgress] = useState<{ id: string; note: string; entryId:string; owner:string;day:string;zone:string;seed?:ChatCardProgressSeed;fileSource?:boolean;fileChatSeed?:ChatCardFileSeed;original?:ProjectCard } | null>(()=>initialFileCard&&initialFileSeed?{id:initialFileCard.id,note:'',entryId:Crypto.randomUUID(),owner:initialFileSeed.owner,day:initialFileSeed.day,zone:initialFileSeed.zone,original:initialFileCard,fileChatSeed:initialFileSeed}:initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,entryId:Crypto.randomUUID(),owner:initialProgressSeed.owner,day:initialProgressSeed.day,zone:initialProgressSeed.zone,seed:initialProgressSeed}:null);
+  const progressStale=!!progress&&(!ready||!profileReady||progress.owner!==projects.ownerId||progress.day!==today||progress.zone!==projects.timeZone||!!progress.seed&&!verifyChatCardProgressSeed(progress.seed,projects.ownerId,today,projects.timeZone,cards)||!!progress.fileChatSeed&&!verifyChatCardFileSeed(progress.fileChatSeed,projects.ownerId,today,projects.timeZone,cards));
+  const [fileReviewOpen,setFileReviewOpen]=useState(()=>!!initialFileCard&&selectedTextPickerAvailable());
+  const previousProgressId=useRef(progress?.entryId);
+  useEffect(()=>{if(previousProgressId.current!==progress?.entryId){previousProgressId.current=progress?.entryId;setFileReviewOpen(false);}},[progress?.entryId]);
   const fileOriginalCurrent=!!progress?.original&&!progress.original.completed&&cards.filter(c=>c.id===progress.id&&JSON.stringify(c)===JSON.stringify(progress.original)).length===1;
   const fileReviewScope=JSON.stringify([progress?.entryId,progress?.owner,progress?.day,progress?.zone,progress?.original??null,fileOriginalCurrent,progressStale]);
   const [progressNotice,setProgressNotice]=useState('');
-  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
+  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress&&!initialFileCard?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
   const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string}|null>(null);
   const clearMoves=()=>{setMoveDates({});setDeadlineReview(null);};
@@ -201,7 +204,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
 
   async function saveProgress() {
     if (!progress || !validChatProgressNote(progress.note)) return;
-    const seed=progress.seed,entry={id:progress.entryId,date:progress.day,note:progress.note.trim()};
+    const seed=progress.seed??(progress.fileChatSeed?{owner:progress.owner,day:progress.day,zone:progress.zone,original:progress.fileChatSeed.original,progressNote:progress.note.trim()}:undefined),entry={id:progress.entryId,date:progress.day,note:progress.note.trim()};
     const guard=()=>focusScope.current.owner===progress.owner&&focusScope.current.today===progress.day&&focusScope.current.zone===progress.zone&&focusScope.current.profileReady&&profileDayKey(new Date(),progress.zone)===progress.day;
     if(progressStale||!guard()||seed&&(!sameChatCalendar(seed)||seed.original.id!==progress.id)){
       setValidation('The saved card or profile calendar changed. Open a new review. Nothing was saved.');return;
@@ -443,9 +446,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />
         </View>
       </View>}
-        {progress&&<View style={styles.card} testID={progress.seed&&!progress.fileSource?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.fileSource?'Review note from your file':progress.seed?'Review progress note from Chat':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
+        {progress&&<View style={styles.card} testID={progress.seed&&!progress.fileSource?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.fileSource?'Review note from your file':progress.fileChatSeed?'Review file for saved card':progress.seed?'Review progress note from Chat':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
           <Text style={styles.muted}>{formatProjectDate(progress.day)} · A note only. Your deadline, tasks and rewards stay the same.</Text>
           {progressStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved card or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
+          {progress.fileChatSeed&&!selectedTextPickerAvailable()&&<Text style={styles.muted}>This build cannot choose a local text file. You can type a note instead; nothing has been read.</Text>}
           {!progress.seed&&selectedTextPickerAvailable()&&fileOriginalCurrent&&<SelectedTextEvidence
             key={progress.entryId} scope={fileReviewScope} open={fileReviewOpen} onOpen={setFileReviewOpen}
             disabled={saving||progressStale||!!progress.note.trim()} onChoose={(line,captured)=>{

@@ -102,7 +102,26 @@ export function parseChatCardNextStep(message:string):ChatCardNextStepIntent|nul
 export type ChatCardNextStepSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{nextStep:string};
 export type ChatCardEditSeed=ChatCardDeadlineSeed|ChatCardNextStepSeed;
 export type ChatCardProgressSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{progressNote:string};
-export type ChatCardReviewSeed=ChatCardEditSeed|ChatCardProgressSeed;
+export type ChatCardFileSeed=ExactCardReviewScope & {fileReview:true};
+export type ChatCardReviewSeed=ChatCardEditSeed|ChatCardProgressSeed|ChatCardFileSeed;
+export type ChatCardFileRequest=Pick<ChatCardDeadlineRequest,'title'|'literalTitle'|'cardKind'>;
+export type ChatCardFileIntent={kind:'review';request:ChatCardFileRequest}|{kind:'clarify'};
+/** Explicit card handoff only. Never interprets a typed path or reads a file. */
+export function parseChatCardFile(message:string):ChatCardFileIntent|null{
+ const prefix=/^(?:please )?(?:review|choose|select) (?:a |my )?(?:local )?text file(?:\s+|$)/i.exec(message.trim());
+ if(!prefix)return null;
+ const body=message.trim().slice(prefix[0].length).trim();
+ const exact=/^(?:for|on) (?:my )?(exam|project)(?:\s+(.*))?$/i.exec(body);
+ if(!exact)return {kind:'clarify'};
+ const raw=(exact[2]??'').trim().replace(/[.!?]+$/,'');
+ const quoted=/^["“](.+)["”]$/.exec(raw),title=(quoted?.[1]??raw).trim();
+ if(!title||title.length>100||/[\r\n\\/]/.test(title)||(!quoted&&/["“”]/.test(title)))return {kind:'clarify'};
+ return {kind:'review',request:{cardKind:exact[1].toLowerCase() as ProjectInput['kind'],title,literalTitle:title}};
+}
+export function verifyChatCardFileSeed(seed:ChatCardFileSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectCard|null{
+ const card=seed?.fileReview===true?exactActiveCard(seed,owner,today,zone,cards):null;
+ return card&&!card.archived?card:null;
+}
 export function verifyChatCardReviewSeed(seed:ChatCardEditSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
   if(!seed)return null;
   if('deadline'in seed)return verifyChatCardDeadlineSeed(seed,owner,today,zone,cards);
