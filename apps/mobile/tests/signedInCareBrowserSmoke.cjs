@@ -14,7 +14,7 @@ fs.mkdirSync(out,{recursive:true});
  const helpCare=async()=>{await b('Help').tap();await b('Water & sleep log').tap();await care.waitFor();};
  const signout=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();};
  try{
-  await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await helpCare();
+  if(process.env.LIFEQUEST_QA_FIXED_NOW)await page.clock.install({time:new Date(process.env.LIFEQUEST_QA_FIXED_NOW)});await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await helpCare();
   await water.getByText('0 mL',{exact:true}).waitFor();await b('Record water').tap();
   const chosenDay=await box('Water date').inputValue(),chosenTime=await box('Water time').inputValue();
   assert.match(chosenDay,/^\d{4}-\d{2}-\d{2}$/);assert.match(chosenTime,/^\d{2}:\d{2}$/);

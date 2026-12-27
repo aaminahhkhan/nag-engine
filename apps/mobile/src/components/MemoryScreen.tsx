@@ -7,8 +7,8 @@ import QuestArtBadge from './QuestArtBadge';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react';
 import * as Crypto from 'expo-crypto';
-import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {saveMemoryEntry,sameMemoryNote,validateMemoryEntry,memoryNoteStatus,plannerRestPreferenceNote,profileDayKey,type MemoryRecallSeed,type MemoryNoteStatus,type MemoryDraft,type MemoryEntry} from '@foundation/core';
+import {BackHandler,Keyboard,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {saveMemoryEntry,disableDeviceChatMemory,sameMemoryNote,validateMemoryEntry,memoryNoteStatus,plannerRestPreferenceNote,profileDayKey,type MemoryRecallSeed,type MemoryNoteStatus,type MemoryDraft,type MemoryEntry} from '@foundation/core';
 import MemoryCloudSync from './MemoryCloudSync';
 import type {usePlannerMemory} from '../lib/usePlannerMemory';
 
@@ -33,6 +33,9 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
  const [edit,setEdit]=useState<MemoryEntry|null>(()=>draft?blankMemory(draft):null);
  const [original,setOriginal]=useState<MemoryEntry|null>(null);
  const [forget,setForget]=useState<MemoryEntry|null>(null);
+ const [pauseReview,setPauseReview]=useState<{snapshot:string;day:string;zone:string;notes:MemoryEntry[]}|null>(null);
+ const [keyboardVisible,setKeyboardVisible]=useState(()=>Platform.OS!=='web'&&Keyboard.isVisible());
+ useEffect(()=>{if(Platform.OS==='web')return;const shown=Keyboard.addListener('keyboardDidShow',()=>setKeyboardVisible(true)),hidden=Keyboard.addListener('keyboardDidHide',()=>setKeyboardVisible(false));setKeyboardVisible(Keyboard.isVisible());return()=>{shown.remove();hidden.remove();};},[]);
  const [validation,setValidation]=useState(''),[notice,setNotice]=useState('');
  const [restMinutes,setRestMinutes]=useState('');
  const [filter,setFilter]=useState<Filter>('all'),[status,setStatus]=useState<StatusFilter>('all'),[search,setSearch]=useState(''),[filtersOpen,setFiltersOpen]=useState(false);
@@ -42,11 +45,11 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
  const registerCloud=(guard:MemoryLeaveGuard|null)=>{cloudExit.current=guard;};
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useLayoutEffect(()=>{
-  if(!edit&&!cloud&&!forget&&!leave&&restoreOffset.current){
+  if(!edit&&!cloud&&!forget&&!pauseReview&&!leave&&restoreOffset.current){
    const frame=requestAnimationFrame(()=>{scroll.current?.scrollTo({y:offset.current,animated:false});restoreOffset.current=false;});
    return()=>cancelAnimationFrame(frame);
   }
- },[edit,cloud,forget,leave]);
+ },[edit,cloud,forget,pauseReview,leave]);
  const update=(patch:Partial<MemoryEntry>)=>{setValidation('');setEdit(current=>current?{...current,...patch}:current);};
  const stale=!!original&&memory.ready&&!exact(memory.entries.find(entry=>entry.id===original.id),original);
  const forgetStale=!!forget&&memory.ready&&!exact(memory.entries.find(entry=>entry.id===forget.id),forget);
@@ -55,14 +58,15 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
   ? /^\d{1,3}$/.test(restMinutes.trim())?Number(restMinutes):NaN:undefined;
  const planned=edit?{...edit,text:edit.text.trim(),expiresOn:edit.kind==='temporary'?edit.expiresOn:null,plannerRestMinutes:minutes}:null;
  const unchanged=!!original&&!!planned&&sameMemoryNote(original,{...planned,updatedAt:original.updatedAt});
- const editing=!!edit||!!forget;
+ const editing=!!edit||!!forget||!!pauseReview;
+ const pauseStale=!!pauseReview&&(pauseReview.day!==today||pauseReview.zone!==zone||pauseReview.snapshot!==JSON.stringify(memory.entries));
  const dirty=!!edit&&(original?!unchanged:!!edit.text.trim()||edit.scope!=='study'||edit.kind!=='preference'||edit.useInChat||!!restMinutes.trim());
  const action=(label:string,fn:()=>void,disabled=memory.busy,style:'tile'|'primary'|'danger'|'secondary'='tile',selected=false,fill=false,compact=false)=>
   <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled}
    onPress={fn} style={({pressed})=>[s.action,style==='primary'&&art.primary,style==='danger'&&s.danger,style==='secondary'&&s.secondary,selected&&s.selected,fill&&s.fill,(label==='Add memory'||label==='Check cloud memory')&&s.startAction,disabled&&s.disabled,pressed&&art.pressed]}>
-   <Text style={[style==='danger'?s.dangerLabel:style==='secondary'?s.secondaryLabel:art.label,selected&&s.selectedLabel,compact&&s.compactLabel]}>{selected?'✓ ':''}{label}</Text>
+   <Text style={[style==='danger'?s.dangerLabel:style==='secondary'?s.secondaryLabel:art.label,selected&&s.selectedLabel,compact&&s.compactLabel]}>{selected?'✓ ':''}{label==='Turn off chat access'?'Turn off':label==='Keep chat access'?'Keep access':label}</Text>
   </Pressable>;
- function clearEditor(){++recallInteraction.current;setEdit(null);setOriginal(null);setForget(null);setRestMinutes('');setValidation('');setLeave(null);restoreOffset.current=true;}
+ function clearEditor(){++recallInteraction.current;setEdit(null);setOriginal(null);setForget(null);setPauseReview(null);setRestMinutes('');setValidation('');setLeave(null);restoreOffset.current=true;}
  function start(entry?:MemoryEntry){
   ++recallInteraction.current;setNotice('');setValidation('');setForget(null);setOriginal(entry??null);setEdit(entry?{...entry}:blankMemory());
   setRestMinutes(entry?.plannerRestMinutes===undefined?'':String(entry.plannerRestMinutes));restoreOffset.current=true;
@@ -98,7 +102,7 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
   const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
    if(cloud){const next=()=>{setCloud(false);restoreOffset.current=true;};if(!guard(next))next();}
    else if(edit){if(!guard(clearEditor))clearEditor();}
-   else if(forget)clearEditor();else if(!guard(onHome))onHome();
+   else if(forget||pauseReview)clearEditor();else if(!guard(onHome))onHome();
    return true;
   });
   return()=>subscription.remove();
@@ -148,7 +152,22 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
    clearEditor();setNotice('Forgot this device note. Cloud copies are managed separately.');
   }finally{lock.current=false;}
  }
+ async function confirmPause(){
+  if(!pauseReview||pauseStale||!memory.ready||memory.busy||lock.current)return;
+  if(profileDayKey(new Date(),zone)!==today){setValidation('Your profile day changed. Open a fresh review.');return;}
+  lock.current=true;let changed=false;
+  try{
+   const ok=await memory.write(items=>{
+    if(JSON.stringify(items)!==pauseReview.snapshot||profileDayKey(new Date(),zone)!==pauseReview.day)return items;
+    const next=disableDeviceChatMemory(items);changed=next!==items;return next;
+   },()=>profileDayKey(new Date(),zone)===pauseReview.day);
+   if(!alive.current||!ok)return;
+   if(!changed){setValidation('The notes changed. Open a fresh review.');return;}
+   offset.current=0;clearEditor();setStatus('all');setNotice('Chat access is off for all device notes. Your notes and rest settings are still saved.');
+  }finally{lock.current=false;}
+ }
  const activeRest=plannerRestPreferenceNote(memory.entries,today);
+ const opted=memory.entries.filter(entry=>entry.useInChat);
  const shared=memory.entries.filter(entry=>memoryNoteStatus(entry,today)==='chat').length;
  const expired=memory.entries.filter(entry=>memoryNoteStatus(entry,today)==='expired').length;
  const visible=memory.entries.filter(entry=>(filter==='all'||entry.scope===filter)&&(status==='all'||memoryNoteStatus(entry,today)===status)&&entry.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
@@ -167,7 +186,7 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
  if(cloud)return <MemoryCloudSync owner={ownerId} today={today} zone={zone} memory={memory} registerLeave={registerCloud}
   onClose={()=>{setCloud(false);restoreOffset.current=true;}} onReload={()=>{setCloud(false);restoreOffset.current=true;memory.retry();}}/>;
  return <View style={s.root} testID="memory-screen">
-  <BlueHourHeader title="X’s memory" back={{label:'Chat',onPress:back,disabled:memory.busy||!!leave}}/>
+  <BlueHourHeader title="X’s memory" back={{label:'Chat',onPress:back,disabled:memory.busy||!!leave}} action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:undefined}/>
   {leave?<View style={s.leave} testID="memory-leave-review">
    <Text accessibilityRole="header" style={s.heading}>Leave this unfinished note?</Text>
    <Text style={s.copy}>Nothing will be saved. Keep editing to retain your draft.</Text>
@@ -205,6 +224,12 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
      <Text accessibilityRole="header" style={s.heading}>Forget this exact note?</Text>{noteMeta(forget)}
      <Text style={s.copy}>This removes the device note and stops X recalling it. It does not erase an independently shared cloud copy.</Text>
      {(forgetStale||validation)&&<Text accessibilityRole="alert" style={s.error}>{validation||'This note changed. Choose its current version before removing it.'}</Text>}
+    </View>:pauseReview?<View style={s.card} testID="memory-chat-pause-review">
+     <Text accessibilityRole="header" style={s.heading}>Turn off chat access?</Text>
+     <Text style={s.copy}>{pauseReview.notes.length} {pauseReview.notes.length===1?'note has':'notes have'} chat access switched on, including any expired notes. Nothing will be deleted.</Text>
+     <Text style={s.detail}>Your rest buffer and note order stay the same. Imported notes edited here become device-only; cloud copies and other devices are unaffected. Chat history is managed separately.</Text>
+     {pauseReview.notes.map(entry=><View style={s.record} key={entry.id}>{noteMeta(entry)}</View>)}
+     {(pauseStale||validation)&&<Text accessibilityRole="alert" style={s.error}>{validation||'The notes or profile date changed. Cancel and review again.'}</Text>}
     </View>:memory.ready?<>
      <View style={s.intro} testID="memory-library-intro"><View style={s.introRow}><QuestArtBadge id="cards" tone={semantic.care} inset/><View style={s.introText}><Text style={s.kicker}>YOUR DEVICE</Text><Text accessibilityRole="header" style={s.title}>What X remembers</Text></View></View>
       <Text style={s.introCopy}>Your notes, your choice. These notes are never sent to a model.</Text>
@@ -215,6 +240,7 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
 
      {!!notice&&<Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
      <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Device notes</Text>
+      {!!opted.length&&<View style={s.privacyAction}>{action('Turn off all chat access',()=>{++recallInteraction.current;setNotice('');setValidation('');setPauseReview({snapshot:JSON.stringify(memory.entries),day:today,zone,notes:opted});restoreOffset.current=true;Keyboard.dismiss();},memory.busy,'secondary',false,true)}<Text style={s.detail}>Keep the notes and planner settings. Only device chat access changes.</Text></View>}
       {!!memory.entries.length&&<>
        <TextInput accessibilityLabel="Search saved notes" style={s.input} value={search} onChangeText={setSearch} placeholder="Find a note" maxLength={180}/>
        <View style={s.filterSummary}><Text style={s.detail} accessibilityLiveRegion="polite">Showing {visible.length} of {memory.entries.length} notes</Text>
@@ -236,8 +262,8 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
     </>:null}
    </ScrollView>
    {editing&&<View style={s.footer} testID="memory-editor-actions"><View style={s.row}>
-    <View style={s.choice}>{action(edit?'Cancel':'Keep memory',()=>{if(edit){if(!guard(clearEditor))clearEditor();}else clearEditor();},memory.busy,'tile',false,true)}</View>
-    <View style={s.choice}>{edit?action('Save memory',()=>void save(),!editable,'primary',false,true):action('Confirm forget',()=>void confirmForget(),!memory.ready||memory.busy||forgetStale,'danger',false,true)}</View>
+    <View style={s.choice}>{action(edit?'Cancel':pauseReview?'Keep chat access':'Keep memory',()=>{if(edit){if(!guard(clearEditor))clearEditor();}else clearEditor();},memory.busy,'tile',false,true)}</View>
+    <View style={s.choice}>{edit?action('Save memory',()=>void save(),!editable,'primary',false,true):pauseReview?action('Turn off chat access',()=>void confirmPause(),!memory.ready||memory.busy||pauseStale,'primary',false,true):action('Confirm forget',()=>void confirmForget(),!memory.ready||memory.busy||forgetStale,'danger',false,true)}</View>
    </View></View>}
   </>}
  </View>;
@@ -251,7 +277,7 @@ const base=StyleSheet.create({
  heading:{fontSize:17,fontWeight:'800',color:blue.ink},label:{fontSize:13,fontWeight:'700',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.ink},detail:{fontSize:12,lineHeight:17,color:blue.secondary},
  row:{flexDirection:'row',gap:7,alignItems:'center'},choice:{flex:1,minWidth:0},startChoice:{flex:1,minWidth:0,height:52},compactLabel:{fontSize:12,textAlign:'center'},action:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},fill:{alignSelf:'stretch'},startAction:{flex:1},
  disabled:{opacity:.55},error:{color:blue.ember,fontWeight:'700',lineHeight:19},notice:{color:semantic.done.ink,backgroundColor:semantic.done.surface,padding:8,borderRadius:7,fontSize:13,fontWeight:'700',lineHeight:19},
- restSummary:{flexDirection:'row',alignItems:'center',gap:10,padding:10,borderRadius:9,borderWidth:1,borderColor:semantic.care.border,backgroundColor:blue.paper},restSummaryText:{flex:1,minWidth:0,gap:2},restTitle:{fontSize:14,fontWeight:'800',color:semantic.care.ink},restAmount:{fontSize:19,fontWeight:'800',color:semantic.care.ink},restSetting:{fontSize:12,lineHeight:17,fontWeight:'700',borderRadius:5,padding:6},filterSummary:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},filterText:{flex:1,minWidth:0},filterBox:{borderWidth:1,borderColor:blue.paperBorder,padding:8,gap:7,borderRadius:8,backgroundColor:'#fff8e7'},
+ privacyAction:{gap:5,padding:8,borderRadius:8,backgroundColor:semantic.muted.surface,borderWidth:1,borderColor:semantic.muted.border},restSummary:{flexDirection:'row',alignItems:'center',gap:10,padding:10,borderRadius:9,borderWidth:1,borderColor:semantic.care.border,backgroundColor:blue.paper},restSummaryText:{flex:1,minWidth:0,gap:2},restTitle:{fontSize:14,fontWeight:'800',color:semantic.care.ink},restAmount:{fontSize:19,fontWeight:'800',color:semantic.care.ink},restSetting:{fontSize:12,lineHeight:17,fontWeight:'700',borderRadius:5,padding:6},filterSummary:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},filterText:{flex:1,minWidth:0},filterBox:{borderWidth:1,borderColor:blue.paperBorder,padding:8,gap:7,borderRadius:8,backgroundColor:'#fff8e7'},
  record:{borderWidth:1,borderColor:blue.paperBorder,borderRadius:9,padding:10,gap:6},kind:{fontSize:12,fontWeight:'800',alignSelf:'flex-start',borderRadius:5,paddingHorizontal:6,paddingVertical:4},consentBadge:{fontSize:12,fontWeight:'700',lineHeight:17,borderRadius:5,padding:6},chatAllowed:{color:semantic.care.ink,backgroundColor:semantic.care.surface},chatPrivate:{color:semantic.muted.ink,backgroundColor:semantic.muted.surface},expired:{color:semantic.pending.ink,backgroundColor:semantic.pending.surface},noteText:{fontSize:15,lineHeight:21,color:blue.ink,fontWeight:'700'},
  input:{minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,paddingHorizontal:10,paddingVertical:8,fontSize:15,color:blue.ink,backgroundColor:'#fff8e7'},
  noteInput:{minHeight:100,textAlignVertical:'top'},consent:{flexDirection:'row',alignItems:'center',gap:8,borderWidth:1,borderColor:semantic.care.border,borderRadius:8,padding:10,backgroundColor:semantic.care.surface},consentText:{flex:1},consentToggle:{width:48,minHeight:44,alignItems:'center',justifyContent:'center',gap:4},consentTrack:{width:40,height:23,borderRadius:13,borderWidth:1,borderColor:semantic.muted.ink,backgroundColor:semantic.muted.surface,padding:2,justifyContent:'center'},consentTrackOn:{backgroundColor:semantic.care.ink,borderColor:semantic.care.ink},consentKnob:{width:17,height:17,borderRadius:9,backgroundColor:semantic.muted.ink,alignSelf:'flex-start'},consentKnobOn:{backgroundColor:blue.paper,alignSelf:'flex-end'},consentStatus:{fontSize:11,fontWeight:'800',color:semantic.care.ink},

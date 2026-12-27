@@ -18,7 +18,7 @@ fs.mkdirSync(out,{recursive:true});
  await ctx.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===new URL(site).origin||u.origin==='http://127.0.0.1:18765')return route.continue();external.push(u.origin);return route.abort()});
  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
  const login=async(email,name)=>{await page.getByRole('textbox',{name:'Email',exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();};
- const date=n=>new Date(Date.now()+n*86400000).toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'});
+ const date=n=>new Date((process.env.LIFEQUEST_QA_FIXED_NOW?Date.parse(process.env.LIFEQUEST_QA_FIXED_NOW):Date.now())+n*86400000).toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'});
  const openPlan=async(n)=>{await b('Chat with X').tap();const taskTools=page.getByRole('tab',{name:'Tasks',exact:true});if(!await taskTools.isVisible())await b('Quick actions').tap();await taskTools.tap();await b('Find a saved task').tap();const message=page.getByRole('textbox',{name:'Message X'});await message.fill('Show my saved plan on '+date(n));await b('Send message').tap();return page.getByTestId('later-routine-day');};
  const home=async()=>{await b('Chat').tap();await b('Home').tap();await t('0 Coins').waitFor();};
  const check=async(plan)=>{
@@ -38,7 +38,7 @@ fs.mkdirSync(out,{recursive:true});
   return carry;
  };
  try{
-  await page.goto(site);await login('overnight@example.invalid','Night Rowan');
+  if(process.env.LIFEQUEST_QA_FIXED_NOW)await page.clock.install({time:new Date(process.env.LIFEQUEST_QA_FIXED_NOW)});await page.goto(site);await login('overnight@example.invalid','Night Rowan');await t('No tasks today').waitFor();
   const plan=await openPlan(31),carry=await check(plan);
   await plan.getByText('Routine plans',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:out+'/overnight-account.png'});
   await page.getByTestId('later-one-off-panel').getByText('Earlier saved tasks',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:out+'/earlier-tasks-account.png'});

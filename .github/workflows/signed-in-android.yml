@@ -160,6 +160,8 @@ jobs:
           npm install --prefix /tmp/lifequest-auth-browser --no-save --no-package-lock playwright
           /tmp/lifequest-auth-browser/node_modules/.bin/playwright install --with-deps chromium
       - name: Real sign-in and account isolation at three phone widths
+        env:
+          LIFEQUEST_QA_FIXED_NOW: '2026-12-23T11:00:00Z'
         run: |
           set -euo pipefail
           mkdir -p /tmp/lifequest-signed-in-auth
@@ -176,12 +178,8 @@ jobs:
             done
             curl -fsS http://127.0.0.1:18765/health
             LIFEQUEST_AUTH_WIDTH="$width" NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInAuthBrowserSmoke.cjs
+            LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/memory-consent NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInMemoryConsentBrowserSmoke.cjs
             if [ "$width" = 390 ]; then
-              LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/gift NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInGiftBrowserSmoke.cjs
-              LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/late NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInLateCompletionBrowserSmoke.cjs
-              LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/timed NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInTimedCompletionBrowserSmoke.cjs
-              LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/quick NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInQuickCompletionBrowserSmoke.cjs
-              LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/calm-return NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInCalmReturnBrowserSmoke.cjs
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/routine-stop NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInRoutineStopBrowserSmoke.cjs
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/routine-overnight NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInRoutineContinuationBrowserSmoke.cjs
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/task-lookup NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInTaskLookupBrowserSmoke.cjs
@@ -189,6 +187,31 @@ jobs:
             fi
             kill "$fixture"
             wait "$fixture" || true
+          done
+      - name: Real-clock gift and X completion reactions
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-web &
+          web=$!
+          fixture=
+          trap 'kill "$web" ${fixture:+"$fixture"} 2>/dev/null || true' EXIT
+          for pair in gift:Gift late:LateCompletion timed:TimedCompletion quick:QuickCompletion calm-return:CalmReturn; do
+            folder=${pair%%:*}
+            scenario=${pair#*:}
+            # Each real-clock scenario starts with independent seed data.
+            # These timing tests must not inherit the static calendar clock.
+            unset LIFEQUEST_QA_FIXED_NOW
+            python3 apps/mobile/tests/signedInFixture.py >"/tmp/lifequest-signed-in-auth/fixture-$folder.log" 2>&1 &
+            fixture=$!
+            for attempt in {1..30}; do
+              if curl -fsS http://127.0.0.1:18765/health; then break; fi
+              sleep 1
+            done
+            curl -fsS http://127.0.0.1:18765/health
+            LIFEQUEST_QA_SHOTS="/tmp/lifequest-signed-in-auth/$folder" NODE_PATH=/tmp/lifequest-auth-browser/node_modules node "apps/mobile/tests/signedIn${scenario}BrowserSmoke.cjs"
+            kill "$fixture"
+            wait "$fixture" || true
+            fixture=
           done
       - name: Complete fictional owner day at three phone widths
         env:

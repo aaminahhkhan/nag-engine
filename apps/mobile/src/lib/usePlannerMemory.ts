@@ -73,11 +73,11 @@ export function usePlannerMemory(userId:string,today:string,zone:string){
     }catch{if(token===generation.current)setError('Could not verify saved memory. No data was replaced.');return false;}
   },[key,ready,invalidate,calendar]);
 
-  const commit=useCallback(async(change:(before:StoredMemory)=>StoredMemory)=>{
+  const commit=useCallback(async(change:(before:StoredMemory)=>StoredMemory,stillCurrent?:()=>boolean)=>{
     if(!ready||!opened.current||lock.current||currentKey.current!==key)return false;
     const token=generation.current;
     const ownerCurrent=()=>token===generation.current&&opened.current&&currentKey.current===key;
-    const current=()=>ownerCurrent()&&calendarRef.current===calendar;
+    const current=()=>ownerCurrent()&&calendarRef.current===calendar&&(!stillCurrent||stillCurrent());
     const changed='Your profile day or timezone changed. Review your note again. Nothing was saved.';
     if(!current()){setError(changed);return false;}
     lock.current=true;setBusy(true);setError('');
@@ -94,7 +94,7 @@ export function usePlannerMemory(userId:string,today:string,zone:string){
       // calendar just after the storage operation. A refused stale calendar
       // keeps the current loaded notes and the user's unfinished draft.
       if(!ownerCurrent())return false;
-      if(!ok){if(calendarRef.current!==calendar)setError(changed);else invalidate();return false;}
+      if(!ok){if(calendarRef.current!==calendar||(stillCurrent&&!stillCurrent()))setError(changed);else invalidate();return false;}
       if(next!==latest.current){raw.current=JSON.stringify(next);latest.current=next;setStored(next);}
       return true;
     }catch{
@@ -103,11 +103,11 @@ export function usePlannerMemory(userId:string,today:string,zone:string){
     }finally{if(ownerCurrent()){lock.current=false;setBusy(false);}}
   },[key,ready,invalidate,calendar]);
 
-  const write=useCallback((change:(before:MemoryEntry[])=>MemoryEntry[])=>commit(before=>{
+  const write=useCallback((change:(before:MemoryEntry[])=>MemoryEntry[],stillCurrent?:()=>boolean)=>commit(before=>{
     const next=change(before.entries);
     if(next===before.entries)return before;
     return {...before,entries:next,managedIds:retainManagedMemory(before.entries,next,before.managedIds)};
-  }),[commit]);
+  },stillCurrent),[commit]);
 
   const importCloud=useCallback(async(notes:readonly MemoryEntry[],expectedSnapshot:string)=>{
     let stale=false,invalid=false;

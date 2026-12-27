@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {interpretPlannerMessage,selectMemory,validateMemoryEntry,saveMemoryEntry,plannerRestPreference,plannerRestPreferenceNote,memoryNoteStatus,parseMemoryTopicIntent,selectTopicMemory,type MemoryEntry} from '../src';
+import {interpretPlannerMessage,selectMemory,validateMemoryEntry,disableDeviceChatMemory,saveMemoryEntry,plannerRestPreference,plannerRestPreferenceNote,memoryNoteStatus,parseMemoryTopicIntent,selectTopicMemory,type MemoryEntry} from '../src';
 const base:MemoryEntry={id:'a',text:'Prefer 20 minutes of practice',scope:'study',kind:'preference',
   updatedAt:'2026-12-08T09:30:00Z',expiresOn:null,useInChat:true};
 describe('editable memory',()=>{
@@ -98,5 +98,21 @@ describe('explicit topical memory recall',()=>{
   expect(selectTopicMemory(notes,'exam prep','')).toEqual({notes:[],total:0});
   expect(selectTopicMemory(notes,'exam; prep',today)).toEqual({notes:[],total:0});
   expect(selectTopicMemory([{...base,text:'constructor'}],'constructor',today).total).toBe(1);
+ });
+});
+
+describe('device-wide chat consent',()=>{
+ it('only disables consent, including expired notes, without changing rest priority or private rows',()=>{
+  const old={...base,id:'old',scope:'rest' as const,plannerRestMinutes:50,updatedAt:'2026-12-07T00:00:00Z'};
+  const newest={...old,id:'new',plannerRestMinutes:15,updatedAt:'2026-12-08T00:00:00Z',useInChat:false};
+  const expired={...base,id:'expired',kind:'temporary' as const,expiresOn:'2026-12-01'};
+  const before=[base,old,newest,expired];
+  const next=disableDeviceChatMemory(before);
+  expect(next).toEqual(before.map(note=>({...note,useInChat:false})));
+  expect(next[2]).toBe(newest);
+  expect(plannerRestPreferenceNote(next,'2026-12-08')).toBe(newest);
+  expect(selectMemory(next,'all','2026-12-01')).toEqual([]);
+  expect(disableDeviceChatMemory(next)).toBe(next);
+  expect(before[0].useInChat).toBe(true);
  });
 });

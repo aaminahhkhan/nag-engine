@@ -99,3 +99,13 @@ export function selectTopicMemory(entries:readonly MemoryEntry[],query:string,to
  return {notes:matches.slice(0,3).map(item=>item.entry),total:matches.length};
 }
 export type MemoryRecallSeed={owner:string;day:string;zone:string;note:MemoryEntry};
+
+
+/** Consent-only edit: preserve authored text, expiry, and chronology (especially
+ * the latest active rest rule). Expired notes also lose chat consent, so
+ * changing a calendar or later extending a date cannot resume it silently. */
+export function disableDeviceChatMemory(entries: MemoryEntry[]): MemoryEntry[] {
+  return entries.some(entry=>entry.useInChat)
+    ? entries.map(entry=>entry.useInChat?{...entry,useInChat:false}:entry)
+    : entries;
+}

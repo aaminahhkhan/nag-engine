@@ -1801,6 +1801,8 @@ def focused_memory():
     ui.find("New memory");assert ui.editable_input("Memory note").get("text")==note
     button("Chat");ui.find("Leave this unfinished note?")
     button("Keep editing");assert ui.editable_input("Memory note").get("text")==note
+    fill("Memory note",note,clear=True,dismiss=False,verify_focus=True)
+    button("Hide keyboard");assert ui.editable_input("Memory note").get("text")==note
     ui.capture("memory-private-edit")
     button("Save memory",scroll=True);ui.scroll_find(note);ui.scroll_find("Not used in chat")
     button("Filter notes",scroll=True);button("Chat enabled",scroll=True);ui.scroll_find("No notes match this view.")
@@ -1824,6 +1826,11 @@ def focused_memory():
     button("Chat");fill("Message X","What do you remember about native memory QA?",clear=True);button("Send message");ui.scroll_find(note)
     button("Review memory note 1",scroll=True);ui.find("Edit saved note");assert ui.editable_input("Memory note").get("text")==note;ui.capture("memory-topic-exact-review")
     button("Cancel",scroll=True);ui.scroll_find(note)
+    button("Turn off all chat access",scroll=True);ui.find("Turn off chat access?")
+    button("Keep chat access");ui.scroll_find("Can be used in chat")
+    button("Turn off all chat access",scroll=True);button("Turn off chat access");ui.scroll_find("Chat access is off for all device notes.",exact=False);ui.scroll_find("Not used in chat")
+    button("Chat");fill("Message X","What do you remember about native memory QA?",clear=True);button("Send message");ui.scroll_find("I couldn’t find a current chat-enabled note matching that topic. You can check X’s memory.")
+    button("X’s memory");ui.scroll_find(note)
     button("Forget memory",scroll=True);ui.find("Forget this exact note?");button("Keep memory",scroll=True);ui.scroll_find(note)
     button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
     ui.capture("memory-forgotten")
