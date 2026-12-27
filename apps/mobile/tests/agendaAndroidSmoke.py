@@ -771,14 +771,27 @@ def room_plane_aim_smoke():
     tap("Aim: High arc")
     find("Aim: Low glide")
     tap("Throw folded airplane into room")
-    near_left, _, near_right, _ = visible_bounds(find(pickup))
+    near_plane = find(pickup)
+    near_left, _, near_right, _ = visible_bounds(near_plane)
     assert (far_left + far_right) - (near_left + near_right) > near_right - near_left, (
         "The high and low throws must land at different in-room positions"
     )
     capture("room-plane-near-landing")
+    touch(near_plane)
+    held_left, held_top, held_right, held_bottom = visible_bounds(find("Throw folded airplane into room"))
+    held_width = held_right - held_left
+    x, y = (held_left + held_right) // 2, (held_top + held_bottom) // 2
+    assert y > held_width * 3, "The upward gesture must remain inside the screen"
+    adb("shell", "input", "swipe", str(x), str(y),
+        str(x + held_width * 2), str(y - held_width * 3), "300")
+    flick_left, _, flick_right, _ = visible_bounds(find(pickup))
+    assert (flick_left + flick_right) - (near_left + near_right) > near_right - near_left, (
+        "A native flick out of the hand must override the selected low aim"
+    )
+    capture("room-plane-flick-landing")
     tap("‹ Back")
     find(opener)
-    print("PASS: native airplane aim, different physical landings and pickup")
+    print("PASS: native airplane aim, physical flick, different landings and pickup")
 
 
 def room_smoke():

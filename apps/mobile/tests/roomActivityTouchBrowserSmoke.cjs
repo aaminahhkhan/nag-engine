@@ -384,6 +384,82 @@ async function checkLetterSaves(browser,width,height) {
   }
 }
 
+async function checkPlaneFlick(browser, width, height, touch) {
+  const page = await browser.newPage({
+    viewport:{width,height}, isMobile:touch, hasTouch:touch, reducedMotion:'reduce',
+  });
+  page.setDefaultTimeout(6500);
+  try {
+    const button = name => page.getByRole('button',{name,exact:true});
+    const held = button('Throw folded airplane into room');
+    const floor = button('Pick up airplane from the floor');
+    const aim = button('Aim: Low glide');
+    await page.goto(url);
+    await button("Fold paper airplane on X's desk").click();
+    await button('Fold the paper').click();
+    await held.waitFor();
+    await button('Aim: Balanced').click();
+    await button('Aim: High arc').click();
+    await aim.waitFor();
+    const rect = await held.boundingBox();
+    assert(rect,'The gesture starts on the real plane in X’s hand');
+    const x = Math.round(rect.x + rect.width/2);
+    const y = Math.round(rect.y + rect.height/2);
+    const start = {x,y};
+    const middle = {x:x+54,y:y-67};
+    const end = {x:x+104,y:y-154};
+    assert(end.x < width && end.y > 0 && end.x > rect.x + rect.width);
+    const client = touch ? await page.context().newCDPSession(page) : null;
+    if (client) {
+      const send = (type,point) => client.send('Input.dispatchTouchEvent',{
+        type,touchPoints:point?[{...point,id:0}]:[],
+      });
+      await send('touchStart',start);
+      await send('touchMove',middle);
+      await send('touchCancel');
+      assert(await held.isVisible(),'Cancel must leave the folded plane and aim intact');
+      assert.equal(await floor.count(),0,'Cancel must not land the plane');
+      await send('touchStart',start);
+      await send('touchMove',{x:x+3,y:y-60});
+      await send('touchEnd');
+      assert(await held.isVisible(),'A mostly vertical drag must not turn into a throw');
+      await send('touchStart',start);
+      await send('touchMove',middle);
+      await send('touchMove',end);
+      await send('touchEnd');
+    } else {
+      await page.mouse.move(start.x,start.y);
+      await page.mouse.down();
+      await page.mouse.move(x+3,y-60,{steps:4});
+      await page.mouse.up();
+      assert(await held.isVisible(),'A mostly vertical drag must not turn into a throw');
+      await page.mouse.move(start.x,start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x,end.y,{steps:6});
+      await page.mouse.up();
+    }
+    const measure = target => target.evaluate(node => {
+      const room = node.closest('[data-testid="room-plane-dialog"]').getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      return (box.left + box.width/2 - room.left)/room.width;
+    });
+    await floor.waitFor();
+    assert(Math.abs(await measure(floor)-.7928)<.004,
+      'The release outside X’s hand must use the real gesture distance, independent of the low preset');
+    await floor.click();
+    await held.waitFor();
+    await aim.waitFor();
+    if(touch) await held.tap();
+    else await held.click();
+    await floor.waitFor();
+    assert(Math.abs(await measure(floor)-.7118)<.004,
+      'A normal activation after the flick must still use the selected low preset');
+    console.log(`PASS: ${width}px ${touch?'touch':'mouse'} airplane flick releases outside the hand; tap preserves the preset`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkPlaneResize(browser, from, to) {
   const page = await browser.newPage({
     viewport: { width: from[0], height: from[1] }, isMobile: true, hasTouch: true,
@@ -499,6 +575,10 @@ async function checkRainZoomLayout(browser,width,height) {
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
+    await checkPlaneFlick(browser,320,640,true);
+    await checkPlaneFlick(browser,390,844,true);
+    await checkPlaneFlick(browser,430,900,true);
+    await checkPlaneFlick(browser,1280,900,false);
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);
     for(const [width,height] of [[320,640],[390,844],[430,900]])await checkRainZoomLayout(browser,width,height);

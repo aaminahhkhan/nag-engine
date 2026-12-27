@@ -1,7 +1,7 @@
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS, type WardrobeItemId } from '@foundation/core';
 
@@ -34,6 +34,14 @@ export function sampledPath(power:number, angleDeg:number, origin:Point):readonl
     return {x:f.x+(origin.x-.25)*(1-t),y:f.y+(origin.y-.51)*(1-t)**2,rotation:f.rotationDeg};
   });
 }
+function flickAim(dx:number,dy:number) {
+  if(dx<25 || dx<=Math.abs(dy)*.25)return null;
+  return {
+    power:Math.min(1,Math.max(.4,Math.hypot(dx,dy)/180)),
+    angle:Math.min(75,Math.max(15,Math.atan2(Math.max(0,-dy),dx)*180/Math.PI)),
+  };
+}
+
 const paperPlaneArt=require('../../assets/room-props/paper-airplane-folded.png');
 function PaperPlane() {
   return <Image source={paperPlaneArt} style={styles.paperCraft}
@@ -44,6 +52,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   reduceMotion:boolean;onClose:()=>void;pose:'chair'|'rug';onLanded?:(score:number)=>void;outfit?:WardrobeItemId|null;
 }) {
   const panel = usePanelKeyboard('paper-airplane', onClose);
+  const heldPlane=useRef<ComponentRef<typeof Pressable>>(null);
   const [phase,setPhase]=useState<Phase>('paper');
   const [size,setSize]=useState({width:0,height:0});
   const [aimIndex,setAimIndex]=useState(0);
@@ -106,18 +115,80 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     const timer=setTimeout(()=>setPhase('flying'),180);
     return ()=>clearTimeout(timer);
   },[phase]);
-  // A natural upward-right finger flick sets the plane's angle and strength.
-  // Tapping the plane remains an accessible alternative.
+  // Native touch history and DOM pointers have different responder lifecycles.
   const flightSwipe=useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:()=>false,
     onMoveShouldSetPanResponder:(_,g)=>phase==='folded' && g.dx>18 && g.dx>Math.abs(g.dy)*.25,
     onPanResponderRelease:(_,g)=>{
-      if(phase!=='folded'||g.dx<25)return;
-      const newPower=Math.min(1,Math.max(.4,Math.hypot(g.dx,g.dy)/180));
-      const newAngle=Math.min(75,Math.max(15,Math.atan2(Math.max(0,-g.dy),Math.max(g.dx,1))*180/Math.PI));
-      requestThrow.current(newPower,newAngle);
+      const aim=flickAim(g.dx,g.dy);
+      if(aim)requestThrow.current(aim.power,aim.angle);
     },
   }),[phase]);
+  useEffect(()=>{
+    if(Platform.OS!=='web'||phase!=='folded')return;
+    const node=heldPlane.current as unknown as HTMLElement | null;
+    const win=node?.ownerDocument.defaultView;
+    if(!node||!win)return;
+    let start:{id:number;x:number;y:number}|null=null;
+    let suppressClick=false;
+    const down=(event:PointerEvent)=>{
+      if(start||!event.isPrimary||event.button!==0)return;
+      start={id:event.pointerId,x:event.clientX,y:event.clientY};
+      suppressClick=false;
+    };
+    const move=(event:PointerEvent)=>{
+      if(!start||start.id!==event.pointerId||suppressClick)return;
+      if(Math.hypot(event.clientX-start.x,event.clientY-start.y)<=12)return;
+      suppressClick=true;
+      try{node.setPointerCapture(event.pointerId);}catch{/* Window listeners still see the release. */}
+    };
+    const finish=(event:PointerEvent,commit:boolean)=>{
+      if(!start||start.id!==event.pointerId)return;
+      const dx=event.clientX-start.x,dy=event.clientY-start.y;
+      const aim=commit?flickAim(dx,dy):null;
+      suppressClick=suppressClick||!commit||Math.hypot(dx,dy)>12;
+      start=null;
+      if(aim){
+        requestThrow.current(aim.power,aim.angle);
+      }else if(commit&&!suppressClick&&event.pointerType!=='mouse'){
+        // A compatibility click isn't guaranteed after a browser touch sequence.
+        const rect=node.getBoundingClientRect();
+        if(event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom){
+          requestThrow.current();
+        }
+      }
+    };
+    const up=(event:PointerEvent)=>finish(event,true);
+    const cancel=(event:PointerEvent)=>finish(event,false);
+    const lostCapture=(event:PointerEvent)=>{
+      // The image can lose its implicit touch capture when the button takes over.
+      if(event.target===node)cancel(event);
+    };
+    const click=(event:MouseEvent)=>{
+      // Preserve keyboard and assistive activation, which emit a zero-detail click.
+      if(!suppressClick||event.detail===0)return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const drag=(event:DragEvent)=>event.preventDefault();
+    node.addEventListener('pointerdown',down);
+    node.addEventListener('lostpointercapture',lostCapture);
+    node.addEventListener('click',click,true);
+    node.addEventListener('dragstart',drag);
+    win.addEventListener('pointermove',move);
+    win.addEventListener('pointerup',up);
+    win.addEventListener('pointercancel',cancel);
+    return ()=>{
+      node.removeEventListener('pointerdown',down);
+      node.removeEventListener('lostpointercapture',lostCapture);
+      node.removeEventListener('click',click,true);
+      node.removeEventListener('dragstart',drag);
+      win.removeEventListener('pointermove',move);
+      win.removeEventListener('pointerup',up);
+      win.removeEventListener('pointercancel',cancel);
+      if(start&&node.hasPointerCapture(start.id))node.releasePointerCapture(start.id);
+    };
+  },[phase]);
   useEffect(()=>{
     if(phase!=='folding')return;
     if(reduceMotion){setPhase('folded');return;}
@@ -243,12 +314,15 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       }]}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Animated.View>}
-      {phase==='folded' && <Pressable accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
-        onPress={()=>requestThrow.current()} {...flightSwipe.panHandlers} style={[styles.planeTrigger,
+      {phase==='folded' && <View pointerEvents="box-none"
+        {...(web?{}:flightSwipe.panHandlers)} style={[styles.planeTrigger,
           {left:held.x*size.width-26,top:held.y*size.height-22.5}]}>
-        <PaperPlane/>
-        <Text accessible={false} pointerEvents="none" testID="plane-hand-cue" style={styles.worldCue}>Tap or flick</Text>
-      </Pressable>}
+        <Pressable ref={heldPlane} accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
+          onPress={()=>requestThrow.current()} style={styles.planePress}>
+          <PaperPlane/>
+          <Text accessible={false} pointerEvents="none" testID="plane-hand-cue" style={styles.worldCue}>Tap or flick</Text>
+        </Pressable>
+      </View>}
       {phase==='release'&&<View pointerEvents="none" style={[styles.animatedPlane,{left:release.x*size.width-planeWidth/2,top:release.y*size.height-planeHeight/2}]}><PaperPlane/></View>}
       {phase==='flying' && <Animated.View accessible accessibilityRole="image"
         accessibilityLabel="Paper airplane flying across X's room" pointerEvents="none"
@@ -316,7 +390,9 @@ const styles=StyleSheet.create({
     transform:[{rotate:'-18deg'}],alignItems:'center',justifyContent:'center'},
   paperStripe:{height:2,width:12,backgroundColor:'#b1a083'},
   paperCraft:{width:planeWidth,height:planeHeight},
-  planeTrigger:{position:'absolute',width:52,height:45,alignItems:'center',justifyContent:'center'},
+  planeTrigger:{position:'absolute',width:52,height:45},
+  planePress:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center',
+    ...(Platform.OS==='web'?{touchAction:'none',userSelect:'none'}:{})},
   animatedPlane:{position:'absolute',top:0,left:0,width:planeWidth,height:planeHeight,zIndex:10},
   landedPlane:{position:'absolute',width:50,height:44,alignItems:'center',justifyContent:'center'},
   worldCue:{position:'absolute',bottom:'95%',minWidth:68,textAlign:'center',backgroundColor:'#332644f7',
