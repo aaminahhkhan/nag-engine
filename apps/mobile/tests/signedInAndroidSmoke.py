@@ -1274,6 +1274,31 @@ def project_chat_capture():
     button("Agenda");button("Coming up");ui.scroll_find("Cedar biology notes");ui.scroll_find("Cedar later review")
     ui.capture("native-dated-task-batch-agenda");button("← Home");ui.find("0 Coins")
     print("PASS: installed X multi-date task review, exact saved Agenda readback, no reward.",flush=True)
+    # One mixed message uses two real reviewed editors, not a combined
+    # write. Choose Cards first on Android, discard the unsaved task,
+    # and cold-read the exact card without awarding Coins.
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add to my plans: task: Cedar mixed reading; project: Cedar mixed report")
+    button("Send message")
+    button("Go to mixed plan review")
+    ui.find("A place for each plan")
+    ui.scroll_find("1 task to review");ui.scroll_find("1 card to review")
+    ui.capture("native-mixed-plan-hub")
+    button("Review exam and project cards",scroll=True)
+    ui.scroll_find("Review your new cards");ui.scroll_find("Cedar mixed report",exact=False)
+    button("Save selected cards",scroll=True)
+    ui.scroll_find("1 card saved");ui.scroll_find("1 task to review")
+    button("Review Agenda tasks",scroll=True)
+    ui.scroll_find("Review your tasks");ui.scroll_find("Cedar mixed reading",exact=False)
+    button("Discard task review",scroll=True)
+    ui.scroll_find("Discarded",exact=True)
+    button("Finish mixed review",scroll=True)
+    button("Home");ui.find("0 Coins");button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True)
+    ui.scroll_find("Cedar mixed report");ui.capture("native-mixed-card-readback")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True)
+    ui.scroll_find("Cedar mixed report");button("Home");ui.find("0 Coins")
+    print("PASS: installed mixed plan independent card save/task discard and cold card readback, no reward.",flush=True)
+
 
 
 

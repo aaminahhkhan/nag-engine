@@ -1067,6 +1067,13 @@ def study_card_smoke():
     study_find("Regression")
     study_tap("Plan study: Regression")
     study_find("Method in this block: Active recall")
+    # The native fixture uses the real Asia/Karachi date. This full phase
+    # can cross midnight between save and process restart: a today's plan
+    # then correctly becomes missed rather than planned. Author a future
+    # date explicitly so the planned-total persistence assertion is stable.
+    epoch = int(adb("shell", "date", "+%s").decode().strip())
+    future_day = (datetime.fromtimestamp(epoch, timezone(timedelta(hours=5))) + timedelta(days=1)).date().isoformat()
+    study_input("Chapter study day", future_day)
     study_tap("Save chapter study block")
     study_find("Study block added to Agenda.")
     study_find("0 studied · 30 planned · 0 min unplanned")

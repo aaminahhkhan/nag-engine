@@ -18,11 +18,11 @@ export function parseChatTaskList(message: string): ChatTaskLine[] | null {
   return rows.every((row):row is ChatTaskLine=>row!==null)?rows:null;
 }
 
-function splitTaskList(message:string):string[]|null{
+function splitTaskList(message:string,minimum:1|2=2):string[]|null{
   const explicit = /^(?:please )?add\s+(?:these\s+)?tasks\s*[:\-]\s*([\s\S]+)$/i.exec(message.trim());
   if(!explicit||message.length>2400)return null;
   const lines=explicit[1].trim().split(/;|\r?\n/).map(s=>s.trim().replace(/^[-•]\s+|^\d+[.)]\s+/,''));
-  return lines.length>=2&&lines.length<=MAX_ROWS&&lines.every(Boolean)?lines:null;
+  return lines.length>=minimum&&lines.length<=MAX_ROWS&&lines.every(Boolean)?lines:null;
 }
 
 function parsePlainTaskLine(line:string):ChatTaskLine|null{
@@ -34,8 +34,8 @@ function parsePlainTaskLine(line:string):ChatTaskLine|null{
 /** Keep individually authored dates in the same exact reviewed task batch.
  * An omitted date is the current profile day (visible/editable in review).
  * Time, recurrence and unresolved schedule language reject the entire list. */
-export function parseDatedChatTaskList(message:string,today:string):{rows:ChatTaskBatchRow[];hasExplicitDates:boolean}|null{
-  const lines=splitTaskList(message);
+export function parseDatedChatTaskList(message:string,today:string,minimum:1|2=2):{rows:ChatTaskBatchRow[];hasExplicitDates:boolean}|null{
+  const lines=splitTaskList(message,minimum);
   if(!lines||!validProjectDate(today))return null;
   const rows:ChatTaskBatchRow[]=[];
   let hasExplicitDates=false;

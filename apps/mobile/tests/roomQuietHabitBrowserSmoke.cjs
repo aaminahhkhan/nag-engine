@@ -51,7 +51,18 @@ async function check(browser,w,h){
   await page.evaluate(()=>{for(const state of ['hidden','visible']){Object.defineProperty(document,'visibilityState',{configurable:true,value:state});document.dispatchEvent(new Event('visibilitychange'));}});
   await page.clock.runFor(100);assert.deepEqual(await beats(),[0,0,0,0]);
   await advance(38_100);
-  if(!reduced){await walk.waitFor();await page.clock.runFor(1_450);}
+  if(!reduced){
+   await walk.waitFor();
+   // React commits the rise→walk animation on a separate frame. A long
+   // single fake-clock jump can finish before the second effect starts on a
+   // loaded runner. Advance bounded frames, requiring a real arrival and
+   // never bypassing the one-actor walk.
+   for(let i=0;i<60&&!(await rug.count());i++){
+    assert.equal(await chair.count()+await rug.count()+await walk.count(),1);
+    await page.clock.runFor(50);
+   }
+   assert.equal(await rug.count(),1,'X must finish the complete walk within three simulated seconds');
+  }
   await rug.waitFor();const standing=await rug.boundingBox();
   await advance(10_100);await gaze.waitFor();assert.equal(await chair.count()+await rug.count()+await walk.count(),1);
   assert.deepEqual(await rug.boundingBox(),standing,'Turning toward the window must retain the floor anchor');

@@ -152,16 +152,16 @@ export type CardBatchCapture={kind:'draft';rows:CardBatchRow[]}|{kind:'clarify'}
 
 /** Multiple authored cards in one review. Only explicit separated clauses;
  * never silently accept just the first named exam or convert a task to a card. */
-export function captureCardBatch(input:string,today:string):CardBatchCapture|null{
+export function captureCardBatch(input:string,today:string,minimum:1|2=2):CardBatchCapture|null{
  const text=input.trim();
  const explicit=/^(?:please )?(?:add|create|draft) (?:cards|exams and projects)\s*:\s*/i.exec(text);
  const contents=explicit?text.slice(explicit[0].length):text;
  const clauses=contents.split(/;|\r?\n/).map(part=>part.trim());
- const naturalCandidate=clauses.length>=2&&clauses.every(part=>
+ const naturalCandidate=clauses.length>=minimum&&clauses.every(part=>
   /^(?:my |i have ).*\b(?:exam|exams|final|finals|project)\b/i.test(part)||
   /^(?:please )?(?:add|create) (?:a )?(?:project|goal)\s*[:–-]/i.test(part));
  if(!explicit&&!naturalCandidate)return /^(?:please )?(?:add|create|draft) (?:cards|exams and projects)[.!?]?$/i.test(text)?{kind:'clarify'}:null;
- if(!validProjectDate(today)||text.length>1500||clauses.length<2||clauses.length>6||clauses.some(x=>!x))return {kind:'clarify'};
+ if(!validProjectDate(today)||text.length>1500||clauses.length<minimum||clauses.length>6||clauses.some(x=>!x))return {kind:'clarify'};
  const rows:CardBatchRow[]=[];
  for(const clause of clauses){
   const typed=explicit?/^(exam|project|goal)\s*:\s*(.+)$/i.exec(clause):null;

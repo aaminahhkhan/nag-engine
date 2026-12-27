@@ -242,3 +242,5 @@ export * from './planner/studyRecall';
 export * from "./planner/reviewedProtectedBatch";
 
 export * from "./promises/promiseProgress";
+
+export * from './planner/mixedPlanCapture';

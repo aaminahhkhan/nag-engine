@@ -1,3 +1,5 @@
+import {captureMixedPlan,type MixedPlanCapture} from '@foundation/core';
+import MixedPlanHub,{type MixedGroup,type MixedReviewOutcome} from './MixedPlanHub';
 import {makeSocialSeed,currentSocialTopic,socialReplyIntent,type SocialSeed,type ConversationIntent} from '@foundation/core';
 import {namedRevisionIntent,resolveNamedRevision,makeNamedRevisionSeed,verifyNamedRevisionSeed,studySlotDay,type NamedRevisionSeed} from '@foundation/core';
 import {learningScheduleIntent,learningScheduleMatches,makeLearningScheduleSeed,verifyLearningScheduleSeed,type LearningScheduleSeed,type LearningScheduleRequest} from '@foundation/core';
@@ -282,6 +284,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const batchBytes=useRef<string|null>(null),batchGeneration=useRef(0),batchOwner=useRef(ownerId);batchOwner.current=ownerId;
   const rowsForBatch=(value:ChatTaskBatch)=>value.rows.map((row,index)=>({...row,key:String(index),selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}));
   async function reloadBatch(reset=false){
+    if(!reset)finishMixedGroup('tasks',{kind:'unconfirmed'});
     const g=++batchGeneration.current;setBatchReady(false);setBatchError('');setBatchDamaged(false);setDamagedConfirm(false);
     if(reset){sendLock.current=false;setSaving(false);setFrozenBatch(null);setBatchRows(null);setDraft(null);batchBytes.current=null;}
     try{
@@ -334,6 +337,40 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const relativeWorkloadScope=useRef<{owner:string;day:string;zone:string;cards:ProjectCard[];history?:ProjectCard[]}|null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
+  const [mixedPlan,setMixedPlan]=useState<(Extract<MixedPlanCapture,{kind:'draft'}>&{owner:string;day:string;zone:string;active:MixedGroup|null;taskResult:MixedReviewOutcome;cardResult:MixedReviewOutcome})|null>(null);
+  const mixed=mixedPlan?.owner===ownerId?mixedPlan:null;
+  const mixedOpening=useRef(false);
+  useLayoutEffect(()=>{if(!mixed?.active)mixedOpening.current=false;},[mixed?.active,ownerId]);
+  const mixedStale=!!mixed&&(mixed.day!==today||mixed.zone!==timeZone||profileDayKey(new Date(),timeZone)!==today);
+  useEffect(()=>{setMixedPlan(current=>current&&current.owner!==ownerId?null:current);},[ownerId]);
+  function finishMixedGroup(group:MixedGroup,result:MixedReviewOutcome){
+    setMixedPlan(current=>current?.owner===ownerId&&current.active===group?
+       {...current,active:null,...(group==='tasks'?{taskResult:result}:{cardResult:result})}:current);
+  }
+  function openMixedGroup(group:MixedGroup){
+    if(!mixed||mixed.active||mixedOpening.current||mixedStale||saving||sendLock.current||busy||!active||!batchReady||batchRows||workload||frozenBatch||draft)return;
+    if((group==='tasks'?mixed.taskResult:mixed.cardResult).kind!=='pending')return;
+    if(group==='cards'){
+      if(!projectsReady||projectsSaving||!historyProjects){say('I can’t verify your saved cards yet. Try again when Cards is ready.');return;}
+      mixedOpening.current=true;
+      relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects,history:historyProjects};
+      setWorkloadError('');
+      setWorkload(mixed.cards.map((row,index)=>({...row.item,id:'mixed-card-'+index,selected:true,batchCard:true,projectDraft:row.item.kind==='project',
+        ...(row.phrase?{relative:{phrase:row.phrase,dateChoices:row.dateChoices,needsTitle:row.needsTitle}}:{})})));
+    }else{
+      if(agendaLoading||taskError){say('Refresh Agenda before opening these tasks. Nothing was added.');return;}
+      mixedOpening.current=true;
+      datedBatchScope.current={owner:ownerId,day:today,zone:timeZone};
+      setBatchDismissConfirm(false);setBatchError('');revealNewTaskReview.current=Platform.OS!=='web';
+      setBatchRows(mixed.tasks.map((row,index)=>({...row,key:String(index),selected:true,compact:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
+    }
+    setMixedPlan(current=>current===mixed?{...current,active:group}:current);startFollowing(true);
+  }
+  function closeMixedPlan(){
+    if(!mixed||mixed.active||mixedOpening.current||saving||sendLock.current)return;
+    setMixedPlan(null);say('Closed the mixed review. Any confirmed changes stay saved. '+(mixed.taskResult.kind==='unconfirmed'||mixed.cardResult.kind==='unconfirmed'?'Check the unconfirmed group before retrying.':'No remaining draft was saved.'));
+  }
+
   const [taskLookup,setTaskLookup]=useState<{owner:string;day:string;zone:string;query:SavedTaskQuery;serial:number}|null>(null);
   const lookupSerial=useRef(0);
   // Clarification belongs only to this live conversation, never saved history.
@@ -699,10 +736,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     composerRef.current?.blur();Keyboard.dismiss();
     const node=webFeed();
     const anchor=taskReviewAnchor.current;
-    const webAnchor=node?.querySelector('[data-testid="chat-task-batch"]') as HTMLElement|null|undefined;
+    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':'[data-testid="mixed-plan-hub"]') as HTMLElement|null|undefined;
     if(node&&typeof document!=='undefined'){
       const focused=document.activeElement as HTMLElement|null;
-      if(focused&&(node.contains(focused)||focused.getAttribute('aria-label')==='Go to task review'))focused.blur();
+      if(focused&&(node.contains(focused)||['Go to task review','Go to mixed plan review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
     }
     const align=()=>{
       if(attempt!==latestScrollAttempt.current||!scrollActive.current||auxiliaryLive.current||taskReviewAnchor.current!==anchor)return;
@@ -846,7 +883,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const syllabus=useChatSyllabusReview(ownerId,projects,projectsReady&&!busy,onCaptureSyllabus,say,setChapterTarget);
   const learningDraftLive=useRef({projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,blocked:false,input:''});
   learningDraftLive.current={projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,
-    blocked:!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||deadlineChoices||deadlineLock.current||routineReview||routineLock.current),input};
+    blocked:!!(mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||deadlineChoices||deadlineLock.current||routineReview||routineLock.current),input};
 
   const sayAction=(reaction:ChatActionReaction)=>setMessages(previous=>[...previous,{from:'x',text:chatActionReply(reaction,previous.filter(m=>m.from==='x').map(m=>m.text),voice)}]);
   useEffect(()=>{
@@ -1001,14 +1038,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       const follow=restFollowRef.current;if(!follow)return;
       const status=restFollowUpState(follow,ownerId,today,timeZone,Date.now());
       if(status==='expired'||!restAllowedNow()||!isAppForeground()||(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')){cancelRestFollow();return;}
-      if(status!=='ready'||input.trim()||routineReview||routineOpening||deadlineChoices||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
+      if(mixed||status!=='ready'||input.trim()||routineReview||routineOpening||deadlineChoices||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
       restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(follow);
       say('That bit of rest is over. Still free, or would you rather stay put? Your call.');
     };
     advance();
     const id=setInterval(advance,1000);
     return()=>clearInterval(id);
-  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
+  },[mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   useEffect(()=>{
     if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
   },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
@@ -1033,9 +1070,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!restSuggestionPending)return;
     const pending=restSuggestionPending;
     setRestSuggestionPending(null);
-    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||deadlineChoices||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
+    if(mixed||!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||deadlineChoices||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
     suggestWork(pending.until,true);
-  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
+  },[restSuggestionPending,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
@@ -1066,8 +1103,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    if(mixed&&!detectChatSupport(trimmed)){say('Your mixed plan is still open. Finish or close it first; I’ve kept what you typed.');return;}
+
     const socialScope={owner:ownerId,day:today,zone:timeZone};
-    const socialReady=active&&profileDayKey(new Date(),timeZone)===today&&batchReady&&syllabus.loaded&&
+    const socialReady=!mixed&&active&&profileDayKey(new Date(),timeZone)===today&&batchReady&&syllabus.loaded&&
       !draft&&!workload&&!batchRows&&!frozenBatch&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&
       !syllabus.review&&!routineReview&&!routineLock.current&&!deadlineChoices&&!deadlineLock.current&&!archiveContext&&
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
@@ -1104,6 +1143,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    const combined=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?captureMixedPlan(trimmed,today):null;
+    if(combined){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!batchReady||!syllabus.loaded||breakRef.current){
+        say('Finish or close your current review first. Nothing was saved.');return;
+      }
+      if(combined.kind==='clarify'){say('I couldn’t separate every part. Try “Add to my plans: task: Read notes tomorrow; exam: Networks due Friday”. Send timed or repeating tasks separately. I won’t save part of a mixed list.');return;}
+      if(!active||!projectsReady||!historyProjects||projectsSaving||busy||agendaLoading||taskError||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your cards or calendar right now. Nothing was saved.');return;}
+      setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);setShowCardsLink(false);cancelRestFollow();setBreakMenu(false);
+      revealNewTaskReview.current=true;
+      setMixedPlan({...combined,owner:ownerId,day:today,zone:timeZone,active:null,taskResult:{kind:'pending'},cardResult:{kind:'pending'}});
+      say('I separated your to-dos from your bigger plans. Pick either group to review first. Nothing was saved or scheduled.');return;
     }
     if(isMemoryCapture){
       // Never put the note's contents in chat history, AI prompts or another
@@ -2096,6 +2148,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       const result = await onCaptureCards(rows,guard,workload.some(row=>row.batchCard));
       if (result === null) {setWorkloadError('Could not save the cards. The draft is still here.');return;}
       setWorkload(null);relativeWorkloadScope.current=null;
+      finishMixedGroup('cards',{kind:'saved',count:result.added});
       setShowCardsLink(true);
       const notes: string[] = [];
       if (result.added) notes.push('Saved '+result.added+(result.added===1?' new card.':' new cards.'));
@@ -2151,7 +2204,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!live())return;
       setFrozenBatch(null);
       if(result==='stale'){setBatchError('Those dates are no longer valid. Review the dates and send again. Nothing was added.');return;}
-      setBatchRows(null);sayAction(singleTitle?{kind:'task_created',title:singleTitle}:{kind:'batch_saved',count:batch.rows.length});
+      setBatchRows(null);finishMixedGroup('tasks',{kind:'saved',count:batch.rows.length});sayAction(singleTitle?{kind:'task_created',title:singleTitle}:{kind:'batch_saved',count:batch.rows.length});
     }catch{if(live()){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');if(singleTitle&&!batchBytes.current)setShowError(true);}}
     finally{if(live()){sendLock.current=false;setSaving(false);}}
   }
@@ -2167,7 +2220,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       const saved=await onParkDraft(batch);
       if(!live())return;
       if(!saved){setBatchError('Could not keep these tasks. Check saved drafts, their dates and the eight-task limit. Your current draft is unchanged.');if(single)setShowError(true);return;}
-      if(single)setDraft(null);else setBatchRows(null);
+      if(single)setDraft(null);else{setBatchRows(null);finishMixedGroup('tasks',{kind:'parked',count:batch.rows.length});}
       say('Kept your tasks on this device. Nothing was added to Agenda. Open saved task drafts when you’re ready.');
     }catch{if(live()){setBatchError('Could not keep these tasks. Your current draft is unchanged.');if(single)setShowError(true);}}
     finally{if(live()){sendLock.current=false;setSaving(false);}}
@@ -2221,6 +2274,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       finally{sendLock.current=false;setSaving(false);}
     }
     say(frozenBatch?'Closed the local recovery copy. I did not delete any tasks from Agenda.':'Discarded the review. Nothing was sent.');
+    finishMixedGroup('tasks',{kind:frozenBatch?'unconfirmed':'discarded'});
     setFrozenBatch(null);setBatchRows(null);setBatchError('');setBatchDismissConfirm(false);
   }
 
@@ -2263,6 +2317,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onProtectedBatch?[{label:'Draft fixed commitments',disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('I have ','Try “I have university from 9 am to 3 pm weekdays; tuition from 3 pm to 7 pm weekdays”. Review each window before saving.')}]:[]),
       ...(onProtectedEdit?[{label:'Edit protected time',disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
       {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ')},
+      {label:'Draft mixed plans',disabled:!batchReady||!projectsReady||!!mixed,action:()=>fillComposer('Add to my plans: ','Try “Add to my plans: task: Review notes tomorrow; exam: Networks due Friday; project: Portfolio”. Review each group separately.')},
+
       ...(onAgendaBatch?[{label:'Plan several tasks',action:()=>quickSubmit('Plan several tasks')}]:[]),
       ...(!offlineAgenda&&onOfflineDrafts?[{label:'Open saved task drafts',action:onOfflineDrafts}]:[]),
     ]},
@@ -2365,7 +2421,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             <Text style={styles.intro}>Talk or ask me to plan. You approve changes first.</Text>
           </View>
         </View>}
-        {!hasConversation&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
+        {!hasConversation&&!mixed&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
           <Text style={styles.starterTitle}>A few ways to start</Text>
           <View style={styles.starterList}>
           <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,styles.starterCare,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
@@ -2532,16 +2588,22 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             if(result==='saved'){setCatchUpOpen(false);say(moves.length===1?'Moved one study session. Your other plans stayed put.':'Moved '+moves.length+' study sessions. Your other plans stayed put.');}
             return result;
           }} />}
+        {mixed&&<View ref={!batchRows?taskReviewAnchor:undefined} collapsable={false} onLayout={!batchRows?event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;
+          if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }:undefined}><MixedPlanHub tasks={mixed.tasks} cards={mixed.cards} taskResult={mixed.taskResult} cardResult={mixed.cardResult}
+          active={mixed.active} stale={mixedStale} busy={saving||busy||!batchReady} missing={mixed.active==='tasks'?!batchRows:!workload}
+          onOpen={openMixedGroup} onClose={closeMixedPlan} onMissing={()=>{if(mixed.active)finishMixedGroup(mixed.active,{kind:'unconfirmed'});}}/></View>}
         {workload && <WorkloadReview rows={workload} saving={saving} ready={projectsReady} error={workloadError || (!projectsReady?'Opening your cards…':'')}
           onChange={(id,update)=>{setWorkloadError('');setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null);}}
-          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);relativeWorkloadScope.current=null;say('Discarded the review. Nothing was saved.');}}/>}
+          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);relativeWorkloadScope.current=null;finishMixedGroup('cards',{kind:'discarded'});say('Discarded the review. Nothing was saved.');}}/>}
         {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!deadlineChoices&&!deadlineOpening&&
           recallTargetCurrent&&
           <Pressable accessibilityRole="button" accessibilityLabel={isRecallWeekSeed(revisionTarget)?"Open recall week":"Open due revision card"} disabled={openingDueRecall||busy||saving}
             style={({pressed})=>[styles.link,pressed&&buttonArt.pressed,(openingDueRecall||busy||saving)&&{opacity:.5}]} onPress={()=>void openDueRecall()}>
             <Text style={styles.linkText}>{openingDueRecall?'Checking saved cards…':isRecallWeekSeed(revisionTarget)?'Open recall week':'Review '+revisionTarget.original.title}</Text>
           </Pressable>}
-        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
+        {showCardsLink && !workload && !mixed && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
         {chapterTarget&&projects.some(c=>c.id===chapterTarget)&&<Pressable accessibilityRole="button" accessibilityLabel="Open saved syllabus" style={styles.link} onPress={()=>{onCards(chapterTarget);setChapterTarget(null)}}><Text style={styles.linkText}>Open saved syllabus</Text></Pressable>}
@@ -2631,7 +2693,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>
       </ScrollView>
       {auxiliaryOpen&&<ScrollView ref={utilityScroll} testID="chat-utility-feed" style={styles.utilityFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">
-        {auxiliaryOpen&&!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
+        {auxiliaryOpen&&!!(mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
           onAction={action=>{closeQuickTools(false);startFollowing();action();}}/>}
         {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
@@ -2678,7 +2740,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         {/* Keep the feed height fixed when the scroll threshold changes. A
             late scroll event must not move an in-flight review button. */}
-        {!auxiliaryOpen&&batchRows?<Pressable accessibilityRole="button" accessibilityLabel="Go to task review"
+        {!auxiliaryOpen&&(batchRows||mixed)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':'Go to mixed plan review'}
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={goToTaskReview}><Text numberOfLines={1} style={styles.jumpLabel}>Review</Text></Pressable>:
           !auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}
