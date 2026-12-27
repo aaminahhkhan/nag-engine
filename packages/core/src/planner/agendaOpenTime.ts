@@ -1,0 +1,49 @@
+import {previewAgendaBatch,type AgendaPlanSnapshot} from './agendaBatchSchedule';
+import {uniqueWallTimeDate} from '../notifications/studyReminders';
+import {profileDayKey} from '../clock/profileDay';
+import {normalizeChatClockRange,CHAT_CLOCK_SOURCE} from './chatTimeWords';
+import type {NamedStudyBlock} from './taskMove';
+import type {LifeSlot} from './lifeDay';
+import type {ProjectCard} from './projects';
+import {studySessionClock} from './studyWeek';
+
+const minute=60000,spacingMinutes=10;
+export type OpenTimeWindow={start:string;end:string;rest:number};
+export type OpenTimeGap={startAt:string;endAt:string;minutes:number};
+export type AgendaOpenTime={day:string;zone:string;checkedAt:string;window:OpenTimeWindow;gaps:OpenTimeGap[];fixed:LifeSlot[];needsDetails:string[];untimed:number;untimedStudy:number;totalMinutes:number;spacingMinutes:number};
+export type OpenTimeChatRequest={offset:0|1;window?:{start:string;end:string}}|'clarify';
+/** Only explicit read-only availability requests, not ordinary planning or
+ * statements that the user is currently free. A missing window stays blank. */
+export function parseOpenTimeChat(message:string):OpenTimeChatRequest|null{
+ const command='(?:please )?(?:when am i free|(?:check|show(?: me)?) (?:my )?(?:open|free|unassigned) time|find (?:my )?open time)';
+ const normalized=message.trim().replace(/\s+/g,' ');
+ const bare=new RegExp('^'+command+'(?: (today|tomorrow))?[.?!]?$','i').exec(normalized);
+ if(bare)return {offset:bare[1]?.toLowerCase()==='tomorrow'?1:0};
+ const full=new RegExp('^'+command+'(?: (today|tomorrow))? (?:from|between) ('+CHAT_CLOCK_SOURCE+') (?:to|and) ('+CHAT_CLOCK_SOURCE+')[.?!]?$','i').exec(normalized);
+ if(full){const window=normalizeChatClockRange(full[2],full[3]);return window?{offset:full[1]?.toLowerCase()==='tomorrow'?1:0,window}:'clarify';}
+ return new RegExp('^'+command+'\\b','i').test(normalized)?'clarify':null;
+}
+/** Read-only, conservative openings on one chosen future window. Use the
+ * existing snapshot's canonical absolute times, validated by the batch reader.
+ * Untimed work is not fabricated into a reservation. Unresolved timed rows
+ * prevent any claim of open time. No scheduling, reward, or state mutation. */
+export function inspectAgendaOpenTime(snapshot:AgendaPlanSnapshot,now:Date,window:OpenTimeWindow,blocks:readonly NamedStudyBlock[],cards:readonly ProjectCard[]=[]):AgendaOpenTime|{error:string}{
+ if(snapshot.day===snapshot.today&&cards.some(c=>c.focusSession?.endAtMs!==null&&(c.focusSession?.endAtMs??0)>now.getTime()))return {error:'Finish or pause the open focus session before checking today’s available hours.'};
+ const untimedStudy=cards.filter(c=>c.kind==='exam'&&!c.completed).flatMap(c=>c.studyPlan?.sessions??[]).filter(s=>s.day===snapshot.day&&!s.complete&&!studySessionClock(s)).length;
+ const timed=snapshot.rows.filter(r=>r.at!==null||r.clock!==null);
+ const untimed=snapshot.rows.filter(r=>r.day===snapshot.day&&r.at===null&&r.clock===null).length;
+ const projection=previewAgendaBatch({...snapshot,rows:timed},now,window,blocks);
+ if('error'in projection)return projection;
+ const start=uniqueWallTimeDate(snapshot.day,window.start,snapshot.zone),end=uniqueWallTimeDate(snapshot.day,window.end,snapshot.zone);
+ if(!start||!end||profileDayKey(now,snapshot.zone)!==snapshot.today)return {error:'Choose a valid window on your current calendar.'};
+ const lo=start.getTime(),hi=end.getTime(),restEnd=lo+window.rest*minute;
+ const fixed=projection.fixed.filter(r=>Date.parse(r.endAt)+spacingMinutes*minute>lo&&Date.parse(r.startAt)-spacingMinutes*minute<hi);
+ if(window.rest&&fixed.some(r=>Date.parse(r.startAt)<restEnd&&Date.parse(r.endAt)>lo))return {error:'Your rest overlaps a saved commitment. Choose another start or rest length.'};
+ const result:AgendaOpenTime={day:snapshot.day,zone:snapshot.zone,checkedAt:snapshot.at,window:{...window},gaps:[],fixed,needsDetails:projection.needsDetails,untimed,untimedStudy,totalMinutes:0,spacingMinutes};
+ if(result.needsDetails.length)return result;
+ const intervals=fixed.map(r=>({lo:Math.max(lo,Date.parse(r.startAt)-spacingMinutes*minute),hi:Math.min(hi,Date.parse(r.endAt)+spacingMinutes*minute)})).filter(r=>r.hi>r.lo).sort((a,b)=>a.lo-b.lo);
+ let cursor=restEnd;
+ const add=(a:number,b:number)=>{if(b<=a)return;const minutes=(b-a)/minute;if(!Number.isSafeInteger(minutes))return;result.gaps.push({startAt:new Date(a).toISOString(),endAt:new Date(b).toISOString(),minutes});result.totalMinutes+=minutes;};
+ for(const interval of intervals){if(interval.hi<=cursor)continue;add(cursor,interval.lo);cursor=Math.max(cursor,interval.hi);}
+ add(cursor,hi);return result;
+}

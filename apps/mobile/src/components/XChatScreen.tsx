@@ -31,7 +31,7 @@ import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchS
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
 import {projectBrief,projectBriefIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
-import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
+import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,parseOpenTimeChat,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
@@ -99,6 +99,7 @@ type ChatProps = {
   onProgress?:(window?:ProgressWindow)=>void;
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
+  onAvailability?:(offset:0|1,window?:{start:string;end:string})=>void;
   onLaterAgenda?:(date?:string,includeCards?:boolean)=>void;
   onWeeklyTimeline?:(date?:string)=>void;
   onPrivateReminder?:(intent:ChatPrivateReminderIntent,onSaved:()=>void)=>boolean;
@@ -116,7 +117,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -1115,6 +1116,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!onLaterAgenda||offlineAgenda||agendaLoading){say('Open Agenda’s later dates when the saved calendar is available.');return;}
       say('Let’s look at the tasks you’ve already saved beyond this week. Nothing will be scheduled or changed.');onLaterAgenda();return;
     }
+    const openTimeRequest=parseOpenTimeChat(trimmed);
+    if(openTimeRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(openTimeRequest==='clarify'){say('Tell me today or tomorrow, and optionally hours like 8 am to 5 pm. I’ll check only time not reserved on your saved calendar.');return;}
+      if(!onAvailability||offlineAgenda||agendaLoading||busy||taskError||!protectedReady||!projectsReady||projectsSaving||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved calendar right now. I won’t guess when you’re free.');return;}
+      say('Let’s check the gaps in your saved day. Those aren’t obligations; you can keep the time free.');onAvailability(openTimeRequest.offset,openTimeRequest.window);return;
+    }
     const wholeDayRequest=/^(?:please )?plan (?:my day(?: with tasks and study)?|tasks (?:and|\+) study)(?: (today|tomorrow))?[.?!]?$/i.exec(trimmed);
     if(wholeDayRequest){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -1959,6 +1968,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     {id:'today',label:'Today',description:'Make sense of this day.',tools:[
       {label:'What’s left today?',action:()=>quickSubmit('What’s left today?')},
       {label:'I have 25 minutes free',action:()=>quickSubmit('I have 25 minutes free')},
+      ...(onAvailability?[{label:'Check open time',disabled:offlineAgenda||agendaLoading||busy||!protectedReady||!projectsReady||projectsSaving||!!taskError,action:()=>quickSubmit('When am I free today?')}]:[]),
       ...(onCareReview?[{label:'Water & sleep log',action:()=>quickSubmit('Open daily care')},{label:'Record water',action:()=>fillComposer('Log water: ','Enter the measured amount, date and time, for example 250 mL at 09:00 today.')},{label:'Record sleep',action:()=>fillComposer('Log sleep: ','Enter both actual dates and times, for example yesterday 23:00 to today 07:00.')}]:[]),
       ...(onPrivateReminder?[{label:'Private reminders',action:()=>quickSubmit('Open private reminders')},{label:'Add private reminder',action:()=>quickSubmit('Add private reminder')}]:[]),
       {label:'Leaving uni now',action:()=>quickSubmit('Leaving uni now')},

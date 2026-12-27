@@ -1,5 +1,6 @@
 """Fast QA harness contract test; does not simulate app behavior or Android delivery."""
 import unittest
+import subprocess
 import base64
 import tempfile
 from pathlib import Path
@@ -21,6 +22,16 @@ class ScrollContract(unittest.TestCase):
             self.assertEqual(launches,[("shell","am","start","-W","-f","0x10008000","-n",smoke.PACKAGE+"/.MainActivity")])
             self.assertIn(("shell","dumpsys","window"),[c.args for c in adb.call_args_list])
             self.assertEqual(adb.call_args.args,("shell","dumpsys","activity","exit-info",smoke.PACKAGE))
+
+    def test_ime_transport_retry_is_read_only_and_fail_closed(self):
+        offline=subprocess.CalledProcessError(255,["adb"])
+        foreground=f"mCurrentFocus=Window{{abc u0 {smoke.PACKAGE}/.MainActivity}}".encode()
+        with patch.object(smoke,"adb",side_effect=[offline,foreground,b"mInputShown=true"]) as adb,patch.object(smoke.subprocess,"check_output") as reconnect:
+            self.assertEqual(smoke.read_ime_visibility(),b"mInputShown=true")
+            reconnect.assert_called_once_with(["adb","wait-for-device"],timeout=30)
+            self.assertEqual([c.args for c in adb.call_args_list],[("shell","dumpsys","input_method"),("shell","dumpsys","window"),("shell","dumpsys","input_method")])
+        with patch.object(smoke,"adb",side_effect=[offline,b"mCurrentFocus=Window{abc u0 com.android.launcher3/.Launcher}"]),patch.object(smoke.subprocess,"check_output"):
+            with self.assertRaisesRegex(AssertionError,"different foreground"):smoke.read_ime_visibility()
 
     def test_ui_tree_never_accepts_stale_dump(self):
         fresh=b'<hierarchy><node text="Fresh" bounds="[0,0][44,44]"/></hierarchy>'

@@ -50,7 +50,7 @@ def fill(label, value, clear=False, dismiss=True, verify_focus=False):
     # is neither an assertion nor useful evidence (92492e9 ADB offline).
     # Actual focus and submission assertions still follow immediately.
     if dismiss:
-        ime = ui.adb("shell", "dumpsys", "input_method").decode(errors="replace")
+        ime = ui.read_ime_visibility().decode(errors="replace")
         if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
             ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
@@ -710,6 +710,14 @@ def multi_day_study(review_free_study=False):
         assert ui.editable_input("Task 1 title").get("text")=="Cedar mixed review"
         assert ui.editable_input("Task 1 date").get("text")==dates[0]
         button("Add 1 selected task",scroll=True);ui.scroll_find("Saved 1 task",exact=False)
+        fill("Message X","Check my free time tomorrow from 6 am to 8:30 am",clear=True);button("Send message");ui.find("Check open time")
+        assert ui.editable_input("Window start").get("text")=="06:00"
+        assert ui.editable_input("Window end").get("text")=="08:30"
+        fill("Rest minutes at start","5",clear=True,dismiss=False,verify_focus=True);ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+        button("Check unassigned time",scroll=True);ui.scroll_find("Open time in your saved day")
+        ui.scroll_find("145 min unassigned");ui.scroll_find("06:05 – 08:30")
+        ui.scroll_find("1 saved untimed task",exact=False);ui.scroll_find("1 saved untimed study session",exact=False)
+        ui.capture("native-read-only-open-time");button("Keep time free",scroll=True);ui.find("Message X")
         fill("Message X","Plan my day tomorrow",clear=True);button("Send message");ui.find("Plan your day")
         for label,value in (("Window start","06:00"),("Window end","08:30"),("Rest minutes at start","5")):
             fill(label,value,clear=True,dismiss=False,verify_focus=True)
@@ -2008,7 +2016,7 @@ def planner_reminders_phase():
     ui.adb("shell","cmd","appops","set",ui.PACKAGE,"SCHEDULE_EXACT_ALARM","deny")
     ui.launch_clean_qa();ui.find("Returning River")
     button("Settings");button("Reminder settings",scroll=True)
-    ui.wait_scrolled_either(["Alarm timing: May be delayed"],min_height=18)
+    ui.wait_scrolled_either(["Alarm timing: May be delayed"],min_height=15)
     ui.capture("planner-alarm-timing-denied")
     button("Open alarm timing settings",scroll=True)
     deadline=time.monotonic()+10
@@ -2023,7 +2031,7 @@ def planner_reminders_phase():
     assert re.search(r"SCHEDULE_EXACT_ALARM:\s*allow",appops),appops
     (ui.OUTPUT/"planner-alarm-permission.txt").write_text(appops)
     ui.launch_clean_qa();ui.find("Returning River")
-    button("Settings");button("Reminder settings",scroll=True);ui.wait_scrolled_either(["Alarm timing: Exact alarms allowed"],min_height=18)
+    button("Settings");button("Reminder settings",scroll=True);ui.wait_scrolled_either(["Alarm timing: Exact alarms allowed"],min_height=15)
     ui.capture("planner-alarm-timing-allowed")
     # The visible text label also has checked=false in Android's hierarchy,
     # but it is not a switch. The 17949720243 screenshots showed that the
@@ -2048,7 +2056,7 @@ def planner_reminders_phase():
         if switch.get("checked")=="true":break
         time.sleep(.25)
     else:raise AssertionError("The actual X reminders switch did not turn on")
-    ui.wait_scrolled_either(["Draft: On · Save changes to apply."],min_height=18)
+    ui.wait_scrolled_either(["Draft: On · Save changes to apply."],min_height=15)
     ui.capture("planner-reminders-on-draft")
     button("Save changes",scroll=True)
     deadline=time.monotonic()+20

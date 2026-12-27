@@ -20,6 +20,19 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=45)
 
 
+def read_ime_visibility():
+    """Read-only IME visibility. Offline emulator transport is not an app
+    failure or permission to replay typed text. Retry only this observation."""
+    try:
+        return adb("shell","dumpsys","input_method")
+    except subprocess.CalledProcessError:
+        print("IME read failed; checking emulator transport before one read-only retry",flush=True)
+        subprocess.check_output(["adb","wait-for-device"],timeout=30)
+        actual=foreground_package(adb("shell","dumpsys","window").decode(errors="replace"))
+        if actual!=PACKAGE:raise AssertionError("Emulator returned to a different foreground app; no key was sent")
+        return adb("shell","dumpsys","input_method")
+
+
 def foreground_package(window_dump):
     """Use the actual current window, not an installed app or task back stack."""
     # Android 36 prints mCurrentFocus in the display/root part of the

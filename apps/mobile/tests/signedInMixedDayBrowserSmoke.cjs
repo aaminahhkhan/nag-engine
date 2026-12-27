@@ -35,6 +35,41 @@ fs.mkdirSync(out,{recursive:true});
   await send('Set aside time for rest tomorrow at 11:45 for 15 min');await f('Window start').waitFor();await b('Save window').tap();await t('Rest').first().waitFor();await b('Chat').tap();
   await send('Private reminder: Fictional mixed label tomorrow at 9 am');await f('Medication name').waitFor();await f('Dose as written').fill('sample dose');await f('Dose unit').fill('sample unit');await f('Medication instruction source').fill('Fictional label');await b('Save reminder').tap();await t('Your private reminder is saved on this device. I won’t include its details in chat.').waitFor();
   const baseline=await read(key),privateBefore=await Promise.all([read(protectKey),read(medKey)]);
+  step='read-only openings from X';await send('Check my free time tomorrow from 8 am to noon');await page.getByTestId('agenda-batch-planner').waitFor();
+  assert.equal(await f('Window start').inputValue(),'08:00');assert.equal(await f('Window end').inputValue(),'12:00');await f('Rest minutes at start').fill('10');
+  assert.equal(await b('Review tasks and study').count(),0);assert.equal(await b('Review available task times').count(),0);
+  await b('Check unassigned time').tap();const open=page.getByTestId('agenda-open-time');await open.waitFor();
+  await open.getByRole('heading',{name:'119 min unassigned'}).waitFor();await open.getByText('08:10 – 08:50',{exact:true}).waitFor();await open.getByText('09:11 – 09:50',{exact:true}).waitFor();await open.getByText('10:55 – 11:35',{exact:true}).waitFor();
+  assert((await open.innerText()).includes('2 saved untimed tasks')&&(await open.innerText()).includes('1 saved untimed study session'));
+  assert.equal(await b('Save 2 selected task times').count(),0);
+  const actions=page.getByTestId('agenda-open-time-actions'),bounds=await actions.boundingBox();assert(bounds&&bounds.y>=0&&bounds.y+bounds.height<=(w===320?700:w===430?900:844)+1);
+  for(const btn of await actions.getByRole('button').all()){const r=await btn.boundingBox();assert(r&&r.height>=44&&r.x>=0&&r.x+r.width<=w);}
+  await snap('unassigned-time');
+  await b('See saved commitments').tap();await open.getByText('Private reminder · 09:00 – 09:01',{exact:true}).waitFor();await open.getByText('Birch fixed class · 10:00 – 10:45',{exact:true}).waitFor();assert(!(await open.innerText()).includes('Fictional mixed label'));
+  await b('Change hours').tap();assert.equal(await f('Window start').inputValue(),'08:00');await f('Window start').fill('09:55');await f('Rest minutes at start').fill('15');await b('Check unassigned time').tap();await t('Your rest overlaps a saved commitment. Choose another start or rest length.').waitFor();assert.equal(await open.count(),0);
+  await f('Window start').fill('08:00');await f('Rest minutes at start').fill('10');await b('Check unassigned time').tap();await open.getByRole('heading',{name:'119 min unassigned'}).waitFor();
+  if(w===430){
+   const peer=await ctx.newPage();await peer.goto(site);const revised=JSON.parse(privateBefore[0]);revised.entries[0].title='Peer revised availability';
+   await peer.evaluate(({key,value})=>localStorage.setItem(key,value),{key:protectKey,value:JSON.stringify(revised)});
+   await t('Your planning data changed. Check again before relying on these openings.').waitFor();assert.equal(await open.getByRole('heading',{name:'119 min unassigned'}).count(),0);
+   await peer.evaluate(({key,value})=>localStorage.setItem(key,value),{key:protectKey,value:privateBefore[0]});await peer.close();
+   await b('Reload planning data').tap();await f('Window start').waitFor();await b('Check unassigned time').tap();await open.getByRole('heading',{name:'119 min unassigned'}).waitFor();
+  }
+  await b('Keep time free').tap();await f('Message X').waitFor();assert.equal(await read(key),baseline);assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);assert.equal(writes().length,0);assert.equal(await read(windowKey),null);
+  step='read-only openings from Agenda';await b('Agenda').tap();await b('Plan several tasks').tap();await b('Next day').tap();
+  await f('Window start').fill('08:00');await f('Window end').fill('12:00');await f('Rest minutes at start').fill('10');await b('Check unassigned time').tap();await open.getByRole('heading',{name:'119 min unassigned'}).waitFor();
+  await b('Keep time free').tap();await b('← Home').tap();await chat();assert.equal(await read(key),baseline);assert.equal(writes().length,0);assert.equal(await read(windowKey),null);
+
+  if(w===390){
+   step='unknown timed duration is not open time';await send('Add task: Birch unknown duration on '+date(2)+' at 10 am');
+   await f('Task title').waitFor();assert.equal(await f('Task title').inputValue(),'Birch unknown duration');assert.equal(await f('Work time in minutes').inputValue(),'');
+   await page.getByRole('button',{name:'Add task',exact:true}).last().tap();await f('Task title').waitFor({state:'hidden'});await page.getByText(/Saved “Birch unknown duration” for/).waitFor();
+   await send('When am I free tomorrow?');await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'');await b('Next day').tap();
+   await f('Window start').fill('08:00');await f('Window end').fill('12:00');await f('Rest minutes at start').fill('0');await b('Check unassigned time').tap();
+   await open.getByRole('heading',{name:'Could not confirm open time'}).waitFor();await open.getByText('Birch unknown duration',{exact:true}).waitFor();
+   assert.equal(await open.getByText(/min · leave it open/).count(),0);await snap('unknown-duration-open-time');await b('Leave unchanged').tap();await f('Message X').waitFor();
+   assert.equal(await read(key),baseline);assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);assert.equal(writes().length,0);
+  }
   step='study-first mixed review';await send('Plan my day tomorrow');await page.getByTestId('agenda-batch-planner').waitFor();
   assert.equal(await page.getByRole('radio',{name:'Study first'}).getAttribute('aria-checked'),'true');
   await f('Window start').fill('08:00');await f('Window end').fill('12:00');await f('Rest minutes at start').fill('10');await b('Review tasks and study').tap();await mixed.waitFor();
