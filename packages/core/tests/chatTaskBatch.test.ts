@@ -35,6 +35,8 @@ describe('explicit multi-task X review',()=>{
       ]});
     expect(parseDatedChatTaskList('Please add these tasks:\n1. Check notes today\n2. Mark tests on Friday',today)?.rows.map(row=>row.day)).toEqual([today,'2027-01-01']);
     expect(parseDatedChatTaskList('Add tasks: Read; Sketch',today)?.hasExplicitDates).toBe(false);
+    expect(parseDatedChatTaskList('Add tasks: Cedar tomorrow notes tomorrow; Cedar later review on 2026-12-29','2026-12-27')).toBeNull();
+    expect(parseDatedChatTaskList('Add tasks: Cedar biology notes tomorrow; Cedar later review on 2026-12-29','2026-12-27')?.rows.map(row=>[row.title,row.day])).toEqual([['Cedar biology notes','2026-12-28'],['Cedar later review','2026-12-29']]);
   });
   it.each(['Read tomorrow at 3 pm','Read next Friday','Read on Thursday','Read on 2026-12-30','Read on 2028-01-01',
     'Read on February 30, 2027','Read daily','Read by tomorrow','Read tomorrow for 0 minutes','Read tomorrow and study today','Read tonight','Read for about 20 minutes',''])('rejects the whole dated list with %s',(bad)=>{

@@ -105,6 +105,7 @@ export * from './planner/privateReminderPlanning';
 export * from './planner/routineDays';
 
 export * from './planner/chatConversation';
+export * from './planner/socialConversation';
 export * from './planner/chatActionVoice';
 export * from './voice/chatVoiceHistory';
 

@@ -1,3 +1,4 @@
+import {makeSocialSeed,currentSocialTopic,socialReplyIntent,type SocialSeed,type ConversationIntent} from '@foundation/core';
 import {namedRevisionIntent,resolveNamedRevision,makeNamedRevisionSeed,verifyNamedRevisionSeed,studySlotDay,type NamedRevisionSeed} from '@foundation/core';
 import {learningScheduleIntent,learningScheduleMatches,makeLearningScheduleSeed,verifyLearningScheduleSeed,type LearningScheduleSeed,type LearningScheduleRequest} from '@foundation/core';
 import {readLearningDay} from '../lib/readLearningDay';
@@ -144,6 +145,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const keepBreak=(next:BreakGame|null)=>{breakRef.current=next;setBreakGame(next)};
   useEffect(()=>{keepBreak(null);setBreakMenu(false);},[ownerId,active]);
   const [messages, setMessages] = useState<Message[]>([]);
+  // Only the last authored reply in this live conversation can supply a
+  // short social follow-up. Never restore conversational context from archive,
+  // use it as memory, or promote a casual answer into a planner confirmation.
+  const socialSeed=useRef<SocialSeed|null>(null);
+  useEffect(()=>{socialSeed.current=null;return()=>{socialSeed.current=null;};},[ownerId,today,timeZone,active]);
+  useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')socialSeed.current=null;});return()=>sub.remove();},[]);
   const [input, setInput] = useState('');
   const history=useDeviceChatHistory(ownerId,messages,parseMemoryTopicIntent(input)?'':privateCareHistoryDraft(privateReminderHistoryDraft(input)),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
@@ -1059,6 +1066,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    const socialScope={owner:ownerId,day:today,zone:timeZone};
+    const socialReady=active&&profileDayKey(new Date(),timeZone)===today&&batchReady&&syllabus.loaded&&
+      !draft&&!workload&&!batchRows&&!frozenBatch&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&
+      !syllabus.review&&!routineReview&&!routineLock.current&&!deadlineChoices&&!deadlineLock.current&&!archiveContext&&
+      !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
+    const socialTopic=socialReady?currentSocialTopic(socialSeed.current,socialScope,Date.now(),messages[messages.length-1]):null;
+    // Consume even on a different valid command, ambiguity or support
+    // message. A later authored response may open a fresh bounded turn.
+    socialSeed.current=null;
+    const saySocial=(intent:Exclude<ConversationIntent,'today_plan'|'today_progress'>,recent:readonly string[])=>{
+      const line=chooseVoice(intent,recent,voice);say(line);
+      if(socialReady)socialSeed.current=makeSocialSeed(intent,line,socialScope,Date.now());
+    };
     if(archiveContext&&archiveContext.rows.length>0&&archiveContext.request.action!=='browse'&&/^(?:yes|yeah|yep|ok|okay|sure|confirm|do it|save it)[.!?]?$/i.test(trimmed)){
       setInput('');setMessages(previous=>[...previous,{from:'you',text:trimmed}]);say(archiveCurrent(archiveContext)?'Choose the exact saved card, then confirm in its review. Nothing was saved.':'That review is no longer current. Ask again before choosing a card. Nothing was saved.');startFollowing(true);return;
     }
@@ -1726,7 +1746,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(conversational==='today_plan'||conversational==='today_progress'){
         say(offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
       }else {
-        say(chooseVoice(conversational,recentReplies,voice));
+        saySocial(conversational,recentReplies);
         if(conversational==='bored'&&!draft&&!workload&&!batchRows&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&!syllabus.review&&batchReady&&syllabus.loaded)setBreakMenu(true);
       }
       return;
@@ -2014,6 +2034,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     } else if (intent.kind === 'rest') {
       say(chooseVoice('tired',recentReplies,voice)+' Your plan stays as it is.');
     } else {
+      // All concrete planner/recall/AI/review routes above retain priority.
+      // Only a bounded read-only social utterance at an idle conversation
+      // can consume an immediately previous authored response.
+      const social=intent.kind==='clarify'&&!intent.reason&&socialReady?socialReplyIntent(trimmed,socialTopic):null;
+      if(social){setBreakMenu(false);saySocial(social,recentReplies);return;}
       const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
       const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
       say([...options].sort((a,b)=>replies.lastIndexOf(a)-replies.lastIndexOf(b))[0]);

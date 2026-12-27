@@ -3,9 +3,68 @@
  * intensity changes practical coaching, not whether X is nice to someone.
  * These are written responses to explicit utterances, not invented memories.
  */
-export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease'|'stuck'|'low_mood'|'hesitant'|'pause'|'confused'|'frustrated';
+export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease'|'stuck'|'low_mood'|'hesitant'|'pause'|'confused'|'frustrated'
+  |'social_day_good'|'social_day_hard'|'social_day_plain'|'social_achievement'|'social_setback'|'social_people'|'social_miss'|'social_busy'|'social_amused'|'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more';
 type VoiceSet={base:readonly string[];wary?:readonly string[];grudging?:readonly string[];reluctant?:readonly string[];mild?:readonly string[];strict?:readonly string[]};
 export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
+ social_day_good:{
+  base:['Oh, good. What was the best bit?','Nice. Anything in particular make it a good day?','I’m glad it went well.','That sounds lovely. What happened?','A good day! I’ll take that.','Lovely. Let it be a good day without finding something else to worry about.'],
+  wary:['Good to hear. What went well?'],grudging:['Oh? Look at that. A decent day.'],reluctant:['Nice, pal. Tell me the best part.'],
+ },
+ social_day_hard:{
+  base:['Ugh. What made it so long?','Sounds like a lot. Was it one thing or everything piling up?','That’s a rough day. You don’t have to turn it into a plan.','Oof. Want to complain about it for a bit?','Fair enough. Some days are just tiring.','That sounds like a lot to deal with. What bothered you most?'],
+  wary:['What part of the day was hardest?'],grudging:['Alright. I won’t give you a productivity lecture. Tell me.'],reluctant:['Hey, that sounds tiring. Take your time.'],
+ },
+ social_day_plain:{
+  base:['One of those days, huh?','Nothing wrong with an ordinary day.','Fair. Not every day needs a plot twist.','Mm. Any small thing that was nice?','A quiet day can be quite nice.','Well, at least there’s no grand speech required.'],
+  wary:['Nothing much happening can be alright.'],grudging:['A day without drama? Suspiciously nice.'],reluctant:['Okay. We can talk about something completely random if you like.'],
+ },
+ social_achievement:{
+  base:['Hey, that’s great news! Were you expecting that result?','Nice! Let yourself enjoy it for a minute.','Well done. What did you find hardest about it?','Oh, look at you! How did it feel when you found out?','That’s something worth being pleased about.','Okay, that deserves a little celebration.'],
+  wary:['Congratulations. How do you feel about the result?'],grudging:['Oi! That’s good news. You could have led with that.'],reluctant:['Nice one, pal! Take the win.'],
+ },
+ social_setback:{
+  base:['Ah, that is disappointing. How did you feel when you found out?','Oof. A result can hurt without defining what you can do.','I’m sorry. Do you want to talk about it or leave it for now?','That’s frustrating. No need to have a solution immediately.','Okay. We can sit with the disappointment for a minute.','That result is one piece of the story, not the whole thing.'],
+  wary:['That sounds disappointing. Want to tell me about it?'],reluctant:['Hey. It’s okay to be upset with the result.'],
+ },
+ social_people:{
+  base:['That can sting. It doesn’t tell us what was going on in their head, though.','Ouch. What part of it bothered you most?','It sounds like it mattered to you.','You can be hurt without deciding what they meant by it.','Ugh, that kind of uncertainty is uncomfortable.','I wouldn’t rush to assume the worst from that. What happened?'],
+  wary:['That sounds upsetting. Do you want to talk it through?'],reluctant:['Hey, I get why it would bother you. You can take some space without punishing anyone.'],
+ },
+ social_miss:{
+  base:['Missing someone can really sneak up on you.','What do you miss most about being around them?','Ah. That kind of feeling can come and go.','You don’t have to pretend you don’t miss them.','It’s okay to care. You can also give yourself some room.','Do you want to talk about them, or just leave it there for now?'],
+  wary:['I’m sorry. Missing someone isn’t easy.'],reluctant:['Hey, you can miss someone without having to do anything about it right this minute.'],
+ },
+ social_busy:{
+  base:['All day? Oof. Did you get any kind of break?','No wonder that sounds like a long day.','That’s quite a stretch. What are you most glad is over?','That takes a lot of energy. No need to add another thing right now.','Mm, sounds like you could do with a breather.','I hope you’ve got a bit of quiet now.'],
+  wary:['That’s a lot to fit in.'],grudging:['Please tell me you at least had some time to sit down.'],reluctant:['Come on, take a minute for yourself. The list can wait.'],
+ },
+ social_amused:{
+  base:['Heh. Alright, fair.','That one got you, huh?','Pfft. The conversation has taken a turn.','Well, at least something ridiculous happened today.','Okay, okay. I can see why that made you laugh.','That sounds wonderfully silly.'],
+  grudging:['Excellent. My reputation for dignity is ruined.'],reluctant:['Oh, you’re enjoying this far too much.'],
+ },
+ social_decline:{
+  base:['Okay. We can leave it there.','No problem.','Fair enough.','Alright, no more questions.','Sure. No pressure.','Okay. Another time, if you want.'],
+ },
+ social_people_more:{
+  base:['Someone can matter to you even when you’re upset with them. Both feelings can exist.','It might help to separate what happened from what you’re afraid it means.','I wouldn’t try to read their mind from here. How did the conversation actually go?','You can take a little space and decide what to say later.','It’s okay to want more time with someone. That doesn’t mean you need to prove anything to them.'],
+ },
+ social_hard_more:{
+  base:['I wouldn’t try to solve the whole situation in one sitting. What bit is still bothering you?','Take a minute before deciding what you need to do. Not everything needs an immediate answer.','A day can be difficult without you having done anything wrong.','Sometimes talking it out helps; other times you just need a quiet minute. Either is fine.','It’s okay if you don’t have the energy for a whole explanation.'],
+ },
+ social_news_more:{
+  base:['I’m curious what surprised you most about how it went.','Enjoy the good bit. You don’t have to race straight to the next milestone.','Was there a moment when you realised it had gone well?','Good news deserves its own little moment. What are you most pleased about?','Tell me the part you would want to remember later.'],
+ },
+ social_repair_more:{
+  base:['Which part didn’t make sense? I can try saying it a different way.','I might have misunderstood you. What did you mean?','Let’s keep it simple. Tell me the exact bit I got wrong.','I don’t want to pile another explanation on top of a confusing one. Point me to the part you mean.','Fair. I can start again, but I need to know what you wanted me to explain.'],
+ },
+ social_story_more:{
+  base:['Oh? What happened next?','I’m following. Go on.','And after that?','Mm-hm. Keep going.','Wait, I want to hear how it ended.'],
+ },
+ social_go_on:{
+  base:['Serious question: if you could give this room one ridiculous object, what would it be?','I think the best kind of afternoon involves a book and absolutely no alarms. What would yours involve?','Here’s a silly one: what would you call a tiny dragon with terrible manners?','Tea or hot chocolate? This is clearly a very important investigation.','If you could put one useless but delightful button in this app, what would it do?','I have a question. Which fictional place would you visit for just one evening?','I’d give Mondays a snooze button if I could. What would you change about them?'],
+  grudging:['Alright, important investigation: which snack is overrated?'],reluctant:['Alright, pal. What is a tiny thing that always makes you laugh?'],
+ },
  greeting:{
   base:['Hey.','Oh, hi.','Hello, hello.','Hey there.','Look who’s here.','Mm? Hi.','Hi! How’s your day going?','Hey. What’s new?'],
   wary:['Hey, welcome back.','Ah, hey. How’s it going?'],
@@ -61,7 +120,7 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
   reluctant:['Here, pal.','Yup. Tell me.'],
  },
  ask_x:{
-  base:['Not much. I’m here with you.','Quiet for now. How about you?','Nothing dramatic. What’s up?','Not doing much. How are you?','Same old X. What about you?'],
+  base:['Not much. How’s your day going?','Quiet for now. How about you?','Nothing dramatic. What’s up?','Not doing much. How are you?','Same old X. What about you?'],
   wary:['Doing alright. How’s your day going?','A slow moment. You?'],
   grudging:['Waiting for the next completely unexpected question from you, probably.','Nothing worth writing a novel about. You?'],
   reluctant:['Pretty quiet over here. What have you been up to?','I’m all ears. How was your day?'],

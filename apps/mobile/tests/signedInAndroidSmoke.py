@@ -659,6 +659,20 @@ def quick_chat_tools():
     assert field.get("text","").rstrip()=="Add:", "Selecting a task template must only fill the composer"
     fill("Message X","Hey X",clear=True);button("Send message")
     ui.find("Hey X",exact=True)
+    # Exercise a real short reply to a live authored greeting; no planner
+    # draft, persisted private note, or reward is created.
+    fill_chat_command("Hey X, how are you?");button("Send message")
+    ui.wait_scrolled_either(["Not much. How’s your day going?","Quiet for now. How about you?","Nothing dramatic. What’s up?","Not doing much. How are you?","Same old X. What about you?","Doing alright. How’s your day going?","A slow moment. You?","Waiting for the next completely unexpected question from you, probably.","Nothing worth writing a novel about. You?","Pretty quiet over here. What have you been up to?","I’m all ears. How was your day?"])
+    fill_chat_command("Pretty good");button("Send message")
+    ui.wait_scrolled_either(["Oh, good. What was the best bit?","Nice. Anything in particular make it a good day?",
+      "I’m glad it went well.","That sounds lovely. What happened?","A good day! I’ll take that.",
+      "Lovely. Let it be a good day without finding something else to worry about.",
+      "Good to hear. What went well?","Oh? Look at that. A decent day.","Nice, pal. Tell me the best part."])
+    fill_chat_command("Not right now");button("Send message")
+    ui.wait_scrolled_either(["Okay. We can leave it there.","No problem.","Fair enough.","Alright, no more questions.","Sure. No pressure.","Okay. Another time, if you want."])
+    ui.capture("native-social-followup")
+    assert not ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False)
+    print("PASS: installed X contextual social follow-up and respectful decline without a task review.",flush=True)
     button("Quick actions");button("Check-ins")
     ui.scroll_find("Morning check-in");ui.capture("chat-quick-tools-after-message")
     button("Close quick actions")
@@ -1235,7 +1249,16 @@ def project_chat_capture():
     tomorrow=datetime.now(timezone.utc).date()+timedelta(days=1)
     later=tomorrow+timedelta(days=1)
     button("Chat with X",scroll=True)
+    # Exact bfc735c artifact exposed the actual parser refusal: the first
+    # title contained a second unquoted "tomorrow". Preserve that ambiguity
+    # check, then explicitly author a clean title as a separate new request.
     fill_chat_command("Add tasks: Cedar tomorrow notes tomorrow; Cedar later review on "+later.isoformat());button("Send message")
+    if ui.matching_node(ui.ui_tree(),"Jump to latest message",exact=True,checkable=False):
+        button("Jump to latest message")
+    ui.scroll_find("List two to eight tasks separated by semicolons",exact=False)
+    assert not ui.matching_node(ui.ui_tree(),"Go to task review",exact=True,checkable=False)
+    ui.capture("native-dated-task-ambiguous-refusal")
+    fill_chat_command("Add tasks: Cedar biology notes tomorrow; Cedar later review on "+later.isoformat());button("Send message")
     # A long conversation can leave even the latest review heading above
     # the bottom of the viewport. Use the actual visible review anchor,
     # not guessed coordinates, without resending the command.
@@ -1248,7 +1271,7 @@ def project_chat_capture():
     assert ui.editable_input("Task 2 date").get("text")==later.isoformat()
     button("Close task editor 2",scroll=True);ui.capture("native-dated-task-batch-review")
     button("Add 2 selected tasks",scroll=True);ui.scroll_find("Saved 2 tasks to your Agenda. No reminders set.")
-    button("Agenda");button("Coming up");ui.scroll_find("Cedar tomorrow notes");ui.scroll_find("Cedar later review")
+    button("Agenda");button("Coming up");ui.scroll_find("Cedar biology notes");ui.scroll_find("Cedar later review")
     ui.capture("native-dated-task-batch-agenda");button("← Home");ui.find("0 Coins")
     print("PASS: installed X multi-date task review, exact saved Agenda readback, no reward.",flush=True)
 
