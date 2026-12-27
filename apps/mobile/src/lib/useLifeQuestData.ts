@@ -9,7 +9,7 @@ import {
   validReviewedTaskCreation,parseReviewedTaskCreationReceipt,parseRoutineEditProjection,type RoutineEditProjection,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,
   canShowInAppNag,
   CALM_RETURN_RULE,CALM_RETURN_WINDOW_MS,parseCalmReturnSnapshot,calmReturnMatchesCooldown,type CalmReturnTarget,
-  nagTargetStillRelevant,
+  nagTargetStillRelevant,OVERDUE_RULE,
   requiresPassiveNagClaim,makePassiveNagClaim,parsePassiveNagClaimReceipt,profileDayKey,
   planCompletionCueRead,type CompletionCueReadKind,
   completionRuleForMode,ON_TIME_MARK_RULE,isTimedCompletionRule,daytimeMark,TIMED_COMPLETION_WINDOW_MS,parseTimedCompletionSnapshot,type TimedCompletionTarget,
@@ -129,6 +129,7 @@ export type CreateTaskInput = {
 
 type OccurrenceRow = {
   id: string;
+  offline_revision?:string;
   task_id: string;
   occurrence_date: string;
   scheduled_at?: string | null;
@@ -216,6 +217,7 @@ function toTaskContexts(items: HomeTaskItem[]): TaskContext[] {
   return items.map((item) => ({
     id: item.task_id,
     occurrence_id: item.id,
+    task_revision:item.taskRevision,occurrence_revision:item.occurrenceRevision,
     title: item.title,
     scheduled_time: item.schedule_time,
     duration_min: item.duration_min,
@@ -228,7 +230,7 @@ function toTaskContexts(items: HomeTaskItem[]): TaskContext[] {
   }));
 }
 
-const isProtectedCareRule=(rule:string)=>isCareCheckInRule(rule)||isLateCompletionRule(rule)||isTimedCompletionRule(rule)||rule===CALM_RETURN_RULE;
+const isProtectedCareRule=(rule:string)=>rule===OVERDUE_RULE||isCareCheckInRule(rule)||isLateCompletionRule(rule)||isTimedCompletionRule(rule)||rule===CALM_RETURN_RULE;
 type RhythmProtection={rows:ProtectedTime[];ready:boolean;verifyCurrent:(rows:ProtectedTime[])=>Promise<boolean>};
 export function useLifeQuestData(session: Session, currentScreen: string, nagsSuspended=false,rhythmProtection?:RhythmProtection) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
@@ -260,6 +262,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const rhythmProtectionRef=useRef(rhythmProtection);rhythmProtectionRef.current=rhythmProtection;
   const rhythmLocallyAllowed=useCallback((state:EngineUserState,at:Date,rule:string=RHYTHM_RULE)=>{
     const protection=rhythmProtectionRef.current;
+    if(rule===OVERDUE_RULE)return !!protection&&daytimeMark(at,state.timezone??'UTC')&&rhythmProtectionAllows(protection.rows,protection.ready,at,state.timezone??'UTC');
     if(isTimedCompletionRule(rule)||rule===CALM_RETURN_RULE)return !!protection&&daytimeMark(at,state.timezone??'UTC')&&(rule!==ON_TIME_MARK_RULE||state.trust>=75)&&rhythmProtectionAllows(protection.rows,protection.ready,at,state.timezone??'UTC');
     if(isLateCompletionRule(rule))return !!protection&&!!lateCompletionClock(at,state.timezone??'UTC')&&rhythmProtectionAllows(protection.rows,protection.ready,at,state.timezone??'UTC');
     return (state.streak_current??0)>=(rule===PLAN_CHECKIN_RULE?3:5)&&!state.morning_review_time&&
@@ -528,6 +531,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       const calmReturnTarget=storedReturn&&now.getTime()>=storedReturn.at&&now.getTime()<storedReturn.at+CALM_RETURN_WINDOW_MS&&calmReturnMatchesCooldown(storedReturn,careState)&&
         (!priorRule||getRulePriority(priorRule)<getRulePriority(CALM_RETURN_RULE))&&rhythmLocallyAllowed(careState,now,CALM_RETURN_RULE)?storedReturn:undefined;
       const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks,authoritativeTasks:true,
+        overdueProtectedReady:['home','agenda'].includes(screen)&&rhythmLocallyAllowed(careState,now,OVERDUE_RULE),
         rhythmTarget,planTarget,lateCompletionTarget,timedCompletionTarget,calmReturnTarget,rhythmProtectedReady:!!rhythmTarget||!!planTarget||!!lateCompletionTarget||!!timedCompletionTarget||!!calmReturnTarget,
         moveTasks:moveSnapshotReadyRef.current?toTaskContexts(overrideMoveTasks??[...activeOccurrences,...latest.upcomingOccurrences]):[],
         deferredTaskReminders:heldTaskReminders.current,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[],
@@ -570,12 +574,12 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
               if(!isProtectedCareRule(nag.rule_id))return true;
               const protection=rhythmProtectionRef.current;
               if(!protection?.ready||!await protection.verifyCurrent(protection.rows)||rhythmProtectionRef.current?.rows!==protection.rows||!relevant())return false;
-              if(isLateCompletionRule(nag.rule_id)||isTimedCompletionRule(nag.rule_id)||nag.rule_id===CALM_RETURN_RULE)return relevant();
+              if(nag.rule_id===OVERDUE_RULE||isLateCompletionRule(nag.rule_id)||isTimedCompletionRule(nag.rule_id)||nag.rule_id===CALM_RETURN_RULE)return relevant();
               const raw=await AsyncStorage.getItem('@lifequest/day-reviews/v1/'+session.user.id);
               return !readDailyReviews(raw).some(r=>r.day===request.day)&&relevant();
             };
             if(isProtectedCareRule(nag.rule_id)&&(!await checkRhythmPrivate()||abort.signal.aborted))return;
-            const {data,error}=await client.rpc(nag.rule_id===CALM_RETURN_RULE?'claim_calm_return_nag':isLateCompletionRule(nag.rule_id)?'claim_late_completion_nag':isTimedCompletionRule(nag.rule_id)?'claim_timed_completion_nag':'claim_passive_nag',{p_request:request}).abortSignal(abort.signal);
+            const {data,error}=await client.rpc(nag.rule_id===OVERDUE_RULE?'claim_overdue_nag':nag.rule_id===CALM_RETURN_RULE?'claim_calm_return_nag':isLateCompletionRule(nag.rule_id)?'claim_late_completion_nag':isTimedCompletionRule(nag.rule_id)?'claim_timed_completion_nag':'claim_passive_nag',{p_request:request}).abortSignal(abort.signal);
             if(!error&&!abort.signal.aborted)outcome=parsePassiveNagClaimReceipt(data,request);
             if(outcome!=='claimed'||!relevant()||(isProtectedCareRule(nag.rule_id)&&!await checkRhythmPrivate()))return;
             // The private morning check-in may have been saved while the
@@ -709,7 +713,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           return;
         }
 
-        const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at, completed_at, planned_clock, clock_override';
+        const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at, completed_at, planned_clock, clock_override, offline_revision';
         const agendaDays = catchUpDays(occurrenceDate);
         const horizon = agendaDays.at(-1) ?? occurrenceDate;
         // Seed the full bounded week with one call, including days the app is closed.
@@ -759,6 +763,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             ? [
                 {
                   id: occurrence.id,
+                  taskRevision:task.offline_revision,occurrenceRevision:occurrence.offline_revision,
                   task_id: occurrence.task_id,
                   title: task.title,
                   kind: task.kind,

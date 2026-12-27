@@ -28,6 +28,10 @@ RHYTHM_USER = "rhythm@example.invalid"
 PLAN_USER = "plan@example.invalid"
 ADVICE_USER = "advice@example.invalid"
 ADVICE_OTHER = "advice-other@example.invalid"
+OVERDUE_USER = "overdue@example.invalid"
+OVERDUE_OTHER = "overdue-other@example.invalid"
+OVERDUE_REST = "overdue-rest@example.invalid"
+OVERDUE_USERS = (OVERDUE_USER,OVERDUE_OTHER,OVERDUE_REST)
 LATE_USER = "late@example.invalid"
 EARLY_USER = "early@example.invalid"
 ON_TIME_USER = "on-time@example.invalid"
@@ -125,6 +129,49 @@ def add_task(a, title, date, effort=1, important=False, duration=None):
                              "status": "pending", "xp_awarded": 0, "coins_awarded": 0,
                              "scheduled_at": None, "planned_clock": None, "clock_override": False, "offline_revision": str(uuid.uuid4())}
     return tid
+
+
+def overdue_account(email):
+    a=account(email,"Overdue Rowan" if email==OVERDUE_USER else "Overdue Willow" if email==OVERDUE_OTHER else "Rest Rowan")
+    a["profile"]["nags_enabled"]=email!=OVERDUE_REST
+    at=now();zone="Etc/GMT-6" if at.hour<4 else "Etc/GMT+6" if at.hour>=23 else "UTC"
+    a["profile"]["timezone"]=zone;local=at.astimezone(ZoneInfo(zone));today=local.date().isoformat()
+    for title,delta,duration,important in [("Morning lecture",180,30,False),("Write notes",100,25,True),("Unestimated reading",210,None,False)]:
+        start=at.replace(second=0,microsecond=0)-timedelta(minutes=delta)
+        if start.astimezone(ZoneInfo(zone)).date()!=local.date():raise ValueError("Overdue fixture requires a daytime clock")
+        tid=add_task(a,title,today,duration=duration,important=important)
+        clock=start.astimezone(ZoneInfo(zone)).strftime("%H:%M")
+        a["tasks"][tid]["schedule_time"]=clock
+        next(o for o in a["occurrences"].values() if o["task_id"]==tid).update(scheduled_at=start.isoformat(),planned_clock=clock)
+    a["closures"].update((at.date()-timedelta(days=i)).isoformat() for i in range(1,8))
+    a["overdue_times"]={}
+    return a
+
+
+def overdue_fixture_target(a,at):
+    rows=[];zone=a["profile"]["timezone"];local=at.astimezone(ZoneInfo(zone));day=local.date().isoformat()
+    if not a["profile"]["nags_enabled"] or local.hour<4 or local.hour>=23 or day in a["closures"]:return None
+    q1,q2=a["profile"].get("quiet_hours_start"),a["profile"].get("quiet_hours_end")
+    q=local.strftime("%H:%M")
+    if q1 and q2 and (q1[:5]<=q<q2[:5] if q1<=q2 else q>=q1[:5] or q<q2[:5]):return None
+    for o in a["occurrences"].values():
+        t=a["tasks"].get(o["task_id"])
+        if not t or t.get("archived_at") or o["status"]!="pending" or o["occurrence_date"]!=day:continue
+        if o.get("planned_clock") and not o.get("scheduled_at"):return None
+        if not o.get("scheduled_at"):continue
+        start=datetime.fromisoformat(o["scheduled_at"].replace("Z","+00:00"))
+        if start.astimezone(ZoneInfo(zone)).date().isoformat()!=day:return None
+        duration=t.get("duration_min")
+        if type(duration) is not int or not 1<=duration<=1440:continue
+        seconds=(at-start).total_seconds()-duration*60
+        if start<=at and seconds<0:return None
+        if seconds>=1800:rows.append((not t.get("important",False),-seconds,t["id"],o["id"],start,duration))
+    if not rows:return None
+    rows.sort();not_important,late,tid,oid,start,duration=rows[0]
+    if len(rows)==1 and -late<(5400 if not_important else 3600):return None
+    return {"kind":"overdue","task_id":tid,"occurrence_id":oid,"start_ms":int(start.timestamp()*1000),"duration":duration,
+            "important":not not_important,"count":len(rows),"bucket":int(at.timestamp()//2700),
+            "task_revision":a["tasks"][tid]["offline_revision"],"occurrence_revision":a["occurrences"][oid]["offline_revision"]}
 
 
 def advice_account(email=ADVICE_USER):
@@ -658,14 +705,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"pokes":len(times),"span_ms":round((times[-1]-times[0]).total_seconds()*1000) if times else 0,
                     "started":len(started),"duration_seconds":started[0]["duration_seconds"] if started else None})
             if self.command=="POST" and u.path=="/qa/passive-result":
-                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER,PLAN_USER,LATE_USER,*COMPLETION_USERS):
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER,PLAN_USER,LATE_USER,*OVERDUE_USERS,*COMPLETION_USERS):
                     return self.reject("QA control required",403)
                 a=ACCOUNTS.get(b["email"])
                 if not a:return self.reject("Fixture account unavailable",404)
                 return self.respond({"attempts":a.get("timed_attempts",a["passive_attempts"]),"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,*COMPLETION_USERS)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,*OVERDUE_USERS,*COMPLETION_USERS)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -693,6 +740,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=plan_account()
                 if email in (ADVICE_USER,ADVICE_OTHER) and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=advice_account(email)
+                if email in OVERDUE_USERS and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=overdue_account(email)
                 if email==LATE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=late_account()
                 if email in TIMED_USERS and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
@@ -785,7 +834,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Explicitly enabled only for an isolated exam-cue browser
                 # or installed planner-alert phase, with distinct test owners.
                 # This is not an alert permission or a production path.
-                reminder_fixture=(os.environ.get("LIFEQUEST_QA_EXAM_CUE")=="1" and email==FRESH) or (os.environ.get("LIFEQUEST_QA_PLANNER_ALERTS")=="1" and email==EXISTING)
+                reminder_fixture=(os.environ.get("LIFEQUEST_QA_EXAM_CUE")=="1" and email==FRESH) or (os.environ.get("LIFEQUEST_QA_PLANNER_ALERTS")=="1" and email==EXISTING) or email==OVERDUE_REST
                 if reminder_fixture and set(b)=={"nags_enabled"}:
                     if type(b["nags_enabled"]) is not bool or not a["profile"].get("onboarded_at"):
                         return self.reject("Exact authored fictional reminder preference required")
@@ -799,7 +848,7 @@ class Handler(BaseHTTPRequestHandler):
                 # harmless intensity and quiet hours; never enable OS alerts.
                 settings=set(b)
                 quiet={"quiet_hours_start","quiet_hours_end"}
-                if email!=EXISTING or not settings or not settings <= (quiet|{"intensity"}) or (settings&quiet and settings&quiet!=quiet):
+                if email not in (EXISTING,OVERDUE_REST) or not settings or not settings <= (quiet|{"intensity"}) or (settings&quiet and settings&quiet!=quiet):
                     return self.reject("Only exact synthetic onboarding or safe Settings edit is allowed")
                 if q.get("user_id")!=["eq."+owner] or q.get("timezone")!=["eq."+a["profile"]["timezone"]]:
                     return self.reject("Exact Settings owner and zone required",403)
@@ -807,7 +856,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reject("Invalid fixture intensity")
                 if settings&quiet:
                     clocks=(b["quiet_hours_start"],b["quiet_hours_end"])
-                    if clocks not in ((None,None),("22:00:00","07:00:00")):
+                    if clocks not in ((None,None),("22:00:00","07:00:00")) and not (email==OVERDUE_REST and clocks==("10:00:00","12:00:00")):
                         return self.reject("Invalid synthetic quiet-hour pair")
                 for key in settings:
                     prior=a["profile"].get(key)
@@ -1106,6 +1155,24 @@ class Handler(BaseHTTPRequestHandler):
             result={"request":r,"outcome":outcome}
             if mode!="check":a["offline_status_receipts"][r["request_id"]]=result
             return self.respond(result)
+        if action=="claim_overdue_nag":
+            if set(b)!={"p_request"} or not isinstance(b["p_request"],dict):return self.reject("Exact overdue claim required")
+            r=b["p_request"];owner=a["user"]["id"];zone=a["profile"]["timezone"];at=now();today=at.astimezone(ZoneInfo(zone)).date().isoformat()
+            if r.get("owner_id")!=owner:return self.reject("Wrong overdue owner",403)
+            if set(r)!={"owner_id","claim_id","day","zone","rule_id","reminder_key","target"} or r["rule_id"]!="B2_tasks_piling_up":return self.reject("Exact overdue shape required")
+            try:uuid.UUID(r["claim_id"])
+            except (TypeError,ValueError):return self.reject("Invalid claim")
+            t=overdue_fixture_target(a,at);key="overdue/"+today+"/"+str(int(at.timestamp()//2700))
+            a["passive_attempts"]+=1
+            if r["day"]!=today or r["zone"]!=zone or r["reminder_key"]!=key:return self.respond({**r,"outcome":"ineligible"})
+            if key in a["passive_claims"] or any(c["claim_id"]==r["claim_id"] for c in a["passive_claims"].values()):return self.respond({**r,"outcome":"already_claimed"})
+            if not t or r["target"]!=t:return self.respond({**r,"outcome":"ineligible"})
+            times=a.setdefault("overdue_times",{})
+            used=[stamp for day,stamp in times.values() if day==today]
+            if len(used)>=4:return self.respond({**r,"outcome":"daily_cap"})
+            if any((at-stamp).total_seconds()<2700 for stamp in used):return self.respond({**r,"outcome":"ineligible"})
+            times[key]=(today,at);a["passive_claims"][key]=r
+            return self.respond({**r,"outcome":"claimed"})
         if action=="claim_passive_nag":
             if set(b)!={"p_request"} or not isinstance(b["p_request"],dict):
                 return self.reject("Exact claim required")
@@ -1171,7 +1238,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (TypeError,ValueError,AttributeError,KeyError):
                     return self.reject("Invalid fictional poke")
                 a["return_pokes"].setdefault(identity,stamp)
-            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin","C5_plan_checkin","D6_late_completion","D6_late_pattern","B4_task_marked_early","B6_task_marked_on_time","D5_quick_checkmarks","F4_back_and_calm"):
+            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin","C5_plan_checkin","D6_late_completion","D6_late_pattern","B4_task_marked_early","B6_task_marked_on_time","D5_quick_checkmarks","F4_back_and_calm","B2_tasks_piling_up"):
                 payload=b.get("p_payload") or {};claimed=a["passive_claims"].get(payload.get("reminder_key"))
                 if not claimed or payload.get("rule_id")!=claimed["rule_id"] or payload.get("passive_claim_id")!=claimed["claim_id"] or payload.get("sequence_id")!=claimed["claim_id"] or payload.get("beat_index")!=0:
                     return self.respond({"client_event_id":b["p_client_event_id"],"logged":False,"outcome":"invalid_passive_claim"})

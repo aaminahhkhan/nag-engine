@@ -423,7 +423,7 @@ export default function HomeScreen({
       </ScrollView>
 
       {/* This is a real layout row, not an overlay. X stays reachable when today's list is long. */}
-      <XCompanion homeBlueHour placement="inline" bubbles={bubbles}
+      <XCompanion homeBlueHour placement="inline" bubbles={bubbles} onReviewToday={onOpenAgenda}
         onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn} onPoke={onPokeX}/>
       {/* Persistent destinations for the three most frequent activities and one creation action. */}
       <View testID="home-primary-dock" style={styles.bottomBar}>

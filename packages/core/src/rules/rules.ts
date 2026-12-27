@@ -275,6 +275,7 @@ export const FIRST_THREE_RULES: Rule[] = [
     enabled: true,
     family: 'task',
     detector: 'task_overdue',
+    screens:['home','agenda'],
     priority: 65,
     cooldown_s: 2700,
     daily_cap: 4,

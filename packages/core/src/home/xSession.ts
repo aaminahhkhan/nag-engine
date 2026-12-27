@@ -674,6 +674,7 @@ export class XSessionController {
     calmReturnTarget?:import('../rules/types').CalmReturnTarget;
     lateCompletionTarget?:import('../rules/types').LateCompletionTarget;
     rhythmProtectedReady?:boolean;
+    overdueProtectedReady?:boolean;
     moveTasks?:TaskContext[];
     deferredTaskReminders?:readonly import('../rules/types').DeferredTaskReminder[];
     excludedPassiveClaims?:import('../rules/types').EngineContext['excluded_passive_claims'];
@@ -689,6 +690,7 @@ export class XSessionController {
         current_screen: screen,
         tasks,
         task_snapshot_authoritative:params.authoritativeTasks===true,
+        overdue_protected_ready:params.overdueProtectedReady===true,
         rhythm_target:params.rhythmTarget,plan_target:params.planTarget,late_completion_target:params.lateCompletionTarget,timed_completion_target:params.timedCompletionTarget,calm_return_target:params.calmReturnTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
         move_tasks:params.moveTasks,
         deferred_task_reminders:params.deferredTaskReminders,

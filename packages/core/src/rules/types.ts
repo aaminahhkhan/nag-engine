@@ -43,6 +43,8 @@ export interface UserState {
 export interface TaskContext {
   id: string;
   occurrence_id?: string;
+  task_revision?:string;
+  occurrence_revision?:string;
   title: string;
   scheduled_time?: string | null; // e.g. "14:00" or ISO
   scheduled_at?: string | Date | null;
@@ -75,6 +77,7 @@ export type TimedCompletionTarget=CompletionMarkIdentity&(
  {startsAt:number;duration:number;mode:'early'|'on_time'}|
  {mode:'instant';createdAt:number;priorTaskId:string;priorOccurrenceId:string;priorEventId:string;priorAt:number;priorCreatedAt:number});
 export type MoveNagTarget={taskId:string;occurrenceId:string;day:string;scheduledAt:number;at:number};
+export type OverdueTarget={day:string;zone:string;bucket:number;taskId:string;occurrenceId:string;title:string;taskRevision:string;occurrenceRevision:string;start:number;duration:number;important:boolean;count:number};
 export interface EngineContext {
   current_screen?: string;
   allow_poke_reply?: boolean;
@@ -87,6 +90,7 @@ export interface EngineContext {
   timed_completion_target?:TimedCompletionTarget;
   calm_return_target?:CalmReturnTarget;
   rhythm_protected_ready?:boolean;
+  overdue_protected_ready?:boolean;
   move_tasks?: TaskContext[];
   deferred_task_reminders?:readonly DeferredTaskReminder[];
   /** Canonical phases reserved elsewhere or capped; never dialogue history. */
@@ -188,6 +192,7 @@ export interface Nag {
   task_id?: string;
   reminder_key?: string;
   deferred_task_reminder?:DeferredTaskReminder;
+  overdue_target?:OverdueTarget;
   move_target?:MoveNagTarget;
   evening_target?:EveningReviewTarget;
   morning_target?:ReviewSlotTarget;

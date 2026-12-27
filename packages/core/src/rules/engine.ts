@@ -318,6 +318,9 @@ export class RulesEngine {
           prayer_date: matchingSignal.data.prayer_date,
           reminder_key: matchingSignal.data.reminder_key,
         } : {}),
+        ...(rule.detector==='task_overdue'&&matchingSignal.data?.overdue_target?{
+          reminder_key:matchingSignal.data.reminder_key,overdue_target:matchingSignal.data.overdue_target,task_id:matchingSignal.data.task_id,
+        }:{}),
         ...(rule.detector==='calm_return'&&matchingSignal.data?.calm_return_target?{
           reminder_key:matchingSignal.data.reminder_key,calm_return_target:matchingSignal.data.calm_return_target,
         }:{}),

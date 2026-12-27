@@ -15,6 +15,9 @@ export interface EditableTask {
 
 export interface HomeTaskItem extends EditableTask {
   id: string;
+  /** Current canonical read revisions, not user data or a completion receipt. */
+  taskRevision?:string;
+  occurrenceRevision?:string;
   scheduled_at?: string | null;
   completed_at?: string | null;
   quick_mark_created_at?:string|null;

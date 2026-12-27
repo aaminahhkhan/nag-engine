@@ -1,6 +1,7 @@
 import {DEFAULT_RULES_CONFIG} from '../rules/config';
 import {isQuietHours} from '../rules/engine';
 import type {Nag,PrayerContext,TaskContext,UserState} from '../rules/types';
+import {OVERDUE_RULE,overdueTargetRelevant} from '../rules/detectors/taskOverdueDetector';
 import {taskReminderKey,deferredReminderRelevant} from '../rules/detectors/taskDueDetector';
 import {eveningReviewStillRelevant} from '../rules/detectors/eveningReviewDetector';
 import {morningReviewStillRelevant} from '../rules/detectors/morningReviewDetector';
@@ -26,6 +27,7 @@ export function canShowInAppNag(input:{state:UserState;screen:string;now:Date;fo
 /** Check the exact canonical occurrence/schedule before displaying an
  * additional beat or keeping a reminder on-screen after a data refresh. */
 export function nagTargetStillRelevant(nag:Nag,tasks:TaskContext[],prayers:PrayerContext[],now:Date,timezone='UTC',eveningTime?:string|null,morningTime?:string|null):boolean{
+ if(nag.rule_id===OVERDUE_RULE)return !!nag.overdue_target&&overdueTargetRelevant(nag.overdue_target,tasks,now,timezone);
  if(nag.rule_id===CALM_RETURN_RULE)return !!nag.calm_return_target&&calmReturnRelevant(nag.calm_return_target,tasks,now,timezone);
  if(isTimedCompletionRule(nag.rule_id))return !!nag.timed_completion_target&&timedCompletionRelevant(nag.timed_completion_target,tasks,now,timezone);
  if(isLateCompletionRule(nag.rule_id))return !!nag.late_completion_target&&lateCompletionTargetRelevant(nag.late_completion_target,tasks,now,timezone);

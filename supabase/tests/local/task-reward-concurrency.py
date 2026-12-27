@@ -1371,3 +1371,49 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from promises where user_id=%s and status='active'",(PRAYER_RECOVERY_OWNER,)).fetchone()==(2,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(PRAYER_RECOVERY_OWNER,)).fetchone()==before
 print("PASS: competing older prayer promise lane/date and identical receipts, continuing prayer contracts, zero Trust or reward.")
+
+# B2 has a separate exact target and same calendar lock, so two devices
+# cannot both reserve the backlog or claim a stale target after completion.
+OVERDUE_OWNER,OVERDUE_OTHER=uuid4(),uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'overdue-owner@example.invalid'),(%s,'overdue-other@example.invalid')",(OVERDUE_OWNER,OVERDUE_OTHER))
+    instant=control.execute("select public._now()").fetchone()[0].astimezone(timezone.utc)
+    # The exact claim intentionally expires at a 45-minute bucket boundary.
+    # Keep this real lock contention outside the final 30 seconds of a bucket.
+    remaining=2700-instant.timestamp()%2700
+    if remaining<30:
+        time.sleep(remaining+1)
+        instant=control.execute("select public._now()").fetchone()[0].astimezone(timezone.utc)
+    offset=12-instant.hour
+    zone="UTC" if not offset else "Etc/GMT"+("-" if offset>0 else "+")+str(abs(offset))
+    day=control.execute("select (public._now() at time zone %s)::date",(zone,)).fetchone()[0]
+    control.execute("update profiles set timezone=%s,onboarded_at=now(),nags_enabled=true where user_id in (%s,%s)",(zone,OVERDUE_OWNER,OVERDUE_OTHER))
+    def seed_overdue(owner,clock,important):
+        tid,oid=uuid4(),uuid4()
+        control.execute("insert into tasks(id,user_id,title,kind,schedule_time,duration_min,important) values(%s,%s,'Fixture overdue','one_off',%s::time,20,%s)",(tid,owner,clock,important))
+        control.execute("insert into task_occurrences(id,user_id,task_id,occurrence_date,scheduled_at,planned_clock) values(%s,%s,%s,%s,(%s::date+%s::time) at time zone %s,%s::time)",(oid,owner,tid,day,day,clock,zone,clock))
+        return oid
+    a1=seed_overdue(OVERDUE_OWNER,"09:00",False);a2=seed_overdue(OVERDUE_OWNER,"10:00",True)
+    seed_overdue(OVERDUE_OTHER,"09:00",False);seed_overdue(OVERDUE_OTHER,"10:00",True)
+    def get_overdue(owner):
+        return control.execute("select lifequest_private.overdue_checkin_target(%s,%s,%s,public._now())",(owner,day,zone)).fetchone()[0]
+    def req(owner,t):
+        return {"owner_id":str(owner),"claim_id":str(uuid4()),"day":day.isoformat(),"zone":zone,"rule_id":"B2_tasks_piling_up","reminder_key":"overdue/"+day.isoformat()+"/"+str(t["bucket"]),"target":t}
+    def claim_overdue(conn,owner,payload):
+        return actor(conn,owner,"select claim_overdue_nag(%s::jsonb)",(json.dumps(payload),))[0]
+    target=get_overdue(OVERDUE_OWNER);assert target and target["count"]==2
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(OVERDUE_OWNER,)).fetchone()
+    r1,r2=req(OVERDUE_OWNER,target),req(OVERDUE_OWNER,target)
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(OVERDUE_OWNER),))
+            f1=pool.submit(claim_overdue,a,OVERDUE_OWNER,r1);wait_wallet(a,f1)
+            f2=pool.submit(claim_overdue,b,OVERDUE_OWNER,r2);wait_wallet(b,f2)
+            assert claim_overdue(control,OVERDUE_OTHER,req(OVERDUE_OTHER,get_overdue(OVERDUE_OTHER)))["outcome"]=="claimed"
+            gate.commit();results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["outcome"] for r in results)==["already_claimed","claimed"]
+    assert control.execute("select count(*) from lifequest_private.passive_nag_claims where user_id=%s",(OVERDUE_OWNER,)).fetchone()==(1,)
+    assert control.execute("select count(*) from events where user_id=%s and type='nag_shown'",(OVERDUE_OWNER,)).fetchone()==(0,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(OVERDUE_OWNER,)).fetchone()==before
+print("PASS: independent B2 reservations serialize under actual owner calendar lock, isolated second owner, no fabricated dialogue or reward.")

@@ -74,13 +74,15 @@ describe('no false accusations, meaningful overdue and safeguards independent of
  it('overdue keeps long scheduled blocks clear, recognizes a lone important/ordinary task and names it',()=>{
    const engine=new RulesEngine({randomFn:()=>0});
    const now=new Date('2026-12-23T10:00:00Z');
-   const normal=t('Essay','2026-12-23T08:50:00Z');
-   expect(engine.evaluate({events:[],state,now,context:{tasks:[normal]}})).toBeNull();
-   const important={...t('Exam','2026-12-23T08:20:00Z'),important:true};
-   const nag=engine.evaluate({events:[],state,now,context:{tasks:[important]}});
+   const canonical=(title:string,instant:string,n:number)=>({...t(title,instant),id:'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),occurrence_id:'00000000-0000-4000-8000-'+String(n+100).padStart(12,'0'),task_revision:'00000000-0000-4000-8000-'+String(n+200).padStart(12,'0'),occurrence_revision:'00000000-0000-4000-8000-'+String(n+300).padStart(12,'0')});
+   const base={current_screen:'home',task_snapshot_authoritative:true,overdue_protected_ready:true};
+   const normal=canonical('Essay','2026-12-23T08:50:00Z',1);
+   expect(engine.evaluate({events:[],state,now,context:{...base,tasks:[normal]}})).toBeNull();
+   const important={...canonical('Exam','2026-12-23T08:20:00Z',2),important:true};
+   const nag=engine.evaluate({events:[],state,now,context:{...base,tasks:[important]}});
    expect(nag?.rule_id).toBe('B2_tasks_piling_up');
    expect(nag?.beats[0].text).toContain('Exam');
-   expect(engine.evaluate({events:[],state,now,context:{tasks:[{...t('Gym','2026-12-23T07:50:00Z'),duration_min:30}]}})?.rule_id).toBe('B2_tasks_piling_up');
+   expect(engine.evaluate({events:[],state,now,context:{...base,tasks:[{...canonical('Gym','2026-12-23T07:50:00Z',3),duration_min:30}]}})?.rule_id).toBe('B2_tasks_piling_up');
  });
  it('six real reversals still lock marking while nags are off; unrelated tasks are not locked',()=>{
    const now=Date.parse('2026-12-23T10:00:00Z'),c=new XSessionController({randomFn:()=>0});

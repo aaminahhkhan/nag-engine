@@ -1839,6 +1839,36 @@ def focused_task_plan_advice():
     print("PASS: installed exact comparable skipped record, closed-week heavy advice discard/keep, one daily acknowledgement across cold restart, parked-draft C2 and no Coins.",flush=True)
 
 
+def focused_overdue_checkin():
+    email="overdue@example.invalid"
+    credentials(email,"fixturepass123");ui.find("Overdue Rowan");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":email}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    ui.find("A little plan check");ui.scroll_find("Review today")
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError("Exact installed overdue beat not logged")
+    assert state["claims"]==1 and state["shown"][0]["rule_id"]=="B2_tasks_piling_up"
+    ui.capture("native-overdue-home");button("Review today",scroll=True)
+    checked("Write notes",False);checked("Morning lecture",False)
+    ui.capture("native-overdue-agenda");button("← Home");ui.launch_clean_qa();ui.find("Overdue Rowan")
+    deadline=time.monotonic()+30
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    # Hydrated delivered history may suppress the RPC altogether; the
+    # actual cold app must still be silent and have no additional receipt.
+    assert result()["claims"]==1 and result()["shown"]==state["shown"]
+    absent("A little plan check");ui.find("0 Coins");sign_out()
+    print("PASS: installed B2 exact Home plan check, real Agenda route, unchanged pending tasks and cold duplicate refusal, no Coins.",flush=True)
+
+
 def evidence_phase(existing=False):
     # Separate slow real picker and reviewed card journeys from the long
     # account/Agenda chain. The aggregate hosted check still requires all
@@ -1855,6 +1885,7 @@ def evidence_phase(existing=False):
     ui.launch_clean_qa();ui.find("Sign in")
     ui.capture("evidence-signed-out-after-restart")
     focused_task_plan_advice()
+    focused_overdue_checkin()
     focused_gift_keepsakes()
     focused_plan_checkin()
     focused_late_completion_checkin()

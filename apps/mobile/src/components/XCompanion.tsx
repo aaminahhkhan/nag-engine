@@ -5,13 +5,14 @@ import type { BubbleMessage } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
-import {RHYTHM_RULE,PLAN_CHECKIN_RULE,CALM_RETURN_RULE,isLateCompletionRule,isTimedCompletionRule} from '@foundation/core';
+import {RHYTHM_RULE,PLAN_CHECKIN_RULE,OVERDUE_RULE,CALM_RETURN_RULE,isLateCompletionRule,isTimedCompletionRule} from '@foundation/core';
 
 type XCompanionProps = {
   bubbles: BubbleMessage[];
   onPoke?: () => void;
   onDismissBubbles: () => void;
   onOpenMorningCheckIn?:()=>void;
+  onReviewToday?:()=>void;
   /** Optional image source so final X art can be swapped in later without changing callers. */
   avatarSource?: ImageSourcePropType;
   homeBlueHour?: boolean;
@@ -25,7 +26,7 @@ type XCompanionProps = {
 export default function XCompanion({
   bubbles,
   onPoke,
-  onDismissBubbles,onOpenMorningCheckIn,
+  onDismissBubbles,onOpenMorningCheckIn,onReviewToday,
   avatarSource,
   homeBlueHour = false,
   placement = 'overlay',
@@ -52,13 +53,13 @@ export default function XCompanion({
       </Pressable>
   );
   const messageContent=<XMessageStack bubbles={bubbles} onDismissBubbles={onDismissBubbles}
-    onOpenMorningCheckIn={onOpenMorningCheckIn} fullWidth={homeInline}/>;
+    onOpenMorningCheckIn={onOpenMorningCheckIn} onReviewToday={onReviewToday} fullWidth={homeInline}/>;
   return (
     <View testID={homeInline?"home-x-companion":undefined} pointerEvents="box-none" style={homeInline?styles.homeInline:inline?styles.inlineAnchor:inFooter ? styles.footerAnchor : styles.anchor}>
       {homeInline&&avatar}
       {homeInline&&bubbles.length===0&&<View style={styles.homeQuiet}><Text style={styles.homeName}>X</Text><Text style={styles.homeHint}>{onPoke?"Tap to say hi.":"Taking a little break."}</Text></View>}
       {bubbles.length>0&&(homeInline
-        ?<ScrollView style={styles.homeBubbles} contentContainerStyle={styles.homeBubbleContent}
+        ?<ScrollView style={[styles.homeBubbles,bubbles.some(b=>b.ruleId===OVERDUE_RULE)&&styles.homePlanBubbles]} contentContainerStyle={styles.homeBubbleContent}
             showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">{messageContent}</ScrollView>
         :<View style={[styles.bubbleStack,inFooter&&styles.footerBubbleStack]}>{messageContent}</View>)}
 
@@ -69,8 +70,8 @@ export default function XCompanion({
 }
 
 /** Shared speech content; a screen chooses whether it flows or overlays. */
-export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,fullWidth=false}:{
-  bubbles:BubbleMessage[];onDismissBubbles:()=>void;onOpenMorningCheckIn?:()=>void;fullWidth?:boolean;
+export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,onReviewToday,fullWidth=false}:{
+  bubbles:BubbleMessage[];onDismissBubbles:()=>void;onOpenMorningCheckIn?:()=>void;onReviewToday?:()=>void;fullWidth?:boolean;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
   return <>
@@ -86,7 +87,7 @@ export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,ful
               style={[
                 styles.bubble,
                 (bubble.ruleId===RHYTHM_RULE||bubble.ruleId===CALM_RETURN_RULE||isLateCompletionRule(bubble.ruleId??'')||isTimedCompletionRule(bubble.ruleId??''))&&styles.careBubble,
-                bubble.ruleId===PLAN_CHECKIN_RULE&&styles.planBubble,
+                (bubble.ruleId===PLAN_CHECKIN_RULE||bubble.ruleId===OVERDUE_RULE)&&styles.planBubble,
                 fullWidth&&styles.homeBubble,
                 idx === bubbles.length - 1 && styles.bubbleLast,
               ]}
@@ -95,13 +96,16 @@ export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,ful
               {bubble.ruleId===CALM_RETURN_RULE&&<Text testID="calm-return-caption" style={styles.careCaption}>A fresh start</Text>}
               {isLateCompletionRule(bubble.ruleId??'')&&<Text testID="late-completion-caption" style={styles.careCaption}>A late-night check-in</Text>}
               {isTimedCompletionRule(bubble.ruleId??'')&&<Text testID="timed-completion-caption" style={styles.careCaption}>A little acknowledgment</Text>}
+              {bubble.ruleId===OVERDUE_RULE&&<Text testID="overdue-checkin-caption" style={styles.planCaption}>A little plan check</Text>}
               {bubble.ruleId===PLAN_CHECKIN_RULE&&<Text testID="plan-checkin-caption" style={styles.planCaption}>A little planning nudge</Text>}
-              <Text accessibilityLiveRegion="polite" style={[styles.bubbleText,(bubble.ruleId===RHYTHM_RULE||bubble.ruleId===CALM_RETURN_RULE||isLateCompletionRule(bubble.ruleId??'')||isTimedCompletionRule(bubble.ruleId??''))&&styles.careText,bubble.ruleId===PLAN_CHECKIN_RULE&&styles.planText]}>
+              <Text accessibilityLiveRegion="polite" style={[styles.bubbleText,(bubble.ruleId===RHYTHM_RULE||bubble.ruleId===CALM_RETURN_RULE||isLateCompletionRule(bubble.ruleId??'')||isTimedCompletionRule(bubble.ruleId??''))&&styles.careText,(bubble.ruleId===PLAN_CHECKIN_RULE||bubble.ruleId===OVERDUE_RULE)&&styles.planText]}>
                 {bubble.text}
               </Text>
             </View>
           ))}
         </Pressable>
+        {onReviewToday&&bubbles.some(b=>b.ruleId===OVERDUE_RULE)&&
+          <Pressable accessibilityRole="button" onPress={onReviewToday} style={styles.morningAction}><Text style={styles.morningActionText}>Review today</Text></Pressable>}
         {onOpenMorningCheckIn&&bubbles.some(b=>b.ruleId==='B6_morning_review')&&
           <Pressable accessibilityRole="button" onPress={onOpenMorningCheckIn} style={styles.morningAction}>
             <Text style={styles.morningActionText}>Open morning check-in</Text>
@@ -123,6 +127,7 @@ const styles = StyleSheet.create({
   homeName:{fontSize:14,fontWeight:'700',color:blue.cream},
   homeHint:{fontSize:13,color:blue.cream},
   homeBubbles:{flex:1,minWidth:0,maxHeight:122},
+  homePlanBubbles:{maxHeight:164},
   homeBubbleContent:{alignItems:'stretch',gap:theme.spacing.xs},
   homeBubble:{maxWidth:undefined,minWidth:0},
   inlineAnchor:{position:'relative',flexShrink:0,alignItems:'flex-start',maxWidth:270,zIndex:20},

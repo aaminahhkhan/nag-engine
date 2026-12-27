@@ -1,3 +1,4 @@
+import {OVERDUE_RULE,OVERDUE_COOLDOWN_MS,overdueKey} from '../rules/detectors/taskOverdueDetector';
 import {CALM_RETURN_RULE,parseCalmReturnSnapshot,CALM_RETURN_WINDOW_MS} from '../rules/detectors/calmReturnDetector';
 import {profileDayKey} from '../clock/profileDay';
 import type {Nag} from '../rules/types';
@@ -6,13 +7,14 @@ import {isLateCompletionRule,LATE_PATTERN_RULE,parseLateCompletionSnapshot,LATE_
 import {PLAN_CHECKIN_RULE,parsePlanCheckInSnapshot} from '../rules/detectors/planCheckInDetector';
 import {RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot} from '../rules/detectors/rhythmCheckInDetector';
 
-export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move','H1_rhythm_checkin','C5_plan_checkin','D6_late_completion','D6_late_pattern','B4_task_marked_early','B6_task_marked_on_time','D5_quick_checkmarks','F4_back_and_calm'] as const;
+export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move','H1_rhythm_checkin','C5_plan_checkin','D6_late_completion','D6_late_pattern','B4_task_marked_early','B6_task_marked_on_time','D5_quick_checkmarks','F4_back_and_calm','B2_tasks_piling_up'] as const;
 export type ClaimedPassiveRule=typeof CLAIMED_PASSIVE_RULES[number];
 export function requiresPassiveNagClaim(rule:string):rule is ClaimedPassiveRule {
  return (CLAIMED_PASSIVE_RULES as readonly string[]).includes(rule);
 }
 type ClaimTarget=
  |{kind:'calm_return';shutdown_id:string;ended_ms:number;task_id:string;occurrence_id:string;event_id:string;at_ms:number;prior_task_id:string;prior_occurrence_id:string;prior_event_id:string;prior_at_ms:number}
+ |{kind:'overdue';task_id:string;occurrence_id:string;task_revision:string;occurrence_revision:string;start_ms:number;duration:number;important:boolean;count:number;bucket:number}
  |{kind:'task';task_id:string;occurrence_id:string;start_ms:number;deferred:boolean}
  |{kind:'move';task_id:string;occurrence_id:string;event_id:string;target_day:string;target_ms:number;event_ms:number}
  |{kind:'rhythm';clock:string;at_ms:number}
@@ -45,6 +47,14 @@ export function makePassiveNagClaim(nag:Nag,owner:string,id:string,now:Date,zone
    if(held&&(held.key!==key||held.day!==day||held.zone!==zone||
       held.phase!==(nag.rule_id==='B1_task_due_at_time'?'at_time':'unmarked_grace_passed')))return null;
    target={kind:'task',task_id:parts[0],occurrence_id:parts[1],start_ms:parts[2],deferred:!!held};
+ }else if(nag.rule_id===OVERDUE_RULE){
+   const r=nag.overdue_target;
+   if(!r||r.day!==day||r.zone!==zone||r.bucket!==Math.floor(now.getTime()/OVERDUE_COOLDOWN_MS)||key!==overdueKey(r)||
+      !isUuid(r.taskId)||!isUuid(r.occurrenceId)||!isUuid(r.taskRevision)||!isUuid(r.occurrenceRevision)||r.taskId!==nag.task_id||!validMillis(r.start)||profileDayKey(new Date(r.start),zone)!==day||
+      !Number.isSafeInteger(r.duration)||r.duration<1||r.duration>1440||typeof r.important!=='boolean'||!Number.isSafeInteger(r.count)||r.count<1) return null;
+   const late=now.getTime()-r.start-r.duration*60000;
+   if(late<(r.count>1?30:r.important?60:90)*60000)return null;
+   target={kind:'overdue',task_id:r.taskId,occurrence_id:r.occurrenceId,task_revision:r.taskRevision,occurrence_revision:r.occurrenceRevision,start_ms:r.start,duration:r.duration,important:r.important,count:r.count,bucket:r.bucket};
  }else if(nag.rule_id==='B5_repeated_move'){
    const move=nag.move_target,event=key.startsWith('move/')?key.slice(5):null;
    if(!move||!isUuid(move.taskId)||!isUuid(move.occurrenceId)||!isUuid(event)||move.taskId!==nag.task_id||

@@ -571,6 +571,28 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(claim,other,{"p_request":r})[0],403)
         self.assertEqual(a["state"]["coins"],0)
 
+    def test_overdue_claim_exact_revisions_owner_and_no_duplicate(self):
+        at=fixture.datetime(2026,12,23,11,0,tzinfo=fixture.timezone.utc)
+        with patch.object(fixture,"now",return_value=at):
+            token,owner=self.login(fixture.OVERDUE_USER)
+            other,other_owner=self.login(fixture.OVERDUE_OTHER)
+            a=fixture.ACCOUNTS[fixture.OVERDUE_USER]
+            target=fixture.overdue_fixture_target(a,at)
+            self.assertEqual(target["count"],2)
+            req={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":"2026-12-23","zone":"UTC",
+                 "rule_id":"B2_tasks_piling_up","reminder_key":"overdue/2026-12-23/"+str(target["bucket"]),"target":target}
+            path="/rest/v1/rpc/claim_overdue_nag"
+            self.assertEqual(self.call(path,other,{"p_request":req})[0],403)
+            self.assertEqual(self.call(path,token,{"p_request":{**req,"target":{**target,"count":3}}})[1]["outcome"],"ineligible")
+            a["tasks"][target["task_id"]]["offline_revision"]=str(uuid.uuid4())
+            self.assertEqual(self.call(path,token,{"p_request":req})[1]["outcome"],"ineligible")
+            fresh={**req,"target":fixture.overdue_fixture_target(a,at)}
+            self.assertEqual(self.call(path,token,{"p_request":fresh})[1]["outcome"],"claimed")
+            self.assertEqual(self.call(path,token,{"p_request":{**fresh,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+            self.assertEqual(a["passive_shown"],[])
+            self.assertEqual(a["state"]["coins"],0)
+            self.assertEqual(fixture.ACCOUNTS[fixture.OVERDUE_OTHER]["passive_claims"],{})
+
     def test_passive_claim_is_one_shot_and_owner_bound(self):
         token,owner=self.login(fixture.PASSIVE_USER)
         foreign,_=self.login(fixture.EXISTING)

@@ -47,7 +47,11 @@ describe('explicit B3 evening review',()=>{
   expect(engine.evaluate({...params,context:{...context,rule_history:history}})).toBeNull();
   // Changing the clock within the same date cannot create a second review.
   expect(engine.evaluate({...params,now:new Date(now.getTime()+60000),state:{...state,evening_review_time:'21:01'},context:{...context,rule_history:history}})).toBeNull();
-  expect(taskOverdueDetector([],state,new Date(now.getTime()+5*60000),DEFAULT_RULES_CONFIG,{tasks,rule_history:history})).toEqual([]);
-  expect(taskOverdueDetector([],state,new Date(now.getTime()+21*60000),DEFAULT_RULES_CONFIG,{tasks,rule_history:history})).toHaveLength(1);
+  // B2 needs actual current known-ended canonical rows, not the unresolved
+  // and underway sample used to test B3's independent factual counts.
+  const uuid=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+  const overdue={...context,overdue_protected_ready:true,tasks:[{...elapsed,id:uuid(1),occurrence_id:uuid(2),task_revision:uuid(3),occurrence_revision:uuid(4)}],rule_history:history};
+  expect(taskOverdueDetector([],state,new Date(now.getTime()+5*60000),DEFAULT_RULES_CONFIG,overdue)).toEqual([]);
+  expect(taskOverdueDetector([],state,new Date(now.getTime()+21*60000),DEFAULT_RULES_CONFIG,overdue)).toHaveLength(1);
  });
 });

@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A=crypto.randomUUID(),B=crypto.randomUUID(),uid=()=>crypto.randomUUID(),zone='Asia/Karachi';
+const val=async(sql,args=[])=>Object.values((await db.query(sql,args)).rows[0])[0];
+const actor=async id=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[id]);await db.exec('set role authenticated')};
+try{
+ await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated;");
+ const dir=new URL('../../migrations/',import.meta.url);
+ for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
+ await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);
+ const day=await val("select (clock_timestamp() at time zone $1)::date::text",[zone]),at=h=>day+'T'+h+':00+05:00';
+ const clock=async h=>{await db.exec('reset role');await db.query("update config set value=to_jsonb(round(extract(epoch from ($1::timestamptz-clock_timestamp()))/60)::integer) where key='dev_clock_offset_minutes'",[at(h)]);await db.exec("update config set value='true'::jsonb where key='dev_tools_enabled'");};
+ await clock('12:05');await db.query("update profiles set timezone=$1,onboarded_at=now()-interval '1 day',nags_enabled=true,quiet_hours_start=null,quiet_hours_end=null",[zone]);
+ const seed=async(owner,title,h,duration,important=false)=>{const tid=uid(),oid=uid();await db.exec('reset role');await db.query("insert into tasks(id,user_id,title,kind,schedule_time,duration_min,important) values($1,$2,$3,'one_off',$4::time,$5,$6)",[tid,owner,title,h,duration,important]);await db.query("insert into task_occurrences(id,user_id,task_id,occurrence_date,scheduled_at,planned_clock) values($1,$2,$3,$4::date,$5,$6::time)",[oid,owner,tid,day,at(h),h]);return {tid,oid};};
+ const first=await seed(A,'Write report','09:00',30),second=await seed(A,'Exam notes','10:30',30,true);
+ const unknown=await seed(A,'Unknown duration','08:00',null);
+ const other=await seed(B,'Other owner','08:00',15);
+ const read=async owner=>{await db.exec('reset role');return val("select lifequest_private.overdue_checkin_target($1,$2::date,$3,public._now())",[owner,day,zone]);};
+ const request=(owner,target)=>({owner_id:owner,claim_id:uid(),day,zone,rule_id:'B2_tasks_piling_up',reminder_key:'overdue/'+day+'/'+target.bucket,target});
+ const claim=async(owner,req)=>{await actor(owner);return val('select claim_overdue_nag($1::jsonb)',[req]);};
+ const target=await read(A);assert(target);assert.equal(target.task_id,second.tid);assert.equal(target.count,2);assert.equal((await read(B)).task_id,other.tid);
+ let r=request(A,target);await assert.rejects(claim(B,r),/account_changed/);
+ assert.equal((await claim(A,{...r,target:{...target,count:3}})).outcome,'ineligible');
+ await db.exec('reset role');await db.query("update profiles set nags_enabled=false where user_id=$1",[A]);assert.equal((await claim(A,r)).outcome,'ineligible');
+ await db.exec('reset role');await db.query("update profiles set nags_enabled=true,quiet_hours_start='11:00',quiet_hours_end='13:00' where user_id=$1",[A]);assert.equal((await claim(A,r)).outcome,'ineligible');
+ await db.exec('reset role');await db.query("update profiles set quiet_hours_start=null,quiet_hours_end=null where user_id=$1",[A]);
+ const active=await seed(A,'Active block','12:00',30);assert.equal(await read(A),null);assert.equal((await claim(A,r)).outcome,'ineligible');
+ await db.exec('reset role');await db.query("update task_occurrences set status='done' where id=$1",[active.oid]);
+ await db.query("update task_occurrences set scheduled_at=null where id=$1",[unknown.oid]);assert.equal(await read(A),null);
+ await db.query("update task_occurrences set scheduled_at=$2 where id=$1",[unknown.oid,at('08:00')]);
+ await db.query("update task_occurrences set status='done' where id=$1",[second.oid]);assert.equal((await claim(A,r)).outcome,'ineligible','changed count/identity');
+ await db.exec('reset role');await db.query("update task_occurrences set status='pending' where id=$1",[second.oid]);
+ assert.equal((await claim(A,r)).outcome,'ineligible','completion/undo revision changed');
+ r=request(A,await read(A));await db.exec("reset role");await db.query("update tasks set title='Renamed notes' where id=$1",[second.tid]);
+ assert.equal((await claim(A,r)).outcome,'ineligible','renamed task revision changed');r=request(A,await read(A));
+ assert(!JSON.stringify(r).includes('Renamed notes'));
+ const before=await val("select to_jsonb(s) from user_state s where user_id=$1",[A]);
+ assert.equal((await claim(A,r)).outcome,'claimed');
+ assert.equal((await claim(A,{...r,claim_id:uid()})).outcome,'already_claimed');
+ assert.equal((await claim(B,request(B,await read(B)))).outcome,'claimed');
+ // A different absolute bucket is not enough; actual elapsed 45m applies.
+ await clock('12:33');const later=await read(A);assert(later.bucket!==target.bucket);assert.equal((await claim(A,request(A,later))).outcome,'ineligible');
+ for(const h of ['13:05','14:05','15:05']){await clock(h);assert.equal((await claim(A,request(A,await read(A)))).outcome,'claimed');}
+ await clock('16:05');assert.equal((await claim(A,request(A,await read(A)))).outcome,'daily_cap');
+ await db.exec('reset role');assert.deepEqual(await val("select to_jsonb(s) from user_state s where user_id=$1",[A]),before);
+ assert.equal(await val("select count(*)::int from events where user_id=$1 and type='nag_shown'",[A]),0);
+ assert.equal(await val("select has_function_privilege('authenticated','lifequest_private.overdue_checkin_target(uuid,date,text,timestamptz)','execute')"),false);
+ assert.equal(await val("select has_function_privilege('anon','public.claim_overdue_nag(jsonb)','execute')"),false);
+ console.log('B2 PASS real SQL exact rows, pending/active/unresolved/unknown, owner, quiet/off, changed count, 45-minute cooldown, daily cap, no reward or fabricated delivery.');
+}finally{await db.close()}
