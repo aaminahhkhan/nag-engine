@@ -52,8 +52,11 @@ export function draftMemoryFromChat(message: string): MemoryDraft | null {
 
 /** A memory request is private even while still being typed or malformed.
  * It never needs to enter the optional device chat transcript or a model. */
+export function isMemoryManagementText(text:string):boolean{
+  return /^\s*(?:please\s+)?(?:forget\s+(?:memory|saved note)|pause\s+memory|stop\s+using\s+memory)(?:\b|$)/i.test(text);
+}
 export function isPrivateMemoryText(text:string):boolean{
-  return /^\s*(?:please\s+)?remember(?:\b|$)/i.test(text);
+  return /^\s*(?:please\s+)?remember(?:\b|$)/i.test(text)||isMemoryManagementText(text);
 }
 export function privateMemoryHistoryDraft(text:string):string{
   return isPrivateMemoryText(text)?'':text;

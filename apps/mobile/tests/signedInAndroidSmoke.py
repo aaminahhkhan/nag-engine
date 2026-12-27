@@ -2174,21 +2174,20 @@ def focused_task_plan_advice():
         # A real late-evening run may independently exceed the remaining
         # profile-day minutes. The daily acknowledgement suppresses only
         # the heavy-week note, never a genuine capacity warning.
-        deadline=time.monotonic()+30
-        while time.monotonic()<deadline:
-            tree=ui.ui_tree()
-            if ui.matching_node(tree,"Advice Rowan",exact=True,checkable=False):return
-            if ui.matching_node(tree,"Keep and add task",exact=True,checkable=False):
-                now=datetime.now(timezone.utc)
-                remaining=((now.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1))-now).total_seconds()/60
-                assert remaining<expected_minutes+2,"Unexpected capacity review when known work fits"
-                ui.scroll_find("The known estimates for today add up to",exact=False)
-                tree=ui.ui_tree()
-                assert not any("checked off 7 across the previous seven closed days" in (n.get("text","")+n.get("content-desc","")) for n in tree.iter("node"))
-                ui.capture("native-plan-advice-capacity-independent-"+str(expected_minutes))
-                button("Keep and add task",scroll=True);ui.find("Advice Rowan");return
-            time.sleep(.25)
-        raise AssertionError("Neither the saved Home nor a genuine capacity-only review appeared")
+        # 5342c9a's final artifact showed the real Home with the new
+        # Write report row immediately after the 30s deadline. Wait for
+        # either exact native outcome, never re-submit the task.
+        outcome=ui.wait_either(["Advice Rowan","Keep and add task"],timeout=90)
+        if outcome=="Advice Rowan":
+            ui.find("0 Coins");return
+        now=datetime.now(timezone.utc)
+        remaining=((now.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1))-now).total_seconds()/60
+        assert remaining<expected_minutes+2,"Unexpected capacity review when known work fits"
+        ui.scroll_find("The known estimates for today add up to",exact=False)
+        tree=ui.ui_tree()
+        assert not any("checked off 7 across the previous seven closed days" in (n.get("text","")+n.get("content-desc","")) for n in tree.iter("node"))
+        ui.capture("native-plan-advice-capacity-independent-"+str(expected_minutes))
+        button("Keep and add task",scroll=True);ui.find("Advice Rowan",timeout=90);ui.find("0 Coins")
     button("Add task");fill_exact("Task title","Write report")
     fill_exact("Work time in minutes","540");button("Add task",scroll=True)
     ui.scroll_find("A little much?");ui.scroll_find("marked skipped on",exact=False)
@@ -2197,7 +2196,7 @@ def focused_task_plan_advice():
     button("Close",scroll=True)
     ui.find("Advice Rowan");ui.find("0 Coins")
     button("Add task");fill_exact("Task title","Write report");fill_exact("Work time in minutes","20")
-    button("Add task",scroll=True);finish_advice_capacity_only(50)
+    button("Add task",scroll=True);finish_advice_capacity_only(50);ui.scroll_find("Write report")
     button("Chat with X",scroll=True)
     fill_exact("Message X","Add tasks: QA read notes for 25 minutes; QA outline for 25 minutes");button("Send message")
     button("Add 2 selected tasks",scroll=True)
@@ -2583,9 +2582,23 @@ def focused_memory():
     ui.scroll_find("No current notes are enabled for chat in that selection.")
     button("X’s memory");ui.scroll_find("Native batch quiet")
     ui.capture("memory-multi-note-saved")
-    for _ in range(2):
-        button("Forget memory",scroll=True);button("Confirm forget",scroll=True)
-    ui.scroll_find("No saved memories yet.")
+    # X can now open an exact private note control without echoing its
+    # text into ordinary Chat. Existing all-off and manual forget checks
+    # above remain independent.
+    button("Chat")
+    fill_chat_command("Pause memory in chat: Native batch practice",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("Pause one note?");ui.capture("native-memory-pause-review")
+    button("Keep notes unchanged");ui.find("Message X")
+    fill_chat_command("Pause memory in chat: Native batch practice",dismiss_fallback=False);button("Send message")
+    button("Turn off chat access for selected note");ui.scroll_find("Chat access paused");button("Return to X")
+    fill_chat_command("What do you remember about my study?",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("No current notes are enabled for chat in that selection.")
+    fill_chat_command("Forget memory: Native batch quiet",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("Forget one note?");button("Keep notes unchanged");ui.find("Message X")
+    fill_chat_command("Forget memory: Native batch quiet",dismiss_fallback=False);button("Send message")
+    button("Confirm forget selected note");ui.scroll_find("Device note forgotten");ui.capture("native-memory-exact-forgotten")
+    button("Return to X");button("X’s memory");ui.scroll_find("Native batch practice");ui.scroll_find("Not used in chat");absent("Native batch quiet")
+    button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
     button("Chat");button("Home");sign_out()
     print("PASS: installed focused device memory from X, draft keep, private save/readback, cold restore, no-op and explicit forget.",flush=True)
 

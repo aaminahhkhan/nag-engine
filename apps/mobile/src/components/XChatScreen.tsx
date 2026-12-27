@@ -1,3 +1,4 @@
+import {parseMemoryManagement,makeMemoryManagementSeed,type MemoryManagementSeed} from '@foundation/core';
 import {parseProtectedDateRequest,protectedDateChoices,type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
 import {parseChatStudyStatus,makeStudyStatusReview,verifyStudyStatusReview,type StudyStatusReview,type StudyStatusChoice} from '@foundation/core';
 import ChatStudyStatusReview from './ChatStudyStatusReview';
@@ -98,6 +99,7 @@ type ChatProps = {
   memories: MemoryEntry[];
   onMemory: (note?:MemoryEntry) => void;
   onVerifyMemory: (snapshot:string)=>Promise<boolean>;
+  onManageMemory?:(seed:MemoryManagementSeed,reply:()=>void)=>void;
   onDraftMemory: (draft:MemoryCaptureReview) => void;
   memoryReady: boolean;
   projectsReady: boolean; projectsSaving?:boolean;
@@ -140,7 +142,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -1198,7 +1200,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const careIntent=parseChatDailyCare(trimmed,today,timeZone,new Date());
     const memoryTopic=parseMemoryTopicIntent(trimmed);
     const isMemoryCapture=isPrivateMemoryText(trimmed);
-    const support = detectChatSupport(trimmed);
+    const management=parseMemoryManagement(trimmed);
+    const support = management?.kind==='review'?null:detectChatSupport(trimmed);
     if (support) {
       closeRoutineReview();cancelRestFollow();keepBreak(null);setBreakMenu(false);
       setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent?'Private reminder request':memoryTopic?'Find a saved memory by topic':isMemoryCapture?'Review a memory':trimmed}]);
@@ -1206,6 +1209,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    if(management){
+      setMessages(previous=>[...previous,{from:'you',text:'Review a saved memory’s privacy'}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close the current review first. No memory changed.');return;}
+      if(management.kind==='clarify'){say('Use “Forget memory: [exact saved note]” or “Pause memory in chat: [exact saved note]”. Review one device note first.');return;}
+      if(!memoryReady||!ownerId||!onManageMemory||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify the private device library right now. No memory changed.');return;}
+      const seed=makeMemoryManagementSeed(memories,management.request,ownerId,today,timeZone);
+      if(!seed){say('I couldn’t find a matching editable device note, or it is already paused. Open X’s memory to choose the exact record. Nothing changed.');return;}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      say('Here is a private review of the saved note. Choose what to change; I won’t repeat its words here.');
+      onManageMemory(seed,()=>say(seed.request.action==='forget'?'Forgot the selected device note. Cloud copies and chat history are separate.':'Chat access is off for that device note. Your other notes and planner settings stayed the same.'));return;
     }
     const notesWindow=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseCardNotesRecap(trimmed):null;
     if(notesWindow){
@@ -2495,6 +2509,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'X’s real name',action:()=>quickSubmit('What’s your real name?')},
       {label:'Play a game',action:()=>quickSubmit('Play a game')},
       {label:'Tell me a joke',action:()=>quickSubmit('Tell me a joke')},
+      ...(onManageMemory?[{label:'Review memory privacy',disabled:!memoryReady,action:()=>fillComposer('Forget memory: ','Enter the exact saved note to remove, or use “Pause memory in chat:” to keep it but switch off chat access. No changes until you confirm.')}]:[]),
       {label:'What did I promise?',action:()=>quickSubmit('What did I promise?')},
       {label:'Check promise progress',disabled:offlineAgenda||agendaLoading||busy,action:()=>fillComposer('Show promise progress: ','Enter the exact saved promise. X will show the recorded results without evaluating or changing it.')},
       ...(aiConfig?[{label:'Ask local AI to explain',action:()=>fillComposer('Explain with local AI: ')},
