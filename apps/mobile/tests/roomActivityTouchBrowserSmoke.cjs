@@ -306,20 +306,54 @@ async function checkLetterSaves(browser,width,height) {
     assert.equal(await page.getByRole('button',{name:'Open your letter',exact:true}).count(),0);
     await page.evaluate(({key,saved})=>localStorage.setItem(key,JSON.stringify([
       {id:'qa-due-letter',writtenAt:'2000-01-01',openOn:'2000-01-02',message:'An eligible letter still needs opening'},
+      {id:'qa-opened-letter',writtenAt:'2000-02-01',openOn:'2000-02-02',openedAt:'2000-02-02',message:'A separate saved message'},
       ...saved,
     ])),{key,saved});
     await open(page);
     const dueText=page.getByText('An eligible letter still needs opening',{exact:true});
-    assert.equal(await dueText.count(),0);
+    const otherText=page.getByText('A separate saved message',{exact:true});
+    const readDue=page.getByTestId('future-letter-read-qa-due-letter');
+    const readOther=page.getByTestId('future-letter-read-qa-opened-letter');
+    assert.equal(await dueText.count(),0,'A due sealed message still requires explicit opening');
+    assert.equal(await otherText.count(),0,'Reopening the drawer does not reveal private messages');
     await button(page,'Open your letter').click();
     await dueText.waitFor();
-    assert.ok(JSON.parse(await read(page))[0].openedAt);
+    assert.equal(await otherText.count(),0,'Only one message appears in the reader');
+    assert.equal(await button(page,'Write a future letter').count(),0);
+    const back=await button(page,'Back to letters').boundingBox();
+    assert(back&&back.width>=44&&back.height>=44&&back.y>=0&&back.y+back.height<=height);
+    const afterOpening=await read(page);
+    assert.ok(JSON.parse(afterOpening)[0].openedAt);
+    await page.keyboard.press('Escape');
+    await readDue.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='future-letter-read-qa-due-letter');
+    assert.equal(await dueText.count(),0);
+    await readOther.tap();
+    await otherText.waitFor();
+    assert.equal(await dueText.count(),0);
+    await button(page,'Delete letter').tap();
+    await button(page,'Keep letter').tap();
+    await otherText.waitFor();
+    assert.equal(await read(page),afterOpening,'Reading or keeping an opened letter leaves its exact saved bytes alone');
+    await button(page,'Back to letters').tap();
     await open(page);
+    assert.equal(await dueText.count()+await otherText.count(),0,'Cold reopen shows envelope summaries only');
+    await readDue.tap();
     await dueText.waitFor();
-    await button(page,'Delete letter').first().click();
-    await button(page,'Confirm delete').click();
+    const shots=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-room-shots';
+    mkdirSync(shots,{recursive:true});
+    await page.getByRole('dialog',{name:'Letters to future you'}).screenshot({path:join(shots,`future-letter-read-${width}.png`)});
+    await button(page,'Delete letter').tap();
+    await button(page,'Confirm delete').tap();
     await dueText.waitFor({state:'detached'});
-    assert.deepEqual(JSON.parse(await read(page)),saved,'A fresh deletion only removes the selected letter');
+    assert.deepEqual(JSON.parse(await read(page)),[JSON.parse(afterOpening)[1],...saved],
+      'A fresh deletion only removes the selected letter');
+    await readOther.tap();
+    await otherText.waitFor();
+    await button(page,'Delete letter').tap();
+    await button(page,'Confirm delete').tap();
+    await otherText.waitFor({state:'detached'});
+    assert.deepEqual(JSON.parse(await read(page)),saved,'The remaining sealed letters stay intact');
     const dialog=page.getByRole('dialog',{name:'Letters to future you'});
     await dialog.waitFor();
     assert.equal(await button(page,'More room actions').count(),0,'Room controls stay behind the letter dialog');
@@ -347,8 +381,6 @@ async function checkLetterSaves(browser,width,height) {
     assert.equal(await page.getByLabel('Opening date',{exact:true}).inputValue(),date);
     const primary=await button(page,'Seal my letter').boundingBox();
     assert(primary&&primary.height>=44&&primary.width>=44,'The main letter action is touch-sized');
-    const shots=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-room-shots';
-    mkdirSync(shots,{recursive:true});
     await dialog.screenshot({path:join(shots,`future-letter-compose-${width}.png`)});
     await button(page,'Close').click();
     await button(page,'Discard draft and close').click();

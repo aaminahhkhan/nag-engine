@@ -53,19 +53,38 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
   const [showComposer, setShowComposer] = useState(false);
   const [reviewDiscard, setReviewDiscard] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [readingId, setReadingId] = useState<string | null>(null);
+  const returnToLetter = useRef<string | null>(null);
   const [currentDate, setCurrentDate] = useState(todayLocal);
   const key = '@lifequest/future-letters/v1/' + ownerKey;
   const letters = snapshot?.letters ?? [];
   const hasDraft = Boolean(message.trim() || openOn.trim());
+  const reading = letters.find(letter => letter.id === readingId && letter.openedAt);
+  function backToDrawer() {
+    returnToLetter.current = readingId;
+    setReadingId(null);
+    setConfirmDelete(null);
+    setError('');
+  }
   function dismiss() {
     if (inFlight.current) return;
     if (reviewDiscard) setReviewDiscard(false);
     else if (confirmDelete) setConfirmDelete(null);
+    else if (reading) backToDrawer();
     else if (hasDraft) setReviewDiscard(true);
     else onClose();
   }
   const panel = usePanelKeyboard('future-letters', dismiss,
-    reviewDiscard ? 'discard' : showComposer ? 'compose' : 'drawer');
+    reviewDiscard ? 'discard' : showComposer ? 'compose' : reading ? 'reader' : 'drawer');
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || reading || !returnToLetter.current) return;
+    const view = panel.current as unknown as HTMLElement | null;
+    const target = [...(view?.querySelectorAll<HTMLElement>('[data-testid]') ?? [])]
+      .find(element => element.dataset.testid === 'future-letter-read-' + returnToLetter.current);
+    returnToLetter.current = null;
+    target?.focus();
+  }, [panel, reading]);
 
   useEffect(() => {
     let active = true;
@@ -86,13 +105,14 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
     setError('');
     try {
       const raw = JSON.stringify(next);
-      const commit = () => AsyncStorage.compareAndSetItem(key,snapshot.raw,raw);
+      const commit = () => AsyncStorage.compareAndSetItem(key,snapshot.raw,raw,() => mounted.current);
       const stored = Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.locks
         ? await navigator.locks.request('lifequest:'+key,commit) : await commit();
       if (!mounted.current) return false;
       if (!stored) {
         setSnapshot(null);
         setConfirmDelete(null);
+        setReadingId(null);
         setError('The drawer changed in another window. Reload saved letters to continue.');
         return false;
       }
@@ -124,22 +144,25 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
       setError(cause instanceof Error ? cause.message : 'Invalid letter.');
     }
   }
-  function open(letter: FutureLetter) {
+  async function open(letter: FutureLetter) {
     const day = todayLocal();
     setCurrentDate(day);
     try {
       const opened = openFutureLetter(letter,day);
-      void saveChange(letters.map(item => item.id === letter.id ? opened : item));
+      if (await saveChange(letters.map(item => item.id === letter.id ? opened : item))) setReadingId(letter.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Still sealed.');
     }
   }
   async function remove(id: string) {
     if (confirmDelete !== id) { setConfirmDelete(id); return; }
-    if (await saveChange(letters.filter(letter => letter.id !== id))) setConfirmDelete(null);
+    if (await saveChange(letters.filter(letter => letter.id !== id))) {
+      setConfirmDelete(null);
+      if (readingId === id) setReadingId(null);
+    }
   }
-  function action(label: string, onPress: () => void, disabled = false, primary = false) {
-    return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled}
+  function action(label: string, onPress: () => void, disabled = false, primary = false, testID?: string, accessibleLabel = label) {
+    return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={accessibleLabel} onPress={onPress} disabled={disabled}
       style={({pressed}) => [styles.button, primary && styles.primary, disabled && styles.disabled, pressed && styles.pressed]}>
       <Text style={[styles.buttonText,primary && styles.primaryText]}>{label}</Text>
     </Pressable>;
@@ -149,20 +172,20 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
     aria-modal={Platform.OS==='web'?true:undefined} tabIndex={Platform.OS==='web'?-1:undefined}>
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>Letters to future you</Text>
-      {!reviewDiscard && action('Close', dismiss, saving)}
+      {!reviewDiscard && (reading ? action('Back to letters',backToDrawer,saving) : action('Close', dismiss, saving))}
     </View>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView key={reading ? 'reader' : 'drawer'} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {reviewDiscard ? <View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Leave this draft?</Text>
         <Text style={styles.paperText}>This letter hasn’t been sealed.</Text>
         {action('Keep writing',()=>{setShowComposer(true);setReviewDiscard(false);},false,true)}
         {action('Discard draft and close',onClose)}
       </View> : <>
-      {!showComposer && <Text style={styles.note}>Saved on this device. Keep a backup before reinstalling.</Text>}
+      {!showComposer && !reading && <Text style={styles.note}>Saved on this device. Keep a backup before reinstalling.</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!snapshot && (error ? action('Reload saved letters',()=>setReload(count=>count+1))
         : <Text style={styles.help}>Opening the letter drawer…</Text>)}
-      {snapshot && !showComposer && action(hasDraft?'Continue draft':'Write a future letter',
+      {snapshot && !showComposer && !reading && action(hasDraft?'Continue draft':'Write a future letter',
         () => {setConfirmDelete(null);setShowComposer(true);},false,true)}
       {showComposer && <View style={styles.card}>
           <Text style={styles.heading}>Dear future me…</Text>
@@ -176,9 +199,25 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
           {action('Seal my letter', save, !snapshot || saving || !message.trim() || !openOn.trim(),true)}
           {action('Back to letters', () => { setShowComposer(false); },saving)}
         </View>}
-      {snapshot && !showComposer && <>
+      {reading && <View style={[styles.card,styles.reading]}>
+        <Text accessibilityRole="header" style={[styles.heading,styles.opened]}>Your opened letter</Text>
+        <View style={styles.readDates}>
+          <Text style={styles.readDate}>Written {reading.writtenAt}</Text>
+          <Text style={styles.readDate}>Opened {reading.openedAt}</Text>
+        </View>
+        <Text selectable style={styles.letterText}>{reading.message}</Text>
+        {confirmDelete === reading.id && <Text style={styles.paperWarning}>Delete this letter permanently?</Text>}
+        <Pressable accessibilityRole="button" onPress={() => remove(reading.id)} disabled={saving}
+          style={[styles.button,styles.readerDelete,confirmDelete===reading.id && styles.readerConfirm,saving && styles.disabled]}>
+          <Text style={[styles.paperWarning,confirmDelete===reading.id && styles.primaryText]}>
+            {confirmDelete === reading.id ? 'Confirm delete' : 'Delete letter'}
+          </Text>
+        </Pressable>
+        {confirmDelete === reading.id && action('Keep letter', () => setConfirmDelete(null),saving)}
+      </View>}
+      {snapshot && !showComposer && !reading && <>
         {letters.length === 0 && <Text style={styles.help}>No letters yet. X is keeping the drawer empty for you.</Text>}
-        {letters.map(letter => {
+        {letters.map((letter, index) => {
           const available = canOpenFutureLetter(letter, currentDate);
           const opened = Boolean(letter.openedAt);
           return <View key={letter.id} style={styles.card}>
@@ -186,12 +225,13 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
               {opened ? '✉ Opened letter' : '✉ Sealed letter'}
             </Text>
             <Text style={styles.paperText}>Written {letter.writtenAt} · Opens {letter.openOn}</Text>
-            {opened && <Text style={styles.letterText}>{letter.message}</Text>}
+            {opened && action('Read letter', () => {setError('');setConfirmDelete(null);setReadingId(letter.id);},saving,false,'future-letter-read-'+letter.id,
+              `Read opened letter ${index + 1}, written ${letter.writtenAt}`)}
             {!available && <Text style={styles.paperText}>X: “Not yet. You picked the date.”</Text>}
             {available && !opened && action('Open your letter', () => open(letter),saving)}
-            {confirmDelete === letter.id && <Text style={styles.paperWarning}>Delete this letter permanently?</Text>}
-            {action(confirmDelete === letter.id ? 'Confirm delete' : 'Delete letter', () => remove(letter.id),saving)}
-            {confirmDelete === letter.id && action('Keep letter', () => setConfirmDelete(null),saving)}
+            {!opened && confirmDelete === letter.id && <Text style={styles.paperWarning}>Delete this letter permanently?</Text>}
+            {!opened && action(confirmDelete === letter.id ? 'Confirm delete' : 'Delete letter', () => remove(letter.id),saving)}
+            {!opened && confirmDelete === letter.id && action('Keep letter', () => setConfirmDelete(null),saving)}
           </View>;
         })}
       </>}
@@ -220,7 +260,12 @@ const styles = StyleSheet.create({
   field: { borderRadius: 8, borderColor: '#96775b', borderWidth: 1, padding: 10,
     minHeight: 44, color: '#fbefdc', fontSize: 15, backgroundColor: '#191b1d' },
   message: { minHeight: 130 },
-  letterText: { color: '#33271e', fontSize: 15, lineHeight: 23 },
+  reading: { padding: 16, gap: 12, borderColor: '#baa785', backgroundColor: '#fff1d7' },
+  readDates: { flexDirection:'row', flexWrap:'wrap', columnGap:10, rowGap:4 },
+  readDate: { color:'#624c3a', fontSize:12, lineHeight:19 },
+  letterText: { color: '#33271e', fontSize: 16, lineHeight: 25, paddingVertical: 10 },
+  readerDelete: { alignSelf:'flex-start', backgroundColor:'#f7e7d6', borderColor:'#bc9885', paddingHorizontal:12 },
+  readerConfirm: { backgroundColor:'#852b38', borderColor:'#64242e' },
   button: { ...buttonArt.tile, alignItems: 'center', justifyContent: 'center', minHeight: 44,
      padding: 8
   },
