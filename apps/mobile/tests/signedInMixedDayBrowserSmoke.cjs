@@ -82,7 +82,7 @@ fs.mkdirSync(out,{recursive:true});
   await b('Review study times').tap();await study.getByRole('checkbox',{name:/Choose Testing: Review at 14:45/}).waitFor();await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
   const saved=await exam();assert.deepEqual(saved.studyPlan.sessions.map(s=>[s.day,s.plannedTime]),[[first,'08:10'],[later,'14:45']]);assert(saved.studyPlan.sessions.every(s=>!s.reminderTime&&!s.complete));assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);
   await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();await t('Testing: Review',{exact:true}).first().waitFor();assert.deepEqual((await exam()).studyPlan.sessions,saved.studyPlan.sessions);
-  step='remove one exact saved window';await page.getByRole('tab',{name:'Today',exact:true}).tap();row=await openWindow(first);
+  step='remove one exact saved window from Coming up';await page.getByRole('tab',{name:'Coming up',exact:true}).tap();row=await openWindow(first);await row.scrollIntoViewIfNeeded();await snap('coming-up-saved-window');
   await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Keep saved window',exact:true}).tap();assert.equal((await windows()).length,2);
   if(w===430){
    const peer=await ctx.newPage();await peer.goto(site);const modified=JSON.parse(await read(windowKey));modified.windows[0].first='tasks';
@@ -91,7 +91,7 @@ fs.mkdirSync(out,{recursive:true});
   }
   await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Confirm remove window',exact:true}).tap();await row.waitFor({state:'hidden'});assert.deepEqual((await windows()).map(x=>x.day),[later]);assert.equal(writes().length,2);assert.deepEqual((await exam()).studyPlan.sessions,saved.studyPlan.sessions);
   if(w===430){
-   step='elapsed-start recovery';await b('Plan several tasks').tap();await b('Plan tasks + study').tap();
+   step='elapsed-start recovery';await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Plan several tasks').tap();await b('Plan tasks + study').tap();
    await f('Window start').fill('11:30');await f('Window end').fill('13:00');await f('Rest minutes at start').fill('5');await b('Review tasks and study').tap();await mixed.waitFor();
    await b('Keep this window for later').tap();await t('Planning window saved on this device. No times were scheduled. Continue from Agenda even after closing LifeQuest.').waitFor();
    await b('Agenda').tap();await page.clock.fastForward(31*60000);

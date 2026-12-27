@@ -1,3 +1,4 @@
+import SavedChatBrowser from './SavedChatBrowser';
 import {parseChatRoutineEdit,matchingRoutineSources,parseLiveRoutineSources,sameRoutineSources,type ChatRoutineRequest,type ChatRoutineSeed,type ReviewedRoutineSource,type EditableTask} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
@@ -133,18 +134,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const history=useDeviceChatHistory(ownerId,messages,parseMemoryTopicIntent(input)?'':privateCareHistoryDraft(privateReminderHistoryDraft(input)),saved=>setInput(current=>current||saved));
-  const [historyOpen,setHistoryOpen]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
+  const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   const activeHistoryConfirm=historyConfirm&&historyConfirm.epoch===history.reviewEpoch&&
     (historyConfirm.action==='remove-damaged'?history.mode==='damaged':history.mode==='on')?historyConfirm:null;
   useEffect(()=>{if(historyConfirm&&!activeHistoryConfirm&&!history.saving){setHistoryConfirm(null);setHistoryReviewNotice('The saved copy changed. Start a new removal review.');}},[historyConfirm,activeHistoryConfirm,history.saving]);
-  const startHistoryReview=(action:Exclude<DeviceChatHistoryAction,'enable'>)=>{
+  useEffect(()=>{if(history.mode!=='on')setHistoryBrowse(false);},[history.mode]);
+  const startHistoryReview=(action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>)=>{
     if(history.saving)return;setHistoryReviewNotice('');setHistoryConfirm({action,epoch:history.reviewEpoch,summary:history.summary});
   };
   const historyTone=history.mode==='on'?semantic.done:history.mode==='off'?semantic.plan:history.mode==='loading'?semantic.muted:semantic.pending;
   const priorHistory=history.past.slice(-historyCount);
   const hasConversation=messages.length>0||history.past.length>0;
-  const changeHistory=async(action:DeviceChatHistoryAction)=>{
+  const changeHistory=async(action:Exclude<DeviceChatHistoryAction,'remove-selected'>)=>{
     if(action!=='enable'&&(!activeHistoryConfirm||activeHistoryConfirm.action!==action))return;
     if(await history.change(action,activeHistoryConfirm?.epoch)){setHistoryConfirm(null);setHistoryReviewNotice('');setHistoryCount(20);}
   };
@@ -490,7 +492,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(returnFocus)returnPanelFocus(quickButtonRef);
   }
   function closeChatHistory(restore=true,returnFocus=false){
-    setHistoryOpen(false);setHistoryConfirm(null);setHistoryReviewNotice('');
+    setHistoryOpen(false);setHistoryBrowse(false);setHistoryConfirm(null);setHistoryReviewNotice('');
     if(restore)restoreChatScroll();else pendingScrollRestore.current=null;
     if(returnFocus)returnPanelFocus(historyButtonRef);
   }
@@ -508,10 +510,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     scrollY.current=beforeTools.current.y;stickToLatest.current=false;
   }
   function openQuickTools(){
-    prepareAuxiliaryPanel();setHistoryOpen(false);setHistoryConfirm(null);setHistoryReviewNotice('');setToolsOpen(true);
+    prepareAuxiliaryPanel();setHistoryOpen(false);setHistoryBrowse(false);setHistoryConfirm(null);setHistoryReviewNotice('');setToolsOpen(true);
   }
   function openChatHistory(){
-    prepareAuxiliaryPanel();setToolsOpen(false);setHistoryConfirm(null);setHistoryReviewNotice('');setHistoryOpen(true);
+    prepareAuxiliaryPanel();setToolsOpen(false);setHistoryBrowse(false);setHistoryConfirm(null);setHistoryReviewNotice('');setHistoryOpen(true);
   }
   function returnToOpenReview(){
     // Restore the review after the conversation is actually laid out again;
@@ -2330,17 +2332,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
           onAction={action=>{closeQuickTools(false);startFollowing();action();}}/>}
         {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
-          <Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>
-          {!activeHistoryConfirm&&<Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out.</Text>}
+          {!historyBrowse&&<Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>}
+          {!activeHistoryConfirm&&!historyBrowse&&<Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out.</Text>}
           <Text accessibilityLiveRegion="polite" style={[styles.historyStatus,{backgroundColor:historyTone.surface,color:historyTone.ink,borderColor:historyTone.border}]}>{history.mode==='on'?(history.saving?'Saving on this device…':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
-          {history.mode==='on'&&!activeHistoryConfirm&&history.summary&&<View testID="chat-saved-summary" style={styles.historySummary}><Text style={styles.historySummaryText}>{history.summary.messages} saved message{history.summary.messages===1?'':'s'} · {history.summary.hasDraft?'Saved draft':'No saved draft'}</Text></View>}
-          {!!history.notice&&<Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.notice}</Text>}
+          {history.mode==='on'&&!activeHistoryConfirm&&!historyBrowse&&history.summary&&<View testID="chat-saved-summary" style={styles.historySummary}><Text style={styles.historySummaryText}>{history.summary.messages} saved message{history.summary.messages===1?'':'s'} · {history.summary.hasDraft?'Saved draft':'No saved draft'}</Text></View>}
+          {!!history.notice&&!historyBrowse&&<Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.notice}</Text>}
           {!!historyReviewNotice&&<Text accessibilityLiveRegion="polite" style={styles.historyReviewNotice}>{historyReviewNotice}</Text>}
           {history.mode==='off'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory('enable')} style={styles.primary}><Text style={styles.primaryText}>Keep future messages</Text></Pressable>}
-          {history.mode==='on'&&!activeHistoryConfirm&&<>
+          {history.mode==='on'&&!activeHistoryConfirm&&!historyBrowse&&<>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>{setHistoryBrowse(true);setHistoryReviewNotice('');}} style={styles.primary}><Text style={styles.primaryText}>Browse saved messages</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('clear')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Clear saved messages</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('disable')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Turn off and delete saved chat</Text></Pressable>
           </>}
+          {history.mode==='on'&&historyBrowse&&!activeHistoryConfirm&&<SavedChatBrowser rows={history.savedRows} zone={timeZone} epoch={history.reviewEpoch} busy={history.saving}
+            onRemove={(ids,epoch)=>history.change('remove-selected',epoch,ids)} onBack={()=>setHistoryBrowse(false)}/>}
           {history.mode==='damaged'&&!activeHistoryConfirm&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('remove-damaged')} style={styles.link}><Text style={styles.linkText}>Remove unreadable saved copy</Text></Pressable>}
           {history.mode==='stale'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={history.reload} style={styles.link}><Text style={styles.linkText}>Reload saved chat</Text></Pressable>}
           {activeHistoryConfirm&&<View testID="chat-history-removal-review" style={styles.historyReview}>

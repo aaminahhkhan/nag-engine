@@ -649,7 +649,30 @@ def quick_chat_tools():
     ui.scroll_find("Hello X");ui.scroll_find("I am bored")
     assert ui.editable_input("Message X").get("text")=="Native unsent draft"
     ui.capture("chat-local-history-restart")
-    button("Chat history");button("Turn off and delete saved chat",scroll=True)
+    button("Chat history");button("Browse saved messages",scroll=True)
+    fill("Search saved messages","Hello X",clear=True,dismiss=False,verify_focus=True)
+    ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+    ui.scroll_find("Hello X")
+    button("Select messages to remove",scroll=True)
+    ui.wait_scrolled_either(["Select saved message 1 from You"],min_height=28)
+    selected=ui.matching_node(ui.ui_tree(),"Select saved message 1 from You",exact=True,checkable=True,min_height=28)
+    assert selected is not None and selected.get("checked")=="false"
+    ui.touch(selected)
+    button("Review selected removal (1)",scroll=True);ui.scroll_find("Review selected messages")
+    ui.capture("chat-selected-removal-review")
+    button("Keep selected messages",scroll=True);button("Review selected removal (1)",scroll=True)
+    button("Confirm remove selected messages",scroll=True)
+    ui.scroll_find("Selected saved messages removed. Other messages and your draft stay.")
+    button("Back to history settings",scroll=True);button("Back to chat",scroll=True)
+    assert ui.editable_input("Message X").get("text")=="Native unsent draft"
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    ui.scroll_find("I am bored")
+    assert ui.editable_input("Message X").get("text")=="Native unsent draft"
+    button("Chat history");button("Browse saved messages",scroll=True)
+    fill("Search saved messages","Hello X",clear=True,dismiss=False,verify_focus=True);ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+    ui.scroll_find("No saved messages match these filters.")
+    ui.capture("chat-selected-removal-cold")
+    button("Back to history settings",scroll=True);button("Turn off and delete saved chat",scroll=True)
     ui.scroll_find("Turn off saved chat?");ui.scroll_find("saved messages",exact=False);ui.capture("chat-exact-removal-review")
     button("Keep saved copy",scroll=True);ui.scroll_find("History is on · Saved on this device")
     button("Turn off and delete saved chat",scroll=True);button("Confirm remove saved copy",scroll=True)
@@ -709,7 +732,7 @@ def multi_day_study(review_free_study=False):
         assert ui.editable_input("Window start").get("text")=="06:00"
         assert ui.editable_input("Window end").get("text")=="08:30"
         assert ui.editable_input("Rest minutes at start").get("text")=="5"
-        button("Agenda");button("Show saved planning windows",scroll=True)
+        button("Agenda");button("Coming up");button("Show saved planning windows",scroll=True)
         button("Review saved window for "+date_label+" 06:00 to 08:30",scroll=True)
         button("Remove saved window",scroll=True);button("Confirm remove window",scroll=True)
         deadline=time.monotonic()+15
@@ -1985,7 +2008,7 @@ def planner_reminders_phase():
     ui.adb("shell","cmd","appops","set",ui.PACKAGE,"SCHEDULE_EXACT_ALARM","deny")
     ui.launch_clean_qa();ui.find("Returning River")
     button("Settings");button("Reminder settings",scroll=True)
-    ui.scroll_find("Alarm timing: May be delayed")
+    ui.wait_scrolled_either(["Alarm timing: May be delayed"],min_height=18)
     ui.capture("planner-alarm-timing-denied")
     button("Open alarm timing settings",scroll=True)
     deadline=time.monotonic()+10
@@ -2000,12 +2023,40 @@ def planner_reminders_phase():
     assert re.search(r"SCHEDULE_EXACT_ALARM:\s*allow",appops),appops
     (ui.OUTPUT/"planner-alarm-permission.txt").write_text(appops)
     ui.launch_clean_qa();ui.find("Returning River")
-    button("Settings");button("Reminder settings",scroll=True);ui.scroll_find("Alarm timing: Exact alarms allowed")
+    button("Settings");button("Reminder settings",scroll=True);ui.wait_scrolled_either(["Alarm timing: Exact alarms allowed"],min_height=18)
     ui.capture("planner-alarm-timing-allowed")
-    switch=ui.study_find("X reminders")
+    # The visible text label also has checked=false in Android's hierarchy,
+    # but it is not a switch. The 17949720243 screenshots showed that the
+    # timing bridge worked while the fixture preference never changed.
+    # Select the exact checkable node, not the adjacent label or its ancestor.
+    def exact_reminders_switch():
+        for down in (False,True):
+            for _ in range(8):
+                tree=ui.ui_tree()
+                node=ui.matching_node(tree,"X reminders",exact=True,checkable=True,min_height=28)
+                if node is not None:
+                    assert node.get("enabled")=="true", "Reminder switch is disabled"
+                    return node
+                if not ui.swipe_agenda_list(tree,down=down):break
+        raise AssertionError("Could not expose actual X reminders switch")
+    switch=exact_reminders_switch()
     assert switch.get("checked")=="false"
     ui.touch(switch)
-    button("Save changes",scroll=True);ui.find("Returning River")
+    deadline=time.monotonic()+10
+    while time.monotonic()<deadline:
+        switch=exact_reminders_switch()
+        if switch.get("checked")=="true":break
+        time.sleep(.25)
+    else:raise AssertionError("The actual X reminders switch did not turn on")
+    ui.wait_scrolled_either(["Draft: On · Save changes to apply."],min_height=18)
+    ui.capture("planner-reminders-on-draft")
+    button("Save changes",scroll=True)
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        if not ui.matching_node(ui.ui_tree(),"Profile & Settings",exact=True,checkable=False):break
+        time.sleep(.25)
+    else:raise AssertionError("Settings did not close after confirmed reminder save")
+    ui.find("Returning River")
     # Independent fictional account readback: confirm the actual profile
     # preference and exact canonical occurrence instant before sleeping.
     def read_fixture(path,token=None,body=None):
@@ -2015,7 +2066,12 @@ def planner_reminders_phase():
         with urlopen(request,timeout=5) as result:return json.load(result)
     peer=read_fixture("/auth/v1/token?grant_type=password",body={"email":EXISTING,"password":"fixturepass123"})
     token=peer["access_token"]
-    assert read_fixture("/rest/v1/profiles",token)["nags_enabled"] is True,"Saved reminders must be on"
+    deadline=time.monotonic()+10
+    while time.monotonic()<deadline:
+        if read_fixture("/rest/v1/profiles",token)["nags_enabled"] is True:break
+        time.sleep(.25)
+    else:raise AssertionError("Saved reminders must be on")
+    ui.capture("planner-reminders-confirmed")
 
     def future_clock(seconds=150):
         epoch=int(ui.adb("shell","date","+%s").decode().strip())

@@ -352,7 +352,7 @@ export default function AgendaScreen({
                 style={({pressed})=>[review.lightButton,styles.planningAction,pressed&&buttonArt.pressed]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
             </View>}
           </View>}
-          {!!savedPlanningWindows&&!loading&&!focusedAlert&&!showingPlan&&!studyPlannerOpen&&(section==='Today'||section==='Study')&&<MixedPlanningWindowsPanel {...savedPlanningWindows}/>}
+          {!!savedPlanningWindows&&!loading&&!focusedAlert&&!showingPlan&&!studyPlannerOpen&&(section==='Today'||section==='Study'||section==='Coming up')&&<MixedPlanningWindowsPanel {...savedPlanningWindows}/>}
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
           {recoveryPanel}
           </>}

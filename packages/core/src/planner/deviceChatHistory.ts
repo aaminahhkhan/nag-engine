@@ -1,3 +1,6 @@
+import {profileDayKey} from '../clock/profileDay';
+import {validProjectDate} from './projects';
+import {validLifeQuestTimezone} from './onboarding';
 /** Optional device-only transcript, independent of editable planner memory.
  * Stored rows are display-only; no action IDs, memory objects or AI context. */
 export const CHAT_HISTORY_LIMIT=120;
@@ -36,4 +39,27 @@ export function updateDeviceChatHistory(store:DeviceChatHistory,rows:readonly De
  const result={...store,messages:next.slice(-CHAT_HISTORY_LIMIT),draft:draft.slice(0,1500)};
  while(result.messages.length&&JSON.stringify(result).length>500_000)result.messages.shift();
  return result;
+}
+
+export type SavedChatSender='all'|DeviceChatRow['from'];
+export type SavedChatQuery={text:string;sender:SavedChatSender;day?:string};
+/** Literal local text search. Results are display-only and never inserted
+ * into chat, memory, planner or model requests. Sort exact recorded instants
+ * newest first, retaining deterministic order for messages at the same tick. */
+export function searchSavedChat(rows:readonly DeviceChatRow[],query:SavedChatQuery,zone:string):DeviceChatRow[]{
+ if(typeof query.text!=='string'||query.text.length>160||!['all','you','x'].includes(query.sender)||query.day!==undefined&&(!validProjectDate(query.day)||!validLifeQuestTimezone(zone)))return [];
+ const needle=query.text.trim().normalize('NFKC').toLowerCase();
+ return rows.map((row,index)=>({row,index})).filter(({row})=>
+  (query.sender==='all'||row.from===query.sender)&&(!query.day||profileDayKey(new Date(row.at),zone)===query.day)&&
+  (!needle||row.text.normalize('NFKC').toLowerCase().includes(needle)))
+ .sort((a,b)=>b.row.at.localeCompare(a.row.at)||b.index-a.index).map(result=>result.row);
+}
+
+/** A selection is exact and all-or-none. Missing/duplicate/foreign IDs
+ * are refused instead of deleting whichever matching text happens to remain. */
+export function removeSavedChatRows(store:DeviceChatHistory,ids:readonly string[]):DeviceChatHistory|null{
+ if(!Array.isArray(ids)||!ids.length||ids.length>CHAT_HISTORY_LIMIT||ids.some(id=>typeof id!=='string'||!uuid.test(id))||new Set(ids).size!==ids.length)return null;
+ const wanted=new Set(ids);
+ if(ids.some(id=>!store.messages.some(row=>row.id===id)))return null;
+ return {...store,messages:store.messages.filter(row=>!wanted.has(row.id))};
 }

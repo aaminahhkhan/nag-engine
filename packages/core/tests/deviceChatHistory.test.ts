@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {decodeDeviceChatHistory,deviceChatKey,displayOnlyChatRow,updateDeviceChatHistory,CHAT_HISTORY_LIMIT,type DeviceChatHistory} from '../src/planner/deviceChatHistory';
+import {decodeDeviceChatHistory,deviceChatKey,displayOnlyChatRow,updateDeviceChatHistory,searchSavedChat,removeSavedChatRows,CHAT_HISTORY_LIMIT,type DeviceChatHistory} from '../src/planner/deviceChatHistory';
 import {accountKeysForDeletion} from '../src/planner/accountLocalStorage';
 import {archiveDeviceKeys} from '../src/planner/accountArchive';
 const owner='00000000-0000-4000-8000-000000000071',other='00000000-0000-4000-8000-000000000072';
@@ -25,5 +25,32 @@ describe('explicit local chat copy',()=>{
   expect(accountKeysForDeletion(owner,keys)).toEqual([keys[0],keys[2]].sort());
   expect(archiveDeviceKeys(owner,'device-chat',keys)).toEqual([keys[0]]);
   expect(archiveDeviceKeys(owner,'device-plans',keys)).toEqual([keys[2]]);
+ });
+});
+
+describe('private saved-chat search and selected removal',()=>{
+ const rows=[
+  displayOnlyChatRow({from:'you',text:'Ｈｅｙ [X]'},id(10),new Date('2026-12-23T23:30:00Z')),
+  displayOnlyChatRow({from:'x',text:'Hey [X]'},id(11),new Date('2026-12-24T00:00:00Z')),
+  displayOnlyChatRow({from:'you',text:'Hey [X]'},id(12),new Date('2026-12-24T00:00:00Z')),
+  displayOnlyChatRow({from:'you',text:'Hey X'},id(13),new Date('2026-12-24T00:01:00Z')),
+ ];
+ const state={...empty,messages:rows,draft:'Private unchanged'};
+ it('searches literal normalized text, sender and exact profile date, newest first',()=>{
+  expect(searchSavedChat(rows,{text:' hey [x] ',sender:'all'},'UTC').map(r=>r.id)).toEqual([id(12),id(11),id(10)]);
+  expect(searchSavedChat(rows,{text:'[X]',sender:'you',day:'2026-12-24'},'UTC').map(r=>r.id)).toEqual([id(12)]);
+  expect(searchSavedChat(rows,{text:'[X]',sender:'you',day:'2026-12-24'},'Asia/Karachi').map(r=>r.id)).toEqual([id(12),id(10)]);
+  expect(searchSavedChat(rows,{text:'[X]',sender:'x'},'UTC').map(r=>r.id)).toEqual([id(11)]);
+  expect(searchSavedChat(rows,{text:'.*',sender:'all'},'UTC')).toEqual([]);
+  for(const day of ['2026-02-30','tomorrow'])expect(searchSavedChat(rows,{text:'',sender:'all',day},'UTC')).toEqual([]);
+  expect(searchSavedChat(rows,{text:'',sender:'all',day:'2026-12-24'},'bad-zone')).toEqual([]);
+  expect(searchSavedChat(rows,{text:'a'.repeat(161),sender:'all'},'UTC')).toEqual([]);
+ });
+ it('deletes only reviewed IDs, not matching text; preserves other rows and draft',()=>{
+  const changed=removeSavedChatRows(state,[id(12),id(10)]);
+  expect(changed).toEqual({...state,messages:[rows[1],rows[3]]});
+  expect(state.messages).toEqual(rows);
+  for(const ids of [[],[id(12),id(12)],[id(12),id(99)],['invalid']])expect(removeSavedChatRows(state,ids)).toBeNull();
+  expect(decodeDeviceChatHistory(JSON.stringify(changed),owner)).toEqual(changed);
  });
 });
