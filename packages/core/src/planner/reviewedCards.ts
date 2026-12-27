@@ -48,3 +48,11 @@ export function applyReviewedCards(before: ProjectCard[], inputs: readonly Revie
   }
   return {cards,result};
 }
+
+/** A batch of new cards is all-or-none for names. Check the complete saved
+ * library (including archived cards) plus the edited selected draft rows. */
+export function newCardBatchConflict(cards:readonly ProjectCard[],items:readonly ProjectInput[]):string|null{
+ const keys=new Set(cards.map(cardKey));
+ for(const item of items){const key=cardKey(item);if(keys.has(key))return item.title;keys.add(key);}
+ return null;
+}

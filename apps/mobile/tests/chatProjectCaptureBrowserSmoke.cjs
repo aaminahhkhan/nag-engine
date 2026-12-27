@@ -88,6 +88,36 @@ const baseline=[card('existing','Existing project','project',{dueDate:'2027-01-1
    await page.getByRole('checkbox',{name:/^Include Grade 10/}).tap();await save.tap();await review.waitFor({state:'hidden'});
    let teaching=(await stored()).find(c=>c.title.startsWith('Grade 9:'));assert(teaching&&teaching.dueDate==='2027-01-02'&&teaching.nextStep==='Select chapter 1 questions');
    assert.equal((await stored()).some(c=>c.title.startsWith('Grade 10:')),false);
+   // Several named exams/projects are kept as one reviewed batch, not
+   // silently split into task writes or partly accepted on parse errors.
+   const batch=page.getByTestId('card-batch-review'),beforeBatch=await stored();
+   await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await b('Draft several cards').tap();
+   assert.equal(await f('Message X').inputValue(),'Add cards: ');
+   await send('Add cards: exam: Network basics due tomorrow; task: Unrelated');await page.getByText(/I won’t save part of a list/).last().waitFor();assert.deepEqual(await stored(),beforeBatch);
+   await send('Add cards: exam: Software testing; project: New proposal');await page.getByText(/already exists or appears twice/).last().waitFor();assert.equal(await batch.count(),0);assert.deepEqual(await stored(),beforeBatch);
+   await send('I have Calculus exam tomorrow; My Portfolio project is due next Thursday');await batch.waitFor();assert.equal(await batch.getByRole('checkbox').count(),2);await discard.tap();assert.deepEqual(await stored(),beforeBatch);
+   await send('Add cards: exam: Networks due tomorrow; exam: HCI due next Thursday; project: Grade 10 board prep due 2027-01-04 | next: Draft questions; project: Not selected');
+   await batch.waitFor();assert.equal(await batch.getByRole('checkbox').count(),4);assert.equal(await batch.getByRole('textbox').count(),0);
+   await send('yes');await t('Tap Save selected cards when you’re happy with the details. I haven’t saved anything yet.').last().waitFor();assert.deepEqual(await stored(),beforeBatch);
+   await save.tap();await batch.getByText('Choose an exact date or explicitly leave it unknown.').waitFor();assert.deepEqual(await stored(),beforeBatch);
+   await b('Edit card 2').tap();await radio('Use 2027-01-07 for card 2').tap();await f('Exam subjects 2').fill('Usability and graphics');
+   await b('Edit card 1').tap();assert.equal(await batch.getByRole('textbox').count(),3,'only the selected card editor is open');await f('Card title 1').fill('HCI exam');await save.tap();await batch.getByText(/matches another card/).waitFor();assert.deepEqual(await stored(),beforeBatch);
+   await f('Card title 1').fill('Networks');await b('Close card editor 1').tap();await batch.getByRole('checkbox',{name:'Include Not selected',exact:true}).tap();
+   assert.equal(await batch.getByRole('textbox').count(),0);
+   await save.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/card-batch-'+w+'.png'});
+   await save.tap();await t('Saved 3 new cards. No tasks moved or reminders were scheduled.').waitFor();await batch.waitFor({state:'hidden'});
+   const savedBatch=await stored();assert.deepEqual(savedBatch.slice(0,beforeBatch.length),beforeBatch);
+   assert.deepEqual(savedBatch.slice(beforeBatch.length).map(({id,...c})=>c),[
+    {kind:'exam',title:'Networks',dueDate:'2026-12-25',nextStep:'',progress:[]},
+    {kind:'exam',title:'HCI',dueDate:'2027-01-07',nextStep:'Usability and graphics',progress:[]},
+    {kind:'project',title:'Grade 10 board prep',dueDate:'2027-01-04',nextStep:'Draft questions',progress:[]}
+   ]);
+   await page.reload();await f('Message X').waitFor();assert.deepEqual(await stored(),savedBatch);
+   if(w===390){
+    await send('Add cards: exam: Peer stale exam due tomorrow; project: Peer stale project');await batch.waitFor();
+    const peerBatch=await ctx.newPage();await peerBatch.goto(site+'#/cards');const peerBytes=await peerBatch.evaluate(k=>{const rows=JSON.parse(localStorage.getItem(k));rows[0].nextStep='Batch peer edit';localStorage.setItem(k,JSON.stringify(rows));return rows},key);await peerBatch.close();
+    await save.tap();await page.getByText(/Could not save the cards|saved cards or profile calendar changed/).last().waitFor();assert.deepEqual(await stored(),peerBytes);await discard.tap();await page.reload();await f('Message X').waitFor();
+   }
    if(w===390){
     await send('Add project: Stale project due tomorrow');await review.waitFor();
     const peer=await ctx.newPage();await peer.goto(site+'#/cards');await peer.evaluate(k=>{const rows=JSON.parse(localStorage.getItem(k));rows[0].nextStep='Peer edit';localStorage.setItem(k,JSON.stringify(rows));},key);await peer.close();

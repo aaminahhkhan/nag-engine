@@ -146,3 +146,42 @@ export function captureProjectDraft(input:string,today:string):ProjectChatCaptur
  const {dueDate,dateChoices}=resolved;
  return {kind:'draft',item:{kind:'project',title,dueDate,nextStep},phrase,dateChoices};
 }
+
+export type CardBatchRow={item:ProjectInput;phrase:string|null;dateChoices:string[];needsTitle:boolean};
+export type CardBatchCapture={kind:'draft';rows:CardBatchRow[]}|{kind:'clarify'};
+
+/** Multiple authored cards in one review. Only explicit separated clauses;
+ * never silently accept just the first named exam or convert a task to a card. */
+export function captureCardBatch(input:string,today:string):CardBatchCapture|null{
+ const text=input.trim();
+ const explicit=/^(?:please )?(?:add|create|draft) (?:cards|exams and projects)\s*:\s*/i.exec(text);
+ const contents=explicit?text.slice(explicit[0].length):text;
+ const clauses=contents.split(/;|\r?\n/).map(part=>part.trim());
+ const naturalCandidate=clauses.length>=2&&clauses.every(part=>
+  /^(?:my |i have ).*\b(?:exam|exams|final|finals|project)\b/i.test(part)||
+  /^(?:please )?(?:add|create) (?:a )?(?:project|goal)\s*[:–-]/i.test(part));
+ if(!explicit&&!naturalCandidate)return /^(?:please )?(?:add|create|draft) (?:cards|exams and projects)[.!?]?$/i.test(text)?{kind:'clarify'}:null;
+ if(!validProjectDate(today)||text.length>1500||clauses.length<2||clauses.length>6||clauses.some(x=>!x))return {kind:'clarify'};
+ const rows:CardBatchRow[]=[];
+ for(const clause of clauses){
+  const typed=explicit?/^(exam|project|goal)\s*:\s*(.+)$/i.exec(clause):null;
+  if(explicit&&!typed)return {kind:'clarify'};
+  if(typed){
+   const kind=typed[1].toLowerCase()==='exam'?'exam':'project';
+   const parts=typed[2].split('|').map(x=>x.trim());
+   if(parts.length>2||!parts[0]||parts.length===2&&!/^next(?: step)?\s*:\s*\S/i.test(parts[1]))return {kind:'clarify'};
+   const value=captureProjectDraft('Add project: '+parts.join('; '),today);
+   if(value?.kind!=='draft'||kind==='exam'&&/^(?:my )?(?:own )?(?:exam|exams|final|finals)$/i.test(value.item.title))return {kind:'clarify'};
+   rows.push({item:{...value.item,kind},phrase:value.phrase,dateChoices:value.dateChoices,needsTitle:false});
+   continue;
+  }
+  const relative=captureRelativeExam(clause,today);
+  if(relative){rows.push({item:relative.item,phrase:relative.phrase,dateChoices:relative.dateChoices,needsTitle:relative.needsTitle});continue;}
+  const absolute=datedPersonalExam(clause);
+  if(absolute){if(absolute.dueDate<today)return {kind:'clarify'};rows.push({item:absolute,phrase:absolute.dueDate,dateChoices:[],needsTitle:false});continue;}
+  const project=captureProjectDraft(clause,today);
+  if(project?.kind!=='draft')return {kind:'clarify'};
+  rows.push({item:project.item,phrase:project.phrase,dateChoices:project.dateChoices,needsTitle:false});
+ }
+ return {kind:'draft',rows};
+}

@@ -683,10 +683,13 @@ function SignedInShell({
               return applied.cards;
             });
             return ok?outcome:'unconfirmed';
-          }} onCaptureCards={async (items,guard)=>{
-            let result: ReviewedCardResult = {added:0,dated:0,skipped:0};
+          }} onCaptureCards={async (items,guard,strictNewBatch)=>{
+            let result: ReviewedCardResult|null = {added:0,dated:0,skipped:0};
             const ok = await projects.write(before=>{
               const applied=applyReviewedCards(before,items,()=>Crypto.randomUUID());
+              if(strictNewBatch&&(applied.result.skipped||applied.result.dated||applied.result.added!==items.length)){
+                result=null;return before;
+              }
               result=applied.result;
               return applied.cards;
             },guard);

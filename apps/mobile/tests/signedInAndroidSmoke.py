@@ -1220,6 +1220,17 @@ def project_chat_capture():
     button("Restore this card",scroll=True);ui.scroll_find("Card restored. Pending study clocks and alerts have not been reinstated.");button("Chat")
     ui.scroll_find("Restored “Cedar QA”.",exact=False);button("Home");ui.find("0 Coins")
     print("PASS: installed typed archive and restore open real review, archived card view, exact saved X replies and no reward.",flush=True)
+    # New all-or-none card batch through the actual X route. Keep the two
+    # new cards separate and verify their saved readback without rewards.
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add cards: exam: Cedar batch exam due tomorrow; project: Cedar batch project");button("Send message")
+    ui.scroll_find("Review your new cards");ui.scroll_find("2 of 2 selected",exact=False)
+    ui.capture("native-card-batch-review")
+    button("Save selected cards",scroll=True);ui.scroll_find("Saved 2 new cards.",exact=False)
+    button("Open project cards",scroll=True);ui.scroll_find("Cedar batch exam");ui.scroll_find("Cedar batch project")
+    ui.capture("native-card-batch-saved");button("Home");ui.find("0 Coins")
+    print("PASS: installed X mixed exam and project batch with explicit review and saved card readback, no reward.",flush=True)
+
 
 
 

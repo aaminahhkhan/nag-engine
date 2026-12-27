@@ -79,3 +79,32 @@ describe('explicit project and goal drafts',()=>{
   expect(reviewedProjectMatches(cards,{...base,title:'EXISTING WORK project',kind:'project'}).map(c=>c.id)).toEqual(['p','old']);
  });
 });
+
+import {captureCardBatch,newCardBatchConflict,type ProjectCard} from '../src';
+describe('explicit mixed card review',()=>{
+ const today='2026-12-24';
+ it('captures multiple distinct named cards and exact/ambiguous dates separately',()=>{
+  const result=captureCardBatch('Add cards: exam: Networks due tomorrow; exam: HCI due next Friday; project: Grade 10 tests due 2027-01-04 | next: Draft questions',today);
+  expect(result).toEqual({kind:'draft',rows:[
+   {item:{kind:'exam',title:'Networks',dueDate:'2026-12-25',nextStep:''},phrase:'tomorrow',dateChoices:[],needsTitle:false},
+   {item:{kind:'exam',title:'HCI',dueDate:'',nextStep:''},phrase:'next Friday',dateChoices:['2026-12-25','2027-01-01'],needsTitle:false},
+   {item:{kind:'project',title:'Grade 10 tests',dueDate:'2027-01-04',nextStep:'Draft questions'},phrase:'2027-01-04',dateChoices:[],needsTitle:false}
+  ]});
+ });
+ it('recognizes complete natural separated announcements and keeps unknown dates',()=>{
+  expect(captureCardBatch('I have Calculus exam tomorrow; My Portfolio project is due next Thursday',today)).toMatchObject({kind:'draft',rows:[{item:{kind:'exam',title:'Calculus exam',dueDate:'2026-12-25'}},{item:{kind:'project',title:'Portfolio project',dueDate:''},dateChoices:['2026-12-31','2027-01-07']}]});
+  expect(captureCardBatch('Add cards: exam: SQE; project: FYP',today)).toMatchObject({kind:'draft',rows:[{item:{dueDate:''}},{item:{dueDate:''}}]});
+ });
+ it.each(['Add cards','Add cards: exam: X','Add cards: exam: X due yesterday; project: Y','Add cards: exam: X; task: Y','Add cards: exam: X; project: Y due 9','Add cards: exam: X;; project: Y','Add cards: exam: X; project: Y | send it','Add cards: exam: Exam; project: Y','Add cards: '+Array.from({length:7},(_,i)=>'exam: E'+i).join('; ')])('refuses the whole malformed batch %s',s=>expect(captureCardBatch(s,today)).toEqual({kind:'clarify'}));
+ it('leaves singular next steps and task batches on their existing route',()=>{
+  expect(captureCardBatch('Add project: Portfolio due tomorrow; next: draft title',today)).toBeNull();
+  expect(captureCardBatch('Add tasks: Read 20 minutes; Write notes',today)).toBeNull();
+ });
+ it('rejects edited same-kind duplicates or archived/closed existing names without conflating project and exam',()=>{
+  const saved:ProjectCard={id:'x',kind:'exam',title:'Networks exam',dueDate:'',nextStep:'',progress:[],completed:true};
+  const draft={kind:'exam' as const,title:'Networks',dueDate:'',nextStep:''};
+  expect(newCardBatchConflict([saved],[draft])).toBe('Networks');
+  expect(newCardBatchConflict([],[draft,{...draft,title:'Networks exam'}])).toBe('Networks exam');
+  expect(newCardBatchConflict([saved],[{...draft,kind:'project'}])).toBeNull();
+ });
+});
