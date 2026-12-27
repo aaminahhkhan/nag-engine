@@ -1,3 +1,4 @@
+import {namedRevisionIntent,resolveNamedRevision,makeNamedRevisionSeed,verifyNamedRevisionSeed,studySlotDay,type NamedRevisionSeed} from '@foundation/core';
 import {learningScheduleIntent,learningScheduleMatches,makeLearningScheduleSeed,verifyLearningScheduleSeed,type LearningScheduleSeed,type LearningScheduleRequest} from '@foundation/core';
 import {readLearningDay} from '../lib/readLearningDay';
 import SavedChatBrowser from './SavedChatBrowser';
@@ -100,7 +101,7 @@ type ChatProps = {
   onAgenda: () => void;
   onRecovery?:(day?:string)=>void;
   onFocusStudy?:(seed:StudyFocusSeed)=>void;onVerifyStudyOffer?:()=>Promise<boolean>;
-  onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[],delay?:boolean)=>void;
+  onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[],delay?:boolean,revision?:NamedRevisionSeed)=>void;
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
   onProgress?:(window?:ProgressWindow)=>void;
@@ -1511,6 +1512,28 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(matches.length>1)say('I found more than one task with that name. Choose which one you mean.');else sayAction({kind:'task_review',title:matches[0].title});
       return;
     }
+    const namedRevision=namedRevisionIntent(trimmed,today);
+    if(namedRevision){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||deadlineChoices||deadlineLock.current||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(namedRevision.kind==='clarify'){say('Tell me the exam, chapter, exact day and free hours within the next seven days. For example: Plan revision for "Networks exam" chapter "Subnetting" tomorrow from 14:00 to 16:00 for 25 minutes.');return;}
+      if(!onStudySlots||!onVerifyCards||offlineAgenda||agendaLoading||taskError||!projectsReady||!protectedReady||busy||projectsSaving||profileDayKey(now,timeZone)!==today){say('I can’t verify your saved plans right now. Nothing changed.');return;}
+      const request=namedRevision.request,resolved=resolveNamedRevision(projects,request,today);
+      if('error'in resolved){say(resolved.error);return;}
+      const seed=makeNamedRevisionSeed(resolved,ownerId,today,timeZone,request.targetDay,Crypto.randomUUID());
+      const offset=Array.from({length:7},(_,n)=>studySlotDay(today,n)).indexOf(request.targetDay);
+      if(offset<0)return;
+      const serial=++deadlineSerial.current;
+      deadlineLock.current=true;setDeadlineOpening('revision');
+      const exact=()=>{const live=deadlineLive.current;return serial===deadlineSerial.current&&live.active&&live.projectsReady&&live.ownerId===seed.owner&&live.today===seed.day&&live.timeZone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day&&verifyNamedRevisionSeed(seed,live.ownerId,live.today,live.timeZone,live.projects)&&!learningDraftLive.current.agendaLoading&&!learningDraftLive.current.busy&&!learningDraftLive.current.taskError&&!learningDraftLive.current.offlineAgenda;};
+      void (async()=>{try{
+        if(!exact()||!await onVerifyCards(projects)||!exact()){if(serial===deadlineSerial.current)say('The saved exam or calendar changed. Ask me again. Nothing was added.');return;}
+        setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+        say('“'+seed.chapter.title+'” has '+seed.due+' recall '+(seed.due===1?'question':'questions')+' due by '+formatProjectDate(seed.targetDay)+'. I’ll check whether the '+seed.minutes+' minutes fit around your commitments. No revision has been logged.');
+        onStudySlots({...request.window,dayOffset:offset as 0|1|2|3|4|5|6},undefined,false,seed);
+      }catch{if(serial===deadlineSerial.current)say('I couldn’t check the saved exam. Nothing was added.');}
+      finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}})();return;
+    }
     const studySlots=interpretPlannerMessage(trimmed);
     if(studySlots.kind==='file_folder_review'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -2109,6 +2132,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(historyProjects&&onCardArchive?[{label:'Archived cards',disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda,action:()=>quickSubmit('Show my archived cards')}]:[]),
       {label:'Review due recall',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
       {label:'Recall this week',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise this week?')},
+      ...(onStudySlots?[{label:'Plan chapter revision',disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda||!protectedReady||!!taskError,action:()=>fillComposer('Plan revision for ','Include the saved exam, chapter, day and free hours. Example: Plan revision for Networks exam chapter Subnetting tomorrow from 14:00 to 16:00 for 25 minutes.')}]:[]),
       {label:'Draft next learning task',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!!taskError||!batchReady,action:()=>quickSubmit('Draft my next learning task')},
       ...(onRevisionBatch?[{label:'Draft recall cards',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add recall cards to ','Try “Add recall cards to Software testing: Q: What is regression? | A: Rechecking existing behavior”. You can edit the list before saving.')}]:[]),
       ...(onLearningRoadmap?[{label:'Draft learning roadmap',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add learning steps to ','Try “Add learning steps to Kotlin course: Lesson: Collections; Practice: Build a list”. Nothing is saved until you review.')}]:[]),

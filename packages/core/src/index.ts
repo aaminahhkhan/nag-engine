@@ -232,3 +232,4 @@ export * from './planner/planAdvicePacing';
 export {OVERDUE_RULE,OVERDUE_COOLDOWN_MS,overdueTarget,overdueTargetRelevant,overdueKey} from './rules/detectors/taskOverdueDetector';
 
 export * from './planner/learningSchedule';
+export * from './planner/namedRevisionBooking';

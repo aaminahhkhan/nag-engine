@@ -1,3 +1,4 @@
+import type {NamedRevisionSeed} from '@foundation/core';
 import MixedPlanningWindowsPanel,{type MixedPlanningWindowsPanelProps} from './MixedPlanningWindowsPanel';
 import * as Crypto from 'expo-crypto';
 import {makeReviewedRoutineStop,routineStopStillMatches,type ReviewedRoutineStop,type RoutineStopOutcome} from '@foundation/core';
@@ -42,7 +43,7 @@ type AgendaScreenProps = {
   reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
   initialSection?: AgendaSection;timelineFocus?:{date:string;valid:boolean};onClearTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
-  initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string};onStudySlotsActive?:(active:boolean)=>void;
+  initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string;revision?:NamedRevisionSeed};onStudySlotsActive?:(active:boolean)=>void;
   todayDate: string;
   timeZone: string;
   restPreference:number;
@@ -240,7 +241,7 @@ export default function AgendaScreen({
               });
             }} />;
 
-  const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialDelay={initialStudySlots?.delay} initialOwner={initialStudySlots?.owner} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
+  const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialRevision={initialStudySlots?.revision} onBooked={ref=>setSelectedStudy(ref)} initialDelay={initialStudySlots?.delay} initialOwner={initialStudySlots?.owner} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
   const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />;
 
   const recoveryPanel=recoveryOwner?<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.allCards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} onActiveChange={onRecoveryActive}
@@ -462,7 +463,7 @@ export default function AgendaScreen({
               }
             }} />}
           {studyOnly&&studySaveNotice&&!studyPlannerOpen&&<View style={review.panel} testID="study-slot-save-status" ref={studySaveStatus} {...(Platform.OS==='web'?{tabIndex:-1}: {})}><Text accessibilityLiveRegion="polite" style={review.body}>Study times saved. No reminders were enabled.</Text>{onResumeMixedTaskPlan&&<Pressable accessibilityRole="button" accessibilityLabel="Review remaining tasks" onPress={onResumeMixedTaskPlan} style={[review.lightButton,buttonArt.primary,styles.planningAction]}><Text style={review.actionText}>Review remaining tasks</Text></Pressable>}</View>}
-          {showStudy&&(studyOnly&&!studyPlannerOpen?[studySection,studyPlanner]:[studyPlanner,studySection])}
+          {showStudy&&(studyOnly&&!studyPlannerOpen?[studySection,studyPlanner]:initialStudySlots?.revision&&studyPlannerOpen?[studyPlanner]:[studyPlanner,studySection])}
 
           {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />

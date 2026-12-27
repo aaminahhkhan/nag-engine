@@ -1,3 +1,4 @@
+import {chapterStudyMethodLabels} from '@foundation/core';
 import StudyReminderNotice from './StudyReminderNotice';
 import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -43,6 +44,7 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
         {primary&&<Text style={[review.eyebrow,ink]}>{card?.focusSession?.studyTarget?.id===session.id?'RESUME YOUR FOCUS':'TODAY’S NEXT BLOCK'}</Text>}
         <Text style={[styles.title, blueHourReview && review.ink,primary&&styles.priorityTitle,ink]}>{label}</Text>
         <Text style={[styles.muted, blueHourReview && review.body,ink]}>{session.topic ? title+' · ' : ''}{session.day === today ? 'Today' : formatProjectDate(session.day)} · {session.minutes} min{group === 'overdue' ? ' · Missed' : session.complete?' · Studied':group==='upcoming'?' · Upcoming':''}</Text>
+        {session.studyMethod&&<Text style={[styles.muted,blueHourReview&&review.body,ink]}>{chapterStudyMethodLabels[session.studyMethod]}</Text>}
         {clockIssue&&<Text accessibilityLiveRegion="polite" style={[styles.error,ink]}>This study time needs review. Edit the time or leave it untimed; no alarm is scheduled.</Text>}
         {!session.complete && !clockIssue && !!studySessionClock(session) && <Text style={[styles.muted, blueHourReview && review.body,ink]}>{session.reminderTime?'Reminder time: '+session.reminderTime:'Study time: '+studySessionClock(session)+' · No alert'}</Text>}
         {editOpen ? <StudySessionForm session={session} today={today} deadline={deadline} timeZone={projects.timeZone} saving={saving}

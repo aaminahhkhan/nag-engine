@@ -963,6 +963,32 @@ def multi_day_study(review_free_study=False):
     ui.capture("recall-week-early-detail")
     button("Back to recall week",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X due recall handoff, explicit chosen question, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
+    # Author a separate exam with real chapter-linked recall; revision
+    # reservation uses the same quiet planner, not the recall grading flow.
+    deadline=(datetime.now(timezone.utc).date()+timedelta(days=4)).isoformat()
+    button("Chat with X",scroll=True)
+    fill_exact("Message X","I have Cedar revision exam on "+deadline);button("Send message")
+    ui.scroll_find("Review what’s on your plate");button("Save selected cards",scroll=True)
+    ui.scroll_find("Saved 1 new card.",exact=False)
+    fill_exact("Message X","Add chapters to Cedar revision exam: Networking / Subnetting / 30 min; Networking / Data rates / 25 min")
+    button("Send message");button("Add 2 selected chapters",scroll=True);ui.scroll_find("Saved 2 chapters",exact=False)
+    fill_exact("Message X","Add recall cards to Cedar revision exam: Q: Addresses? | A: 32");button("Send message")
+    button("Review recall cards",scroll=True);button("Recall batch Networking: Subnetting",scroll=True)
+    button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved.",exact=False);button("Chat")
+    command="Plan revision for Cedar revision exam chapter Subnetting tomorrow from 20:00 to 22:00"
+    def open_named_revision():
+        fill_exact("Message X",command);button("Send message");ui.scroll_find("Plan chapter revision")
+        ui.scroll_find("Cedar revision exam · Subnetting");ui.scroll_find("1 saved recall question due by this date",exact=False)
+        button("Review study times",scroll=True);ui.scroll_find("Choose Networking: Subnetting at ",exact=False)
+    open_named_revision();ui.capture("native-named-revision-review");button("Cancel revision plan",scroll=True);ui.scroll_find("Nothing changed.")
+    button("← Home");button("Chat with X",scroll=True);open_named_revision();button("Save revision time",scroll=True)
+    ui.scroll_find("Study times saved. No reminders were enabled.");ui.scroll_find("Networking: Subnetting")
+    ui.scroll_find("Active recall");ui.capture("native-named-revision-saved")
+    button("← Home");ui.find("0 Coins");button("Chat with X",scroll=True)
+    fill_exact("Message X",command);button("Send message");ui.scroll_find("already has a saved study block on that date",exact=False)
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed named chapter revision from authored recall, cancellation, one reviewed saved block, duplicate refusal and zero Coins.",flush=True)
+
 
 
 
