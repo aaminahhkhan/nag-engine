@@ -106,7 +106,7 @@ export function computeStudyReminderPlan(
   const companion=playerCompanion(settings.companion)?.id;
   let quietCount = 0;
   for (const card of cards) {
-    if (card.kind !== 'exam' || card.completed) continue;
+    if (card.kind !== 'exam' || card.archived || card.completed) continue;
     for (const session of card.studyPlan?.sessions ?? []) {
       if (session.complete || !session.reminderTime) continue;
       if(session.plannedTime&&session.plannedTime!==session.reminderTime)continue;

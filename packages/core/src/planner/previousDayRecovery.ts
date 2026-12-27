@@ -115,7 +115,7 @@ export function recoveryStudy(cards:readonly ProjectCard[],day:string){
   for(const s of card.studyPlan?.sessions??[]){
    if(!Number.isInteger(s.minutes)||s.minutes<1||s.minutes>240)continue;
    if(s.complete&&(s.completedOn??s.day)===day)credited+=s.minutes;
-   if(!card.completed&&!s.complete&&s.day===day)missed.push({cardId:card.id,sessionId:s.id,title:card.title,topic:s.topic,minutes:s.minutes,linked:s.onAgenda===true});
+   if(!card.archived&&!card.completed&&!s.complete&&s.day===day)missed.push({cardId:card.id,sessionId:s.id,title:card.title,topic:s.topic,minutes:s.minutes,linked:s.onAgenda===true});
   }
  }
  return {credited,missed};

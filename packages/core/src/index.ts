@@ -20,6 +20,7 @@ export * from './planner/freeTime';
 export * from './home/pokeBurst';
 export * from './planner/chatIntent';
 export * from './planner/projects';
+export * from './planner/projectArchive';
 export * from './planner/focusSession';
 export * from './planner/studyWeek';
 export * from './game/rewards';

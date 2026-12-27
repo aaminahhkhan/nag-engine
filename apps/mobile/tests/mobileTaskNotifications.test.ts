@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {computeProtectedReminderPlan,type ProjectCard,type UserState} from '@foundation/core';
+import {computeProtectedReminderPlan,applyProjectArchiveChange,type ProjectCard,type UserState} from '@foundation/core';
 import { clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
   initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
 
@@ -253,6 +253,21 @@ describe('verified study alert source reconciliation',()=>{
   await refresh();await refresh({verify:vi.fn(async()=>false)});expect([...phone.records.keys()]).toEqual(['unrelated-medication']);
   await refresh();await refresh({verify:vi.fn(async()=>{throw Error('read failed')})});expect([...phone.records.keys()]).toEqual(['unrelated-medication']);
   expect(phone.request).not.toHaveBeenCalled();
+ });
+ it('archives only the chosen study alarm and never silently reenables it on restore',async()=>{
+  const other={...card,id:'other-exam',studyPlan:{...card.studyPlan!,sessions:[{...card.studyPlan!.sessions[0],id:'other-session'}]}};
+  const scope={day:'2026-12-08',zone:'Asia/Karachi'};
+  await refresh({cards:[card,other]});
+  const original=[...phone.records.keys()].find(k=>k.includes('"exam"'))!,retained=[...phone.records.keys()].find(k=>k.includes('"other-exam"'))!;
+  expect(original).toBeTruthy();expect(retained).toBeTruthy();
+  const archived=applyProjectArchiveChange([card,other],card,'archive',scope);
+  if('error'in archived)throw Error(archived.error);
+  await refresh({cards:archived.cards});expect([...phone.records.keys()]).toEqual([retained]);
+  expect(phone.cancel).toHaveBeenCalledExactlyOnceWith(original);
+  const restored=applyProjectArchiveChange(archived.cards,archived.cards[0],'restore',scope);
+  if('error'in restored)throw Error(restored.error);
+  await refresh({cards:restored.cards});expect([...phone.records.keys()]).toEqual([retained]);expect(phone.schedule).toHaveBeenCalledTimes(2);
+  expect(phone.request).not.toHaveBeenCalled();expect(browserStudyAlertStatus([restored.cards[0]],true,now,'Asia/Karachi')).toBeNull();
  });
  it('late obsolete verification cannot cancel a newly verified alarm or register an old one',async()=>{
   let finish!:(verified:boolean)=>void;let current=true;

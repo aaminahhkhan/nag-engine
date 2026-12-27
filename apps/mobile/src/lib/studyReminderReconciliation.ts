@@ -33,7 +33,7 @@ export async function reconcileCheckedStudyAlerts(snapshot:Snapshot,now:Date,isC
 }
 export function hasSavedStudyAlerts(cards:readonly ProjectCard[],now:Date,zone:string):boolean{
  const day=profileDayKey(now,zone);
- return !!day&&cards.some(card=>card.kind==='exam'&&!card.completed&&card.studyPlan?.sessions.some(s=>!s.complete&&!!s.reminderTime&&s.day>=day));
+ return !!day&&cards.some(card=>card.kind==='exam'&&!card.archived&&!card.completed&&card.studyPlan?.sessions.some(s=>!s.complete&&!!s.reminderTime&&s.day>=day));
 }
 export function browserStudyAlertStatus(cards:readonly ProjectCard[],ready:boolean,now:Date,zone:string):StudyAlertStatus{
  return ready&&hasSavedStudyAlerts(cards,now,zone)?{tone:'info',text:'Phone alerts require the installed app. Your study alert preferences are saved.'}:null;

@@ -88,7 +88,7 @@ export function resolvePlannerReminder(target:PlannerReminderTarget,owner:string
      target.atMs!==(target.beat===1?timing.startsAt:timing.checkInAt))return null;
   return {kind:'task',task};
  }
- const matches=cards.filter(card=>card.id===target.cardId&&card.kind==='exam'&&!card.completed);
+ const matches=cards.filter(card=>card.id===target.cardId&&card.kind==='exam'&&!card.archived&&!card.completed);
  if(matches.length!==1)return null;
  const card=matches[0],sessions=card.studyPlan?.sessions.filter(session=>session.id===target.sessionId&&session.day===day)??[];
  if(sessions.length!==1)return null;

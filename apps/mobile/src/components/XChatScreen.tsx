@@ -76,6 +76,7 @@ type ChatProps = {
   onPreviewRoutineEdit?:(seed:ChatRoutineSeed,onSaved:(saved:ReviewedTaskCreation)=>void)=>boolean;
   onPreviewReviewedMove: (seed:ChatMoveSeed,onResult:(notice:string)=>void) => void;
   projects: ProjectCard[];
+  historyProjects?:ProjectCard[];
   onVerifyCards?:(expected:ProjectCard[])=>Promise<boolean>;
   memories: MemoryEntry[];
   onMemory: (note?:MemoryEntry) => void;
@@ -117,7 +118,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -2396,7 +2397,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           surface while one personal check-in is being reviewed. */}
       {dailyReview&&<View style={styles.focusedReviewSurface}>
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
-          timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
+          timeZone={timeZone} now={now} tasks={tasks} projects={projects} historyProjects={historyProjects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           examCueAllowed={restAllowedNow()&&protectedReady&&!offlineAgenda&&isAppForeground()&&!(restOfferEnds!==null&&restOfferEnds>now.getTime())&&!(restFollowUp&&restFollowUp.restEndsAt>now.getTime())&&!(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')&&!protectedBlocks.some(row=>Date.parse(row.starts_at)<=now.getTime()&&Date.parse(row.ends_at)>now.getTime())}
           verifyCards={onVerifyCards} onReviewExam={id=>onCards(id,true)}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}

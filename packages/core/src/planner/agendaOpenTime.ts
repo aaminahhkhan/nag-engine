@@ -29,7 +29,7 @@ export function parseOpenTimeChat(message:string):OpenTimeChatRequest|null{
  * prevent any claim of open time. No scheduling, reward, or state mutation. */
 export function inspectAgendaOpenTime(snapshot:AgendaPlanSnapshot,now:Date,window:OpenTimeWindow,blocks:readonly NamedStudyBlock[],cards:readonly ProjectCard[]=[]):AgendaOpenTime|{error:string}{
  if(snapshot.day===snapshot.today&&cards.some(c=>c.focusSession?.endAtMs!==null&&(c.focusSession?.endAtMs??0)>now.getTime()))return {error:'Finish or pause the open focus session before checking today’s available hours.'};
- const untimedStudy=cards.filter(c=>c.kind==='exam'&&!c.completed).flatMap(c=>c.studyPlan?.sessions??[]).filter(s=>s.day===snapshot.day&&!s.complete&&!studySessionClock(s)).length;
+ const untimedStudy=cards.filter(c=>c.kind==='exam'&&!c.archived&&!c.completed).flatMap(c=>c.studyPlan?.sessions??[]).filter(s=>s.day===snapshot.day&&!s.complete&&!studySessionClock(s)).length;
  const timed=snapshot.rows.filter(r=>r.at!==null||r.clock!==null);
  const untimed=snapshot.rows.filter(r=>r.day===snapshot.day&&r.at===null&&r.clock===null).length;
  const projection=previewAgendaBatch({...snapshot,rows:timed},now,window,blocks);

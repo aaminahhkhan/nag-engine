@@ -13,8 +13,8 @@ import {useDailyCareLog} from '../lib/useDailyCareLog';
 const energyTone={low:meaning.care,steady:meaning.plan,high:meaning.pending,unspecified:meaning.muted} as const;
 const historySections=[{id:'all',label:'All'},{id:'morning',label:'Morning'},{id:'evening',label:'Evening'}] as const;
 
-type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;examCueAllowed?:boolean;verifyCards?:(cards:ProjectCard[])=>Promise<boolean>;onReviewExam?:(id:string)=>void;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
-export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,examCueAllowed=false,verifyCards,onReviewExam,onTimeline,onCare,onCarryOver,onYesterday,onTomorrow,onClose,onAgenda,onCards,onSaved}:Props){
+type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];historyProjects?:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;examCueAllowed?:boolean;verifyCards?:(cards:ProjectCard[])=>Promise<boolean>;onReviewExam?:(id:string)=>void;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
+export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,historyProjects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,examCueAllowed=false,verifyCards,onReviewExam,onTimeline,onCare,onCarryOver,onYesterday,onTomorrow,onClose,onAgenda,onCards,onSaved}:Props){
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -55,7 +55,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     }).catch(()=>{if(active)setError('The saved reviews could not be read. They were left untouched.');});
     return()=>{active=false;++generation.current;loadedScope.current=null;};
   },[key,day,mode,timeZone,reload]);
-  const snapshot=dailyReviewSnapshot(tasks,projects,day,now);
+  const snapshot=dailyReviewSnapshot(tasks,historyProjects??projects,day,now);
   const current=day===today&&dataReady&&profileDayKey(new Date(),timeZone)===day,opened=loadedScope.current===scope&&history!==null;
   const candidate=mode!=='history'&&current&&active&&examCueAllowed&&opened&&energy!=='low'&&onReviewExam&&verifyCards?dailyExamCue(projects,day):null;
   // Bind the suggestion to the exact loaded card array, owner, day and zone.

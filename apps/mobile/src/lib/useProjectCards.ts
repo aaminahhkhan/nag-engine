@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
 import {Platform} from 'react-native';
-import { isFocusSession, validLearningPath, validProjectReferences, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, validProjectArchive, applyProjectArchiveChange, mergeActiveProjectCards, validLearningPath, validProjectReferences, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type ProjectArchive, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
 function checkStudyDetails(card: ProjectCard) {
   if(card.references!==undefined&&!validProjectReferences(card.references))return false;
@@ -23,11 +23,13 @@ function checkStudyDetails(card: ProjectCard) {
 export function useProjectCards(userId: string, timeZone: string) {
   const key = `@lifequest/project-cards/v1/${userId}`;
   const [cards, setCards] = useState<ProjectCard[]>([]);
+  const [allCards,setAllCards]=useState<ProjectCard[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
-  const latest = useRef<ProjectCard[]>([]);
+  const latest = useRef<ProjectCard[]>([]),activeLatest=useRef<ProjectCard[]>([]);
+  const publish=useCallback((next:ProjectCard[])=>{latest.current=next;const active=next.filter(card=>!card.archived);activeLatest.current=active;setCards(active);setAllCards(next);},[]);
   const locked = useRef(false);
   const savedBytes=useRef<string|null>(null);
   const openedKey=useRef<string|null>(null);
@@ -54,22 +56,21 @@ export function useProjectCards(userId: string, timeZone: string) {
               (item.reminderTime != null && (typeof item.reminderTime !== 'string' || !validReminderTime(item.reminderTime)))))))) {
         throw new Error('Invalid saved cards');
       }
-      if (!(parsed as ProjectCard[]).every(checkStudyDetails)) throw new Error('Invalid saved study details');
+      if (new Set((parsed as ProjectCard[]).map(c=>c.id)).size!==parsed.length||!(parsed as ProjectCard[]).every(c=>checkStudyDetails(c)&&(c.archived===undefined||validProjectArchive(c.archived)&&!c.focusSession))) throw new Error('Invalid saved study details');
       const cards = (parsed as ProjectCard[]).map(card=>({
         ...card,
         fileEvidence: restoreFileEvidence(card.fileEvidence),
         focusSession: isFocusSession(card.focusSession) ? card.focusSession : undefined,
       }));
-      savedBytes.current=raw;openedKey.current=key;latest.current = cards;
-      setCards(cards);
+      savedBytes.current=raw;openedKey.current=key;publish(cards);
       setReady(true);
     }).catch(() => {
       if (active) setError('Could not open saved cards. Try again; nothing was overwritten.');
     });
     return () => { active = false; ++generation.current;openedKey.current=null; };
-  }, [key, retry]);
+  }, [key, retry,publish]);
 
-  const write = useCallback(async (change: (before: ProjectCard[]) => ProjectCard[], guard:()=>boolean=()=>true) => {
+  const writeAll = useCallback(async (change: (before: ProjectCard[]) => ProjectCard[], guard:()=>boolean=()=>true) => {
     if (!ready || locked.current || openedKey.current!==key || !guard()) return false;
     const version=generation.current;
     const current=()=>generation.current===version&&openedKey.current===key&&guard();
@@ -93,7 +94,7 @@ export function useProjectCards(userId: string, timeZone: string) {
         return false;
       }
       if(generation.current===version&&openedKey.current===key){
-        savedBytes.current=bytes;latest.current=next;setCards(next);
+        savedBytes.current=bytes;publish(next);
       }
       return true;
     } catch {
@@ -103,11 +104,13 @@ export function useProjectCards(userId: string, timeZone: string) {
       locked.current = false;
       if(mounted.current)setSaving(false);
     }
-  }, [key, ready]);
+  }, [key, ready,publish]);
+  const write=useCallback((change:(before:ProjectCard[])=>ProjectCard[],guard:()=>boolean=()=>true)=>writeAll(all=>{const before=activeLatest.current,next=change(before);return next===before?all:mergeActiveProjectCards(all,next);},guard),[writeAll]);
+  const changeArchive=useCallback(async(expected:ProjectCard,action:'archive'|'restore',scope:ProjectArchive,guard:()=>boolean)=>{let blocker='',changed=false;const ok=await writeAll(all=>{const result=applyProjectArchiveChange(all,expected,action,scope);if('error'in result){blocker=result.error;return all;}changed=true;return result.cards;},guard);return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the exact saved card. Reload before trying again.':undefined)};},[writeAll]);
   const verifyCurrent=useCallback(async(expected:ProjectCard[])=>{
     const version=generation.current;
-    if(!ready||openedKey.current!==key||locked.current||latest.current!==expected)return false;
-    const current=()=>generation.current===version&&openedKey.current===key&&!locked.current&&latest.current===expected;
+    if(!ready||openedKey.current!==key||locked.current||activeLatest.current!==expected)return false;
+    const current=()=>generation.current===version&&openedKey.current===key&&!locked.current&&activeLatest.current===expected;
     try{
       const bytes=await AsyncStorage.getItem(key);
       if(!current())return false;
@@ -127,5 +130,5 @@ export function useProjectCards(userId: string, timeZone: string) {
     if(ok&&!changed)setError('The study session is no longer editable as requested. Reopen its current plan.');
     return ok&&changed;
   }, [write, timeZone]);
-  return { ownerId:userId,cards, ready, timeZone, saving, error, write, verifyCurrent, retryLoad, changeStudy };
+  return { ownerId:userId,cards,allCards,ready,timeZone,saving,error,write,verifyCurrent,retryLoad,changeStudy,changeArchive };
 }

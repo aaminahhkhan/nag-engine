@@ -12,7 +12,7 @@ export const isRecallWeekSeed=(seed:RecallNavigationSeed|undefined):seed is Reca
  * local IDs and malformed question sets rather than choosing a wrong card. */
 export function eligibleRecallCards(cards:readonly ProjectCard[]):ProjectCard[]{
  const counts=new Map<string,number>();for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
- return cards.filter(card=>!card.completed&&!!card.id&&counts.get(card.id)===1&&(card.kind==='exam'||card.kind==='project')&&
+ return cards.filter(card=>!card.archived&&!card.completed&&!!card.id&&counts.get(card.id)===1&&(card.kind==='exam'||card.kind==='project')&&
    Array.isArray(card.revisionQuestions)&&card.revisionQuestions.length>0&&card.revisionQuestions.every(validRevisionQuestion)&&
    new Set(card.revisionQuestions.map(q=>q.id)).size===card.revisionQuestions.length);
 }

@@ -12,7 +12,7 @@ export function activeStudyBlocks(cards: readonly ProjectCard[], now: Date, time
   const from = now.getTime();
   const horizon = from + 8 * 24 * 3_600_000;
   if (!Number.isFinite(from)) return [];
-  return cards.flatMap(card => card.kind === 'exam' && !card.completed
+  return cards.flatMap(card => card.kind === 'exam' && !card.archived && !card.completed
     ? (card.studyPlan?.sessions ?? []).flatMap(session => {
       const clock=studySessionClock(session);
       if (session.complete || !clock || !Number.isInteger(session.minutes) ||

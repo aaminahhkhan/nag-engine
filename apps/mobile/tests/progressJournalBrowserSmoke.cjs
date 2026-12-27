@@ -67,8 +67,15 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    const choose=async n=>{await tab(n).tap();assert.equal(await tab(n).getAttribute('aria-selected'),'true');};
    await page.goto(site);await b('Progress journal').tap();await page.getByRole('heading',{name:'Progress journal',exact:true}).waitFor();
    const header=page.getByTestId('blue-hour-screen-header');
-   const backBox=await header.getByRole('button',{name:'Home',exact:true}).boundingBox(),refreshBox=await header.getByRole('button',{name:'Refresh',exact:true}).boundingBox();
-   assert.ok(Math.abs(backBox.y-refreshBox.y)<3,'Journal toolbar controls share a row');
+   // The initial title may briefly reflow while layout settles. Keep the
+   // exact geometry assertion and wait only for that observable condition.
+   let backBox,refreshBox;
+   for(let attempt=0;attempt<25;attempt++){
+    backBox=await header.getByRole('button',{name:'Home',exact:true}).boundingBox();refreshBox=await header.getByRole('button',{name:'Refresh',exact:true}).boundingBox();
+    if(backBox&&refreshBox&&Math.abs(backBox.y-refreshBox.y)<3)break;
+    await page.clock.runFor(50);
+   }
+   assert.ok(backBox&&refreshBox&&Math.abs(backBox.y-refreshBox.y)<3,'Journal toolbar controls share a row');
    const row=page.getByTestId('progress-day-2026-12-22');
    if(w===390){await page.getByTestId('progress-panel-overview').getByText(/Couldn’t verify your saved Agenda history/).waitFor();assert.equal(await row.count(),0);await b('Retry history').tap();}
    await row.waitFor({state:'attached'});assert.equal(await row.isVisible(),false);assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');

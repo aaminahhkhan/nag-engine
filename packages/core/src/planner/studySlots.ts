@@ -67,7 +67,7 @@ export function proposeStudySlots(cards:readonly ProjectCard[],snapshot:StudySlo
  const previous=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
  const candidates:StudySlot[]=[];
  for(const card of cards){
-  if(card.kind!=='exam'||card.completed)continue;
+  if(card.kind!=='exam'||card.archived||card.completed)continue;
   for(const s of card.studyPlan?.sessions??[]){
    if(s.complete||s.day<previous||s.day>day)continue;
    const clock=studySessionClock(s);
@@ -126,7 +126,7 @@ export function applyStudySlots(cards:ProjectCard[],snapshot:StudySlotSnapshot,w
  * linked, pending timed study session may be moved, later on this same day. */
 export function delayedStudyChoices(cards:readonly ProjectCard[],day:string,zone:string):StudySlot[]{
  return cards.flatMap(card=>{
-  if(card.kind!=='exam'||card.completed||!card.studyPlan||card.dueDate&&card.dueDate<day||cards.filter(c=>c.id===card.id).length!==1)return [];
+  if(card.kind!=='exam'||card.archived||card.completed||!card.studyPlan||card.dueDate&&card.dueDate<day||cards.filter(c=>c.id===card.id).length!==1)return [];
   return card.studyPlan.sessions.flatMap(s=>{
    const time=studySessionClock(s);
    if(s.day!==day||s.complete||card.focusSession?.studyTarget?.id===s.id||!s.onAgenda||!time||studyClockNeedsReview(s,zone)||!uniqueWallTimeDate(day,time,zone)||!Number.isInteger(s.minutes)||s.minutes<1||s.minutes>240||card.studyPlan!.sessions.filter(x=>x.id===s.id).length!==1)return [];

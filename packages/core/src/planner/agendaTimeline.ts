@@ -57,7 +57,7 @@ export function agendaTimeline(
     });
   }
   for (const card of cards) {
-    if (card.completed) continue;
+    if (card.archived || card.completed) continue;
     if (card.dueDate && card.dueDate >= today) rows.set('deadline:'+card.id, {
       key:'deadline:'+card.id, source:'deadline', title:card.title,
       detail:card.kind==='exam' ? 'Exam deadline' : 'Project deadline',

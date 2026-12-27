@@ -1090,8 +1090,17 @@ def project_chat_capture():
     ui.capture("native-project-reference-saved");ui.launch_clean_qa();ui.find("Fresh Cedar");open_refs()
     ui.scroll_find("QA rubric");ui.scroll_find("https://course.example.invalid/rubric");ui.capture("native-project-reference-restored")
     button("Remove reference: QA rubric",scroll=True);button("Confirm remove reference",scroll=True)
-    ui.scroll_find("Reference removed.");ui.scroll_find("Reviewed the report outline.");button("Home");ui.find("0 Coins")
-    print("PASS: installed explicit local reference save, cold restore and remove, progress preserved, no external open or reward.",flush=True)
+    ui.scroll_find("Reference removed.");ui.scroll_find("Reviewed the report outline.")
+    ui.study_card_section("Overview");button("Archive card",scroll=True);ui.scroll_find("Put this card aside without marking it complete.",exact=False)
+    button("Keep card active",scroll=True);button("Archive card",scroll=True);button("Archive this card",scroll=True)
+    ui.scroll_find("Card archived. Your original records are retained.");button("Open card: Cedar QA",scroll=True);ui.scroll_find("PROJECT · ARCHIVED")
+    button("Read saved notes",scroll=True);ui.scroll_find("Reviewed the report outline.");ui.capture("native-project-archive")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True);button("Archived cards",scroll=True);button("Open card: Cedar QA",scroll=True)
+    button("Restore card",scroll=True);button("Keep archived",scroll=True);button("Restore card",scroll=True);button("Restore this card",scroll=True)
+    ui.scroll_find("Card restored. Pending study clocks and alerts have not been reinstated.");button("Open card: Cedar QA",scroll=True);ui.scroll_find("Next: Review the evidence")
+    ui.study_card_section("Records");ui.scroll_find("Reviewed the report outline.");ui.capture("native-project-restored")
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed explicit local reference save/removal, archive/cold restore and original progress preserved, no external open or reward.",flush=True)
 
 
 
@@ -2181,6 +2190,49 @@ def planner_reminders_phase():
     ui.capture("study-tray-unstarted-focus")
     button("Back to Agenda");button("← Home")
     print("PASS: real timed task and study alerts posted asleep; exact native tray taps open the original task or unstarted study focus; no automatic completion or focus credit.",flush=True)
+
+    # Use the actual Android pending alarm list, not a saved preference or
+    # browser mock. Distinct future instants identify the two study alarms.
+    # Archiving one card must remove ONLY its pending alarm and restoring
+    # must not register it again.
+    def pending_at(alarm_dump,at):
+        pattern=r"RTC_WAKEUP[^\n]*origWhen "+str(int(at.timestamp()*1000))+r"\b[^\n]*"+re.escape(ui.PACKAGE)+r"\}"
+        return bool(re.search(pattern,alarm_dump))
+    def wait_alarm_pair(want_paused,stage):
+        until=time.monotonic()+35
+        while time.monotonic()<until:
+            dump=ui.adb("shell","dumpsys","alarm").decode(errors="replace")
+            if pending_at(dump,paused_at)==want_paused and pending_at(dump,other_at):
+                (ui.OUTPUT/("archive-alarm-"+stage+".txt")).write_text(dump)
+                return
+            time.sleep(.4)
+        (ui.OUTPUT/("archive-alarm-"+stage+"-failed.txt")).write_text(dump)
+        raise AssertionError("Exact archive/independent alarm state not observed: "+stage)
+    def future_session(topic,at):
+        button("Weekly study plan",scroll=True)
+        fill("Study topic",topic,clear=True);button("Show in Agenda",scroll=True);button("Set a reminder",scroll=True)
+        if at.date()!=datetime.now(timezone.utc).date():fill("Study day",at.date().isoformat(),clear=True,verify_focus=True)
+        fill("Study reminder time",at.strftime("%H:%M"),clear=True,verify_focus=True)
+        assert ui.editable_input("Study reminder time").get("text")==at.strftime("%H:%M")
+        button("Add study session",scroll=True);ui.scroll_find("Study session saved")
+    button("Cards",scroll=True);button("Open card: River tray exam",scroll=True);ui.study_card_section("Plan")
+    paused_at=future_clock(1200)
+    future_session("River archive pending",paused_at)
+    button("New card",scroll=True);button("Exam",scroll=True);fill("Card name","River independent alarm",clear=True);button("Save card",scroll=True)
+    ui.study_card_section("Plan");other_at=future_clock(1800)
+    assert other_at!=paused_at
+    future_session("River independent topic",other_at)
+    button("Home");wait_alarm_pair(True,"before")
+    button("Cards",scroll=True);button("Open card: River tray exam",scroll=True);ui.study_card_section("Overview")
+    button("Archive card",scroll=True);button("Archive this card",scroll=True);ui.scroll_find("Card archived. Your original records are retained.")
+    wait_alarm_pair(False,"archived")
+    button("Open card: River tray exam",scroll=True);button("Restore card",scroll=True);button("Restore this card",scroll=True)
+    ui.scroll_find("Card restored. Pending study clocks and alerts have not been reinstated.")
+    wait_alarm_pair(False,"restored")
+    button("Open card: River tray exam",scroll=True);ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+    ui.scroll_find("River archive pending");absent("Reminder time: "+paused_at.strftime("%H:%M"));ui.capture("native-archive-alert-restored")
+    button("Home");ui.find("0 Coins")
+    print("PASS: exact real Android scheduled archive alarm removed, independent future alarm retained, restore did not register old alarm.",flush=True)
 
 
 def run():

@@ -27,7 +27,7 @@ export function dailyReviewSnapshot(tasks:readonly HomeTaskItem[],projects:reado
   for(const card of projects){
     for(const session of card.studyPlan?.sessions??[]){
       if(session.complete && (session.completedOn??session.day)===day)studyDoneMinutes+=session.minutes;
-      if(!card.completed && !session.complete && session.day===day){
+      if(!card.archived && !card.completed && !session.complete && session.day===day){
         studyPendingMinutes+=session.minutes;
         focus.push({id:'study:'+card.id+':'+session.id,title:card.title+' · '+session.topic,kind:'study',minutes:session.minutes});
       }
@@ -45,7 +45,7 @@ export function dailyExamCue(cards:readonly ProjectCard[],day:string):DailyExamC
  const ids=new Map<string,number>();for(const card of cards)ids.set(card.id,(ids.get(card.id)??0)+1);
  const candidates:DailyExamCue[]=[];
  for(const card of cards){
-  if(card.kind!=='exam'||!card.id||ids.get(card.id)!==1||!card.title.trim())continue;
+  if(card.archived||card.kind!=='exam'||!card.id||ids.get(card.id)!==1||!card.title.trim())continue;
   const deadline=projectDeadlineState(card,day);
   if(deadline.kind!=='upcoming'||deadline.days>3)continue;
   const sessions=card.studyPlan?.sessions??[];
