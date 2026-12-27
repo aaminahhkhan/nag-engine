@@ -78,7 +78,10 @@ fs.mkdirSync(out,{recursive:true});
  await page.reload();await openProjectCard(page,'Native QA exam');await cardSection(page,'Plan');await b('Weekly study plan').tap();await notice.getByText(/Phone alerts require the installed app/).waitFor();
  await b('Switch fictional study owner').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();assert.equal(await notice.count(),0);
  await b('Switch fictional study owner').tap();await openProjectCard(page,'Native QA exam');await cardSection(page,'Plan');await b('Weekly study plan').tap();
- await notice.getByText(/Phone alerts require the installed app/).waitFor();await b('Edit study session Alert QA').tap();await page.getByRole('checkbox',{name:'Set a reminder',exact:true}).last().tap();await b('Save study changes').tap();
+ await notice.getByText(/Phone alerts require the installed app/).waitFor();await b('Edit study session Alert QA').tap();
+ const editDay=page.getByTestId('study-edit-day'),editClock=page.getByTestId('study-edit-clock'),editReminder=page.getByTestId('study-edit-reminder');
+ assert.equal(await editDay.inputValue(),opted.day);assert.equal(await editClock.getAttribute('aria-checked'),'true');assert.equal(await editReminder.getAttribute('aria-checked'),'true');
+ await editReminder.tap();assert.equal(await editReminder.getAttribute('aria-checked'),'false');await b('Save study changes').tap();
  await t('Study time: 20:00 · No alert').waitFor();assert.equal(await notice.count(),0);const changed=(await savedCard()).studyPlan.sessions.find(s=>s.id===opted.id);assert.equal(changed.reminderTime,null);assert.equal(changed.plannedTime,'20:00');
  assert.deepEqual(errors,[]);assert.deepEqual(network,[]);console.log('Study QA '+w+'px: actual local card/chapter, date-only study, graded quiz, reviewed completed timer, exact planned/new chapter credit, reload, owner isolation and zero network PASS');
  }finally{await ctx.close()}

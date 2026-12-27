@@ -1,17 +1,20 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
+const width=Number(process.env.LIFEQUEST_AUTH_WIDTH||390);
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-signed-in-care';
 fs.mkdirSync(out,{recursive:true});
 (async()=>{const browser=await chromium.launch({headless:true});try{
- const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Asia/Karachi'});
- const page=await ctx.newPage(),errors=[],external=[],writes=[];
+ const ctx=await browser.newContext({viewport:{width,height:width===320?700:width===430?900:844},isMobile:true,hasTouch:true,timezoneId:width===430?'America/Los_Angeles':'Asia/Karachi',reducedMotion:width===430?'reduce':'no-preference'});
+ const page=await ctx.newPage(),errors=[],external=[],writes=[],network=[];
  page.on('pageerror',e=>errors.push(e.message));
- page.on('request',r=>{const u=new URL(r.url());if(r.method()==='POST'&&/\/rpc\/(create_task|complete_occurrence|mark_prayer|x_rewards_action|save_reviewed|create_reviewed_task)/.test(u.pathname)){const payload=r.postDataJSON()??{};if(u.pathname.endsWith('x_rewards_action')&&payload.action==='view')return;writes.push(u.pathname);}});
+ page.on('request',r=>{const u=new URL(r.url());if(r.postData())network.push(r.postData());if(r.method()==='POST'&&/\/rpc\/(create_task|complete_occurrence|mark_prayer|x_rewards_action|save_reviewed|create_reviewed_task)/.test(u.pathname)){const payload=r.postDataJSON()??{};if(u.pathname.endsWith('x_rewards_action')&&payload.action==='view')return;writes.push(u.pathname);}});
  await ctx.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===new URL(site).origin||u.origin==='http://127.0.0.1:18765')return route.continue();external.push(u.origin);return route.abort();});
  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),box=name=>page.getByRole('textbox',{name,exact:true});
- const care=page.getByTestId('daily-care-screen'),water=page.getByTestId('water-total');
+ const care=page.getByTestId('daily-care-screen'),editor=page.getByTestId('daily-care-editor'),water=page.getByTestId('water-total');
  const login=async(email,name)=>{await box('Email').fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();};
  const helpCare=async()=>{await b('Help').tap();await b('Water & sleep log').tap();await care.waitFor();};
+ const send=async msg=>{await box('Message X').fill(msg);await b('Send message').tap();};
+ const backChat=async()=>{await care.getByRole('button',{name:'Chat',exact:true}).tap();await box('Message X').waitFor();};
  const signout=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();};
  try{
   if(process.env.LIFEQUEST_QA_FIXED_NOW)await page.clock.install({time:new Date(process.env.LIFEQUEST_QA_FIXED_NOW)});await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await helpCare();
@@ -21,14 +24,42 @@ fs.mkdirSync(out,{recursive:true});
   await box('Amount (mL)').fill('175');await b('Save care record').tap();await water.getByText('175 mL',{exact:true}).waitFor();
   const saved=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('@lifequest/daily-care/v1/')).map(k=>[k,localStorage.getItem(k)]));
   assert.equal(saved.length,1);const rows=JSON.parse(saved[0][1]).entries;assert.equal(rows.length,1);assert.equal(rows[0].day,chosenDay);assert.equal(rows[0].time,chosenTime);assert.equal(rows[0].ml,175);
-  await page.screenshot({path:out+'/saved.png'});await b('Help').tap();await page.getByTestId('lifequest-help').waitFor();
+  await page.screenshot({path:out+'/saved-'+width+'.png'});await b('Help').tap();await page.getByTestId('lifequest-help').waitFor();
   await b('Home').tap();await helpCare();await water.getByText('175 mL',{exact:true}).waitFor();
   await page.reload();await water.getByText('175 mL',{exact:true}).waitFor();
   // Cold route restore uses the ordinary Health log fallback rather than a stale Help source.
-  await b('Health log').tap();await b('Home').tap();await signout();await login('returning@example.invalid','Returning River');await helpCare();
-  await water.getByText('0 mL',{exact:true}).waitFor();assert.equal(await t('175 mL').count(),0);
-  assert.equal(await page.evaluate(k=>localStorage.getItem(k),saved[0][0]),saved[0][1]);
+  await b('Health log').tap();await b('Home').tap();await b('Chat with X').tap();await box('Message X').waitFor();
+  await b('Chat history').tap();await b('Keep future messages').tap();await t('History is on · Saved on this device').waitFor();await b('Back to chat').tap();
+  const shift=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+  const previous=shift(chosenDay,-1),beforePrevious=shift(chosenDay,-2);
+  await send('Log water: 225 mL at 08:23 yesterday');await editor.waitFor();assert.equal(await box('Water date').inputValue(),previous);await b('Save care record').tap();await water.getByText('225 mL',{exact:true}).waitFor();await backChat();
+  await send('Log sleep: on '+beforePrevious+' at 11 pm to on '+previous+' at 7 am');await editor.waitFor();assert.equal(await box('Wake date').inputValue(),previous);await b('Save care record').tap();await page.getByTestId('sleep-total').getByText('8h 0m',{exact:true}).waitFor();await backChat();
+  const after=await page.evaluate(k=>localStorage.getItem(k),saved[0][0]);assert.equal(JSON.parse(after).entries.length,3);
+  const query='How much water did I log yesterday?';
+  await box('Message X').fill(query);await t('Private request. Details stay out of the saved chat draft and open separately for review.').waitFor();await b('Send message').tap();await care.waitFor();
+  await water.getByText('225 mL',{exact:true}).waitFor();await t('Water · 225 mL').waitFor();assert.equal(await t('Water · 175 mL').count(),0);assert.equal(await t('Sleep · 8h 0m').count(),0);
+  assert.equal(await care.getByRole('tab',{name:'Water',exact:true}).getAttribute('aria-selected'),'true');assert.equal(await editor.count(),0);
+  await page.waitForFunction(()=>{const root=document.querySelector('[data-testid="daily-care-screen"]');if(!root)return false;const prev=root.querySelector('[aria-label="Previous day"]'),next=root.querySelector('[aria-label="Next day"]');if(!prev||!next)return false;const a=prev.getBoundingClientRect(),b=next.getBoundingClientRect();return a.height>=44&&b.height>=44&&a.width>=44&&b.width>=44&&Math.abs(a.y-b.y)<1;},null,{timeout:5000});
+  await page.screenshot({path:out+'/from-chat-water-'+width+'.png'});await backChat();
+  await send('Show my sleep log on '+previous);await care.waitFor();await t('Sleep · 8h 0m').waitFor();assert.equal(await t('Water · 225 mL').count(),0);assert.equal(await care.getByRole('tab',{name:'Sleep',exact:true}).getAttribute('aria-selected'),'true');await backChat();
+  await send('Show my water and sleep history ending on '+previous);await care.getByTestId('care-history').waitFor();assert.equal(await care.getByRole('tab',{name:'7-day history',exact:true}).getAttribute('aria-selected'),'true');
+  const row=care.getByTestId('care-history-day-'+previous);await row.getByText('225 mL',{exact:true}).waitFor();await row.getByText('8h 0m',{exact:true}).waitFor();assert.equal(await care.getByTestId('care-history-day-'+chosenDay).count(),0);
+  assert.equal(await b('Record water').count(),0);const boxRow=await row.boundingBox();assert(boxRow&&boxRow.height>=44);await page.screenshot({path:out+'/from-chat-history-'+width+'.png'});
+  await row.tap();await t('Water · 225 mL').waitFor();await t('Sleep · 8h 0m').waitFor();await backChat();
+  for(const bad of ['Show my water log tomorrow','Show my sleep log on 2026-02-30']){await send(bad);await page.getByText(/Which saved day do you want\?/).last().waitFor();assert.equal(await care.count(),0);}
+  const owner=saved[0][0].split('/').at(-1),chatKey='@lifequest/device-chat-history/v1/'+owner;
+  await page.waitForFunction(k=>{const raw=localStorage.getItem(k);return raw&&JSON.parse(raw).draft==='';},chatKey);
+  const history=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),chatKey);
+  assert(history.messages.some(m=>m.from==='you'&&m.text==='Open private care log'));
+  const userText=history.messages.filter(m=>m.from==='you').map(m=>m.text).join('\n');
+  assert(!/How much water did I log|Show my sleep log on|Show my water and sleep history ending on|225 mL|08:23|2026-02-30/i.test(userText));
+  assert(!/225 mL|08:23|2026-02-30/i.test(JSON.stringify(history)),'Private measurements and invalid requested date are not retained; X may give a generic example.');
+  assert.equal(await page.evaluate(k=>localStorage.getItem(k),saved[0][0]),after);
+  await b('Home').tap();await signout();await login('returning@example.invalid','Returning River');await b('Chat with X').tap();await send('Show my water log on '+previous);await care.waitFor();await water.getByText('0 mL',{exact:true}).waitFor();assert.equal(await t('Water · 225 mL').count(),0);await backChat();
+  await b('Home').tap();await helpCare();await water.getByText('0 mL',{exact:true}).waitFor();assert.equal(await t('175 mL').count(),0);
+  assert.equal(await page.evaluate(k=>localStorage.getItem(k),saved[0][0]),after);
+  assert(!network.some(body=>/How much water did I log|Show my sleep log on|Show my water and sleep history ending on|225 mL|08:23|2026-02-30/i.test(body)),'Private read requests and values never leave the device');
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('Real credential daily care: Help direct and return, exact private record, restart, separate owner, no task/reward writes PASS');
- }catch(e){await page.screenshot({path:out+'/failure.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
+  console.log('Real credential daily care: Help direct and return, dated private record and history from X, restart, exact owner and no task/reward writes PASS '+width+'');
+ }catch(e){await page.screenshot({path:out+'/failure-'+width+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

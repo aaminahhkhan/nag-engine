@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,blankChatCareInput,sameChatCareScope,duplicateChatCareEntry,reviewedCareEntry,type CareEntry} from '../src';
+import {parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,blankChatCareInput,sameChatCareScope,sameChatCareReadScope,validCareReadTarget,duplicateChatCareEntry,reviewedCareEntry,type CareEntry} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',owner='owner',now=new Date('2026-12-23T10:00:00+05:00');
 const parse=(text:string)=>parseChatDailyCare(text,day,zone,now);
 describe('private daily care review from Chat',()=>{
@@ -15,6 +15,24 @@ describe('private daily care review from Chat',()=>{
   for(const text of ['Remind me to drink water','Add task: drink water','I slept badly','Open private reminders','Show my projects'])expect(parse(text),text).toBeNull();
   expect(blankChatCareInput('water')).toEqual({kind:'water',day:'',time:'',ml:''});
   expect(blankChatCareInput('sleep')).toEqual({kind:'sleep',startDay:'',startTime:'',wakeDay:'',wakeTime:''});
+ });
+ it('opens the exact private day/category or seven-day history, with no measurement inference',()=>{
+  expect(parse('Show my water log yesterday')).toEqual({kind:'read',target:{date:'2026-12-22',view:'day',category:'water'}});
+  expect(parse('How much water did I log yesterday?')).toEqual({kind:'read',target:{date:'2026-12-22',view:'day',category:'water'}});
+  expect(parse('Show my sleep log on December 19, 2026')).toEqual({kind:'read',target:{date:'2026-12-19',view:'day',category:'sleep'}});
+  expect(parse('Show my water and sleep log on 2026-12-20')).toEqual({kind:'read',target:{date:'2026-12-20',view:'day',category:'all'}});
+  expect(parse('Show my water and sleep history ending on 2026-12-20')).toEqual({kind:'read',target:{date:'2026-12-20',view:'history',category:'all'}});
+  expect(parse('Show my water history')).toEqual({kind:'read',target:{date:day,view:'history',category:'all'}});
+  expect(parse('Show my sleep log for the last 7 days')).toEqual({kind:'read',target:{date:day,view:'history',category:'all'}});
+  expect(parse('Open daily care')).toEqual({kind:'open'});
+  for(const text of ['Show my water log tomorrow','Show my sleep log on 2026-02-30','Show my water log on Monday','Show my water and sleep history ending next week','How much sleep did I log on Dec 20?', 'Show my water log yesterday; do something','How much water did I log tomorrow?']){expect(parse(text),text).toEqual({kind:'clarify_read'});expect(privateCareHistoryDraft(text)).toBe('');}
+  expect(parseChatDailyCare('Show water log yesterday',day,zone,new Date('2026-12-24T00:01:00+05:00'))).toEqual({kind:'clarify_read'});
+  const target={date:'2026-12-22',view:'day' as const,category:'water' as const},seed={owner,day,zone,target};
+  expect(sameChatCareReadScope(seed,owner,day,zone,now)).toBe(true);
+  expect(sameChatCareReadScope(seed,'else',day,zone,now)).toBe(false);
+  expect(sameChatCareReadScope(seed,owner,day,'UTC',now)).toBe(false);
+  expect(validCareReadTarget({...target,date:'2026-12-24'},day)).toBe(false);
+  expect(validCareReadTarget({...target,view:'history'},day)).toBe(false);
  });
  it('excludes complete and malformed private commands from retained drafts',()=>{
   for(const text of ['Log water','Log water: 999 secret','Record my sleep: last night','Show water log','Open daily care']){expect(isPrivateCareText(text)).toBe(true);expect(privateCareHistoryDraft(text)).toBe('');}

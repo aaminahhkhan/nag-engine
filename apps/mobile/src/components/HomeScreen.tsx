@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   type LayoutChangeEvent,
   Pressable,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -185,7 +186,13 @@ export default function HomeScreen({
   },[]);
   const holdDestinations=useCallback(()=>{
     if(releaseTimer.current!==null){clearTimeout(releaseTimer.current);releaseTimer.current=null;}
-    const header=headerHeight.current,today=precedingHeight.current;
+    // onLayout is asynchronous on web. At a genuine touch, use the
+    // actual layout boxes in that frame, not a measurement from the
+    // preceding loading state. A stale measured height can itself move
+    // Health log under the finger onto Progress journal before click.
+    const live=(id:string,fallback:number)=>Platform.OS==='web'&&typeof document!=='undefined'
+      ?document.querySelector('[data-testid="home-blue-hour"] [data-testid="'+id+'"]')?.getBoundingClientRect().height??fallback:fallback;
+    const header=live('home-header-flow',headerHeight.current),today=live('home-today-flow',precedingHeight.current);
     if(header>0&&today>0)setHeldLayout(current=>current??{header,today});
   },[]);
   const finishDestinations=useCallback(()=>{
@@ -228,7 +235,7 @@ export default function HomeScreen({
   return (
     <View style={styles.root} testID="home-blue-hour">
       <BlueHourSkyline style={styles.skyline}/>
-      <View onLayout={measureHeader} style={heldLayout&&{height:heldLayout.header,overflow:'hidden'}}>
+      <View testID="home-header-flow" onLayout={measureHeader} style={heldLayout&&{height:heldLayout.header,overflow:'hidden'}}>
         {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
         <View style={styles.topBar}>
           <View style={styles.identityBlock}>

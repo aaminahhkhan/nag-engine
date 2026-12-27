@@ -1259,10 +1259,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(careIntent){
       // The amount and interval are private local health records, not chat
       // memories, optional model prompts or an automatically logged task.
-      setMessages(previous=>[...previous,{from:'you',text:careIntent.kind==='open'?'Open private care log':'Private care request'}]);
+      setMessages(previous=>[...previous,{from:'you',text:careIntent.kind==='open'||careIntent.kind==='read'?'Open private care log':'Private care request'}]);
       if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. No care record was saved.');return;}
+      if(careIntent.kind==='clarify_read'){say('Which saved day do you want? Try “Show my water log yesterday” or “Show my water and sleep history ending on 2026-12-20”. I’ll open the private records, not repeat them in chat.');return;}
       if(!onCareReview?.(careIntent,()=>say('Your care record is saved privately on this device. I won’t repeat its details in chat.'))){say('I can’t open your private care log just now. Nothing was saved.');return;}
-      say(careIntent.kind==='open'?'Here’s your private care log.':careIntent.kind==='draft'?'Check the actual amount or times in the private review before saving. Nothing was recorded yet.':'Enter the actual measurements and times in the private review. I haven’t guessed any details. Nothing was recorded yet.');return;
+      say(careIntent.kind==='read'?'I opened the requested private records. Nothing new was recorded.':careIntent.kind==='open'?'Here’s your private care log.':careIntent.kind==='draft'?'Check the actual amount or times in the private review before saving. Nothing was recorded yet.':'Enter the actual measurements and times in the private review. I haven’t guessed any details. Nothing was recorded yet.');return;
     }
     if(privateIntent){
       // Never copy a recognized private command into chat, memory, history,
@@ -2389,7 +2390,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'What’s left today?',action:()=>quickSubmit('What’s left today?')},
       {label:'I have 25 minutes free',action:()=>quickSubmit('I have 25 minutes free')},
       ...(onAvailability?[{label:'Check open time',disabled:offlineAgenda||agendaLoading||busy||!protectedReady||!projectsReady||projectsSaving||!!taskError,action:()=>quickSubmit('When am I free today?')}]:[]),
-      ...(onCareReview?[{label:'Water & sleep log',action:()=>quickSubmit('Open daily care')},{label:'Record water',action:()=>fillComposer('Log water: ','Enter the measured amount, date and time, for example 250 mL at 09:00 today.')},{label:'Record sleep',action:()=>fillComposer('Log sleep: ','Enter both actual dates and times, for example yesterday 23:00 to today 07:00.')}]:[]),
+      ...(onCareReview?[{label:'Water & sleep log',action:()=>quickSubmit('Open daily care')},{label:'Care history',action:()=>quickSubmit('Show my water and sleep history')},{label:'Record water',action:()=>fillComposer('Log water: ','Enter the measured amount, date and time, for example 250 mL at 09:00 today.')},{label:'Record sleep',action:()=>fillComposer('Log sleep: ','Enter both actual dates and times, for example yesterday 23:00 to today 07:00.')}]:[]),
       ...(onPrivateReminder?[{label:'Private reminders',action:()=>quickSubmit('Open private reminders')},{label:'Add private reminder',action:()=>quickSubmit('Add private reminder')}]:[]),
       {label:'Leaving uni now',action:()=>quickSubmit('Leaving uni now')},
       ...(onRecovery?[{label:'Review yesterday',action:()=>quickSubmit('Review yesterday')}]:[]),

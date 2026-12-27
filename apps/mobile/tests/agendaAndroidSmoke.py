@@ -971,6 +971,23 @@ def study_find(label, exact=True, actionable=False):
     return find_scrolled(label, exact=exact, actionable=actionable, max_swipes=12)
 
 
+def study_edit_field(test_id, label, checkable=False):
+    # Exact editor-only resource ID, not the same-labelled Add session controls
+    # above it. Artifact 18001184086 shows those clipped and the chapter
+    # editor's clock/reminder below the viewport. Scroll down from the opened
+    # editor and verify the real controls instead of reusing a stale node.
+    for _ in range(12):
+        tree=ui_tree()
+        for node in tree.iter("node"):
+            bounds=visible_bounds(node)
+            if (node.get("resource-id","").split(":id/")[-1]==test_id
+                and node.get("content-desc")==label and node.get("package")==PACKAGE
+                and (not checkable or node.get("checkable")=="true")
+                and bounds and bounds[3]-bounds[1]>=16):
+                return node
+        if not swipe_agenda_list(tree,down=True):break
+    raise AssertionError(f"Android exact study editor did not show {label!r}")
+
 def study_card_section(section,optional=False):
     label="Card "+section.lower()
     if optional and matching_node(ui_tree(),label,exact=True,checkable=False) is None:return
@@ -1283,17 +1300,15 @@ def study_card_smoke():
     study_card_section("Plan")
     study_tap("Weekly study plan")
     study_tap("Edit study session Quiet QA")
-    assert study_find("Study day").get("text") == today
-    study_find("Choose a study start time")
-    assert find("Choose a study start time", checkable=True).get("checked") == "false"
-    study_find("Set a reminder")
-    assert find("Set a reminder", checkable=True).get("checked") == "false"
+    assert study_edit_field("study-edit-day","Study day").get("text") == today
+    assert study_edit_field("study-edit-clock","Choose a study start time",True).get("checked") == "false"
+    assert study_edit_field("study-edit-reminder","Set a reminder",True).get("checked") == "false"
     study_tap("Cancel edit")
     if future_day > today:
         study_tap("Edit study session Testing: Regression")
-        assert study_find("Study day").get("text") == today
-        assert find("Choose a study start time", checkable=True).get("checked") == "false"
-        assert find("Set a reminder", checkable=True).get("checked") == "false"
+        assert study_edit_field("study-edit-day","Study day").get("text") == today
+        assert study_edit_field("study-edit-clock","Choose a study start time",True).get("checked") == "false"
+        assert study_edit_field("study-edit-reminder","Set a reminder",True).get("checked") == "false"
         study_tap("Cancel edit")
     find("Native study alarms: 0 verified")
     capture("native-deadline-moves-restored")

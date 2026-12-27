@@ -68,7 +68,7 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
   return <View style={styles.root}>
     <Text style={styles.label}>{session ? 'Edit study session' : 'Choose a day and duration'}</Text>
     <View style={styles.quickDays}>{quickDays.map(({label,date})=>{const selected=day===date,disabled=saving||!date||!!deadline&&date>deadline;return <Pressable key={label} accessibilityRole="button" accessibilityLabel={"Study "+label.toLowerCase()} accessibilityState={{selected,disabled}} aria-pressed={selected} disabled={disabled} onPress={()=>{if(date){setDay(date);setAdded(false);setError('');}}} style={({pressed})=>[styles.quickDay,selected&&buttonArt.selected,disabled&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={[styles.link,selected&&buttonArt.selectedLabel]}>{selected?"✓ ":""}{label}</Text></Pressable>;})}</View>
-    <TextInput accessibilityLabel="Study day" placeholder="YYYY-MM-DD" value={day} onChangeText={value => { setDay(value); setAdded(false); }}
+    <TextInput testID={session?"study-edit-day":undefined} accessibilityLabel="Study day" placeholder="YYYY-MM-DD" value={day} onChangeText={value => { setDay(value); setAdded(false); }}
       maxLength={10} editable={!saving} style={styles.input} />
     <TextInput accessibilityLabel="Study minutes" value={minutes} onChangeText={value => { setMinutes(value); setAdded(false); }}
       keyboardType="number-pad" maxLength={3} editable={!saving} style={styles.input} />
@@ -79,12 +79,12 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
       disabled={saving} onPress={() => { setOnAgenda(value => !value); setAdded(false); }} style={[styles.secondaryChoice,onAgenda&&styles.choiceSelected]}>
       <Text style={[styles.choiceText,onAgenda&&styles.choiceSelectedText]}>{onAgenda ? '✓' : '□'} Show in Agenda</Text>
     </Pressable>
-    <Pressable accessibilityLabel="Choose a study start time" accessibilityRole="checkbox" aria-checked={planOn}
+    <Pressable testID={session?"study-edit-clock":undefined} accessibilityLabel="Choose a study start time" accessibilityRole="checkbox" aria-checked={planOn}
       accessibilityState={{checked:planOn}} disabled={saving} style={[styles.secondaryChoice,planOn&&styles.choiceSelected]}
       onPress={()=>{setPlanOn(!planOn);if(planOn)setReminderOn(false);setAdded(false);}}>
       <Text style={[styles.choiceText,planOn&&styles.choiceSelectedText]}>{planOn?'✓':'□'} Choose a study start time</Text>
     </Pressable>
-    <Pressable accessibilityLabel="Set a reminder" accessibilityRole="checkbox" aria-checked={reminderOn}
+    <Pressable testID={session?"study-edit-reminder":undefined} accessibilityLabel="Set a reminder" accessibilityRole="checkbox" aria-checked={reminderOn}
       accessibilityState={{checked:reminderOn}} disabled={saving} style={[styles.secondaryChoice,reminderOn&&styles.choiceSelected]}
       onPress={() => { setReminderOn(!reminderOn); if(!reminderOn)setPlanOn(true); setAdded(false); }}>
       <Text style={[styles.choiceText,reminderOn&&styles.choiceSelectedText]}>{reminderOn ? '✓' : '□'} Set a reminder</Text>

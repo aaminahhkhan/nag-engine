@@ -15,6 +15,15 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
   try{
    const page=await ctx.newPage(),errors=[],writes=[],external=[];let owner=A,profileZone=zone;
    page.on('pageerror',error=>errors.push(error.message));
+   await page.addInitScript(()=>{
+     window.__careRouteTouch=[];
+     for(const kind of ['pointerdown','click'])document.addEventListener(kind,event=>{
+       const health=document.querySelector('[aria-label="Health log"]');
+       if(!health)return;
+       const target=event.target.closest('[role="button"]')?.getAttribute('aria-label');
+       window.__careRouteTouch.push({kind,target,top:health.getBoundingClientRect().top});
+     },true);
+   });
    await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
    await page.addInitScript(({first,otherKey,other})=>{
      if(localStorage.getItem('care-fixture-seeded'))return;
@@ -52,7 +61,19 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    const historyDay=day=>page.getByTestId('care-history-day-'+day);
    async function openHistory(){await historyTab.tap();await history.waitFor();}
    async function openDay(date){await historyDay(date).tap();await water.waitFor();}
-   async function open(){await btn('Health log').tap();await btn('Water & sleep log').tap();await screen.waitFor();}
+   async function open(){
+     await page.evaluate(()=>{window.__careRouteTouch=[];});
+     await btn('Health log').tap();
+     await page.waitForFunction(()=>window.__careRouteTouch.some(e=>e.kind==='click'));
+     const trace=await page.evaluate(()=>window.__careRouteTouch);
+     const down=trace.find(e=>e.kind==='pointerdown'),click=trace.find(e=>e.kind==='click');
+     // Cold layout can change during a touch. The actual previous failure
+     // recorded Health log at pointerdown but Progress journal at click,
+     // after a 35px shift caused by a stale async layout measurement.
+     assert(down&&click&&down.target==='Health log'&&click.target==='Health log',JSON.stringify(trace));
+     assert(Math.abs(down.top-click.top)<2,'Health log moved under a stationary touch: '+JSON.stringify(trace));
+     await btn('Water & sleep log').tap();await screen.waitFor();
+   }
    async function recordWater(ml,time){
      await btn('Record water').tap();await field('Water time').fill(time);await field('Amount (mL)').fill(ml);await btn('Save care record').tap();
    }

@@ -2,7 +2,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import {Image,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {careDay,careDuration,careSummary,careDateOffset,careHistoryWindow,profileDayKey,formatProjectDate,MAX_CARE_ENTRIES,reviewedCareEntry,validProjectDate,sameChatCareScope,duplicateChatCareEntry,type ChatDailyCareSeed,type CareEntry,type CareInput} from '@foundation/core';
+import {careDay,careDuration,careSummary,careDateOffset,careHistoryWindow,profileDayKey,formatProjectDate,MAX_CARE_ENTRIES,reviewedCareEntry,validProjectDate,sameChatCareScope,sameChatCareReadScope,duplicateChatCareEntry,type ChatDailyCareSeed,type ChatDailyCareReadSeed,type CareEntry,type CareInput} from '@foundation/core';
 import {useDailyCareLog} from '../lib/useDailyCareLog';
 import BlueHourHeader from './BlueHourHeader';
 import FocusedSectionTabs from './FocusedSectionTabs';
@@ -17,11 +17,14 @@ type CareView='day'|'history';
 const careViews=[{id:'day',label:'Day'},{id:'history',label:'7-day history'}] as const;
 const careSections=[{id:'all',label:'All records'},{id:'water',label:'Water'},{id:'sleep',label:'Sleep'}] as const;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
-export default function DailyCareScreen({owner,today,zone,profileReady,onBack,chatSeed,backLabel='Health log',onChatSaved}:{owner:string;today:string;zone:string;profileReady:boolean;onBack:()=>void;chatSeed?:ChatDailyCareSeed;backLabel?:string;onChatSaved?:()=>void}){
+export default function DailyCareScreen({owner,today,zone,profileReady,onBack,chatSeed,readSeed,backLabel='Health log',onChatSaved}:{owner:string;today:string;zone:string;profileReady:boolean;onBack:()=>void;chatSeed?:ChatDailyCareSeed;readSeed?:ChatDailyCareReadSeed;backLabel?:string;onChatSaved?:()=>void}){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
  const log=useDailyCareLog(owner);
+ const [initialRead]=useState(()=>readSeed&&sameChatCareReadScope(readSeed,owner,today,zone,new Date())?readSeed.target:undefined);
+ const invalidRead=!!readSeed&&(!initialRead||initialRead.date>today);
+ const pinnedRead=useRef(!!initialRead);
  const [chatScope,setChatScope]=useState<ChatDailyCareSeed|undefined>(()=>chatSeed&&profileReady&&sameChatCareScope(chatSeed,owner,today,zone,new Date())?chatSeed:undefined);
  const scopeRef=useRef({owner,today,zone,profileReady});scopeRef.current={owner,today,zone,profileReady};
  const chatSnapshot=useRef<string|null>(null);
@@ -31,7 +34,7 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
  const currentChatScope=()=>{const live=scopeRef.current;return !chatScope||(live.profileReady&&sameChatCareScope(chatScope,live.owner,live.today,live.zone,new Date()));};
  const chatStale=!!chatScope&&(!currentChatScope()||logChanged);
 
- const [day,setDay]=useState(today),[dayDraft,setDayDraft]=useState(today),[editor,setEditor]=useState<CareInput|null>(()=>chatScope?.input??null);
+ const [day,setDay]=useState(initialRead?.date??today),[dayDraft,setDayDraft]=useState(initialRead?.date??today),[editor,setEditor]=useState<CareInput|null>(()=>chatScope?.input??null);
  // Manual entries also pin the calendar that was visible when the form opened.
  // A profile-zone change or midnight while waiting for the storage lock must
  // never reinterpret a typed clock or silently book it to a newer day.
@@ -39,11 +42,11 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
  const currentManualScope=()=>{const live=scopeRef.current;return !!manualScope&&live.profileReady&&manualScope.owner===live.owner&&manualScope.today===live.today&&manualScope.zone===live.zone&&profileDayKey(new Date(),live.zone)===live.today;};
  const manualStale=!!manualScope&&!currentManualScope();
  const [editing,setEditing]=useState<CareEntry|null>(null),[error,setError]=useState(chatSeed&&!chatScope?'The profile calendar or account changed. Open a new care review from Chat. Nothing was saved.':''),[notice,setNotice]=useState(''),[removing,setRemoving]=useState<CareEntry|null>(null);
- const [view,setView]=useState<CareView>('day'),[weekEnd,setWeekEnd]=useState(today);
- const [recordView,setRecordView]=useState<RecordView>('all'),[leave,setLeave]=useState(false),[chooseDate,setChooseDate]=useState(false);
+ const [view,setView]=useState<CareView>(initialRead?.view??'day'),[weekEnd,setWeekEnd]=useState(initialRead?.date??today);
+ const [recordView,setRecordView]=useState<RecordView>(initialRead?.category??'all'),[leave,setLeave]=useState(false),[chooseDate,setChooseDate]=useState(false);
  const previousToday=useRef(today),locked=useRef(false);
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
- useEffect(()=>{if(day===previousToday.current&&!editor){setDay(today);setDayDraft(today);}if(weekEnd===previousToday.current||weekEnd>today)setWeekEnd(today);previousToday.current=today;},[today]);
+ useEffect(()=>{if(!pinnedRead.current&&day===previousToday.current&&!editor){setDay(today);setDayDraft(today);}if((!pinnedRead.current&&weekEnd===previousToday.current)||weekEnd>today)setWeekEnd(today);previousToday.current=today;},[today]);
  const editable=log.ready&&profileReady&&!log.saving&&!chatStale&&!manualStale;
  const summary=careSummary(log.entries,day);
  const week=useMemo(()=>view==='history'&&log.ready&&profileReady?careHistoryWindow(log.entries,weekEnd,today):null,[view,log.ready,profileReady,log.entries,weekEnd,today]);
@@ -115,10 +118,10 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
  const field=(label:string,value:string,change:(v:string)=>void,placeholder?:string,number=false,maxLength=10)=><View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} editable={editable} value={value} onChangeText={v=>{setError('');change(v);}} style={styles.input} placeholder={placeholder} keyboardType={number?'number-pad':'default'} maxLength={maxLength}/></View>;
  return <View style={styles.root} testID="daily-care-screen">
   <BlueHourHeader title={editor?'Review record':'Daily care'} back={{label:backLabel,onPress:back,disabled:log.saving||leave}}/>
-  {leave?<View style={styles.leave} testID="care-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished record?</Text><Text style={styles.copy}>Your saved log stays unchanged. Keep editing to retain this draft.</Text>{action('Keep editing',()=>setLeave(false))}{action('Discard draft and continue',()=>{setLeave(false);cancelEditor();onBack();},false,false,true)}</View>:<>
+  {invalidRead?<View style={styles.leave}><Text accessibilityRole="alert" style={styles.error}>The profile calendar or account changed. Open the private date again from Chat.</Text>{action('Return to Chat',onBack)}</View>:leave?<View style={styles.leave} testID="care-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished record?</Text><Text style={styles.copy}>Your saved log stays unchanged. Keep editing to retain this draft.</Text>{action('Keep editing',()=>setLeave(false))}{action('Discard draft and continue',()=>{setLeave(false);cancelEditor();onBack();},false,false,true)}</View>:<>
   <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    {!editor&&!!error&&(!profileReady||!log.ready)&&<Text accessibilityRole="alert" style={styles.lightCopy}>{error}</Text>}
-   {!editor&&view==='day'&&<View style={styles.intro}><QuestArtBadge id="rest" tone={semantic.care} inset/><View style={styles.introText}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.introCopy}>Private records, not goals or rewards.</Text></View></View>}
+   {!editor&&view==='day'&&<View style={styles.intro}><QuestArtBadge id="rest" tone={semantic.care} inset/><View style={styles.introText}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.introCopy}>{initialRead?'Opened from X · only your private records.':'Private records, not goals or rewards.'}</Text></View></View>}
    {!!log.error&&!(manualStale&&log.error==='The private review expired. Open a fresh review. Nothing was overwritten.')&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{log.error}</Text>{!log.ready&&action('Retry daily care',log.retry)}</View>}
    {!log.ready&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.lightCopy}>Opening private records…</Text>}
    {!editor&&profileReady&&log.ready&&<FocusedSectionTabs sections={careViews} selected={view} onSelect={changeView} label="Care time views" disabled={log.saving}/>}
@@ -142,6 +145,7 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
     </View>:profileReady&&log.ready&&view==='history'?<View style={styles.historyBody} testID="care-history">
       <View style={styles.historyHeader}>
        <Text accessibilityRole="header" style={styles.heading}>Your 7-day history</Text>
+       {initialRead&&<Text style={styles.hint}>Opened from X · private records only</Text>}
        {week?<Text accessibilityLiveRegion="polite" style={styles.rangeText} testID="care-history-range">{formatProjectDate(week.startDay)} – {formatProjectDate(week.endDay)}</Text>:<Text accessibilityRole="alert" style={styles.error}>This date range is unavailable.</Text>}
        <View style={styles.historyNav}>
         <Pressable accessibilityRole="button" accessibilityLabel="Earlier 7 days" accessibilityState={{disabled:!canEarlier}} disabled={!canEarlier} onPress={()=>{if(priorWeek)showWeek(priorWeek);}} style={[styles.historyNavButton,!canEarlier&&styles.disabled]}><Text style={styles.historyNavText}>‹ Earlier</Text></Pressable>
@@ -170,7 +174,7 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
       <Text style={styles.lightCopy}>Private device history. No new records, goals, rewards or reminders are created by browsing.</Text>
     </View>:profileReady&&log.ready?<>
       <View style={styles.card}>
-       <View style={styles.dateHead}>{action('Previous day',()=>showDay(shift(day,-1)))}<Text accessibilityRole="header" style={styles.heading}>{day===today?'Today':formatProjectDate(day)}</Text>{action('Next day',()=>showDay(shift(day,1)),false,day===today)}</View>
+       <View style={styles.dateHead}><Text accessibilityRole="header" style={[styles.heading,styles.dateHeading]}>{day===today?'Today':formatProjectDate(day)}</Text><View style={styles.dateNav}><View style={styles.dateNavAction}>{action('Previous day',()=>showDay(shift(day,-1)))}</View><View style={styles.dateNavAction}>{action('Next day',()=>showDay(shift(day,1)),false,day===today)}</View></View></View>
        <View style={styles.dateTools}><Pressable accessibilityRole="button" accessibilityLabel="Choose record date" accessibilityState={{expanded:chooseDate}} aria-expanded={chooseDate} onPress={()=>{setChooseDate(v=>!v);setDayDraft(day);setError('');}} style={styles.dateLink}><Text style={styles.linkText}>{chooseDate?'Close date picker':'Choose date'}</Text></Pressable>{day!==today&&action('Today',()=>showDay(today))}</View>
        {chooseDate&&<View style={styles.row} testID="care-date-picker">{field('View date',dayDraft,setDayDraft,'YYYY-MM-DD')}{action('Show date',()=>showDay(dayDraft))}</View>}
        {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -204,7 +208,7 @@ const styles=StyleSheet.create({
  card:{backgroundColor:blue.paper,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,padding:11,gap:9},
  heading:{color:blue.ink,fontSize:17,fontWeight:'800'},label:{color:blue.ink,fontSize:12,fontWeight:'700'},copy:{color:blue.ink,fontSize:14,lineHeight:20},hint:{color:blue.ink,fontSize:12,lineHeight:17,opacity:.85},
  row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'flex-end'},field:{minWidth:100,flex:1,gap:4},input:{minHeight:44,padding:8,borderRadius:6,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#fffaf0',color:blue.ink},
- dateHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:5},statRow:{flexDirection:'row',gap:7},dateTools:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},dateLink:{minHeight:44,paddingHorizontal:5,justifyContent:'center'},linkText:{color:semantic.paperLink,fontWeight:'800',fontSize:13,textDecorationLine:'underline'},metricHeader:{flexDirection:'row',alignItems:'center',gap:5},waterArt:{width:32,height:32,flexShrink:0},
+ dateHead:{gap:8},dateHeading:{textAlign:'center',fontSize:19},dateNav:{flexDirection:'row',gap:7},dateNavAction:{flex:1,minWidth:0},statRow:{flexDirection:'row',gap:7},dateTools:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},dateLink:{minHeight:44,paddingHorizontal:5,justifyContent:'center'},linkText:{color:semantic.paperLink,fontWeight:'800',fontSize:13,textDecorationLine:'underline'},metricHeader:{flexDirection:'row',alignItems:'center',gap:5},waterArt:{width:32,height:32,flexShrink:0},
  stat:{flex:1,minWidth:0,padding:10,borderRadius:11,borderWidth:1,borderColor:blue.paperBorder,gap:9,justifyContent:'space-between'},
  water:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},sleep:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},waterInk:{color:semantic.plan.ink,fontWeight:'700'},sleepInk:{color:semantic.care.ink,fontWeight:'700'},waterAction:{backgroundColor:'#c7dce9',borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},sleepAction:{backgroundColor:'#c4e2d2',borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},waterEditor:{borderTopWidth:4,borderTopColor:semantic.plan.ink},sleepEditor:{borderTopWidth:4,borderTopColor:semantic.care.ink},statIcon:{color:blue.ink,fontSize:12,fontWeight:'800',letterSpacing:1},statValue:{color:blue.ink,fontSize:21,fontWeight:'800'},
  primary:{...buttons.primary,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},
