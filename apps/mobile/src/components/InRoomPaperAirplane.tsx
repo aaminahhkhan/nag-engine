@@ -2,7 +2,7 @@ import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Animated, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS, type WardrobeItemId } from '@foundation/core';
 
 import WalkingRoomSprite from './WalkingRoomSprite';
@@ -53,6 +53,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
 }) {
   const panel = usePanelKeyboard('paper-airplane', onClose);
   const heldPlane=useRef<ComponentRef<typeof Pressable>>(null);
+  const nativeTouch=useRef<{id:number;x:number;y:number}|null>(null);
   const [phase,setPhase]=useState<Phase>('paper');
   const [size,setSize]=useState({width:0,height:0});
   const [aimIndex,setAimIndex]=useState(0);
@@ -115,15 +116,31 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     const timer=setTimeout(()=>setPhase('flying'),180);
     return ()=>clearTimeout(timer);
   },[phase]);
-  // Native touch history and DOM pointers have different responder lifecycles.
-  const flightSwipe=useMemo(()=>PanResponder.create({
-    onStartShouldSetPanResponder:()=>false,
-    onMoveShouldSetPanResponder:(_,g)=>phase==='folded' && g.dx>18 && g.dx>Math.abs(g.dy)*.25,
-    onPanResponderRelease:(_,g)=>{
-      const aim=flickAim(g.dx,g.dy);
+  // Observe the original native down before the child Pressable becomes
+  // responder. Gesture deltas from a later responder grant lose that distance.
+  const nativeFlick:ViewProps={
+    onStartShouldSetResponderCapture:({nativeEvent})=>{
+      const [touch]=nativeEvent.touches;
+      nativeTouch.current=nativeEvent.touches.length===1&&touch
+        ?{id:touch.identifier,x:touch.pageX,y:touch.pageY}:null;
+      return false;
+    },
+    onMoveShouldSetResponderCapture:({nativeEvent})=>{
+      const start=nativeTouch.current;
+      const [touch]=nativeEvent.touches;
+      return !!start&&nativeEvent.touches.length===1&&touch?.identifier===start.id&&
+        Math.hypot(touch.pageX-start.x,touch.pageY-start.y)>12;
+    },
+    onResponderRelease:({nativeEvent})=>{
+      const start=nativeTouch.current;
+      nativeTouch.current=null;
+      if(!start||nativeEvent.touches.length)return;
+      const touch=nativeEvent.changedTouches.find(value=>value.identifier===start.id);
+      const aim=touch&&flickAim(touch.pageX-start.x,touch.pageY-start.y);
       if(aim)requestThrow.current(aim.power,aim.angle);
     },
-  }),[phase]);
+    onResponderTerminate:()=>{nativeTouch.current=null;},
+  };
   useEffect(()=>{
     if(Platform.OS!=='web'||phase!=='folded')return;
     const node=heldPlane.current as unknown as HTMLElement | null;
@@ -315,7 +332,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Animated.View>}
       {phase==='folded' && <View pointerEvents="box-none"
-        {...(web?{}:flightSwipe.panHandlers)} style={[styles.planeTrigger,
+        {...(web?{}:nativeFlick)} style={[styles.planeTrigger,
           {left:held.x*size.width-26,top:held.y*size.height-22.5}]}>
         <Pressable ref={heldPlane} accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
           onPress={()=>requestThrow.current()} style={styles.planePress}>

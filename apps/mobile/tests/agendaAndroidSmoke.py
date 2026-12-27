@@ -782,16 +782,25 @@ def room_plane_aim_smoke():
     held_width = held_right - held_left
     x, y = (held_left + held_right) // 2, (held_top + held_bottom) // 2
     assert y > held_width * 3, "The upward gesture must remain inside the screen"
+    adb("shell", "input", "swipe", str(x), str(y), str(x), str(y - held_width * 2), "300")
+    find("Throw folded airplane into room", timeout=5)
+    find("Aim: Low glide", timeout=5)
     adb("shell", "input", "swipe", str(x), str(y),
         str(x + held_width * 2), str(y - held_width * 3), "300")
     flick_left, _, flick_right, _ = visible_bounds(find(pickup))
-    assert (flick_left + flick_right) - (near_left + near_right) > near_right - near_left, (
-        "A native flick out of the hand must override the selected low aim"
-    )
     capture("room-plane-flick-landing")
+    flick_x = (flick_left + flick_right) / 2
+    far_x = (far_left + far_right) / 2
+    near_x = (near_left + near_right) / 2
+    # This gesture is over 180 dp from down to release, so both it and the
+    # High arc preset should land at the same x. The low preset still differs.
+    assert abs(flick_x - far_x) <= 2 and flick_x - near_x > (near_right - near_left) / 2, (
+        f"Native full-distance swipe must match the high preset: "
+        f"flick={flick_x}, high={far_x}, low={near_x}"
+    )
     tap("‹ Back")
     find(opener)
-    print("PASS: native airplane aim, physical flick, different landings and pickup")
+    print("PASS: native airplane aim, vertical drag ignored, full physical flick and pickup")
 
 
 def room_smoke():
