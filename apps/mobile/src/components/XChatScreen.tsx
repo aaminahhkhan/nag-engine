@@ -8,6 +8,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import PromiseRecapPanel from './PromiseRecapPanel';
+import PromiseProgressPanel from './PromiseProgressPanel';
 import {promiseChatIntent} from '@foundation/core';
 import XNameEncounterPanel from './XNameEncounterPanel';
 import {xNameIntent,breakGameIntent,startBreakGame,breakRound,breakGameAnswer,answerBreakGame,nextBreakGame,hasNextBreakRound,type BreakGame,type BreakGameKind} from '@foundation/core';
@@ -136,7 +137,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [nameMoment,setNameMoment]=useState(false);
-  const [promiseRecap,setPromiseRecap]=useState(false);
+  const [promiseRecap,setPromiseRecap]=useState<false|{title?:string}>(false);
   const [breakMenu,setBreakMenu]=useState(false),[breakGame,setBreakGame]=useState<BreakGame|null>(null);
   const breakRef=useRef<BreakGame|null>(null),breakStarts=useRef({riddles:0,truths:0});
   useEffect(()=>{breakStarts.current={riddles:0,truths:0};},[ownerId]);
@@ -1200,9 +1201,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
         say('Finish or close your current review first. I won’t replace it with another one.');return;
       }
-      if(promiseRequest.kind==='clarify'){say('Write the promise in your own words, without instructions about rewards or scoring. Nothing was saved.');return;}
+      if(promiseRequest.kind==='clarify'){say(/^\s*(?:show|review) (?:my )?promise (?:progress|results)/i.test(trimmed)?'Give me the exact saved wording, for example “Show promise progress: Read my notes”. Nothing was changed.':'Write the promise in your own words, without instructions about rewards or scoring. Nothing was saved.');return;}
       if(offlineAgenda||agendaLoading||busy){say('I can’t verify your saved promises right now. Let’s check them when Agenda is available.');return;}
-      if(promiseRequest.kind==='recap'){setPromiseRecap(true);return;}
+      if(promiseRequest.kind==='recap'){setPromiseRecap({});return;}
+      if(promiseRequest.kind==='progress'){setPromiseRecap({title:promiseRequest.title});return;}
       if(!onPromises){say('Open Promises from Home to review the actual saved records.');return;}
       if(promiseRequest.kind==='draft'){say('Alright. I’ve opened those words as a draft. Choose how you want it checked; nothing is promised until you confirm.');onPromises(promiseRequest.text);}
       else {say('Here’s your saved promise history. We can look at the actual records.');onPromises();}
@@ -2160,6 +2162,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Play a game',action:()=>quickSubmit('Play a game')},
       {label:'Tell me a joke',action:()=>quickSubmit('Tell me a joke')},
       {label:'What did I promise?',action:()=>quickSubmit('What did I promise?')},
+      {label:'Check promise progress',disabled:offlineAgenda||agendaLoading||busy,action:()=>fillComposer('Show promise progress: ','Enter the exact saved promise. X will show the recorded results without evaluating or changing it.')},
       ...(aiConfig?[{label:'Ask local AI to explain',action:()=>fillComposer('Explain with local AI: ')},
         {label:'Practice with local AI',action:()=>fillComposer('Quiz me with local AI: ')}]:[]),
     ],note:aiConfig?'Local AI is optional. X asks before sending only your current message to the selected local model. Saved notes and account data stay here.':'Core chat and the planner work without AI.'},
@@ -2446,7 +2449,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
-        {promiseRecap&&active&&<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>}
+        {promiseRecap&&active&&(promiseRecap.title?<PromiseProgressPanel owner={ownerId} day={today} zone={timeZone} title={promiseRecap.title} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>:<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>)}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
         {archiveContext&&<ChatProjectArchivePanel key={archiveContext.openedAt+'-'+archiveContext.request.action} request={archiveContext.request} rows={archiveContext.rows} checking={archiveChecking} stale={archiveStale} onOpen={card=>void chooseArchiveTarget(archiveContext,card)} onClose={closeArchiveContext}/>}
         {briefContext&&(briefContext.request.range?<ProjectHorizonPanel key={JSON.stringify(briefContext.request)} range={briefContext.request.range} summary={horizonRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>:

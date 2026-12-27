@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, PROMISE_PROGRESS_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -457,7 +457,11 @@ def reviewed_agenda_schedule():
     button("Open Agenda timeline",scroll=True);button("Manage protected time",scroll=True)
     button("Remove Class",scroll=True);button("Confirm remove window",scroll=True)
     button("Remove Work",scroll=True);button("Confirm remove window",scroll=True)
-    button("Agenda");button("← Home");button("Chat with X",scroll=True)
+    # Actual selected-date Timeline was opened from X's recap, not Home.
+    # Retain its exact route and explicitly close the old recap before the
+    # next unrelated planning command (c90c969 screenshot shows ← Chat).
+    button("Agenda");button("← Chat")
+    ui.scroll_find("Your plan for "+tomorrow_label);button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed X natural fixed windows, cancel, atomic save and actual Agenda readback; temporary QA windows removed.",flush=True)
     today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
     first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
@@ -2346,9 +2350,28 @@ def focused_first_plan():
     print("PASS: installed focused first-plan tabs, immediate header leave, cold reviewed recovery and canonical confirmed Agenda task.",flush=True)
 
 
+def named_promise_progress():
+    credentials(PROMISE_PROGRESS_USER,"fixturepass123");ui.find("Promise Juniper");ui.find("0 Coins")
+    button("Chat with X",scroll=True)
+    fill_chat_command("Show promise progress: Seven daily pages");button("Send message")
+    ui.scroll_find("Seven recorded days kept")
+    ui.scroll_find("0 broken · 0 corrected · 0 no result saved")
+    ui.capture("native-seven-day-promise-progress")
+    button("Close promise progress",scroll=True)
+    fill_chat_command("Show promise progress: Keep my quiet plan");button("Send message")
+    ui.scroll_find("1 of 7 days recorded kept");ui.scroll_find("1 broken · 1 corrected · 4 no result saved")
+    ui.capture("native-promise-progress-corrected")
+    button("Open Promises",scroll=True);button("View saved results for Keep my quiet plan",scroll=True)
+    ui.scroll_find("1 broken · 1 corrected · 4 no result saved");ui.capture("native-promise-progress-history")
+    button("Chat",scroll=True);ui.find("Message X");button("Home");ui.find("0 Coins")
+    sign_out()
+    print("PASS: installed named promise progress reflects exact seven dated kept results, saved corrections and no-record dates; normal history agrees.",flush=True)
+
+
 def domain_phase():
     reviewed_agenda_schedule()
     historical_repeating_promise()
+    named_promise_progress()
     prayer_break()
     focus_earning()
     passive_nag_claim()

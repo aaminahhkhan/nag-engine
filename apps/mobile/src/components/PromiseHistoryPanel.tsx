@@ -3,8 +3,10 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Text,View,Pressable,StyleSheet} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {formatProjectDate,parsePromiseHistory,parseHistoryCorrections,eligibleOlderVowDay,parseOlderVowCorrectionReceipt,parsePrayerEvidenceReview,parsePrayerEvidenceCorrections,type PrayerEvidenceReview,type PrayerEvidenceCorrection,type PromiseHistory,type PromiseHistoryRow,type VowCorrection} from '@foundation/core';
+import {formatProjectDate,promiseWeek,parseHistoryCorrections,eligibleOlderVowDay,parseOlderVowCorrectionReceipt,parsePrayerEvidenceReview,parsePrayerEvidenceCorrections,type PrayerEvidenceReview,type PrayerEvidenceCorrection,type PromiseHistory,type PromiseHistoryRow,type VowCorrection} from '@foundation/core';
 import {supabase} from '../lib/supabase';
+import {readPromiseResultPage} from '../lib/readPromiseResultPage';
+import PromiseWeekProgress from './PromiseWeekProgress';
 import {StudyAction} from './StudySessionForm';
 import RecentPromiseEvidencePanel from './RecentPromiseEvidencePanel';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -17,7 +19,7 @@ function HistoryRowAction({label,accessibilityLabel,disabled,onPress}:{label:str
   style={({pressed})=>[styles.rowAction,disabled&&styles.disabled,pressed&&styles.rowActionPressed]}><Text style={styles.rowActionText}>{label}</Text></Pressable>;
 }
 type Review={row:PromiseHistoryRow;requestId:string;prayer?:PrayerEvidenceReview;olderVow?:true};
-export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refreshVersion=0,canCorrect=false,canCorrectPastVow=false,taskEvidence=false,canReviewTask=false,onAgendaHistory,prayerEvidence=false,canReviewPrayer=false,weekly=false,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;refreshVersion?:number;canCorrect?:boolean;canCorrectPastVow?:boolean;taskEvidence?:boolean;canReviewTask?:boolean;onAgendaHistory?:(date:string)=>void;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
+export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refreshVersion=0,canCorrect=false,canCorrectPastVow=false,taskEvidence=false,canReviewTask=false,onAgendaHistory,prayerEvidence=false,canReviewPrayer=false,weekly=false,dailyStart,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;refreshVersion?:number;canCorrect?:boolean;canCorrectPastVow?:boolean;taskEvidence?:boolean;canReviewTask?:boolean;onAgendaHistory?:(date:string)=>void;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;dailyStart?:string;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [pageCursors,setPageCursors]=useState<PageCursor[]>([null]);
@@ -33,31 +35,10 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
   if(locked.current||!supabase||review||taskComparison)return;
   const token=++generation.current;locked.current=true;setPageCursors(cursors);setOpen(true);setBusy(true);setStatus('');setResult(null);setCorrections([]);setPrayerCorrections([]);clearReview();setCorrectionStatus('');
   try{
-   const session=await supabase.auth.getSession();
+   const page=await readPromiseResultPage(owner,promiseId,prayerEvidence,cursors[cursors.length-1],HISTORY_PAGE_SIZE);
    if(token!==generation.current)return;
-   if(session.error||session.data.session?.user.id!==owner){setStatus('Account changed. No results were opened.');return;}
-   const before=cursors[cursors.length-1];
-   let query=supabase.from('promise_results').select('id,user_id,promise_id,result_date,result,trust_delta,recovery_evidence')
-    .eq('user_id',owner).eq('promise_id',promiseId).order('result_date',{ascending:false}).limit(HISTORY_PAGE_SIZE+1);
-   if(before)query=query.lt('result_date',before);
-   const {data,error}=await query;
-   const parsed=!error&&parsePromiseHistory(data,owner,promiseId,{before:before??undefined,pageSize:HISTORY_PAGE_SIZE});
-   if(token!==generation.current)return;
-   if(!parsed){setStatus('Couldn’t verify saved results. Try again.');return;}
-   const ids=parsed.rows.map(row=>row.id);
-   const saved=ids.length?await supabase.from('vow_result_corrections').select('id,user_id,promise_id,result_id,result_date,original_result,original_trust_delta,result,trust_delta,personal_review_day')
-    .eq('user_id',owner).eq('promise_id',promiseId).in('result_id',ids).limit(30):{data:[],error:null};
-   const prayerSaved=prayerEvidence&&ids.length?await supabase.from('prayer_promise_corrections').select('id,user_id,promise_id,result_id,result_date,original_result,original_trust_delta,result,trust_delta')
-    .eq('user_id',owner).eq('promise_id',promiseId).in('result_id',ids).limit(30):{data:[],error:null};
-   const after=await supabase.auth.getSession();
-   if(token!==generation.current)return;
-   if(after.error||after.data.session?.user.id!==owner){setStatus('Account changed. No results were opened.');return;}
-   const parsedCorrections=!saved.error&&parseHistoryCorrections(saved.data,owner,promiseId,parsed.rows);
-   if(!parsedCorrections){setStatus('Couldn’t verify saved corrections. Try again.');return;}
-   const parsedPrayer=!prayerSaved.error&&parsePrayerEvidenceCorrections(prayerSaved.data,owner,promiseId,parsed.rows);
-   if(!parsedPrayer){setStatus('Couldn’t verify saved prayer corrections. Try again.');return;}
-   setResult(parsed);setCorrections(parsedCorrections);setPrayerCorrections(parsedPrayer);
-  }catch{if(token===generation.current)setStatus('Couldn’t read your saved results. Try again.');}
+   setResult(page.history);setCorrections(page.corrections);setPrayerCorrections(page.prayerCorrections);
+  }catch(cause){if(token===generation.current)setStatus(cause instanceof Error&&/^(Account changed|Couldn’t verify)/.test(cause.message)?cause.message:'Couldn’t read your saved results. Try again.');}
   finally{if(token===generation.current){locked.current=false;setBusy(false);}}
  }
  async function reviewPrayer(row:PromiseHistoryRow){
@@ -114,6 +95,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
  const navigating=busy||!!review||!!taskComparison;
  const oldest=result?.rows.at(-1)?.day;
  const canOlder=!!result?.more&&!!oldest;
+ const week=result&&dailyStart&&pageCursors.length===1&&!weekly?promiseWeek(result.rows,corrections,prayerCorrections,day,zone,dailyStart):null;
  return <View style={styles.root} testID={'promise-history-'+promiseId}>
   <StudyAction label={open?'Hide saved results':'View saved results'} accessibilityLabel={(open?'Hide saved results for ':'View saved results for ')+title} disabled={navigating} onPress={()=>{if(open){++generation.current;setOpen(false);setPageCursors([null]);setResult(null);setCorrections([]);setPrayerCorrections([]);clearReview();setCorrectionStatus('');setStatus('');}else void load([null]);}}/>
   {open&&<View style={styles.panel}>
@@ -138,6 +120,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
    {!!status&&<><Text accessibilityLiveRegion="polite" style={styles.copy}>{status}</Text><StudyAction label="Retry saved results" disabled={navigating} onPress={()=>void load()}/></>}
    {!!correctionStatus&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{correctionStatus}</Text>}
    {result&&<>
+    {week&&<PromiseWeekProgress week={week}/>}
     {!result.rows.length&&<Text style={styles.copy}>No saved results for this promise yet.</Text>}
     {result.rows.map(row=>{
      const correction=corrections.find(c=>c.resultId===row.id),prayerCorrection=prayerCorrections.find(c=>c.resultId===row.id);

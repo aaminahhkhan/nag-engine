@@ -42,6 +42,7 @@ RETURN_USER = "calm-return@example.invalid"
 COMPLETION_USERS = (*TIMED_USERS, QUICK_USER, RETURN_USER)
 GIFT_USER = "gift@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
+PROMISE_PROGRESS_USER = "promise-progress@example.invalid"
 LOCK = threading.RLock()
 
 
@@ -298,6 +299,35 @@ def repeating_promise_account():
     a["older_vow_result"]={"id":vow_result,"user_id":a["user"]["id"],"promise_id":vow_id,"result_date":older_day,"result":"kept","trust_delta":1}
     a["vow_personal_corrections"]={}
     a["repeat_source"]=day
+    return a
+
+
+def promise_progress_account():
+    a=account(PROMISE_PROGRESS_USER,"Promise Juniper")
+    owner=a["user"]["id"];today=now().date()
+    start=(today-timedelta(days=30)).isoformat()+"T00:00:00+00:00"
+    def promise(text,kind="vow",status="active",params=None,end=None):
+        pid=str(uuid.uuid4())
+        a["promises"][pid]={"id":pid,"user_id":owner,"text":text,"check_type":kind,"params":params or {},"weight":1,"status":status,"starts_at":start,"ends_at":end,"created_at":start}
+        return pid
+    def result(pid,days_ago,outcome="kept",delta=1):
+        rid=str(uuid.uuid4())
+        row={"id":rid,"user_id":owner,"promise_id":pid,"result_date":(today-timedelta(days=days_ago)).isoformat(),"result":outcome,"trust_delta":delta}
+        a["progress_results"].append(row);return row
+    a["progress_results"]=[];a["vow_personal_corrections"]={}
+    active=promise("Read 20 minutes")
+    for n in range(1,8):result(active,n)
+    seven=promise("Seven daily pages")
+    for n in range(1,8):result(seven,n)
+    ended=promise("Read 20 minutes",status="ended",end=(today-timedelta(days=12)).isoformat()+"T00:00:00+00:00")
+    result(ended,13,"broken",0);result(ended,14)
+    quiet=promise("Keep my quiet plan")
+    original=result(quiet,0)
+    result(quiet,1,"broken",0);result(quiet,3)
+    cid=str(uuid.uuid4())
+    a["vow_personal_corrections"][cid]={"id":cid,"user_id":owner,"promise_id":quiet,"result_id":original["id"],"result_date":original["result_date"],"original_result":"kept","original_trust_delta":1,"result":"broken","trust_delta":-1}
+    weekly=promise("Practice weekly",kind="task_linked",params={"task_goal":"weekly","task_id":str(uuid.uuid4()),"task_title":"Weekly practice","task_kind":"routine","week_days":[1,3,5],"min_tasks":1,"start_day":(today-timedelta(days=28+today.weekday())).isoformat(),"week_zone":"UTC"})
+    result(weekly,3,"kept",2)
     return a
 
 
@@ -732,7 +762,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a.get("timed_attempts",a["passive_attempts"]),"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,LEARNING_SCHEDULE_USER,*OVERDUE_USERS,*COMPLETION_USERS)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,PROMISE_PROGRESS_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,LEARNING_SCHEDULE_USER,*OVERDUE_USERS,*COMPLETION_USERS)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -750,6 +780,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=agenda_account()
                 if email==OVERNIGHT_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=overnight_account()
+                if email==PROMISE_PROGRESS_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=promise_progress_account()
                 if email==REPEAT_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=repeating_promise_account()
                 if email==PASSIVE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
@@ -821,17 +853,25 @@ class Handler(BaseHTTPRequestHandler):
                 if endpoint == "task_occurrences":
                     return self.respond(get_filtered([{**row,"user_id":owner} for row in a["occurrences"].values()], q))
                 if endpoint == "promises":
-                    return self.respond(get_filtered(list(a["promises"].values()), q))
+                    rows=get_filtered(list(a["promises"].values()),q)
+                    if "text" in q:rows=[r for r in rows if "eq."+r["text"] in q["text"]]
+                    return self.respond(rows[:int(q.get("limit",[len(rows)])[0])])
                 if endpoint == "promise_results":
-                    rows=[r["result"] for r in a["repeat_receipts"].values()]
+                    rows=[r["result"] for r in a["repeat_receipts"].values()]+list(a.get("progress_results",[]))
                     if a.get("older_vow_result"):rows.append(a["older_vow_result"])
                     for field in ("promise_id","result_date"):
-                        if field in q:rows=[r for r in rows if "eq."+r[field] in q[field]]
-                    return self.respond(sorted(rows,key=lambda r:r["result_date"],reverse=True))
+                        for value in q.get(field,[]):
+                            op,_,rhs=value.partition(".")
+                            if op=="eq":rows=[r for r in rows if r[field]==rhs]
+                            elif op=="lt":rows=[r for r in rows if r[field]<rhs]
+                    return self.respond(sorted(rows,key=lambda r:r["result_date"],reverse=True)[:int(q.get("limit",[len(rows)])[0])])
                 if endpoint == "vow_result_corrections":
                     rows=list(a.get("vow_personal_corrections",{}).values())
                     for field in ("promise_id","result_date"):
                         if field in q:rows=[r for r in rows if "eq."+r[field] in q[field]]
+                    if "result_id" in q:
+                        values=q["result_id"][0]
+                        if values.startswith("in.("):rows=[r for r in rows if r["result_id"] in values[4:-1].split(",")]
                     return self.respond(rows)
                 if endpoint == "prayer_occurrences" and email == PRAYER_USER:
                     dates = [now().date()-timedelta(days=1),now().date(),now().date()+timedelta(days=22),now().date()+timedelta(days=24)]
@@ -1040,7 +1080,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({"owner_id":owner,"profile_day":today.isoformat(),"profile_timezone":zone,"day":day.isoformat(),"closed":day.isoformat() in a["closures"],"rows":rows})
         if action=="get_lifequest_promise_capacity":
             if b!={"expected_owner":a["user"]["id"]}:return self.reject("Exact promise owner required",403)
-            return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":len(a["promises"]),"next_level":5})
+            return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":sum(p["status"]=="active" for p in a["promises"].values()),"next_level":5})
         if action=="correct_older_vow_result":
             owner=a["user"]["id"];today=now().date().isoformat();r=a.get("older_vow_result")
             keys={"expected_owner","expected_zone","expected_day","expected_promise","expected_result_id","expected_source_day","expected_result","expected_delta","request_id"}

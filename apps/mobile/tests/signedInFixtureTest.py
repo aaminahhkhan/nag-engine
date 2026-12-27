@@ -48,6 +48,21 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_named_promise_progress_is_owner_scoped_and_exact(self):
+        token,owner=self.login(fixture.PROMISE_PROGRESS_USER)
+        other,_=self.login(fixture.EXISTING)
+        path="/rest/v1/promises?user_id=eq."+owner+"&text=eq.Read%2020%20minutes&limit=9"
+        status,rows=self.call(path,token);self.assertEqual(status,200)
+        self.assertEqual(sorted(r["status"] for r in rows),["active","ended"])
+        self.assertEqual(self.call(path,other)[0],403)
+        active=next(r for r in rows if r["status"]=="active")
+        result_path="/rest/v1/promise_results?user_id=eq."+owner+"&promise_id=eq."+active["id"]+"&limit=11"
+        status,results=self.call(result_path,token);self.assertEqual(status,200)
+        self.assertEqual(len(results),7);self.assertTrue(all(r["result"]=="kept" and r["promise_id"]==active["id"] for r in results))
+        self.assertEqual(self.call(result_path,other)[0],403)
+        _,capacity=self.call("/rest/v1/rpc/get_lifequest_promise_capacity",token,{"expected_owner":owner})
+        self.assertEqual(capacity["active_count"],4)
+
     def test_day_closure_range_excludes_old_archive(self):
         token,owner=self.login(fixture.AGENDA_USER)
         other,_=self.login(fixture.EXISTING)
