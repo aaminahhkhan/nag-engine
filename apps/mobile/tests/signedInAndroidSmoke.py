@@ -1562,14 +1562,8 @@ def submit_fresh_signup():
 ONBOARDING_CONNECT_REFUSAL="Error: fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:18765"
 
 
-def finish_fresh_onboarding():
-    # Real 4ba18ea failure showed explicit connection refusal and missing
-    # reverse listener after an adb transport interruption. Repair only that
-    # isolated transport, never an app/server rejection or unknown outcome.
-    button("Start",scroll=True)
-    outcome=ui.wait_either(["Fresh Cedar",ONBOARDING_CONNECT_REFUSAL])
-    if outcome=="Fresh Cedar":return
-    ui.capture("fresh-onboarding-transport-refusal")
+def restore_missing_fixture_reverse():
+    # Only repair the isolated fixture listener; reject unrelated failures.
     foreground=ui.foreground_package(ui.adb("shell","dumpsys","window").decode(errors="replace"))
     assert foreground==ui.PACKAGE,"QA app is not the foreground window"
     mapping=f"tcp:{PORT}"
@@ -1580,6 +1574,17 @@ def finish_fresh_onboarding():
     ui.adb("reverse",mapping,mapping)
     listing=ui.adb("reverse","--list").decode(errors="replace").splitlines()
     assert any(line.split()[-2:]==[mapping,mapping] for line in listing),"Could not restore exact loopback listener"
+
+
+def finish_fresh_onboarding():
+    # Real 4ba18ea failure showed explicit connection refusal and missing
+    # reverse listener after an adb transport interruption. Repair only that
+    # isolated transport, never an app/server rejection or unknown outcome.
+    button("Start",scroll=True)
+    outcome=ui.wait_either(["Fresh Cedar",ONBOARDING_CONNECT_REFUSAL])
+    if outcome=="Fresh Cedar":return
+    ui.capture("fresh-onboarding-transport-refusal")
+    restore_missing_fixture_reverse()
     ui.find(ONBOARDING_CONNECT_REFUSAL)
     print("Confirmed missing isolated adb reverse listener; restored it and retrying the explicit refused onboarding action once",flush=True)
     button("Start",scroll=True)
@@ -2152,6 +2157,20 @@ def evidence_phase(existing=False):
     print("PASS: evidence phase, installed exam/project reviews, real folder and text pickers, reviewed metadata and note persistence, logout",flush=True)
 
 
+def restart_online_care():
+    # 8a14176's actual native artifact showed the correct offline read-only
+    # Agenda after transport loss removed adb reverse. Preserve that evidence,
+    # restore only the confirmed missing fixture listener, and use the normal
+    # explicit read-only Refresh. Do not retry any medication/care write.
+    ui.launch_clean_qa()
+    outcome=ui.wait_either(["Agenda Birch","Agenda unavailable"])
+    if outcome=="Agenda Birch":return
+    ui.capture("private-care-restart-offline-transport")
+    restore_missing_fixture_reverse()
+    button("Refresh")
+    ui.find("Agenda Birch",timeout=90)
+
+
 def private_reminder_chat():
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Chat with X",scroll=True)
     command="Private reminder: Synthetic private reminder tomorrow at 9 am"
@@ -2194,7 +2213,7 @@ def private_reminder_chat():
     assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Water time").get("text","")),"Actual water clock was not prefilled"
     button("250 mL",scroll=True);button("Save care record",scroll=True);ui.scroll_find("250 mL")
     ui.capture("private-daily-care-water")
-    ui.launch_clean_qa();ui.find("Agenda Birch");button("Health log",scroll=True);button("Water & sleep log",scroll=True)
+    restart_online_care();button("Health log",scroll=True);button("Water & sleep log",scroll=True)
     ui.scroll_find("250 mL");button("Water",scroll=True);ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-restart")
     button("7-day history",scroll=True);ui.scroll_find("Your 7-day history")
@@ -2354,12 +2373,24 @@ def named_promise_progress():
     credentials(PROMISE_PROGRESS_USER,"fixturepass123");ui.find("Promise Juniper");ui.find("0 Coins")
     button("Chat with X",scroll=True)
     fill_chat_command("Show promise progress: Seven daily pages");button("Send message")
+    # The actual result should release composer focus and clear the IME;
+    # do not issue Back or simulate dismissal in the harness.
+    def assert_result_keyboard_closed():
+        until=time.monotonic()+8
+        while time.monotonic()<until:
+            ime=ui.read_ime_visibility().decode(errors="replace")
+            if "mInputShown=true" not in ime and "mIsInputViewShown=true" not in ime:
+                return
+            time.sleep(.25)
+        raise AssertionError("Saved promise progress still leaves the keyboard covering the result")
+    assert_result_keyboard_closed()
     ui.scroll_find("Seven recorded days kept")
     ui.scroll_find("0 broken · 0 corrected · 0 no result saved")
     ui.capture("native-seven-day-promise-progress")
     button("Close promise progress",scroll=True)
     fill_chat_command("Show promise progress: Keep my quiet plan");button("Send message")
-    ui.scroll_find("1 of 7 days recorded kept");ui.scroll_find("1 broken · 1 corrected · 4 no result saved")
+    assert_result_keyboard_closed();ui.scroll_find("1 of 7 days recorded kept")
+    ui.scroll_find("1 broken · 1 corrected · 4 no result saved")
     ui.capture("native-promise-progress-corrected")
     button("Open Promises",scroll=True);button("View saved results for Keep my quiet plan",scroll=True)
     ui.scroll_find("1 broken · 1 corrected · 4 no result saved");ui.capture("native-promise-progress-history")

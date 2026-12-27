@@ -68,6 +68,19 @@ class NativePhaseFixture(unittest.TestCase):
             self.assertEqual(adb.call_args_list[2].args,("reverse","tcp:18765","tcp:18765"))
             find.assert_any_call(refusal);find.assert_any_call("Fresh Cedar")
 
+    def test_care_restart_refreshes_only_verified_missing_fixture_listener(self):
+        with patch.object(smoke.ui,"launch_clean_qa"),patch.object(smoke.ui,"wait_either",return_value="Agenda Birch"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.restart_online_care()
+            repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"launch_clean_qa"),patch.object(smoke.ui,"wait_either",return_value="Agenda unavailable"),patch.object(smoke.ui,"capture") as capture,patch.object(smoke,"restore_missing_fixture_reverse",side_effect=AssertionError("Reverse still exists")) as repair,patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"Reverse still exists"):smoke.restart_online_care()
+            capture.assert_called_once_with("private-care-restart-offline-transport")
+            repair.assert_called_once();button.assert_not_called()
+        with patch.object(smoke.ui,"launch_clean_qa"),patch.object(smoke.ui,"wait_either",return_value="Agenda unavailable"),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button,patch.object(smoke.ui,"find") as find:
+            smoke.restart_online_care()
+            repair.assert_called_once();button.assert_called_once_with("Refresh")
+            find.assert_called_once_with("Agenda Birch",timeout=90)
+
     def test_text_picker_navigates_physical_storage_not_virtual_downloads(self):
         labels=["qa-oversized-source.txt","qa-oversized-source"]
         show,root,download,folder,file=object(),object(),object(),object(),object()

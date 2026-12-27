@@ -1203,8 +1203,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
       if(promiseRequest.kind==='clarify'){say(/^\s*(?:show|review) (?:my )?promise (?:progress|results)/i.test(trimmed)?'Give me the exact saved wording, for example “Show promise progress: Read my notes”. Nothing was changed.':'Write the promise in your own words, without instructions about rewards or scoring. Nothing was saved.');return;}
       if(offlineAgenda||agendaLoading||busy){say('I can’t verify your saved promises right now. Let’s check them when Agenda is available.');return;}
-      if(promiseRequest.kind==='recap'){setPromiseRecap({});return;}
-      if(promiseRequest.kind==='progress'){setPromiseRecap({title:promiseRequest.title});return;}
+      if(promiseRequest.kind==='recap'||promiseRequest.kind==='progress'){
+        // These are read-only results, not another typing step. On Android
+        // the IME can cover most of the result and intercept scroll gestures.
+        // Leave ordinary conversational sends and incomplete commands alone.
+        if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+        setPromiseRecap(promiseRequest.kind==='progress'?{title:promiseRequest.title}:{});
+        return;
+      }
       if(!onPromises){say('Open Promises from Home to review the actual saved records.');return;}
       if(promiseRequest.kind==='draft'){say('Alright. I’ve opened those words as a draft. Choose how you want it checked; nothing is promised until you confirm.');onPromises(promiseRequest.text);}
       else {say('Here’s your saved promise history. We can look at the actual records.');onPromises();}
