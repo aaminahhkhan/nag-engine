@@ -88,6 +88,7 @@ import PrayerLocationModal from './src/components/PrayerLocationModal';
 import DailyCareScreen from './src/components/DailyCareScreen';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
+import ProtectedBatchReview from './src/components/ProtectedBatchReview';
 import {useProtectedReminders} from './src/lib/useProtectedReminders';
 import PrayerBreakReview from './src/components/PrayerBreakReview';
 import {capturePrayerBreak,prayerProgressLabel,parseStudySlotSnapshot,samePrayerBreakWindow,type PrayerBreakDraft,type PrayerOccurrenceItem} from '@foundation/core';
@@ -97,7 +98,7 @@ import {useOfflineTaskStatus} from './src/lib/useOfflineTaskStatus';
 import {useOfflineMoveIntent} from './src/lib/useOfflineMoveIntent';
 import {profileDayKey,weeklyOverviewContainsDate,laterAgendaOffset,appendOfflineAgendaDraft,type ChatTaskBatch} from '@foundation/core';
 import {useProtectedTime} from './src/lib/useProtectedTime';
-import {protectedTimeBlocks,unresolvedProtectedTimes,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft,type ChatProtectedEditSeed,type EarlyDepartureSeed,applyReviewedEarlyDeparture,type ChatPrivateReminderSeed,type ChatDailyCareSeed,blankChatCareInput} from '@foundation/core';
+import {protectedTimeBlocks,unresolvedProtectedTimes,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft,type ProtectedBatchSeed,type ChatProtectedEditSeed,type EarlyDepartureSeed,applyReviewedEarlyDeparture,type ChatPrivateReminderSeed,type ChatDailyCareSeed,blankChatCareInput} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
 import {requestAccountDeletion} from './src/lib/deleteAccount';
 import CooldownLockoutOverlay, {CooldownNotice} from './src/components/CooldownLockoutOverlay';
@@ -492,7 +493,7 @@ function SignedInShell({
   const [protectedId,setProtectedId]=useState<string|undefined>();
   const protectedEditReply=useRef<((title:string)=>void)|null>(null);
   const [chatProtectedEdit,setChatProtectedEdit]=useState<ChatProtectedEditSeed|undefined>();
-  const [chatProtectedDraft,setChatProtectedDraft]=useState<ChatProtectedTimeDraft|undefined>();
+  const [chatProtectedDraft,setChatProtectedDraft]=useState<ChatProtectedTimeDraft|ProtectedBatchSeed|undefined>();
   const [protectedTarget,setProtectedTarget]=useState<ProtectedReminderTarget|undefined>();
   useEffect(()=>listenForProtectedReminderOpens(session.user.id,target=>{setChatProtectedDraft(undefined);setChatProtectedEdit(undefined);setProtectedTarget(target);setProtectedId(undefined);setReturnToTimeline(false);setRoute('protected');}),[session.user.id]);
   useEffect(()=>{if(route!=='protected'){protectedEditReply.current=null;setProtectedTarget(undefined);setChatProtectedDraft(undefined);setChatProtectedEdit(undefined);}},[route]);
@@ -650,7 +651,7 @@ function SignedInShell({
             let changed=false;
             const ok=await protectedPlan.write(rows=>{const next=applyReviewedEarlyDeparture(rows,seed,session.user.id,data.todayDate,data.timezone,Date.now());if(!next)return rows;changed=true;return next;},current);
             return ok&&changed;
-          }} onProtectedEdit={(seed,reply)=>{protectedEditReply.current=reply;setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(undefined);setChatProtectedEdit(seed);setReturnToTimeline(false);setRoute('protected');}} onProtectedDraft={draft=>{setChatProtectedEdit(undefined);setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} ownerId={session.user.id} onTaskCreationDraft={(draft,reply)=>{setChatTaskCreation({draft,day:data.todayDate,zone:data.timezone,reply});setAddModalOpen(true);}} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
+          }} onProtectedEdit={(seed,reply)=>{protectedEditReply.current=reply;setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(undefined);setChatProtectedEdit(seed);setReturnToTimeline(false);setRoute('protected');}} onProtectedBatch={drafts=>{setChatProtectedEdit(undefined);setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft({owner:session.user.id,reviewedDay:data.todayDate,zone:data.timezone,drafts,rows:protectedPlan.rows});setReturnToTimeline(false);setRoute('protected');}} onProtectedDraft={draft=>{setChatProtectedEdit(undefined);setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} ownerId={session.user.id} onTaskCreationDraft={(draft,reply)=>{setChatTaskCreation({draft,day:data.todayDate,zone:data.timezone,reply});setAddModalOpen(true);}} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={(cardId,returnToCheckin) => {setCheckinCardReturn(!!returnToCheckin);setDueRecallSeed(undefined);setRevisionBatchSeed(undefined);setLearningRoadmapSeed(undefined);setCardDeadlineSeed(undefined);setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onCardArchive={(seed,reply)=>{
             if(!projects.ready||projects.saving||!data.profile?.onboarded_at||data.calendarChanging||data.loading||profileDayKey(new Date(),data.timezone)!==data.todayDate||
@@ -711,6 +712,7 @@ function SignedInShell({
         <MemoryScreen key={session.user.id} memory={memory} today={data.todayDate} zone={data.timezone} draft={memoryDraft} initialRecall={memoryRecallSeed} ownerId={session.user.id} registerLeave={registerMemoryLeave}
           onHome={() => {setMemoryDraft(undefined);setMemoryRecallSeed(undefined);setRouteRaw('chat');}} />
       ) : route === 'protected' ? (
+        chatProtectedDraft&&'drafts'in chatProtectedDraft?<ProtectedBatchReview seed={chatProtectedDraft} owner={session.user.id} today={data.todayDate} zone={data.timezone} plan={protectedPlan} ready={!!data.profile&&!data.calendarChanging&&!data.agendaUnavailable&&protectedPlan.ready&&!protectedPlan.error} onBack={()=>{setChatProtectedDraft(undefined);setRoute('chat');}}/>:
         <ProtectedTimeScreen key={chatProtectedEdit?'chat-edit':chatProtectedDraft?'chat-draft':protectedId??'all'} chatDraft={chatProtectedDraft} chatEdit={chatProtectedEdit} onEditSaved={title=>protectedEditReply.current?.(title)} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} owner={session.user.id} notificationTarget={protectedTarget} alertStatus={protectedAlertStatus} profileReady={!!data.profile} onBack={()=>{setProtectedId(undefined);setChatProtectedDraft(undefined);setChatProtectedEdit(undefined);setRoute(chatProtectedDraft||chatProtectedEdit?'chat':'agenda');}}/>
       ) : route === 'timezone-review' ? (
         <ProfileTimezoneReviewScreen key={session.user.id} owner={session.user.id} currentZone={data.profile?.timezone??data.timezone} eveningReviewTime={data.profile?.evening_review_time} morningReviewTime={data.profile?.morning_review_time}

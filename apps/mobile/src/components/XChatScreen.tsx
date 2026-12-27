@@ -115,6 +115,7 @@ type ChatProps = {
   onEarlyDeparture?:(seed:EarlyDepartureSeed,guard:()=>boolean)=>Promise<boolean>;
   onProtectedEdit?:(seed:ChatProtectedEditSeed,reply:(title:string)=>void)=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
+  onProtectedBatch?:(drafts:ChatProtectedTimeDraft[])=>void;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[],guard?:()=>boolean) => Promise<ReviewedCardResult | null>;
   onCards: (cardId?:string,returnToCheckin?:boolean) => void;
@@ -126,7 +127,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -1423,9 +1424,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('I can’t open your protected time just now. Try again after it loads. Nothing was saved.');return;
       }
       if(personal.kind==='clarify'){
-        say('Try an exact day and time, like “Protect time for lunch tomorrow at 1 pm for 30 minutes.” Meal and water alerts are optional. Nothing was added.');return;
+        say('Try an exact day and time, like “I have university from 9 am to 3 pm weekdays.” Separate several commitments with semicolons. For meal or water alerts, ask for one at a time. Nothing was added.');return;
       }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      if(personal.kind==='batch'){
+        if(!onProtectedBatch||offlineAgenda||agendaLoading||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your calendar for that review. Nothing was added.');return;}
+        say('Those are '+personal.drafts.length+' windows to protect, not tasks. Choose which ones to keep. Nothing is saved yet.');onProtectedBatch(personal.drafts);return;
+      }
       say('I put that into a personal-time draft, not a task. Review the time, duration and alert choice before saving.');
       onProtectedDraft(personal.draft);return;
     }
@@ -2120,6 +2125,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Draft a task',action:()=>fillComposer('Add: ')},
       ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
         {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
+      ...(onProtectedBatch?[{label:'Draft fixed commitments',disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('I have ','Try “I have university from 9 am to 3 pm weekdays; tuition from 3 pm to 7 pm weekdays”. Review each window before saving.')}]:[]),
       ...(onProtectedEdit?[{label:'Edit protected time',disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
       {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ')},
       ...(onAgendaBatch?[{label:'Plan several tasks',action:()=>quickSubmit('Plan several tasks')}]:[]),
