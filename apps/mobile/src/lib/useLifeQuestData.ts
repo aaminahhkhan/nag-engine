@@ -907,20 +907,12 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           p_date: occurrenceDate,...calendarGuard,
         });
         if (!isCurrent()) return;
-        if (evalData && Number(evalData.trust_delta ?? 0) !== 0) {
-          setLastTrustDelta({ delta: Number(evalData.trust_delta), nonce: Date.now() });
-          if (Number(evalData.broken_count ?? 0) > 0) {
-            const nag = controllerRef.current.recordPromiseEvent({
-              type: 'promise_broken',
-              text: 'your promise',
-              now: getNow(),
-              screen: latestRef.current.screen,
-              state: toEngineState(nextProfile, latestRef.current.userState),
-              tasks: toTaskContexts(mergedOccurrences),
-            });
-            presentNag(nag, latestRef.current.screen);
-          }
-        }
+        // The evaluator's receipt reports new saved outcomes (not app usage).
+        // Wait until canonical state, history and calendar are verified before
+        // attempting an in-app line. Otherwise a cold start drops the cue.
+        const promiseDelta=evalData?.ok===true&&Number.isSafeInteger(evalData.trust_delta)?evalData.trust_delta:0;
+        const newlyBroken=evalData?.ok===true&&Number.isSafeInteger(evalData.broken_count)&&evalData.broken_count>0;
+        if(promiseDelta!==0)setLastTrustDelta({delta:promiseDelta,nonce:Date.now()});
 
         const { data: stateRow, error: stateError } = await supabase
           .from('user_state')
@@ -1065,6 +1057,16 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
               })();
             }
           }
+        }
+        // A missed promise is a recorded outcome, not a live app-time warning.
+        // Never displace an already-presented return/streak/interaction cue.
+        // This is deliberately a one-shot observation of this evaluation;
+        // a protected screen or unavailable history does not queue it for later.
+        if(completeAgenda&&newlyBroken&&nextState&&historyReadyRef.current&&!activeRuleIdRef.current){
+          const cueState=toEngineState(nextProfile,nextState),cueScreen=latestRef.current.screen;
+          const nag=controllerRef.current.recordPromiseEvent({type:'promise_broken',text:'your promise',now:getNow(),screen:cueScreen,
+            state:cueState,tasks:toTaskContexts(mergedOccurrences)});
+          presentNag(nag,cueScreen,cueState);
         }
         // Sync native reminders (no-op on web)
         try {

@@ -18,6 +18,7 @@ import {lateCompletionDetector} from '../rules/detectors/lateCompletionDetector'
 import {planCheckInDetector} from '../rules/detectors/planCheckInDetector';
 import {rhythmCheckInDetector} from '../rules/detectors/rhythmCheckInDetector';
 import {taskMoveDetector} from '../rules/detectors/taskMoveDetector';
+import {promiseDetector} from '../rules/detectors/promiseDetector';
 import { Event, Nag, PrayerContext, RulesConfig, TaskContext, UserState } from '../rules/types';
 
 export interface RuleHistoryEntry {
@@ -285,7 +286,12 @@ export class XSessionController {
   }
 
   private evaluateAction(params: EvaluateParams, allowPokeReply = false): Nag | null {
-    return this.engine.evaluate({...params,context:{...params.context,allow_poke_reply:allowPokeReply}});
+    // Persisted promise lifecycle events remain audit history. Only the
+    // explicit, current promise action may evaluate its reaction; hydration,
+    // opening the app and ordinary interactions must never replay one.
+    const explicitPromise=params.detectors?.length===1&&params.detectors[0]===promiseDetector;
+    const events=explicitPromise?params.events:params.events.filter(e=>e.type!=='promise_created'&&e.type!=='promise_broken');
+    return this.engine.evaluate({...params,events,context:{...params.context,allow_poke_reply:allowPokeReply}});
   }
 
   public recordTaskCreatedOrDeleted(params: {
@@ -560,7 +566,9 @@ export class XSessionController {
       tasks,
     } = params;
 
-    this.events.push({
+    // A promise outcome is a one-shot confirmed event, not a rolling
+    // task/poke input. Never let a subsequent interaction replay this line.
+    const event:Event={
       type,
       payload: {
         text,
@@ -570,10 +578,11 @@ export class XSessionController {
       },
       screen,
       occurred_at: now.toISOString(),
-    });
+    };
 
     const nag = this.evaluateAction({
-      events: this.events,
+      events:[...this.events.filter(e=>e.type!=='promise_created'&&e.type!=='promise_broken'),event],
+      detectors:[promiseDetector],
       state,
       now,
       context: {

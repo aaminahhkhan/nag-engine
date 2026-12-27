@@ -502,6 +502,59 @@
       "that’s enough promises.",
       "finish those first."
     ],
+    "G_saved_promise_broken": [
+      "Hm. That promise didn’t go to plan.",
+      "One promise slipped. Don’t make ten more to compensate.",
+      "Check what happened before you try again.",
+      "Not quite what you planned. You can start smaller."
+    ],
+    "G_saved_promise_broken_mild": [
+      "That one didn’t go to plan. It’s okay to try again.",
+      "A missed promise isn't the end of the plan."
+    ],
+    "G_saved_promise_broken_strict": [
+      "That one wasn’t kept. Review it before making another.",
+      "Be honest about what you can keep. Start there."
+    ],
+    "G_saved_promise_broken_wary": [
+      "Hm. The record shows it wasn’t kept.",
+      "Let’s see what got in the way.",
+      "One missed promise. Review it, then decide."
+    ],
+    "G_saved_promise_broken_wary_mild": [
+      "It didn't work out this time. Take a breath.",
+      "You can look at the record when you’re ready."
+    ],
+    "G_saved_promise_broken_wary_strict": [
+      "That one slipped. See what needs to change.",
+      "Don't pile another promise on top of this one."
+    ],
+    "G_saved_promise_broken_grudging": [
+      "Ah. That one went sideways.",
+      "You can still keep the next one.",
+      "Let’s make the next attempt realistic."
+    ],
+    "G_saved_promise_broken_grudging_mild": [
+      "Mm. It’s one missed promise.",
+      "You don’t have to fix everything at once."
+    ],
+    "G_saved_promise_broken_grudging_strict": [
+      "Review what made it hard. Then choose a realistic next step.",
+      "Okay. Don’t pretend the record says otherwise."
+    ],
+    "G_saved_promise_broken_reluctant": [
+      "Hm. Look at where this one slipped.",
+      "The record’s there. You can choose what comes next.",
+      "You don’t have to start from zero."
+    ],
+    "G_saved_promise_broken_reluctant_mild": [
+      "Hey. No need to start over.",
+      "Take your time. The next step can be small."
+    ],
+    "G_saved_promise_broken_reluctant_strict": [
+      "No extra promises just to make up for it. Pick one thing.",
+      "Let’s acknowledge it and keep the next plan manageable."
+    ],
     "G_app_time_limit_reached__the_doomscroll_warning_": [
       "you promised.",
       "this is what you promised not to do.",

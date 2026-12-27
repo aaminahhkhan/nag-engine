@@ -325,7 +325,7 @@ export const FIRST_THREE_RULES: Rule[] = [
     cooldown_s: 3,
     daily_cap: 30,
     speaker: 'X',
-    pool_id: 'G_app_time_limit_reached__the_doomscroll_warning_',
+    pool_id: 'G_saved_promise_broken',
     delivery: 'bubble',
     match: (signal: Signal) => signal.data?.kind === 'broken'
   },
