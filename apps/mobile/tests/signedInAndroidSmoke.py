@@ -679,6 +679,23 @@ def multi_day_study(review_free_study=False):
     # Show-in-Agenda stays selected after the previous save.
     button("Add study session",scroll=True);ui.scroll_find("Cedar graphs")
     button("Home");button("Chat with X",scroll=True)
+    if review_free_study:
+        # The native learning owner has actually authored untimed future study.
+        # Add a real future one-off, inspect both in the same plan, cancel, and
+        # retain the pre-existing native multi-day save assertions below.
+        fill("Message X","Add task: Cedar mixed review on "+dates[0]+" for 20 minutes",clear=True);button("Send message")
+        assert ui.editable_input("Task 1 title").get("text")=="Cedar mixed review"
+        assert ui.editable_input("Task 1 date").get("text")==dates[0]
+        button("Add 1 selected task",scroll=True);ui.scroll_find("Saved 1 task",exact=False)
+        fill("Message X","Plan my day tomorrow",clear=True);button("Send message");ui.find("Plan your day")
+        for label,value in (("Window start","06:00"),("Window end","08:30"),("Rest minutes at start","5")):
+            fill(label,value,clear=True,dismiss=False,verify_focus=True)
+            ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+        button("Review tasks and study",scroll=True);ui.scroll_find("Cedar arrays");ui.scroll_find("Cedar mixed review")
+        ui.capture("native-mixed-day-review");button("Keep time free")
+        assert ui.editable_input("Window start").get("text")=="06:00"
+        button("Chat");ui.find("Message X")
+        print("PASS: installed authored future task/study, one mixed-day review and non-mutating cancellation.",flush=True)
     fill("Message X","Plan study tomorrow from 6 am to 7:30 am and on "+dates[1]+" from 7:15 am to 8:30 am",clear=True);button("Send message")
     assert ui.editable_input("Free window start for "+dates[0]).get("text")=="06:00"
     assert ui.editable_input("Free window end for "+dates[0]).get("text")=="07:30"

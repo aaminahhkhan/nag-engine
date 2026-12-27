@@ -6,7 +6,7 @@ import type {NamedStudyBlock} from './taskMove';
 
 export type SlotCommitment={id:string;day:string;clock:string|null;at:string|null;minutes:number|null};
 export type StudySlotSnapshot={day:string;zone:string;at:string;tasks:SlotCommitment[];today?:string};
-export type StudySlotWindow={start:string;end:string;dayOffset?:1};
+export type StudySlotWindow={start:string;end:string;dayOffset?:0|1|2|3|4|5|6;taskBufferMinutes?:5};
 export type StudySlot=StudySessionRef & {title:string;exam:string;day:string;time:string;minutes:number;deadline:string;previous?:{time:string;reminderTime:string|null;source:string}};
 export type StudySlotProposal={slots:StudySlot[];left:number}|{error:string};
 
@@ -41,6 +41,8 @@ const key=(slot:StudySessionRef)=>JSON.stringify([slot.cardId,slot.sessionId]);
  * unsaved spare moment, invent durations, reschedule work, or turn on alarms. */
 export function proposeStudySlots(cards:readonly ProjectCard[],snapshot:StudySlotSnapshot,window:StudySlotWindow,protectedBlocks:readonly NamedStudyBlock[],now:Date):StudySlotProposal{
  const {day,zone}=snapshot;
+ if(window.taskBufferMinutes!==undefined&&window.taskBufferMinutes!==5)return {error:'The reviewed task buffer changed.'};
+ const taskBuffer=(window.taskBufferMinutes??0)*60000;
  const start=uniqueWallTimeDate(day,window.start,zone)?.getTime(),end=uniqueWallTimeDate(day,window.end,zone)?.getTime();
  const current=Math.max(now.getTime(),Date.parse(snapshot.at));
  const originDay=snapshot.today??day;
@@ -53,9 +55,9 @@ export function proposeStudySlots(cards:readonly ProjectCard[],snapshot:StudySlo
   if(!t.at)continue;
   const at=Date.parse(t.at);
   if(!Number.isFinite(at)||profileDayKey(new Date(at),zone)!==t.day || (t.clock && uniqueWallTimeDate(t.day,t.clock,zone)?.getTime()!==at))return {error:'A task time could not be verified.'};
-  if(at>=end)continue;
+  if(at-taskBuffer>=end)continue;
   if(!t.minutes)return {error:'A scheduled task has no duration. Add an estimate before planning around it.'};
-  if(at+t.minutes*60000>start)busy.push({start:at,end:at+t.minutes*60000});
+  if(at+t.minutes*60000+taskBuffer>start)busy.push({start:at-taskBuffer,end:at+t.minutes*60000+taskBuffer});
  }
  for(const block of protectedBlocks){
   const a=Date.parse(block.starts_at),b=Date.parse(block.ends_at);

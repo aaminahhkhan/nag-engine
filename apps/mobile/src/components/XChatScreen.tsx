@@ -97,7 +97,7 @@ type ChatProps = {
   onFolderReview?:()=>void;
   onProgress?:(window?:ProgressWindow)=>void;
   onFocusEarn?:()=>void;
-  onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[])=>void;
+  onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
   onLaterAgenda?:(date?:string,includeCards?:boolean)=>void;
   onWeeklyTimeline?:(date?:string)=>void;
   onPrivateReminder?:(intent:ChatPrivateReminderIntent,onSaved:()=>void)=>boolean;
@@ -1112,6 +1112,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Finish or close the current review first. Nothing changed.');return;}
       if(!onLaterAgenda||offlineAgenda||agendaLoading){say('Open Agenda’s later dates when the saved calendar is available.');return;}
       say('Let’s look at the tasks you’ve already saved beyond this week. Nothing will be scheduled or changed.');onLaterAgenda();return;
+    }
+    const wholeDayRequest=/^(?:please )?plan (?:my day(?: with tasks and study)?|tasks (?:and|\+) study)(?: (today|tomorrow))?[.?!]?$/i.exec(trimmed);
+    if(wholeDayRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!onAgendaBatch||offlineAgenda||agendaLoading||busy||taskError||!protectedReady||!projectsReady||projectsSaving||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved calendar and study plans right now. Nothing changed.');return;}
+      say('Let’s fit tasks and study around what is already booked, with time to breathe. You choose what goes first; nothing is saved until you review it.');onAgendaBatch(wholeDayRequest[1]?.toLowerCase()==='tomorrow'?1:0,undefined,true);return;
     }
     const batchPlanRequest=/^(?:please )?plan (?:several|multiple) tasks(?: (today|tomorrow))?[.?!]?$/i.exec(trimmed);
     if(batchPlanRequest){

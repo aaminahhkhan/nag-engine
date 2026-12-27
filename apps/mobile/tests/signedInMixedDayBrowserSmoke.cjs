@@ -1,0 +1,62 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-mixed-day',fixture='http://127.0.0.1:18765';
+const w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW);assert(Number.isFinite(+clock));
+const date=n=>new Date(+clock+n*86400000).toISOString().slice(0,10),first=date(1),later=date(4),deadline=date(5);
+fs.mkdirSync(out,{recursive:true});
+(async()=>{const browser=await chromium.launch({headless:true});try{
+ const ctx=await browser.newContext({viewport:{width:w,height:w===320?700:w===430?900:844},isMobile:true,hasTouch:true,timezoneId:w===430?'Asia/Karachi':'UTC',reducedMotion:w===430?'reduce':'no-preference'});
+ const page=await ctx.newPage(),errors=[],external=[],rpc=[],bad=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('response',r=>{const u=new URL(r.url());if(u.origin===fixture&&u.pathname.includes('/rpc/'))rpc.push({name:u.pathname.split('/').at(-1),status:r.status(),body:r.request().postDataJSON()});if(u.origin===fixture&&r.status()>=400)bad.push({path:u.pathname,status:r.status()});});
+ await ctx.route('**/*',route=>{const origin=new URL(route.request().url()).origin;if(origin===new URL(site).origin||origin===fixture)return route.continue();external.push(origin);return route.abort()});
+ const b=n=>page.getByRole('button',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true}),f=n=>page.getByRole('textbox',{name:n,exact:true}),heading=n=>page.getByRole('heading',{name:n,exact:true}),mixed=page.getByTestId('mixed-day-review'),study=page.getByTestId('study-slot-review');
+ const send=async value=>{await f('Message X').fill(value);await b('Send message').tap()};
+ const chat=async()=>{await b('Chat with X').tap();await f('Message X').waitFor()};
+ const snap=async name=>{assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth));if(name.startsWith('mixed-')){const footer=page.getByTestId('mixed-day-actions'),box=await footer.boundingBox();assert(box&&box.y>=0&&box.y+box.height<= (w===320?700:w===430?900:844)+1);for(const btn of await footer.getByRole('button').all()){const r=await btn.boundingBox();assert(r&&r.height>=44&&r.x>=0&&r.x+r.width<=w);}}await page.screenshot({path:out+'/'+name+'-'+w+'.png'})};
+ const writes=()=>rpc.filter(x=>/^save_reviewed_.*agenda_schedule$/.test(x.name));
+ let step='login';
+ try{
+  await page.clock.install({time:clock});await page.goto(site);await f('Email').fill('agenda@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Agenda Birch').waitFor();await t('Birch chat check').waitFor();await chat();
+  const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id);
+  const key='@lifequest/project-cards/v1/'+owner,protectKey='@lifequest/protected-time/v1/'+owner,medKey='@lifequest/medications/v1/'+owner;
+  const read=k=>page.evaluate(k=>localStorage.getItem(k),k),cards=async()=>JSON.parse(await read(key)),exam=async()=>(await cards()).find(x=>x.title==='Whole day exam');
+  step='author study and private commitments';await send('I have Whole day exam on '+deadline);await heading('Review what’s on your plate').waitFor();await b('Save selected cards').tap();await heading('Review what’s on your plate').waitFor({state:'hidden'});
+  await send('Add chapters to Whole day exam: Testing / Boundaries / 45 min; Testing / Review / 45 min');const syllabus=page.getByTestId('chat-syllabus-review');await syllabus.waitFor();await syllabus.getByRole('button',{name:'Add 2 selected chapters',exact:true}).tap();await b('Open saved syllabus').tap();await heading('Whole day exam').waitFor();await b('Open syllabus').tap();
+  for(const [title,day] of [['Boundaries',first],['Review',later]]){await b('Plan study: '+title).tap();await f('Chapter study day').fill(day);await b('Save chapter study block').tap();await t('Study block added to Agenda.').waitFor();}
+  await b('Home').tap();await chat();
+  await send('Set aside time for rest tomorrow at 11:45 for 15 min');await f('Window start').waitFor();await b('Save window').tap();await t('Rest').first().waitFor();await b('Chat').tap();
+  await send('Private reminder: Fictional mixed label tomorrow at 9 am');await f('Medication name').waitFor();await f('Dose as written').fill('sample dose');await f('Dose unit').fill('sample unit');await f('Medication instruction source').fill('Fictional label');await b('Save reminder').tap();await t('Your private reminder is saved on this device. I won’t include its details in chat.').waitFor();
+  const baseline=await read(key),privateBefore=await Promise.all([read(protectKey),read(medKey)]);
+  step='study-first mixed review';await send('Plan my day tomorrow');await page.getByTestId('agenda-batch-planner').waitFor();
+  assert.equal(await page.getByRole('radio',{name:'Study first'}).getAttribute('aria-checked'),'true');
+  await f('Window start').fill('08:00');await f('Window end').fill('12:00');await f('Rest minutes at start').fill('10');await b('Review tasks and study').tap();await mixed.waitFor();
+  await mixed.getByText('Testing: Boundaries',{exact:true}).waitFor();await mixed.getByText('Birch fixed class',{exact:true}).waitFor();await mixed.getByText('Private reminder',{exact:true}).waitFor();
+  const text=await mixed.innerText();assert(text.includes('08:10 – 08:55')&&text.includes('09:11 – 09:41')&&text.includes('10:55 – 11:25'));assert(!text.includes('Fictional mixed label'));assert(text.indexOf('Keep time for rest')<text.indexOf('Testing: Boundaries')&&text.indexOf('Testing: Boundaries')<text.indexOf('Birch fixed class'));
+  assert.equal(await f('Window start').count(),0);assert.equal(await read(key),baseline);assert.equal(writes().length,0);await snap('mixed-study-first');
+  await b('Keep time free').tap();await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'08:00');assert.equal(await read(key),baseline);assert.equal(writes().length,0);
+  await b('Review tasks and study').tap();await mixed.waitFor();await b('Review study times first').tap();await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'08:10');assert.equal(await f('Free window end').inputValue(),'12:00');
+  await b('Review study times').tap();await study.getByRole('checkbox',{name:/Choose Testing: Boundaries at 08:10/}).waitFor();await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();assert.equal((await exam()).studyPlan.sessions[0].plannedTime,'08:10');assert.equal(writes().length,0);
+  await b('Review remaining tasks').tap();await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'08:00');assert.equal(await f('Window end').inputValue(),'12:00');assert.equal(await f('Rest minutes at start').inputValue(),'10');
+  await b('Review available task times').tap();const tasks=page.getByTestId('agenda-batch-review');const firstTask=tasks.getByRole('checkbox',{name:/Select suggested time for Birch .* · 09:11 – 09:41/});await firstTask.waitFor();
+  await b('Save 2 selected task times').tap();await t('2 task times saved together.').waitFor();assert.equal(writes().length,1);assert.equal(writes()[0].body.p_plan.day,first);assert.deepEqual(writes()[0].body.p_plan.rows.map(r=>r.time),['09:11','10:55']);
+  const afterStudy=await read(key);
+  await b('View Agenda').tap();await b('← Home').tap();await chat();step='task-first mixed review';
+  await send('Plan tasks and study');await f('Window start').waitFor();for(let i=0;i<4;i++)await b('Next day').tap();await page.getByRole('radio',{name:'Tasks first'}).tap();await f('Window start').fill('14:00');await f('Window end').fill('16:30');await f('Rest minutes at start').fill('15');await b('Review tasks and study').tap();await mixed.waitFor();
+  await mixed.getByRole('checkbox',{name:/Select suggested time for Birch review homework · 14:15 – 14:40/}).waitFor();await mixed.getByText('Testing: Review',{exact:true}).waitFor();assert((await mixed.innerText()).includes('14:45 – 15:30'));assert.equal(await read(key),afterStudy);assert.equal(writes().length,1);await snap('mixed-tasks-first');
+  if(w===430){
+   // An independently edited private commitment invalidates the actual mixed review,
+   // even when its times happen not to alter the visible task proposal.
+   const peer=await ctx.newPage();await peer.goto(site);const changed=JSON.parse(privateBefore[0]);changed.entries[0].title='Peer reviewed rest';privateBefore[0]=JSON.stringify(changed);
+   await peer.evaluate(({key,value})=>localStorage.setItem(key,value),{key:protectKey,value:privateBefore[0]});await b('Reload planning data').waitFor();
+   assert.equal(await b('Save 1 selected task time').isEnabled(),false);assert.equal(writes().length,1);assert.equal(await read(key),afterStudy);assert.equal(await read(protectKey),privateBefore[0]);await peer.close();
+   await b('Reload planning data').tap();await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'14:00');await b('Review tasks and study').tap();await mixed.getByRole('checkbox',{name:/Select suggested time for Birch review homework · 14:15 – 14:40/}).waitFor();
+   assert.equal(await read(protectKey),privateBefore[0]);
+  }
+  await b('Save 1 selected task time').tap();await t('1 task time saved together.').waitFor();assert.equal(writes().length,2);assert.equal(writes()[1].body.p_plan.day,later);assert.equal(writes()[1].body.p_plan.rows[0].time,'14:15');await b('Review study in this window').waitFor();await snap('task-receipt');
+  await b('Review study in this window').tap();await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'14:15');assert.equal(await f('Free window end').inputValue(),'16:30');await b('Review study times').tap();await study.getByRole('checkbox',{name:/Choose Testing: Review at 14:45/}).waitFor();await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
+  const saved=await exam();assert.deepEqual(saved.studyPlan.sessions.map(s=>[s.day,s.plannedTime]),[[first,'08:10'],[later,'14:45']]);assert(saved.studyPlan.sessions.every(s=>!s.reminderTime&&!s.complete));assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);
+  await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();await t('Testing: Review',{exact:true}).first().waitFor();assert.deepEqual((await exam()).studyPlan.sessions,saved.studyPlan.sessions);
+  await b('← Home').tap();await t('0 Coins').waitFor();assert(!rpc.some(x=>/complete_occurrence|uncomplete_occurrence|adjust_trust|award|purchase/.test(x.name)));assert(!rpc.some(x=>JSON.stringify(x.body).includes('Fictional mixed label')));assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+  console.log(w+'px real credential mixed-day staged study-first and tasks-first review, exact receipts, buffers, rest, private commitments, cancel, restart PASS');
+ }catch(e){console.error('Failed stage',step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,errors,external}));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e}finally{await ctx.close()}
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

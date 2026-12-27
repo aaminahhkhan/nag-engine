@@ -19,16 +19,19 @@ export default function StudySlotPlanner(props:Props){
 
  const delaySeedValid=props.initialDelay===true&&props.initialOwner===props.owner&&props.initialDay===props.today&&props.initialZone===props.zone;
  const staleDelay=props.initialDelay===true&&!delaySeedValid;
- const [open,setOpen]=useState(props.initialOpen===true&&!staleDelay),[start,setStart]=useState(staleDelay?'':props.initialWindow?.start??''),[end,setEnd]=useState(staleDelay?'':props.initialWindow?.end??'');
+ const scopedSingle=!!props.initialWindow&&(props.initialOwner!==undefined||props.initialDay!==undefined||props.initialZone!==undefined);
+ const validSingle=!scopedSingle||props.initialOwner===props.owner&&props.initialDay===props.today&&props.initialZone===props.zone;
+ const initialWindow=validSingle&&studySlotDay(props.today,props.initialWindow?.dayOffset??0)?props.initialWindow:undefined;
+ const [open,setOpen]=useState(props.initialOpen===true&&!staleDelay),[start,setStart]=useState(staleDelay?'':initialWindow?.start??''),[end,setEnd]=useState(staleDelay?'':initialWindow?.end??'');
  const [delay,setDelay]=useState(delaySeedValid),[delaySource,setDelaySource]=useState<StudySlot|null>(null);
  const sources=delay?delayedStudyChoices(props.projects.cards,props.today,props.zone):[];
- const [offset,setOffset]=useState<number>(props.initialWindow?.dayOffset??0);
+ const [offset,setOffset]=useState<number>(initialWindow?.dayOffset??0);
  const target=studySlotDay(props.today,offset)??props.today;
  const incoming=verifyChatStudyWindowSeed(props.initialWindows,props.today,props.zone,props.initialDay,props.initialZone);
  const [multi,setMulti]=useState(!!incoming),[offsets,setOffsets]=useState<number[]>(()=>incoming?.map(w=>Array.from({length:7},(_,i)=>studySlotDay(props.today,i)).indexOf(w.day)).filter(i=>i>=0)??[]);
  const [separate,setSeparate]=useState(!!incoming),[dayWindows,setDayWindows]=useState<Record<string,StudySlotWindow>>(()=>Object.fromEntries((incoming??[]).map(w=>[w.day,w.window])));
  const [plan,setPlan]=useState<{day:string;days?:StudySlotDayPlan[];windows?:StudySlotDayWindow[];window:StudySlotWindow;slots:StudySlot[];left:number}|null>(null);
- const [selected,setSelected]=useState<string[]>([]),[notice,setNotice]=useState(staleDelay?'The profile changed. Ask X to start a new delayed-study review.':props.initialWindows&&!incoming?'The profile day or zone changed. Choose your study dates again.':''),[busy,setBusy]=useState(false);
+ const [selected,setSelected]=useState<string[]>([]),[notice,setNotice]=useState(staleDelay?'The profile changed. Ask X to start a new delayed-study review.':props.initialWindows&&!incoming||scopedSingle&&!validSingle?'The profile day or zone changed. Choose your study dates again.':''),[busy,setBusy]=useState(false);
  const latest=useRef(props);latest.current=props;
  const live=useRef(true),lock=useRef(false);
  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
@@ -54,7 +57,8 @@ export default function StudySlotPlanner(props:Props){
   if(lock.current)return;
   const origin=latest.current;
   if(!validOrigin(origin)){if(confirm){setPlan(null);setSelected([]);}setNotice(confirm?'Your saved plan or calendar changed or is unavailable. No study times were saved. Reload before reviewing again.':'Wait for Agenda, study plans and protected time to load.');return;}
-  const window=confirm&&plan?plan.window:{start:start.trim(),end:end.trim()};
+  const taskSpacing=initialWindow?.taskBufferMinutes;
+  const window=confirm&&plan?plan.window:{start:start.trim(),end:end.trim(),...(taskSpacing?{taskBufferMinutes:taskSpacing}:{})};
   const wanted=confirm&&plan?plan.slots.filter(s=>selected.includes(slotKey(s))):[];
   if(confirm&&!wanted.length)return;
   const source=delay?delaySource:null;
@@ -66,7 +70,7 @@ export default function StudySlotPlanner(props:Props){
    if(origin.verifyPrivatePlan&&!await origin.verifyPrivatePlan()){if(live.current)setNotice('Saved study or protected-time records changed. Reload them before planning.');return;}
    const days=confirm&&plan?.days?plan.days.map(d=>d.day):multi?offsets.map(o=>studySlotDay(origin.today,o)).filter((d):d is string=>!!d).sort():null;
    if(days&&days.length<2){setNotice('Choose at least two dates, or use the one-day plan.');return;}
-   const windows=confirm&&plan?plan.windows:days&&separate?days.map(day=>({day,window:{start:(dayWindows[day]?.start??'').trim(),end:(dayWindows[day]?.end??'').trim()}})):undefined;
+   const windows=confirm&&plan?plan.windows:days&&separate?days.map(day=>({day,window:{start:(dayWindows[day]?.start??'').trim(),end:(dayWindows[day]?.end??'').trim(),...(taskSpacing?{taskBufferMinutes:taskSpacing}:{})}})):undefined;
    const batchWindow=windows??window;
    const fresh=days?await batchSnapshot(origin,days):await snapshot(origin,selectedDay);
    if(!fresh||!validOrigin(origin)){if(live.current)setNotice(days?'Couldn’t confirm all selected days. No changes saved. Refresh Agenda and try again.':selectedDay===origin.today?'Couldn’t confirm today’s schedule. No changes saved. Refresh Agenda and try again.':'Couldn’t confirm that day’s schedule. No changes saved. Refresh Agenda and try again.');return;}
@@ -122,7 +126,7 @@ export default function StudySlotPlanner(props:Props){
     <View style={styles.dateLabel}><Text accessibilityLiveRegion="polite" style={[review.heading,styles.center]}>{offset===0?'Today':offset===1?'Tomorrow':('In '+offset+' days')}</Text><Text style={[review.body,styles.center]}>{formatProjectDate(target)}</Text></View>
     <Pressable accessibilityRole="button" accessibilityLabel="Next study day" disabled={busy||offset===6} onPress={()=>{setOffset(v=>Math.min(6,v+1));setPlan(null);setSelected([]);setNotice('');}} style={[blueHourButtons.tile,styles.arrow,(busy||offset===6)&&styles.disabled]}><Text style={[blueHourButtons.label,styles.arrowLabel]}>›</Text></Pressable>
    </View>}
-   <Text style={review.body}>{props.zone} · 24-hour time</Text>
+   <Text style={review.body}>{props.zone} · 24-hour time{initialWindow?.taskBufferMinutes?' · 5 min spacing around tasks':''}</Text>
    {multi&&control(separate?'Use same hours on all days':'Use different hours by day',()=>{
     if(!separate)setDayWindows(before=>{const next={...before};for(const offset of offsets){const d=studySlotDay(props.today,offset);if(d&&!next[d])next[d]={start,end};}return next;});
     setSeparate(v=>!v);setPlan(null);setSelected([]);setNotice('');

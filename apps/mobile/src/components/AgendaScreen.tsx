@@ -50,6 +50,7 @@ type AgendaScreenProps = {
   routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];
   onOpenBatchPlanner?:(offset:number)=>void;
+  onResumeMixedTaskPlan?:()=>void;
   onOpenLaterAgenda?:()=>void;
   onReviewEditRecovery?:()=>void;
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
@@ -93,7 +94,7 @@ export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today', timelineFocus,onClearTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,onRecoveryActive,onRecoveredTask,
-  todayDate, timeZone, restPreference, onOpenBatchPlanner,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
+  todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,onFocusStudy,
@@ -447,7 +448,7 @@ export default function AgendaScreen({
                 else {setUpcomingView('scheduled');setDeleteRoutine(null);setSection('Coming up');}
               }
             }} />}
-          {studyOnly&&studySaveNotice&&!studyPlannerOpen&&<View style={review.panel} testID="study-slot-save-status" ref={studySaveStatus} {...(Platform.OS==='web'?{tabIndex:-1}: {})}><Text accessibilityLiveRegion="polite" style={review.body}>Study times saved. No reminders were enabled.</Text></View>}
+          {studyOnly&&studySaveNotice&&!studyPlannerOpen&&<View style={review.panel} testID="study-slot-save-status" ref={studySaveStatus} {...(Platform.OS==='web'?{tabIndex:-1}: {})}><Text accessibilityLiveRegion="polite" style={review.body}>Study times saved. No reminders were enabled.</Text>{onResumeMixedTaskPlan&&<Pressable accessibilityRole="button" accessibilityLabel="Review remaining tasks" onPress={onResumeMixedTaskPlan} style={[review.lightButton,buttonArt.primary,styles.planningAction]}><Text style={review.actionText}>Review remaining tasks</Text></Pressable>}</View>}
           {showStudy&&(studyOnly&&!studyPlannerOpen?[studySection,studyPlanner]:[studyPlanner,studySection])}
 
           {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
