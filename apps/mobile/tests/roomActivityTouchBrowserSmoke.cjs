@@ -683,9 +683,9 @@ async function checkPlaneFlick(browser, width, height, touch) {
   }
 }
 
-async function checkPlaneLandingVisibility(browser,width,height,rotate) {
+async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMotion=true) {
   const page=await browser.newPage({
-    viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce',
+    viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:reduceMotion?'reduce':'no-preference',
   });
   page.setDefaultTimeout(8000);
   try {
@@ -743,15 +743,35 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate) {
     assert(dialogue.y>=room.y&&dialogue.y+dialogue.height<=room.y+room.height,
       'The landing reaction stays visible while the room layout catches up');
     if(process.env.LIFEQUEST_LANDING_SHOTS) {
-      await page.screenshot({path:join(process.env.LIFEQUEST_LANDING_SHOTS,`landing-${width}${rotate?'-rotated':''}.png`)});
+      await page.screenshot({path:join(process.env.LIFEQUEST_LANDING_SHOTS,
+        `landing-${width}${rotate?'-rotated':''}${reduceMotion?'':'-animated'}.png`)});
     }
     const after=await landingInRoom();
     assert(Math.abs(after.x-before.x)<.005&&Math.abs(after.y-before.y)<.005,
       'The landing stays in the same part of the room: '+JSON.stringify({before,after}));
     await page.touchscreen.tap(target.x,target.y);
+    const groundPlane=page.getByTestId('plane-waits-on-floor');
+    if(!reduceMotion){
+      const walk=page.getByTestId('x-walks-to-landed-plane');
+      await walk.waitFor();
+      const [actor,waitingPlane]=await Promise.all([walk.boundingBox(),groundPlane.boundingBox()]);
+      assert(actor&&waitingPlane);
+      const foot={
+        x:(actor.x+actor.width/2-room.x)/room.width,
+        y:(actor.y+actor.height-room.y)/room.height,
+      };
+      assert(foot.x>=.49&&foot.x<=.59&&foot.y>=.66&&foot.y<=.76,
+        'X starts the pickup at the desk in the resized room: '+JSON.stringify(foot));
+      assert(Math.abs(waitingPlane.x-prop.x)<1&&Math.abs(waitingPlane.y-prop.y)<1,
+        'The airplane stays at its landing point while X starts walking');
+    }
     if(rotate) await page.evaluate(()=>window.releasePlaneLayout());
+    if(!reduceMotion){
+      await page.getByTestId('x-carries-plane-back').waitFor();
+      assert.equal(await groundPlane.count(),0,'X lifts the airplane before carrying it back');
+    }
     await button('Throw folded airplane into room').waitFor();
-    console.log(`PASS: ${width}px${rotate?' rotated':''} floor plane is visible and directly touchable`);
+    console.log(`PASS: ${width}px${rotate?' rotated':''} floor plane is visible and directly touchable (${reduceMotion?'reduced motion':'animated pickup'})`);
   } finally {
     await page.close();
   }
@@ -884,6 +904,7 @@ async function checkRainZoomLayout(browser,width,height) {
     await checkPlaneFlick(browser,1280,900,false);
     for(const [w,h] of [[320,640],[390,844],[430,900]]) {
       for(const rotate of [false,true])await checkPlaneLandingVisibility(browser,w,h,rotate);
+      await checkPlaneLandingVisibility(browser,w,h,true,false);
     }
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);

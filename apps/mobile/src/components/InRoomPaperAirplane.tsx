@@ -330,6 +330,15 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const retry=()=>{
     if(phase!=='landed'||exitRequested.current)return;
+    if(web&&!reduceMotion){
+      // The plane hit target reflows immediately. Start X's walk in that same
+      // layout, even if the browser has yet to deliver the overlay's onLayout.
+      const node=panel.current as unknown as HTMLElement|null;
+      if(node){
+        const {width,height}=node.getBoundingClientRect();
+        if(width>0&&height>0)setSize({width,height});
+      }
+    }
     launching.current=false;
     retrieveProgress.setValue(0);
     carryProgress.setValue(0);
