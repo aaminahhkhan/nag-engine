@@ -36,12 +36,12 @@ function readLetters(raw: string | null): FutureLetter[] {
   return parsed;
 }
 export default function FutureLettersPanel(props: {
-  ownerKey: string; onClose: () => void;
+  ownerKey: string; onClose: () => void; closeLabel?: string;
 }) {
   return <OwnerFutureLetters key={props.ownerKey} {...props}/>;
 }
 
-function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void}) {
+function OwnerFutureLetters({ownerKey,onClose,closeLabel='Close'}:{ownerKey:string;onClose:()=>void;closeLabel?:string}) {
   const [snapshot, setSnapshot] = useState<{letters:FutureLetter[];raw:string|null}|null>(null);
   const [reload, setReload] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -172,7 +172,7 @@ function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void
     aria-modal={Platform.OS==='web'?true:undefined} tabIndex={Platform.OS==='web'?-1:undefined}>
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>Letters to future you</Text>
-      {!reviewDiscard && (reading ? action('Back to letters',backToDrawer,saving) : action('Close', dismiss, saving))}
+      {!reviewDiscard && (reading ? action('Back to letters',backToDrawer,saving) : action(closeLabel, dismiss, saving))}
     </View>
     <ScrollView key={reading ? 'reader' : 'drawer'} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {reviewDiscard ? <View style={styles.card}>

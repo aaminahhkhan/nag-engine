@@ -35,7 +35,12 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
       if (captureKeys && event.isComposing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (captureKeys && event.repeat) return;
+        if (captureKeys) {
+          // Closing letters can restore the underlying drawer in this event.
+          // Keep that new layer from handling the same Escape on bubble.
+          event.stopPropagation();
+          if (event.repeat) return;
+        }
         dismissRef.current();
       } else if (event.key === 'Tab') {
         const options = candidates();

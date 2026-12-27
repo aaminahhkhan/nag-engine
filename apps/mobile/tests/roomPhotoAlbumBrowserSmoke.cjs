@@ -103,6 +103,50 @@ async function checkSharedAlbum(browser,width,height){
         const [a,b]=await Promise.all([packet.boundingBox(),note.boundingBox()]);
         assert(a&&b&&a.width>=44&&a.height>=44&&b.width>=44&&b.height>=44,'Two real drawer objects remain accessible');
         assert(a.x>=b.x+b.width||b.x>=a.x+a.width||a.y>=b.y+b.height||b.y>=a.y+a.height,'Photo and note targets must not overlap');
+        const envelope=button('Inspect the future-letter envelope');
+        const letterArt=page.getByTestId('room-drawer-letter-art');
+        assert.equal(await envelope.count(),1,'The drawer exposes a physical future-letter envelope');
+        const hit=await envelope.boundingBox(),physical=await letterArt.boundingBox();
+        assert(hit&&physical&&hit.width>=44&&hit.height>=44,'The letter envelope has a 44×44 target');
+        for(const other of [a,b]){
+          assert(hit.x>=other.x+other.width||other.x>=hit.x+hit.width||
+            hit.y>=other.y+other.height||other.y>=hit.y+hit.height,'Envelope does not cover the note or photo target');
+        }
+        const center={x:physical.x+physical.width/2,y:physical.y+physical.height/2};
+        assert(center.x>=hit.x&&center.x<=hit.x+hit.width&&center.y>=hit.y&&center.y<=hit.y+hit.height);
+        const letterKey='@lifequest/future-letters/v1/offline-room-photo-review';
+        const savedLetters=()=>page.evaluate(storageKey=>localStorage.getItem(storageKey),letterKey);
+        await page.screenshot({path:path.join(output,width+'-drawer-letters.png')});
+        await page.touchscreen.tap(center.x,center.y);
+        const letters=page.getByRole('dialog',{name:'Letters to future you'});
+        await letters.waitFor();
+        assert.equal(await page.getByRole('dialog',{name:'The drawer',exact:true}).count(),0);
+        assert.equal(await button('Inspect X’s photo packet').count(),0);
+        assert.equal(await page.getByRole('button',{name:/Inspect note in the drawer:/}).count(),0);
+        assert.equal(await savedLetters(),null,'Looking at the envelope does not save a letter');
+        await button('Write a future letter').tap();
+        await page.getByLabel('Letter message',{exact:true}).fill('A private test message for later.');
+        const future=await page.evaluate(()=>{
+          const day=new Date();
+          day.setDate(day.getDate()+2);
+          return [day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');
+        });
+        await page.getByLabel('Opening date',{exact:true}).fill(future);
+        await button('Seal my letter').tap();
+        await letters.getByText('✉ Sealed letter',{exact:true}).waitFor();
+        const sealedBytes=await savedLetters();
+        assert.equal(JSON.parse(sealedBytes)[0].openOn,future);
+        await button('Back to drawer').tap();
+        await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-drawer-letters');
+        await page.keyboard.press('Enter');
+        await letters.getByText('✉ Sealed letter',{exact:true}).waitFor();
+        assert.equal(await letters.getByText('A private test message for later.',{exact:true}).count(),0);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-drawer-letters');
+        assert.equal(await savedLetters(),sealedBytes);
+        await note.tap();
+        await button('Open folded note').waitFor();
+        await button('Back to drawer').tap();
         await page.touchscreen.tap(a.x+a.width/2,a.y+a.height/2);
         await album.getByText('3 of 3 photos earned',{exact:true}).waitFor();
         for(const [i,name] of names.entries()){

@@ -510,7 +510,24 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     else if (keepsakeId) setKeepsakeId(null);
     else closeFurniture();
   }
-  const closeUpRef = usePanelKeyboard(closeUp ? 'room-closeup' : null, dismissFurnitureLayer);
+  const lettersFromDrawer = closeUp==='drawer' && lettersOpen;
+  const closeUpRef = usePanelKeyboard(closeUp && !lettersFromDrawer ? 'room-closeup' : null, dismissFurnitureLayer);
+  const restoreLetterEnvelope = useRef(false);
+  useLayoutEffect(()=>{
+    if(Platform.OS==='web') (closeUpRef.current as unknown as HTMLElement|null)?.toggleAttribute('inert',lettersFromDrawer);
+  },[closeUp,closeUpRef,lettersFromDrawer]);
+  useEffect(()=>{
+    if(lettersFromDrawer) {
+      restoreLetterEnvelope.current=true;
+      return;
+    }
+    if(!restoreLetterEnvelope.current)return;
+    restoreLetterEnvelope.current=false;
+    if(Platform.OS==='web'&&closeUp==='drawer') {
+      const drawer=closeUpRef.current as unknown as HTMLElement|null;
+      drawer?.querySelector<HTMLElement>('[data-testid="room-drawer-letters"]')?.focus({preventScroll:true});
+    }
+  },[closeUp,closeUpRef,lettersFromDrawer]);
   // Frame the same room artwork around its actual furniture, not a separate menu backdrop.
   const zoom = closeUp === 'shelf' ? {scale:2.6,left:-152.8,top:-35}
     : {scale:2.25,left:0,top:-97};
@@ -863,14 +880,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onClose={()=>{setHideSeekOpen(null);setSpot('rug');noteRoomInteraction();}}/>}
     {open && !crossing && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       pose={spot} outfit={outfit} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
-    {open && !crossing && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
-      onClose={()=>setLettersOpen(false)} />}
     {open && !crossing && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
       ready={roomLiving.ready} wateredToday={roomLiving.wateredToday} error={roomLiving.error} line={roomLiving.line}
       onAction={touchFurniture} onClose={()=>setLivingOpen(false)}/>}
-    {closeUp && <View ref={closeUpRef} style={styles.zoomStage}
-      accessibilityLabel={closeUpLabel} accessibilityViewIsModal onAccessibilityEscape={dismissFurnitureLayer}
-      role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
+    {closeUp && <View ref={closeUpRef} style={styles.zoomStage} pointerEvents={lettersFromDrawer?'none':'auto'}
+      accessibilityElementsHidden={lettersFromDrawer} importantForAccessibility={lettersFromDrawer?'no-hide-descendants':'auto'}
+      aria-hidden={lettersFromDrawer} accessibilityLabel={closeUpLabel}
+      accessibilityViewIsModal={!lettersFromDrawer} onAccessibilityEscape={lettersFromDrawer?undefined:dismissFurnitureLayer}
+      role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'&&!lettersFromDrawer?true:undefined}
       tabIndex={Platform.OS==='web'?-1:undefined}>
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
@@ -886,7 +903,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
         onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
-        hasPhotos={photos.album.earned.length>0} onPhotos={inCloseUpDetail?undefined:()=>setPhotoAlbumOpen(true)}/>}
+        hasPhotos={photos.album.earned.length>0} onPhotos={inCloseUpDetail?undefined:()=>setPhotoAlbumOpen(true)}
+        onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setLettersOpen(true);}}/>}
       <View style={styles.zoomHeader}>
         {control('Back to room',closeFurniture,false,undefined,'room-closeup-back')}
         <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
@@ -960,6 +978,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           </>}
       </ScrollView>}
     </View>}
+    {open && !crossing && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
+      closeLabel={lettersFromDrawer?'Back to drawer':undefined} onClose={()=>setLettersOpen(false)}/>}
     </View>
     {crossingScene}
   </View>;
