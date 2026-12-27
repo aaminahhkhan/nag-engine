@@ -1230,6 +1230,22 @@ def project_chat_capture():
     button("Open project cards",scroll=True);ui.scroll_find("Cedar batch exam");ui.scroll_find("Cedar batch project")
     ui.capture("native-card-batch-saved");button("Home");ui.find("0 Coins")
     print("PASS: installed X mixed exam and project batch with explicit review and saved card readback, no reward.",flush=True)
+    # Multi-date tasks use the same canonical Agenda receipt, not the card
+    # store. Check the exact two dates in the real editor and after save.
+    tomorrow=datetime.now(timezone.utc).date()+timedelta(days=1)
+    later=tomorrow+timedelta(days=1)
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add tasks: Cedar tomorrow notes tomorrow; Cedar later review on "+later.isoformat());button("Send message")
+    ui.scroll_find("Review your tasks");ui.scroll_find("2 of 2 selected")
+    button("Edit task 1",scroll=True)
+    assert ui.editable_input("Task 1 date").get("text")==tomorrow.isoformat()
+    button("Edit task 2",scroll=True)
+    assert ui.editable_input("Task 2 date").get("text")==later.isoformat()
+    button("Close task editor 2",scroll=True);ui.capture("native-dated-task-batch-review")
+    button("Add 2 selected tasks",scroll=True);ui.scroll_find("Saved 2 tasks to your Agenda. No reminders set.")
+    button("Agenda");button("Coming up");ui.scroll_find("Cedar tomorrow notes");ui.scroll_find("Cedar later review")
+    ui.capture("native-dated-task-batch-agenda");button("← Home");ui.find("0 Coins")
+    print("PASS: installed X multi-date task review, exact saved Agenda readback, no reward.",flush=True)
 
 
 

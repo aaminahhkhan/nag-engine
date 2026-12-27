@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseChatTaskList,parseDatedChatTask,validateChatTaskBatch} from '../src';
+import {parseChatTaskList,parseDatedChatTaskList,parseDatedChatTask,validateChatTaskBatch} from '../src';
 describe('explicit multi-task X review',()=>{
   it('preserves compound titles and separates explicit rows and estimates',()=>{
     expect(parseChatTaskList('Add tasks: Read notes for 20 minutes; Check tests and marks; Sketch UI')).toEqual([
@@ -24,6 +24,21 @@ describe('explicit multi-task X review',()=>{
     expect(parseDatedChatTask('I need to Prepare notes for 1 hour 30 minutes on Friday',today)).toEqual({kind:'draft',row:{...row,durationMinutes:90}});
     for(const text of ['Add task: Read tomorrow at 15:00','Add task: Read on Friday at noon','Add task: Read on Thursday','Add task: Read this Friday','Add task: Read on Friday for 25 hours','Add task: Read on Friday for about 20 minutes','Add task: Read tomorrow and study today','I need to read tonight','Add task: Read on 2026-12-30','Add task: Read on 2027-02-30','Add task: Read every day tomorrow','Add task: Read next Monday','Add task: Read by tomorrow','Add task: Read Friday','Add task: Read tomorrow for 0 minutes'])expect(parseDatedChatTask(text,today),text).toEqual({kind:'clarify'});
     expect(parseDatedChatTask('What do I have tomorrow?',today)).toBeNull();
+  });
+  it('keeps separately authored dates, named dates and estimates across calendar boundaries',()=>{
+    const today='2026-12-31';
+    expect(parseDatedChatTaskList('Add tasks: Draft report tomorrow for 25 minutes; Review for an hour on January 4, 2027; Buy pencils',today)).toEqual({
+      hasExplicitDates:true,rows:[
+        {title:'Draft report',day:'2027-01-01',durationMinutes:25,effort:2,important:false},
+        {title:'Review',day:'2027-01-04',durationMinutes:60,effort:2,important:false},
+        {title:'Buy pencils',day:today,durationMinutes:null,effort:2,important:false}
+      ]});
+    expect(parseDatedChatTaskList('Please add these tasks:\n1. Check notes today\n2. Mark tests on Friday',today)?.rows.map(row=>row.day)).toEqual([today,'2027-01-01']);
+    expect(parseDatedChatTaskList('Add tasks: Read; Sketch',today)?.hasExplicitDates).toBe(false);
+  });
+  it.each(['Read tomorrow at 3 pm','Read next Friday','Read on Thursday','Read on 2026-12-30','Read on 2028-01-01',
+    'Read on February 30, 2027','Read daily','Read by tomorrow','Read tomorrow for 0 minutes','Read tomorrow and study today','Read tonight','Read for about 20 minutes',''])('rejects the whole dated list with %s',(bad)=>{
+    expect(parseDatedChatTaskList('Add tasks: Prepare notes tomorrow; '+bad,'2026-12-31')).toBeNull();
   });
   it('validates the exact durable payload and rejects corrupt storage',()=>{
     const row={title:'Read',durationMinutes:30,effort:2,important:false,day:'2026-12-23'};

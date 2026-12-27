@@ -12,18 +12,42 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Unrecognised time/recurrence language requires a new message rather than
 // quietly converting a scheduled commitment into an unscheduled task.
 export function parseChatTaskList(message: string): ChatTaskLine[] | null {
-  const explicit = /^add\s+(?:these\s+)?tasks\s*[:\-]\s*([\s\S]+)$/i.exec(message.trim());
-  if (!explicit) return null;
-  const lines = explicit[1].trim().split(/;|\r?\n/).map(s=>s.trim().replace(/^[-•]\s+|^\d+[.)]\s+/,''));
-  if (lines.length < 2 || lines.length > MAX_ROWS) return null;
-  const rows: ChatTaskLine[] = [];
-  for (const line of lines) {
-    const parsed=splitChatDuration(line.replace(/[.!]+$/,'').trim());
-    const title=parsed.body.trim(),durationMinutes=parsed.minutes;
-    if(parsed.invalid||!title||title.length>120||containsUnresolvedChatSchedule(title))return null;
-    rows.push({title,durationMinutes});
+  const lines=splitTaskList(message);
+  if(!lines)return null;
+  const rows=lines.map(parsePlainTaskLine);
+  return rows.every((row):row is ChatTaskLine=>row!==null)?rows:null;
+}
+
+function splitTaskList(message:string):string[]|null{
+  const explicit = /^(?:please )?add\s+(?:these\s+)?tasks\s*[:\-]\s*([\s\S]+)$/i.exec(message.trim());
+  if(!explicit||message.length>2400)return null;
+  const lines=explicit[1].trim().split(/;|\r?\n/).map(s=>s.trim().replace(/^[-•]\s+|^\d+[.)]\s+/,''));
+  return lines.length>=2&&lines.length<=MAX_ROWS&&lines.every(Boolean)?lines:null;
+}
+
+function parsePlainTaskLine(line:string):ChatTaskLine|null{
+  const parsed=splitChatDuration(line.replace(/[.!]+$/,'').trim());
+  const title=parsed.body.trim(),durationMinutes=parsed.minutes;
+  return parsed.invalid||!title||title.length>120||containsUnresolvedChatSchedule(title)?null:{title,durationMinutes};
+}
+
+/** Keep individually authored dates in the same exact reviewed task batch.
+ * An omitted date is the current profile day (visible/editable in review).
+ * Time, recurrence and unresolved schedule language reject the entire list. */
+export function parseDatedChatTaskList(message:string,today:string):{rows:ChatTaskBatchRow[];hasExplicitDates:boolean}|null{
+  const lines=splitTaskList(message);
+  if(!lines||!validProjectDate(today))return null;
+  const rows:ChatTaskBatchRow[]=[];
+  let hasExplicitDates=false;
+  for(const line of lines){
+    const dated=parseDatedChatTask('Add task: '+line,today);
+    if(dated?.kind==='clarify')return null;
+    if(dated?.kind==='draft'){rows.push(dated.row);hasExplicitDates=true;continue;}
+    const plain=parsePlainTaskLine(line);
+    if(!plain)return null;
+    rows.push({...plain,effort:2,important:false,day:today});
   }
-  return rows;
+  return {rows,hasExplicitDates};
 }
 
 export type DatedChatTask={kind:'draft';row:ChatTaskBatchRow}|{kind:'clarify'};

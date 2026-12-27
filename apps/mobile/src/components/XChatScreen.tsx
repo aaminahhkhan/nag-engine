@@ -46,7 +46,7 @@ import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,lat
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
-import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
+import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
@@ -256,6 +256,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   };
   const [batchRows,setBatchRows]=useState<ChatTaskReviewRow[]|null>(null);
   const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
+  const datedBatchScope=useRef<{owner:string;day:string;zone:string}|null>(null);
+  const datedBatchLive=useRef({owner:ownerId,day:today,zone:timeZone,active});datedBatchLive.current={owner:ownerId,day:today,zone:timeZone,active};
+  function datedBatchCurrent(){
+    if(!batchRows?.some(row=>row.compact)||frozenBatch)return true;
+    const scope=datedBatchScope.current,live=datedBatchLive.current;
+    return !!scope&&live.active&&scope.owner===live.owner&&scope.day===live.day&&scope.zone===live.zone&&profileDayKey(new Date(),scope.zone)===scope.day;
+  }
   const [batchReady,setBatchReady]=useState(false);
   const adviceRows=batchRows?batchRows.filter(row=>row.selected).map(row=>({title:row.title,day:row.day.trim(),duration:row.duration,kind:'one_off' as const})):
     draft?[{title:draft.title,day:draft.day,duration:draft.duration,kind:'one_off' as const}]:[];
@@ -1760,16 +1767,18 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setBatchRows([{...row,key:'0',selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}]);
       say('I drafted “'+row.title+'” for '+formatProjectDate(row.day)+'. Check the date and effort before saving. No reminder was scheduled.'+((Date.parse(row.day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000>=7?' That date is beyond the current seven-day view.':''));return;
     }
-    if(/^add\s+(?:these\s+)?tasks\b/i.test(trimmed)){
+    if(/^(?:please )?add\s+(?:these\s+)?tasks\b/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
       if(!batchReady){say(batchError||'I’m still checking for an existing task review. Try again in a moment.');return;}
-      const list=parseChatTaskList(trimmed);
-      if(!list){say('List two to eight tasks separated by semicolons, like “Add tasks: Read notes for an hour; Check tests”. You can set each date in the review. Send timed or repeating requests one at a time.');return;}
+      const list=parseDatedChatTaskList(trimmed,today);
+      if(!list){say('List two to eight tasks separated by semicolons, like “Add tasks: Read notes tomorrow for an hour; Check tests on Friday”. Use today, tomorrow or an exact date; send timed or repeating requests one at a time. Nothing was added.');return;}
+      if(list.hasExplicitDates&&profileDayKey(new Date(),timeZone)!==today){say('Your profile calendar changed. Refresh Agenda and ask again. Nothing was added.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
-      setBatchRows(list.map((row,index)=>({...row,key:String(index),selected:true,day:today,effort:2,important:false,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
-      say('Here are '+list.length+' separate tasks. Pick what to keep, set the dates and effort, and review before adding them.');
+      datedBatchScope.current=list.hasExplicitDates?{owner:ownerId,day:today,zone:timeZone}:null;
+      setBatchRows(list.rows.map((row,index)=>({...row,key:String(index),selected:true,compact:list.hasExplicitDates,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
+      say('Here are '+list.rows.length+' separate tasks. '+(list.hasExplicitDates?'I kept the dates you gave me; undated tasks are on today’s date. ':'')+'Pick what to keep, change the dates and effort, and review before adding them.');
       return;
     }
     setRestOfferUntil(null);
@@ -2038,12 +2047,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     try{
       if(await AsyncStorage.getItem(batchKey)!==batchBytes.current||!live()){if(live())batchChanged();return;}
       if(!alreadyFrozen){
+        if(!datedBatchCurrent()){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
         if(batchBytes.current!==null){batchChanged();return;}
         try{if(!await replaceBatch(null,JSON.stringify(batch),g)){if(live())batchChanged();return;}}
         catch{if(live()){setBatchError('Could not save the recovery copy on this device. Nothing was sent.');if(singleTitle)setShowError(true);}return;}
         setFrozenBatch(batch);setBatchRows(rowsForBatch(batch));if(singleTitle)setDraft(null);
       }else if(batchBytes.current===null){batchChanged();return;}
       if(!live())return;
+      if(!alreadyFrozen&&!datedBatchCurrent()){setBatchError('Your calendar changed before sending. The exact recovery copy is here; check its dates before choosing to retry. Nothing was sent.');return;}
       const result=await onCreateBatch(batch);
       if(!live())return;
       if(result==='unconfirmed'){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');return;}
@@ -2064,6 +2075,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     try{
       if(await AsyncStorage.getItem(batchKey)!==batchBytes.current||!live()){if(live())batchChanged();return;}
       if(batchBytes.current!==null){batchChanged();return;}
+      if(!datedBatchCurrent()){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
       const saved=await onParkDraft(batch);
       if(!live())return;
       if(!saved){setBatchError('Could not keep these tasks. Check saved drafts, their dates and the eight-task limit. Your current draft is unchanged.');if(single)setShowError(true);return;}
@@ -2080,6 +2092,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   }
   function parkBatch(){
     if(!batchRows||frozenBatch)return;
+    if(!datedBatchCurrent()){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
     const selected=batchRows.filter(row=>row.selected);
     if(selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
     void parkReview({id:Crypto.randomUUID(),rows:selected.map(row=>({title:row.title.trim(),day:row.day.trim(),effort:row.effort,important:row.important,durationMinutes:row.duration===''?null:Number(row.duration)}))},false);
@@ -2087,6 +2100,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   async function saveBatch(){
     if(offlineAgenda){setBatchError('Connect to review this request. You can open the local task draft queue instead.');return;}
     if(sendLock.current||busy||saving||!batchRows||!batchReady)return;
+    if(!datedBatchCurrent()){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
     const selected=batchRows.filter(row=>row.selected);
     if(!selected.length)return;
     if(!frozenBatch && selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){
@@ -2102,6 +2116,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setBatchError('Choose a date from today through the next year.');return;
     }
     if(!frozenBatch&&(!await taskAdvisor.beforeSave()||sendLock.current))return;
+    if(!datedBatchCurrent()){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
     await commitReviewedBatch(batch,!!frozenBatch);
   }
   async function discardBatch(){
@@ -2495,7 +2510,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>}
         {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving||taskAdvisor.checking} blocked={!batchReady} error={batchError} today={today}
           advice={!frozenBatch?<TaskPlanAdvicePanel advisor={taskAdvisor}/>:undefined} saveLabel={taskAdvisor.keep?'Keep and add selected tasks':undefined}
-          onChange={(key,patch)=>setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null)}
+          onChange={(key,patch)=>{setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null);if(!frozenBatch&&/^(?:Check each title|Enter whole minutes|Choose a date from today|Those dates are no longer valid)/.test(batchError))setBatchError('');}}
           onPark={!frozenBatch&&onParkDraft?parkBatch:undefined} onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>

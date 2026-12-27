@@ -1,12 +1,12 @@
-import type {ReactNode} from 'react';
+import {useState,type ReactNode} from 'react';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as art } from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
-import type { ChatTaskBatchRow } from '@foundation/core';
+import {formatProjectDate,validProjectDate,type ChatTaskBatchRow} from '@foundation/core';
 
-export type ChatTaskReviewRow = Omit<ChatTaskBatchRow,'durationMinutes'> & { key:string; duration:string; selected:boolean };
+export type ChatTaskReviewRow = Omit<ChatTaskBatchRow,'durationMinutes'> & { key:string; duration:string; selected:boolean; compact?:boolean };
 
 export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false, error, today, saveLabel, saveDisabled=false, note, discardLabel, advice, onChange, onSave, onDiscard, onAgenda,onPark}: {
   rows:ChatTaskReviewRow[]; frozen:boolean; saving:boolean; blocked?:boolean; error:string; today:string; saveLabel?:string;saveDisabled?:boolean;note?:string;discardLabel?:string;advice?:ReactNode;
@@ -15,19 +15,27 @@ export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
+  const [editor,setEditor]=useState<string|null>(null);
   const count=rows.filter(row=>row.selected).length;
+  const compact=!frozen&&rows.some(row=>row.compact);
   const disabled=frozen||saving||blocked;
   return <View style={styles.panel} testID="chat-task-batch">
     <View style={styles.intro}><Text style={styles.kicker}>X · YOUR PLAN</Text><Text accessibilityRole="header" style={styles.heading}>Review your tasks</Text><Text style={styles.count}>{count} of {rows.length} selected</Text></View>
     <Text style={styles.note}>{note??(frozen
       ? 'This exact review is saved on this device. Retry safely without creating another copy.'
-      : 'Choose what to add, the date, estimated effort and time. Nothing has been saved yet; these tasks will have no reminder.')}</Text>
+      : compact?'Dates are kept separately. Edit a task or leave it out, then add the selected tasks. No reminder is set.':'Choose what to add, the date, estimated effort and time. Nothing has been saved yet; these tasks will have no reminder.')}</Text>
     {rows.map((row,index)=><View key={row.key} style={[styles.card,!row.selected&&styles.excludedCard]}>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel={'Include task '+(index+1)} accessibilityState={{checked:row.selected,disabled}} disabled={disabled}
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={'Include task '+(index+1)} accessibilityHint={compact?row.title:undefined} accessibilityState={{checked:row.selected,disabled}} disabled={disabled}
         onPress={()=>onChange(row.key,{selected:!row.selected})} style={[styles.control,row.selected?styles.included:styles.unselected]}>
-        <Text style={row.selected?styles.includedText:styles.paperActionLabel}>{row.selected?'✓':'□'} Task {index+1}{!row.selected?' · '+row.title:''}</Text>
+        <Text style={row.selected?styles.includedText:styles.paperActionLabel}>{row.selected?'✓':'□'} {compact?row.title:'Task '+(index+1)+(!row.selected?' · '+row.title:'')}</Text>
       </Pressable>
-      {row.selected&&<>
+      {compact&&<>
+        <Text style={styles.summary}>{validProjectDate(row.day)?row.day===today?'Today · '+formatProjectDate(row.day):formatProjectDate(row.day):'Check date'} · {row.duration?row.duration+' min':'No estimate'} · Effort {row.effort}/5{row.important?' · ★ Important':''}</Text>
+        {row.selected&&<Pressable accessibilityRole="button" accessibilityLabel={(editor===row.key?'Close task editor ':'Edit task ')+(index+1)}
+          accessibilityState={{expanded:editor===row.key,disabled}} disabled={disabled} onPress={()=>setEditor(editor===row.key?null:row.key)}
+          style={[styles.control,styles.unselected,styles.editButton]}><Text style={styles.paperActionLabel}>{editor===row.key?'Done':'Edit details'}</Text></Pressable>}
+      </>}
+      {row.selected&&(!compact||editor===row.key)&&<>
         <TextInput accessibilityLabel={'Task '+(index+1)+' title'} value={row.title} onChangeText={title=>onChange(row.key,{title})} maxLength={120} editable={!disabled} style={styles.input}/>
         <View style={styles.dateCard}><Text style={styles.label}>Agenda date (YYYY-MM-DD)</Text>
         <TextInput accessibilityLabel={'Task '+(index+1)+' date'} value={row.day} onChangeText={day=>onChange(row.key,{day})} maxLength={10} placeholder={today} placeholderTextColor={semantic.plan.ink} editable={!disabled} style={styles.input}/></View>
@@ -63,6 +71,8 @@ const styles=StyleSheet.create({
   error:{padding:8,borderRadius:5,backgroundColor:semantic.deadline.surface,color:semantic.deadline.ink,fontSize:14,lineHeight:20},
   card:{gap:7,padding:8,borderRadius:6,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},
   excludedCard:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},
+  summary:{color:semantic.plan.ink,fontSize:13,lineHeight:19,paddingHorizontal:3},
+  editButton:{alignSelf:'flex-start',backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},
   label:{color:blue.ink,fontSize:13,fontWeight:'600'},
   dateCard:{gap:5,padding:6,borderRadius:5,borderWidth:1,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},
   input:{minHeight:44,paddingHorizontal:10,borderColor:blue.paperBorder,borderWidth:1,borderRadius:5,backgroundColor:blue.paper,color:blue.ink},
