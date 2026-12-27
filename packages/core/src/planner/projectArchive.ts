@@ -49,3 +49,47 @@ export function mergeActiveProjectCards(all:readonly ProjectCard[],active:readon
  }
  result.push(...byId.values());return result;
 }
+
+export type ChatArchiveRequest={action:'browse'|'archive'|'restore';kind:'exam'|'project'|'all';title?:string};
+export type ChatArchiveIntent={kind:'review';request:ChatArchiveRequest}|{kind:'clarify'};
+const archiveName=(value:string)=>value.trim().replace(/\s+/g,' ').toLocaleLowerCase();
+const archiveKind=(noun:string):ChatArchiveRequest['kind']=>noun.toLowerCase().startsWith('exam')?'exam':noun.toLowerCase().startsWith('project')?'project':'all';
+/** Explicit local card commands only. "yes", general requests to rest, and
+ * other uses of restore do not select or mutate a saved card. */
+export function parseChatArchive(text:string):ChatArchiveIntent|null{
+ const message=text.trim();
+ if(!message||/[\r\n;]/.test(message))return /^(?:please\s+)?(?:archive|restore|(?:show|list|view|open)\s+(?:my\s+)?archived)\b/i.test(message)?{kind:'clarify'}:null;
+ const clean=message.replace(/[.!?]+$/,'').trim();
+ const list=/^(?:please )?(?:show|list|view|open) (?:me )?(?:my |the )?archived (cards|exams|projects|work)$/i.exec(clean);
+ if(list)return {kind:'review',request:{action:'browse',kind:archiveKind(list[1])}};
+ const question=/^what archived (cards|exams|projects) do i have$/i.exec(clean);
+ if(question)return {kind:'review',request:{action:'browse',kind:archiveKind(question[1])}};
+ if(/^(?:please )?(?:archive|restore) (?:all|every) (?:my |the )?(?:archived )?(?:cards?|exams?|projects?)$/i.test(clean))return {kind:'clarify'};
+ const named=/^(?:please )?(archive|restore|show|view|open) (?:me )?(?:my |the )?(archived )?(exam|project|card)(?::\s*|\s+)(.+)$/i.exec(clean);
+ if(named){
+  const action=named[1].toLowerCase(),archived=!!named[2];
+  if((action==='show'||action==='view'||action==='open')&&!archived)return null;
+  if(action==='archive'&&archived)return {kind:'clarify'};
+  const title=named[4].trim().replace(/^["“](.*)["”]$/,'$1').trim();
+  if(!title||title.length>100||/[\r\n;\u0000-\u001f]/.test(title))return {kind:'clarify'};
+  return {kind:'review',request:{action:action==='archive'?'archive':action==='restore'?'restore':'browse',kind:archiveKind(named[3]),title}};
+ }
+ return /^(?:please )?(?:(?:archive|restore)(?: (?:my |the )?(?:archived )?(?:card|cards|exam|exams|project|projects))?|(?:show|view|list|open) (?:me )?(?:my |the )?archived(?: cards?| exams?| projects?)?)$/i.test(clean)?{kind:'clarify'}:null;
+}
+export function chatArchiveMatches(cards:readonly ProjectCard[],request:ChatArchiveRequest):ProjectCard[]{
+ if(!['archive','restore','browse'].includes(request.action)||!['all','exam','project'].includes(request.kind)||request.action!=='browse'&&!request.title?.trim())return [];
+ const counts=new Map<string,number>();for(const c of cards)counts.set(c.id,(counts.get(c.id)??0)+1);
+ return cards.filter(c=>!!c.id&&counts.get(c.id)===1&&(request.kind==='all'||c.kind===request.kind)&&
+  (request.action==='archive'?c.archived===undefined:validProjectArchive(c.archived))&&
+  (request.title===undefined||archiveName(c.title)===archiveName(request.title))).sort((a,b)=>
+   (b.archived?.day??'').localeCompare(a.archived?.day??'')||Number(!a.dueDate)-Number(!b.dueDate)||a.dueDate.localeCompare(b.dueDate)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+}
+export type ChatArchiveSeed={owner:string;day:string;zone:string;original:ProjectCard;action:'archive'|'restore'};
+/** A navigation draft; the actual reviewed transition still owns the write.
+ * Neither the typed request nor opening the editor alters a card. */
+export function verifyChatArchiveSeed(seed:ChatArchiveSeed|undefined,owner:string,day:string,zone:string,cards:readonly ProjectCard[]):boolean{
+ if(!seed||!seed.original||!owner||seed.owner!==owner||seed.day!==day||seed.zone!==zone||!validProjectArchive({day,zone})||!['archive','restore'].includes(seed.action))return false;
+ const matches=cards.filter(c=>c.id===seed.original.id);
+ return matches.length===1&&JSON.stringify(matches[0])===JSON.stringify(seed.original)&&!matches[0].focusSession&&
+  (seed.action==='archive'?matches[0].archived===undefined:validProjectArchive(matches[0].archived));
+}

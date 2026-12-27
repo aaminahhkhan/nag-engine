@@ -12,7 +12,7 @@ import ProjectArchivePanel from './ProjectArchivePanel';
 import {ProjectDraftContext} from './ProjectDraftGuard';
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardReviewSeed, verifyChatCardProgressSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput, applyProjectProgressChange } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardReviewSeed, verifyChatCardProgressSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput, applyProjectProgressChange,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { theme } from '../theme/theme';
@@ -48,8 +48,8 @@ function Action({ label, onPress, primary, disabled, danger=false, secondary=fal
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, profileReady=true, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
+export default function ProjectCardsScreen({ projects, today, profileReady=true, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -66,10 +66,11 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
   const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone,profileReady});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone,profileReady};
   const [focusCard,setFocusCard] = useState(selectedCardId);
-  const [archiveReview,setArchiveReview]=useState<{original:ProjectCard;action:'archive'|'restore';owner:string;day:string;zone:string}|null>(null);
+  const initialArchiveValid=ready&&profileReady&&verifyChatArchiveSeed(initialArchiveSeed,projects.ownerId,today,projects.timeZone,projects.allCards);
+  const [archiveReview,setArchiveReview]=useState<(ChatArchiveSeed&{fromChat?:boolean})|null>(()=>initialArchiveValid&&initialArchiveSeed?{...initialArchiveSeed,fromChat:true}:null);
   const archivedCard=focusCard?projects.allCards.find(c=>c.id===focusCard&&c.archived):undefined;
   const [recordReviewActive,setRecordReviewActive]=useState(false);
-  const [detailSection,setDetailSection]=useState<CardSection>(cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
+  const [detailSection,setDetailSection]=useState<CardSection>(initialArchiveSeed?'overview':cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
   const [practiceNotice,setPracticeNotice]=useState('');
   useLayoutEffect(()=>setPracticeNotice(''),[focusCard]);
   const shownCards=focusCard?cards.filter(card=>card.id===focusCard):[];
@@ -118,7 +119,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [progress, setProgress] = useState<{ id: string; note: string; entryId:string; owner:string;day:string;zone:string;seed?:ChatCardProgressSeed } | null>(()=>initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,entryId:Crypto.randomUUID(),owner:initialProgressSeed.owner,day:initialProgressSeed.day,zone:initialProgressSeed.zone,seed:initialProgressSeed}:null);
   const progressStale=!!progress&&(!ready||!profileReady||progress.owner!==projects.ownerId||progress.day!==today||progress.zone!==projects.timeZone||!!progress.seed&&!verifyChatCardProgressSeed(progress.seed,projects.ownerId,today,projects.timeZone,cards));
   const [progressNotice,setProgressNotice]=useState('');
-  const [validation, setValidation] = useState(()=>initialDeadlineSeed&&!initialForm&&!initialProgress?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
+  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
   const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string}|null>(null);
   const clearMoves=()=>{setMoveDates({});setDeadlineReview(null);};
@@ -314,6 +315,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     setArchiveReview(null);setFocusCard(undefined);setCalendarOpen(false);setDetailSection('overview');setLibraryQuery('');
     setLibraryFilter(review.action==='archive'?'archived':review.original.completed?'complete':'all');
     setValidation('');setArchiveNotice(review.action==='archive'?'Card archived. Your original records are retained.':'Card restored. Pending study clocks and alerts have not been reinstated.');
+    if(review.fromChat)onArchiveSaved?.(review);
   };
   const [archiveNotice,setArchiveNotice]=useState('');
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>

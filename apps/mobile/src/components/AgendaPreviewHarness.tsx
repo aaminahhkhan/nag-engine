@@ -1,7 +1,7 @@
 import {resolvePlannerReminder,type PlannerReminderTarget,type StudyFocusSeed} from '@foundation/core';
 import PlannerReminderReview from './PlannerReminderReview';
 import StudyFocusScreen from './StudyFocusScreen';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Platform,Pressable,Text,View} from 'react-native';
 import SelectedUsageScreen from './SelectedUsageScreen';
 import {bindSelectedUsageOwner} from '../../modules/selected-usage';
@@ -10,7 +10,7 @@ import CooldownLockoutOverlay from './CooldownLockoutOverlay';
 import MedicationScreen from './MedicationScreen';
 import {useMedicationLog} from '../lib/useMedicationLog';
 import { listenForMedicationNotificationOpens,listenForProtectedReminderOpens,setAppForeground,type MedicationNotificationTarget } from '../lib/notifications';
-import {activeStudyBlocks,checkAgendaSuggestion,updateStudySession,computeProtectedReminderPlan,profileDayKey,parseProtectedReminderTarget,type ProtectedReminderTarget,type AgendaSuggestion,type HomeTaskItem,type EditableTask,type ProjectCard} from '@foundation/core';
+import {activeStudyBlocks,applyProjectArchiveChange,mergeActiveProjectCards,checkAgendaSuggestion,updateStudySession,computeProtectedReminderPlan,profileDayKey,parseProtectedReminderTarget,type ProtectedReminderTarget,type AgendaSuggestion,type HomeTaskItem,type EditableTask,type ProjectCard} from '@foundation/core';
 import AndroidReminderPreview from './AndroidReminderPreview';
 import RoomPreviewHarness from './RoomPreviewHarness';
 import AgendaScreen from './AgendaScreen';
@@ -61,6 +61,8 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [fixtureStudyFocus,setFixtureStudyFocus]=useState<StudyFocusSeed|undefined>();
   const reviewNow=plannerReminderQA?new Date(today+'T17:12:00+05:00'):now;
   const [fixtureCards,setFixtureCards]=useState(cards);
+  const activeFixtureCards=useMemo(()=>fixtureCards.filter(c=>!c.archived),[fixtureCards]);
+  const fixtureLatest=useRef(fixtureCards);fixtureLatest.current=fixtureCards;
   const [cardId,setCardId]=useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline]=useState(false);
   const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'|'usage'|'study-qa'|'protected-qa'|'guest-qa'|'planner-focus'>('agenda');
@@ -89,9 +91,15 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [editor,setEditor]=useState<{task?: EditableTask}|null>(null);
   const [move,setMove]=useState<{task:HomeTaskItem;reply:(notice:string|null)=>void}|null>(null);
   const counter=useRef(0);
-  const sampleProjects:typeof projects={...projects,ready:true,cards:fixtureCards,
-    write:async change=>{setFixtureCards(change);return true;},
-    changeStudy:async(ref,change,day)=>{setFixtureCards(previous=>updateStudySession(previous,ref,change,day,projects.timeZone));return true;},
+  // The fixture must expose both views of its own fictional document,
+  // not the unrelated empty storage hook's allCards. Use the same pure
+  // archive/active merge rules without writing fixture records to a real account.
+  const saveFixtureCards=(next:ProjectCard[])=>{fixtureLatest.current=next;setFixtureCards(next);};
+  const sampleProjects:typeof projects={...projects,ready:true,cards:activeFixtureCards,allCards:fixtureCards,
+    verifyCurrent:async expected=>expected===activeFixtureCards&&fixtureLatest.current===fixtureCards,
+    write:async(change,guard=()=>true)=>{if(!guard())return false;const all=fixtureLatest.current,before=all.filter(c=>!c.archived),next=change(before);if(!guard())return false;if(next!==before)saveFixtureCards(mergeActiveProjectCards(all,next));return true;},
+    changeStudy:async(ref,change,day)=>{const all=fixtureLatest.current,before=all.filter(c=>!c.archived),next=updateStudySession(before,ref,change,day,projects.timeZone);if(next===before)return false;saveFixtureCards(mergeActiveProjectCards(all,next));return true;},
+    changeArchive:async(expected,action,scope,guard)=>{if(!guard())return {ok:false,error:'Fixture review changed.'};const result=applyProjectArchiveChange(fixtureLatest.current,expected,action,scope);if('error'in result)return {ok:false,error:result.error};if(!guard())return {ok:false,error:'Fixture review changed.'};saveFixtureCards(result.cards);return {ok:true,error:undefined};},
   };
   const saveRow=(input:CreateTaskInput)=> {
     const selected=editor?.task;
@@ -132,7 +140,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   </View>}{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
       onHome={()=>{setReturnToTimeline(false);setView('agenda');}} onAgenda={()=>setView('agenda')} /> :
     <AgendaScreen initialSection={returnToTimeline?'Timeline':'Today'} reminderFocus={fixtureFocus?{key:JSON.stringify(fixtureFocus),taskId:fixtureAgendaReview?.kind==='task'?fixtureAgendaReview.task.id:null,checking:false}:undefined} onClearReminderFocus={()=>setFixtureFocus(null)} blueHourReview={blueHourReview} timeZone="Asia/Karachi" restPreference={0}
-    projects={blueHourReview?sampleProjects:{...projects,ready:true,cards}} todayDate={today} now={reviewNow} occurrences={rows}
+    projects={blueHourReview?sampleProjects:{...projects,ready:true,cards,allCards:cards}} todayDate={today} now={reviewNow} occurrences={rows}
     upcomingOccurrences={blueHourReview?[{...task('future-review','Review tomorrow’s lesson',15,'17:00'),
       occurrence_date:'2026-12-11',scheduled_at:'2026-12-11T12:00:00.000Z'}]:[]}
     userState={null} loading={false} busy={false} error={null} bubbles={[]}

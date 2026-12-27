@@ -1101,6 +1101,20 @@ def project_chat_capture():
     ui.study_card_section("Records");ui.scroll_find("Reviewed the report outline.");ui.capture("native-project-restored")
     button("Home");ui.find("0 Coins")
     print("PASS: installed explicit local reference save/removal, archive/cold restore and original progress preserved, no external open or reward.",flush=True)
+    # X must use the exact same private archive/restore editor. Nothing in
+    # the natural-language request itself marks or moves a saved plan.
+    button("Chat with X",scroll=True);fill("Message X","Archive project Cedar QA",clear=True);button("Send message")
+    ui.scroll_find("Put this card aside without marking it complete.",exact=False);ui.capture("native-chat-archive-review");button("Archive this card",scroll=True)
+    ui.scroll_find("Card archived. Your original records are retained.");button("Chat")
+    ui.scroll_find("Archived “Cedar QA”.",exact=False);fill("Message X","Show my archived cards",clear=True);button("Send message")
+    ui.scroll_find("1 matching card",exact=False);button("Open archived card · Cedar QA · card 1",scroll=True)
+    ui.scroll_find("PROJECT · ARCHIVED");ui.capture("native-chat-archived-card");button("Chat")
+    fill("Message X","Restore archived project Cedar QA",clear=True);button("Send message")
+    ui.scroll_find("Return this card to its previous open or completed status.",exact=False);ui.capture("native-chat-restore-review")
+    button("Restore this card",scroll=True);ui.scroll_find("Card restored. Pending study clocks and alerts have not been reinstated.");button("Chat")
+    ui.scroll_find("Restored “Cedar QA”.",exact=False);button("Home");ui.find("0 Coins")
+    print("PASS: installed typed archive and restore open real review, archived card view, exact saved X replies and no reward.",flush=True)
+
 
 
 

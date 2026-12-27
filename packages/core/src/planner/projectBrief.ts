@@ -56,7 +56,7 @@ function dateItems(card:ProjectCard,query:ProjectBriefDate,timeZone:string):Proj
 export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems};
 export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRequest,today:string,timeZone:string):ProjectBriefRow[]{
  if(!validProjectDate(today)||request.date&&!validReviewedTaskDate(request.date.day,today))return [];
- return sortProjectCards(cards.filter(c=>(request.kind==='all'||c.kind===request.kind)&&
+ return sortProjectCards(cards.filter(c=>!c.archived&&(request.kind==='all'||c.kind===request.kind)&&
    (request.title!==undefined?normalized(c.title)===normalized(request.title):!!c.completed===!!request.completed)&&
    (!request.date||(!c.completed&&(request.date.scope!=='study'&&c.dueDate===request.date.day||request.date.scope!=='deadlines'&&c.studyPlan?.sessions.some(s=>s.day===request.date!.day)))))).map(card=>{
   const dueLabel=!card.dueDate?'No deadline saved':!validProjectDate(card.dueDate)?'Date needs review':formatProjectDate(card.dueDate)+(card.completed?'':card.dueDate<today?' · Date passed':card.dueDate===today?' · Today':'');
@@ -113,7 +113,7 @@ export function projectHorizon(cards:readonly ProjectCard[],request:ProjectHoriz
  const append=(entry:ProjectHorizonEntry)=>{groups.set(entry.day,[...(groups.get(entry.day)??[]),entry]);};
  let deadlines=0,studySessions=0,uncheckedMinutes=0,checkedSessions=0,undatedCards=0;
  for(const card of cards){
-  if(card.completed||request.kind!=='all'&&card.kind!==request.kind)continue;
+  if(card.archived||card.completed||request.kind!=='all'&&card.kind!==request.kind)continue;
   const base={cardId:card.id,cardTitle:card.title,cardKind:card.kind};
   if(range.scope!=='study'){
    if(!card.dueDate||!validProjectDate(card.dueDate))undatedCards++;

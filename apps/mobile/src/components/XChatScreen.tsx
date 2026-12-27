@@ -23,6 +23,8 @@ import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabu
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import DailyReviewPanel from './DailyReviewPanel';
 import WeeklyOverviewPanel from './WeeklyOverviewPanel';
+import ChatProjectArchivePanel from './ChatProjectArchivePanel';
+import {parseChatArchive,chatArchiveMatches,verifyChatArchiveSeed,type ChatArchiveRequest,type ChatArchiveSeed} from '@foundation/core';
 import ProjectBriefPanel from './ProjectBriefPanel';
 import ProjectHorizonPanel from './ProjectHorizonPanel';
 import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
@@ -112,13 +114,14 @@ type ChatProps = {
   onCaptureCards: (items: ReviewedCardInput[],guard?:()=>boolean) => Promise<ReviewedCardResult | null>;
   onCards: (cardId?:string,returnToCheckin?:boolean) => void;
   onCardDeadline?:(seed:ChatCardReviewSeed)=>void;
+  onCardArchive?:(seed:ChatArchiveSeed,reply:(seed:ChatArchiveSeed)=>void)=>boolean;
   onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
   onRevisionBatch?:(seed:ChatRevisionBatchSeed)=>void;
   onDueRecall?:(seed:RecallNavigationSeed)=>void;
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -320,6 +323,62 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
     [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone,privateReminders]);
+  type ArchiveContext={owner:string;day:string;zone:string;openedAt:number;request:ChatArchiveRequest;cards:ProjectCard[];activeCards:ProjectCard[];rows:ProjectCard[]};
+  const [archiveContext,setArchiveContext]=useState<ArchiveContext|null>(null),[archiveChecking,setArchiveChecking]=useState(false);
+  const archiveSerial=useRef(0),archiveLock=useRef(false);
+  const archiveLive=useRef({ownerId,today,timeZone,active,projects,historyProjects,projectsReady,projectsSaving,busy,agendaLoading,offlineAgenda});archiveLive.current={ownerId,today,timeZone,active,projects,historyProjects,projectsReady,projectsSaving,busy,agendaLoading,offlineAgenda};
+  const archiveCurrent=(context:ArchiveContext)=>{
+    const live=archiveLive.current,elapsed=Date.now()-context.openedAt;
+    return live.active&&live.projectsReady&&!live.projectsSaving&&!live.busy&&!live.agendaLoading&&!live.offlineAgenda&&
+      live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&profileDayKey(new Date(),context.zone)===context.day&&elapsed>=0&&elapsed<=5*60000&&
+      live.projects===context.activeCards&&live.historyProjects===context.cards;
+  };
+  const archiveStale=!!archiveContext&&!archiveCurrent(archiveContext);
+  const closeArchiveContext=()=>{++archiveSerial.current;archiveLock.current=false;setArchiveContext(null);setArchiveChecking(false);};
+  useEffect(()=>{closeArchiveContext();return()=>{++archiveSerial.current;archiveLock.current=false;};},[ownerId,active]);
+  async function verifyArchiveContext(context:ArchiveContext,serial:number){
+    if(!archiveCurrent(context)||!onVerifyCards)return false;
+    const ok=await onVerifyCards(context.activeCards).catch(()=>false);
+    return ok&&serial===archiveSerial.current&&archiveCurrent(context);
+  }
+  function navigateArchiveTarget(context:ArchiveContext,card:ProjectCard){
+    if(context.request.action==='browse'){closeArchiveContext();onCards(card.id,true);return;}
+    const seed:ChatArchiveSeed={owner:context.owner,day:context.day,zone:context.zone,original:card,action:context.request.action};
+    if(!onCardArchive||!verifyChatArchiveSeed(seed,context.owner,context.day,context.zone,archiveLive.current.historyProjects??[])){
+      say('That saved card changed or still has a focus session. Open Cards to check it. Nothing was saved.');closeArchiveContext();return;
+    }
+    if(!onCardArchive(seed,saved=>{if(saved.owner!==archiveLive.current.ownerId||saved.original.id!==seed.original.id||saved.action!==seed.action)return;
+      say(saved.action==='archive'?'Archived “'+saved.original.title+'”. I’ll leave it out of active planning; your saved history is still there.':'Restored “'+saved.original.title+'”. Choose any new study times yourself; I didn’t turn the old alerts back on.');})){
+      say('I couldn’t open that saved card. Nothing changed.');closeArchiveContext();return;
+    }
+    say(seed.action==='archive'?'I opened “'+card.title+'” for archive review. It stays active until you confirm.':'Here’s “'+card.title+'” for restore review. It stays archived until you confirm.');
+    closeArchiveContext();
+  }
+  async function chooseArchiveTarget(context:ArchiveContext,card:ProjectCard){
+    if(archiveLock.current||!context.rows.some(row=>row.id===card.id))return;
+    if(!archiveCurrent(context)){say('That archive view is no longer current. Ask again; nothing was saved.');closeArchiveContext();return;}
+    const serial=++archiveSerial.current;archiveLock.current=true;setArchiveChecking(true);
+    try{
+      if(!await verifyArchiveContext(context,serial)){if(serial===archiveSerial.current){say('The saved cards changed. Reload Cards and ask again; nothing was saved.');closeArchiveContext();}return;}
+      navigateArchiveTarget(context,card);
+    }finally{if(serial===archiveSerial.current){archiveLock.current=false;setArchiveChecking(false);}}
+  }
+  async function startArchiveContext(request:ChatArchiveRequest){
+    if(!historyProjects||!onVerifyCards||!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda||!active||
+      profileDayKey(new Date(),timeZone)!==today||(request.action!=='browse'&&!onCardArchive)){say('I can’t verify your saved cards right now. Try again from Cards when they load. Nothing changed.');return;}
+    const context:ArchiveContext={owner:ownerId,day:today,zone:timeZone,openedAt:Date.now(),request,cards:historyProjects,activeCards:projects,rows:chatArchiveMatches(historyProjects,request)};
+    const serial=++archiveSerial.current;archiveLock.current=true;setArchiveContext(context);setArchiveChecking(true);
+    try{
+      if(!await verifyArchiveContext(context,serial)){if(serial===archiveSerial.current){say('I couldn’t verify the saved cards. Nothing changed.');closeArchiveContext();}return;}
+      if(request.action!=='browse'&&context.rows.length===1){
+        const card=context.rows[0];
+        if(card.focusSession){say('Log or discard the focus session on “'+card.title+'” first. Nothing has been archived.');closeArchiveContext();return;}
+        navigateArchiveTarget(context,card);return;
+      }
+      if(request.action==='browse')say(context.rows.length?'Here are your saved archived cards. They won’t get included in active planning.':'No matching archived cards. Your saved plan is unchanged.');
+      else say(context.rows.length?'More than one saved card has that name. Pick the one you mean; I won’t select for you.':'I couldn’t find a card with that exact name in the required state. Nothing changed.');
+    }finally{if(serial===archiveSerial.current){archiveLock.current=false;setArchiveChecking(false);}}
+  }
   const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest;verifiedSnapshot?:string}|null>(null);
   const briefSerial=useRef(0),briefScope=JSON.stringify([ownerId,today,timeZone,active]);
   const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
@@ -844,14 +903,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       const follow=restFollowRef.current;if(!follow)return;
       const status=restFollowUpState(follow,ownerId,today,timeZone,Date.now());
       if(status==='expired'||!restAllowedNow()||!isAppForeground()||(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')){cancelRestFollow();return;}
-      if(status!=='ready'||input.trim()||routineReview||routineOpening||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
+      if(status!=='ready'||input.trim()||routineReview||routineOpening||deadlineChoices||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
       restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(follow);
       say('That bit of rest is over. Still free, or would you rather stay put? Your call.');
     };
     advance();
     const id=setInterval(advance,1000);
     return()=>clearInterval(id);
-  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening]);
+  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   useEffect(()=>{
     if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
   },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
@@ -876,9 +935,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!restSuggestionPending)return;
     const pending=restSuggestionPending;
     setRestSuggestionPending(null);
-    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
+    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||deadlineChoices||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
     suggestWork(pending.until,true);
-  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening]);
+  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
@@ -909,6 +968,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    if(archiveContext&&archiveContext.rows.length>0&&archiveContext.request.action!=='browse'&&/^(?:yes|yeah|yep|ok|okay|sure|confirm|do it|save it)[.!?]?$/i.test(trimmed)){
+      setInput('');setMessages(previous=>[...previous,{from:'you',text:trimmed}]);say(archiveCurrent(archiveContext)?'Choose the exact saved card, then confirm in its review. Nothing was saved.':'That review is no longer current. Ask again before choosing a card. Nothing was saved.');startFollowing(true);return;
+    }
     const pendingHistory=historyChoiceRef.current;
     const contextualHistory=pendingHistory&&currentHistoryChoice(pendingHistory)?historyChoiceRead(pendingHistory,trimmed):null;
     const returnAction=pendingHistory?.kind==='return'&&currentHistoryChoice(pendingHistory)?returnChoiceRead(trimmed):null;
@@ -917,7 +979,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setTaskLookup(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
     const privateIntent=parseChatPrivateReminder(trimmed,today);
     const careIntent=parseChatDailyCare(trimmed,today,timeZone,new Date());
@@ -1030,6 +1092,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       say(matches.length>1?'There’s more than one saved window with that name. Choose which one you mean.':'Here’s the saved window. Check the proposed time before you save anything.');
       onProtectedEdit({owner:ownerId,reviewedDay:today,zone:timeZone,request:protectedEdit.request,rows:protectedTimes},title=>say('Saved “'+title+'”. I’ll use the updated protected window when planning.'));return;
+    }
+    const archiveIntent=parseChatArchive(trimmed);
+    if(archiveIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(archiveIntent.kind==='clarify'){say('Try “Show my archived cards”, “Archive project Portfolio”, or “Restore archived exam Networks”. I won’t guess a card or archive a group.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);setShowCardsLink(false);void startArchiveContext(archiveIntent.request);return;
     }
     const progressIntent=parseChatCardProgress(trimmed);
     const stepIntent=progressIntent?null:parseChatCardNextStep(trimmed);
@@ -1996,6 +2065,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onCardDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{label:'Log card progress',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{label:'Change next step',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{label:'Change project date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),
       {label:'Draft a project',disabled:!projectsReady||busy,action:()=>fillComposer('Add project: ','Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. The date and next step are optional.')},
       {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
+      ...(historyProjects&&onCardArchive?[{label:'Archived cards',disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda,action:()=>quickSubmit('Show my archived cards')}]:[]),
       {label:'Review due recall',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
       {label:'Recall this week',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise this week?')},
       {label:'Draft next learning task',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!!taskError||!batchReady,action:()=>quickSubmit('Draft my next learning task')},
@@ -2299,6 +2369,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
         {promiseRecap&&active&&<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
+        {archiveContext&&<ChatProjectArchivePanel key={archiveContext.openedAt+'-'+archiveContext.request.action} request={archiveContext.request} rows={archiveContext.rows} checking={archiveChecking} stale={archiveStale} onOpen={card=>void chooseArchiveTarget(archiveContext,card)} onClose={closeArchiveContext}/>}
         {briefContext&&(briefContext.request.range?<ProjectHorizonPanel key={JSON.stringify(briefContext.request)} range={briefContext.request.range} summary={horizonRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>:
           <ProjectBriefPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={briefRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>)}
         {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
