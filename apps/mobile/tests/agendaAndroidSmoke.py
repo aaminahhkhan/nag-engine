@@ -765,9 +765,14 @@ def room_plane_aim_smoke():
     capture("room-plane-high-aim")
     tap("Throw folded airplane into room")
     far_plane = find(pickup)
-    far_left, _, far_right, _ = visible_bounds(far_plane)
+    far_left, far_top, far_right, far_bottom = visible_bounds(far_plane)
     capture("room-plane-far-landing")
-    touch(far_plane)
+    for label in ("X: “It actually flew. Do you want it back?”", "Pick it up and try again"):
+        left, top, right, bottom = visible_bounds(find(label))
+        assert far_right <= left or right <= far_left or far_bottom <= top or bottom <= far_top, (
+            f"{label} must leave the floor airplane visible and touchable"
+        )
+    adb("shell", "input", "tap", str((far_left + far_right) // 2), str(far_bottom - 4))
     tap("Aim: High arc")
     find("Aim: Low glide")
     tap("Throw folded airplane into room")

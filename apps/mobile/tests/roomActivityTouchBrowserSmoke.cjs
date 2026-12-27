@@ -460,6 +460,46 @@ async function checkPlaneFlick(browser, width, height, touch) {
   }
 }
 
+async function checkPlaneLandingVisibility(browser,width,height,rotate) {
+  const page=await browser.newPage({
+    viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce',
+  });
+  page.setDefaultTimeout(8000);
+  try {
+    const button=name=>page.getByRole('button',{name,exact:true});
+    const floor=button('Pick up airplane from the floor');
+    const again=button('Pick it up and try again');
+    const reaction=page.getByText('X: “It actually flew. Do you want it back?”',{exact:true});
+    await page.goto(url);
+    await button("Fold paper airplane on X's desk").tap();
+    await button('Fold the paper').tap();
+    await button('Throw folded airplane into room').tap();
+    await reaction.waitFor();
+    if(rotate) {
+      await page.setViewportSize({width:height,height:width});
+      await page.waitForFunction(()=>document.querySelector('[data-testid="room-plane-dialog"]')
+        .getBoundingClientRect().height<=360);
+    }
+    const [prop,dialogue,action]=await Promise.all([floor.boundingBox(),reaction.boundingBox(),again.boundingBox()]);
+    assert(prop&&dialogue&&action);
+    const overlaps=(a,b)=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
+    assert(!overlaps(prop,dialogue)&&!overlaps(prop,action),
+      'Speech and the alternate action must leave the actual plane visible: '+JSON.stringify({prop,dialogue,action}));
+    assert(action.height>=44&&prop.height>=44,'Both ways to pick up the plane must be touchable');
+    const target={x:prop.x+prop.width/2,y:prop.y+prop.height-4};
+    assert(await floor.evaluate((node,{x,y})=>node.contains(document.elementFromPoint(x,y)),target),
+      'The lower part of the plane must receive a real finger tap');
+    if(process.env.LIFEQUEST_LANDING_SHOTS) {
+      await page.screenshot({path:join(process.env.LIFEQUEST_LANDING_SHOTS,`landing-${width}${rotate?'-rotated':''}.png`)});
+    }
+    await page.touchscreen.tap(target.x,target.y);
+    await button('Throw folded airplane into room').waitFor();
+    console.log(`PASS: ${width}px${rotate?' rotated':''} floor plane is visible and directly touchable`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkPlaneResize(browser, from, to) {
   const page = await browser.newPage({
     viewport: { width: from[0], height: from[1] }, isMobile: true, hasTouch: true,
@@ -579,6 +619,9 @@ async function checkRainZoomLayout(browser,width,height) {
     await checkPlaneFlick(browser,390,844,true);
     await checkPlaneFlick(browser,430,900,true);
     await checkPlaneFlick(browser,1280,900,false);
+    for(const [w,h,rotate] of [[320,640,false],[390,844,false],[430,900,false],[320,640,true]]) {
+      await checkPlaneLandingVisibility(browser,w,h,rotate);
+    }
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);
     for(const [width,height] of [[320,640],[390,844],[430,900]])await checkRainZoomLayout(browser,width,height);

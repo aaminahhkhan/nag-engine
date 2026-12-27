@@ -270,6 +270,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     (node.querySelector<HTMLElement>('[data-testid="plane-next-action"]') ?? node)
       .focus({preventScroll:true});
   },[panel,phase]);
+  const landed=phase==='landed';
   const status=phase==='paper'
     ? 'X: “Shall I fold this?”'
     : phase==='approach'
@@ -365,8 +366,13 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {button('‹ Back',onClose)}
       <Text style={styles.title}>PAPER AIRPLANE</Text>
     </View>
-    <View style={styles.bottomRow}>
+    {landed&&<View pointerEvents="none"
+      style={[styles.landingReaction,{bottom:size.height-atDesk.top+8}]}>
       <Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>
+    </View>}
+    <View pointerEvents="box-none" style={[styles.bottomRow,landed&&styles.landingDock,
+      landed&&size.height<=360&&styles.compactLandingDock]}>
+      {!landed&&<Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>}
       {phase==='paper'&&button('Fold the paper',()=>setPhase('approach'))}
       {phase==='folded'&&<View style={styles.aimRow} pointerEvents="box-none">
         <Pressable accessibilityRole="button" accessibilityLabel={`Aim: ${aim.label}`}
@@ -377,7 +383,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
         </Pressable>
         {button('Tap to throw · or flick the plane',()=>requestThrow.current(),'plane-next-action')}
       </View>}
-      {phase==='landed'&&button('Pick it up and try again',retry,'plane-next-action')}
+      {landed&&button('Pick it up and try again',retry,'plane-next-action')}
     </View>
   </View>;
 }
@@ -389,6 +395,9 @@ const styles=StyleSheet.create({
   title:{fontSize:11,letterSpacing:2,fontWeight:'900',color:'#f9e5b8',
     paddingHorizontal:6,paddingVertical:6,backgroundColor:'#25212ad9',borderRadius:4},
   bottomRow:{position:'absolute',bottom:68,left:10,right:10,alignItems:'center',gap:6},
+  landingReaction:{position:'absolute',left:10,width:'48%',maxWidth:220},
+  landingDock:{bottom:12},
+  compactLandingDock:{right:'48%',alignItems:'flex-start'},
   aimRow:{flexDirection:'row',alignItems:'stretch',justifyContent:'center',gap:6},
   aimAction:{width:108,backgroundColor:'#dbe9e8',borderColor:'#7eafac',paddingHorizontal:6},
   aimText:{fontSize:12,color:'#233c42',fontWeight:'800',textAlign:'center'},
