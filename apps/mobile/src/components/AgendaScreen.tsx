@@ -1,3 +1,4 @@
+import type {StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
 import MixedPlanningWindowsPanel,{type MixedPlanningWindowsPanelProps} from './MixedPlanningWindowsPanel';
 import * as Crypto from 'expo-crypto';
@@ -41,7 +42,7 @@ type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
-  initialSection?: AgendaSection;timelineFocus?:{date:string;valid:boolean};onClearTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
+  initialSection?: AgendaSection;initialSelectedStudy?:StudySessionRef;onOpenRecall?:(seed:StudyRecallSeed)=>void;timelineFocus?:{date:string;valid:boolean};onClearTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string;revision?:NamedRevisionSeed};onStudySlotsActive?:(active:boolean)=>void;
   todayDate: string;
@@ -96,7 +97,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today', reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
+  initialSection = 'Today',initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
@@ -127,7 +128,7 @@ export default function AgendaScreen({
   const styles=usePaletteStyles(paletteBase_styles);
 
   const [section,setSection] = useState<AgendaSection>(initialSection);
-  const [selectedStudy,setSelectedStudy] = useState<StudySessionRef|null>(null);
+  const [selectedStudy,setSelectedStudy] = useState<StudySessionRef|null>(initialSelectedStudy??null);
   const [plannerOpen,setPlannerOpen] = useState(initialRecovery||!!initialDayWindow);
   const [incomingWindow,setIncomingWindow]=useState(initialDayWindow);
   const [moveNotice,setMoveNotice] = useState('');
@@ -242,7 +243,7 @@ export default function AgendaScreen({
             }} />;
 
   const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialRevision={initialStudySlots?.revision} onBooked={ref=>setSelectedStudy(ref)} initialDelay={initialStudySlots?.delay} initialOwner={initialStudySlots?.owner} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
-  const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />;
+  const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} onOpenRecall={onOpenRecall} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />;
 
   const recoveryPanel=recoveryOwner?<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.allCards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} onActiveChange={onRecoveryActive}
             onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}

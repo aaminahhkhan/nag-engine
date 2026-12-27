@@ -82,7 +82,7 @@ const baseline=[
     await page.evaluate(({otherAuth,otherKey,otherCards})=>{localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(otherAuth));localStorage.setItem(otherKey,JSON.stringify(otherCards));},{otherAuth,otherKey,otherCards});await page.reload();
     await b('Open card: Other exam').waitFor();assert.equal(await b('Open card: Later exam').count(),0);assert.equal(await page.getByTestId('project-card-detail').count(),0);assert.equal(await queue.count(),0);assert.deepEqual(await stored(),final);
     await b("Open today's recall queue").tap();await queue.waitFor();await t('23 due across 22 saved cards.').waitFor();
-    assert.equal(await queue.getByRole('button',{name:/^Review due card /}).count(),20);await b('Show more due cards (2)').tap();assert.equal(await queue.getByRole('button',{name:/^Review due card /}).count(),22);
+    assert.equal(await queue.getByRole('button',{name:/^Review due card /}).count(),20);await b('Show more due cards (2)').tap();await queue.getByRole('button',{name:/^Review due card /}).nth(21).waitFor();assert.equal(await queue.getByRole('button',{name:/^Review due card /}).count(),22);
     assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),otherKey),otherCards);
    }
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(ai,[]);

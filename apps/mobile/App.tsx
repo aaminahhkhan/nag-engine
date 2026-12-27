@@ -1,3 +1,5 @@
+import StudyRecallScreen from './src/components/StudyRecallScreen';
+import {verifyStudyRecallSeed,type StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
 import {verifyLearningScheduleSeed} from '@foundation/core';
 import {readLearningDay} from './src/lib/readLearningDay';
@@ -107,7 +109,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'agenda-batch' | 'agenda-later' | 'study-focus' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'progress' | 'help' | 'starter' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda-batch' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'progress' | 'help' | 'starter' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -119,6 +121,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/agenda-later') return 'agenda-later';
   if (hash === '#/focus-earn') return 'focus-earn';
   if (hash === '#/study-focus') return 'study-focus';
+  if (hash === '#/study-recall') return 'study-recall';
   if (hash === '#/prayer-break') return 'prayer-break';
   if (hash === '#/offline-plan') return 'offline-plan';
   if (hash === '#/memory') return 'memory';
@@ -171,11 +174,14 @@ function SignedInShell({
   const registerStarterLeave=useCallback((guard:MemoryLeaveGuard|null)=>{starterLeave.current=guard;},[]);
   const studyFocusLeave=useRef<MemoryLeaveGuard|null>(null);
   const registerStudyFocusLeave=useCallback((guard:MemoryLeaveGuard|null)=>{studyFocusLeave.current=guard;},[]);
+  const studyRecallLeave=useRef<MemoryLeaveGuard|null>(null);
+  const registerStudyRecallLeave=useCallback((guard:MemoryLeaveGuard|null)=>{studyRecallLeave.current=guard;},[]);
   const guardedRoute=useCallback((next:AppRoute,transition:()=>void)=>{
     if(routeRef.current==='memory'&&next!=='memory'&&memoryLeave.current?.(transition))return false;
     if(routeRef.current==='achievements'&&next!=='achievements'&&achievementLeave.current?.(transition))return false;
     if(routeRef.current==='starter'&&next!=='starter'&&starterLeave.current?.(transition))return false;
     if(routeRef.current==='study-focus'&&next!=='study-focus'&&studyFocusLeave.current?.(transition))return false;
+    if(routeRef.current==='study-recall'&&next!=='study-recall'&&studyRecallLeave.current?.(transition))return false;
     transition();return true;
   },[]);
   const setRoute=useCallback((next:AppRoute)=>guardedRoute(next,()=>setRouteRaw(next)),[guardedRoute]);
@@ -237,6 +243,9 @@ function SignedInShell({
   const [returnToStudy, setReturnToStudy] = useState(false);
   const [studyFocusSeed,setStudyFocusSeed]=useState<StudyFocusSeed|undefined>();
   useEffect(()=>{if(route!=='study-focus')setStudyFocusSeed(undefined);},[route]);
+  const [studyRecallSeed,setStudyRecallSeed]=useState<StudyRecallSeed|undefined>();
+  const [studyRecallReturn,setStudyRecallReturn]=useState<{owner:string;day:string;zone:string;cardId:string;sessionId:string}|undefined>();
+  useEffect(()=>{if(route!=='study-recall')setStudyRecallSeed(undefined);if(route!=='study-recall'&&route!=='agenda')setStudyRecallReturn(undefined);},[route]);
   const [folderReviewRequested,setFolderReviewRequested]=useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
   const [checkinCardReturn,setCheckinCardReturn]=useState(false);
@@ -284,7 +293,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
+  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent});
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
@@ -516,8 +525,8 @@ function SignedInShell({
     const onHashOrPop = () => {
       const next=readInitialWebRoute();
       if(next!==route){
-        setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(route==='study-focus'&&next==='agenda');
-        if(!setRoute(next)&&(route==='memory'||route==='achievements'||route==='starter'||route==='study-focus')){
+        setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy((route==='study-focus'||route==='study-recall')&&next==='agenda');
+        if(!setRoute(next)&&(route==='memory'||route==='achievements'||route==='starter'||route==='study-focus'||route==='study-recall')){
           // A browser Back/hash change must not unmount an unfinished private note.
           // Replace the URL rather than inserting a new history entry.
           window.history.replaceState(null,'',window.location.pathname+window.location.search+'#/'+route);
@@ -722,6 +731,8 @@ function SignedInShell({
           onOpenCare={()=>{setCareFromChat(false);setCareChatSeed(undefined);careChatReply.current=null;setRoute('care');}} backLabel={medicationFromChat?'Chat':medicationFromAgenda?'Agenda':'Home'} onHome={()=>{setMedicationTarget(undefined);setMedicationChatSeed(undefined);setMedicationFromAgenda(false);setRoute(medicationFromChat?'chat':medicationFromAgenda?'agenda':'home');}}/>
       ) : route==='care'? (
         <DailyCareScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone} profileReady={!!data.profile&&!data.calendarChanging&&!data.loading} chatSeed={careChatSeed} backLabel={careFromChat?'Chat':careFromHelp?'Help':'Health log'} onChatSaved={()=>{careChatReply.current?.();careChatReply.current=null;setCareChatSeed(undefined);}} onBack={()=>setRoute(careFromChat?'chat':careFromHelp?'help':'medications')}/>
+      ) : route==='study-recall' ? (
+        <StudyRecallScreen key={session.user.id} projects={projects} today={data.todayDate} seed={studyRecallSeed} registerLeave={registerStudyRecallLeave} onBack={()=>{setReturnToTimeline(false);setReturnToStudy(true);setRoute('agenda');}}/>
       ) : route==='study-focus' ? (
         <StudyFocusScreen key={session.user.id} projects={projects} today={data.todayDate} seed={studyFocusSeed} registerLeave={registerStudyFocusLeave} onBack={()=>{setReturnToTimeline(false);setReturnToStudy(true);setRoute('agenda');}} onOpenCard={cardId=>{setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(true);setRoute('cards');}}/>
       ) : route==='focus-earn' ? (
@@ -793,6 +804,8 @@ function SignedInShell({
           recoveryOwner={session.user.id} initialRecovery={initialRecovery} initialRecoveryDay={initialRecoveryDay} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}
           blueHourReview
           initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : returnToUpcoming?'Coming up':'Today'}
+          initialSelectedStudy={returnToStudy&&studyRecallReturn?.owner===session.user.id&&studyRecallReturn.day===data.todayDate&&studyRecallReturn.zone===data.timezone?{cardId:studyRecallReturn.cardId,sessionId:studyRecallReturn.sessionId}:undefined}
+          onOpenRecall={seed=>{if(!verifyStudyRecallSeed(seed,session.user.id,data.todayDate,data.timezone,projects.cards)||!projects.ready||projects.saving||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;setStudyRecallSeed(seed);setStudyRecallReturn({owner:seed.owner,day:seed.day,zone:seed.zone,cardId:seed.original.id,sessionId:seed.session.id});setReturnToTimeline(false);setReturnToStudy(true);setRoute('study-recall');}}
           reminderFocus={agendaAlert?{key:JSON.stringify(agendaAlert),taskId:alertFocus?.kind==='task'?alertFocus.task.id:null,checking:data.loading}:undefined} onClearReminderFocus={()=>setAgendaAlert(null)}
           timelineFocus={returnToTimeline&&timelineChatFocus?.date?{date:timelineChatFocus.date,valid:timelineChatFocus.owner===session.user.id&&timelineChatFocus.today===data.todayDate&&timelineChatFocus.zone===data.timezone&&!data.calendarChanging&&profileDayKey(new Date(),data.timezone)===data.todayDate&&weeklyOverviewContainsDate(data.todayDate,timelineChatFocus.date)}:undefined}
           onClearTimelineFocus={()=>{setTimelineChatFocus(current=>current?{...current,date:undefined}:undefined);setAgendaDateTaskNotice(undefined);}}

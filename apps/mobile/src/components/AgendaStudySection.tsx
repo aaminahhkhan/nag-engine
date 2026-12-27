@@ -1,3 +1,4 @@
+import {makeStudyRecallSeed,type StudyRecallSeed} from '@foundation/core';
 import {chapterStudyMethodLabels} from '@foundation/core';
 import StudyReminderNotice from './StudyReminderNotice';
 import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
@@ -13,9 +14,9 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import StudySessionForm, { StudyAction } from './StudySessionForm';
 
-export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, onFocusStudy, selectedStudy, onShowAll }: {
+export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, onFocusStudy,onOpenRecall, selectedStudy, onShowAll }: {
   blueHourReview?: boolean;
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; onOpenCards: () => void; onFocusStudy?:(seed:StudyFocusSeed)=>void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; onOpenCards: () => void; onFocusStudy?:(seed:StudyFocusSeed)=>void;onOpenRecall?:(seed:StudyRecallSeed)=>void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -36,6 +37,7 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
       const disabled = saving || (!session.complete && group === 'upcoming');
       const card=cards.find(c=>c.id===row.cardId);
       const focusSeed=card&&makeStudyFocusSeed(projects.ownerId,today,projects.timeZone,card,session);
+      const recallSeed=onOpenRecall?makeStudyRecallSeed(cards,ref,projects.ownerId,today,projects.timeZone):null;
       const clockIssue=studyClockNeedsReview(session,projects.timeZone);
       const tone=blueHourReview?(session.complete?semantic.done:group==='overdue'||clockIssue?semantic.pending:group==='upcoming'?semantic.muted:primary?semantic.plan:null):null;
       const ink=tone?{color:tone.ink}:undefined;
@@ -54,7 +56,8 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
             if (ok) setEditing(null);
             return ok;
           }} /> : <>
-          {primary&&focusSeed&&onFocusStudy&&<Pressable accessibilityRole="button" accessibilityLabel={'Focus study: '+label} disabled={saving} onPress={()=>onFocusStudy(focusSeed)} style={[buttons.primary,styles.primaryAction,saving&&styles.disabled]}><Text style={buttons.label}>{focusLabel}</Text></Pressable>}
+          {recallSeed&&onOpenRecall&&<Pressable accessibilityRole="button" accessibilityLabel={'Open chapter recall: '+label} disabled={saving} onPress={()=>onOpenRecall(recallSeed)} style={[buttons.primary,styles.primaryAction,saving&&styles.disabled]}><Text style={buttons.label}>Open chapter recall</Text></Pressable>}
+          {primary&&!recallSeed&&focusSeed&&onFocusStudy&&<Pressable accessibilityRole="button" accessibilityLabel={'Focus study: '+label} disabled={saving} onPress={()=>onFocusStudy(focusSeed)} style={[buttons.primary,styles.primaryAction,saving&&styles.disabled]}><Text style={buttons.label}>{focusLabel}</Text></Pressable>}
           <View style={styles.actions}>
             <Pressable accessibilityRole="checkbox" aria-checked={session.complete} accessibilityLabel={'Studied: '+label} accessibilityState={{checked:session.complete,disabled}}
               disabled={disabled} onPress={() => { void changeStudy(ref,{kind:'complete',complete:!session.complete},today); }}
@@ -62,7 +65,7 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
               <Text style={[styles.muted, blueHourReview && review.body,ink]}>{session.complete ? '✓ Studied · Undo' : group === 'upcoming' ? 'Upcoming' : '□ Mark studied'}</Text>
             </Pressable>
             {!session.complete && <StudyAction blueHourReview={blueHourReview} label='Edit' accessibilityLabel={'Edit study: '+label} onPress={() => setEditing(ref)} disabled={saving} />}
-            {!primary&&focusSeed&&onFocusStudy&&<StudyAction blueHourReview={blueHourReview} label={focusLabel} accessibilityLabel={'Focus study: '+label} onPress={()=>onFocusStudy(focusSeed)} disabled={saving}/>}
+            {(!primary||!!recallSeed)&&focusSeed&&onFocusStudy&&<StudyAction blueHourReview={blueHourReview} label={focusLabel} accessibilityLabel={'Focus study: '+label} onPress={()=>onFocusStudy(focusSeed)} disabled={saving}/>}
           </View>
         </>}
       </View>;

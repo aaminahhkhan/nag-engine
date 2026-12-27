@@ -65,6 +65,29 @@ def fill_exact(label, value, attempts=3):
     raise AssertionError(f"Native input {label!r} did not match exact fictional text before submitting")
 
 
+def fill_chat_command(value):
+    # Real Android IME changed the exact singular "step" into "steps" in
+    # 54b0e85's failed artifact (the app had not received a command). Try a
+    # single verified text injection for ordinary ASCII command words; never
+    # submit a mismatched command. Punctuation-heavy authorship retains the
+    # existing character-safe path.
+    if all(ch.isascii() and (ch.isalnum() or ch in " :/-?.") for ch in value):
+        for _ in range(2):
+            ui.focus_editable_input("Message X")
+            ui.adb("shell","input","keyevent","KEYCODE_MOVE_END")
+            ui.adb("shell","input","keyevent",*(["KEYCODE_DEL"]*120))
+            time.sleep(.25)
+            if ui.focused_editable_input(ui.ui_tree(),"Message X") is None:
+                raise AssertionError("Chat composer focus changed before typing")
+            ui.adb("shell","input","text",shlex.quote(value.replace(" ","%s")))
+            time.sleep(.35)
+            if ui.editable_input("Message X").get("text")==value:
+                # Keep the adjacent Send control available; don't dismiss via
+                # Back, which could apply an IME suggestion or exit a route.
+                return
+    fill_exact("Message X",value)
+
+
 def button(label, scroll=False):
     # Sign-in has both a heading and a submit button with the same text.
     # Require an actual enabled clickable target, not merely matching text.
@@ -891,14 +914,14 @@ def multi_day_study(review_free_study=False):
     # that exact ready step tomorrow from X, with no inferred clock.
     button("Chat with X",scroll=True)
     def open_learning_date():
-        fill_exact("Message X","Plan my next learning step for Cedar roadmap tomorrow");button("Send message")
+        fill_chat_command("Plan my next learning task for Cedar roadmap tomorrow");button("Send message")
         ui.scroll_find("X · LEARNING PLAN");ui.scroll_find("Cedar roadmap")
         assert ui.editable_input("Task date").get("text")==((datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat())
         ui.scroll_find("Arrays")
     open_learning_date();ui.capture("native-learning-date-review");button("Close",scroll=True)
     ui.find("Message X");open_learning_date();button("Add task",scroll=True)
     ui.scroll_find("Your learning progress is unchanged.",exact=False);ui.capture("native-learning-date-saved")
-    fill_exact("Message X","Plan my next learning step for Cedar roadmap tomorrow");button("Send message")
+    fill_chat_command("Plan my next learning task for Cedar roadmap tomorrow");button("Send message")
     ui.scroll_find("already has a saved entry on",exact=False)
     button("Agenda");button("Coming up");ui.scroll_find("Arrays",exact=False);ui.capture("native-learning-date-agenda")
     button("← Home");ui.find("0 Coins")
@@ -977,15 +1000,26 @@ def multi_day_study(review_free_study=False):
     button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved.",exact=False);button("Chat")
     command="Plan revision for Cedar revision exam chapter Subnetting tomorrow from 20:00 to 22:00"
     def open_named_revision():
-        fill_exact("Message X",command);button("Send message");ui.scroll_find("Plan chapter revision")
+        fill_chat_command(command);button("Send message");ui.scroll_find("Plan chapter revision")
         ui.scroll_find("Cedar revision exam · Subnetting");ui.scroll_find("1 saved recall question due by this date",exact=False)
         button("Review study times",scroll=True);ui.scroll_find("Choose Networking: Subnetting at ",exact=False)
     open_named_revision();ui.capture("native-named-revision-review");button("Cancel revision plan",scroll=True);ui.scroll_find("Nothing changed.")
     button("← Home");button("Chat with X",scroll=True);open_named_revision();button("Save revision time",scroll=True)
     ui.scroll_find("Study times saved. No reminders were enabled.");ui.scroll_find("Networking: Subnetting")
     ui.scroll_find("Active recall");ui.capture("native-named-revision-saved")
+    button("Open chapter recall: Networking: Subnetting",scroll=True);ui.scroll_find("Practise before the booked day?")
+    ui.capture("native-linked-recall-early-review");button("Keep my study plan",scroll=True)
+    ui.scroll_find("Networking: Subnetting");button("Open chapter recall: Networking: Subnetting",scroll=True)
+    button("Practise early",scroll=True);ui.scroll_find("Chapter recall");ui.scroll_find("Addresses?")
+    ui.capture("native-linked-recall-chapter");button("Review due cards",scroll=True)
+    ui.scroll_find("Addresses?");button("Reveal answer",scroll=True);ui.scroll_find("32")
+    button("I remembered",scroll=True);button("Log revision result",scroll=True)
+    ui.scroll_find("Revision result saved");ui.capture("native-linked-recall-result");button("Back to Agenda")
+    ui.scroll_find("Networking: Subnetting");checked("Studied: Networking: Subnetting",False)
+    print("PASS: installed exact booked chapter recall, explicit early practice, actual grade and exact Agenda return without study credit or Coins.",flush=True)
+
     button("← Home");ui.find("0 Coins");button("Chat with X",scroll=True)
-    fill_exact("Message X",command);button("Send message");ui.scroll_find("already has a saved study block on that date",exact=False)
+    fill_chat_command(command);button("Send message");ui.scroll_find("already has a saved study block on that date",exact=False)
     button("Home");ui.find("0 Coins")
     print("PASS: installed named chapter revision from authored recall, cancellation, one reviewed saved block, duplicate refusal and zero Coins.",flush=True)
 
