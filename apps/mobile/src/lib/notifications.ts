@@ -1,3 +1,4 @@
+import {readAlarmTiming,type AlarmTiming} from '../../modules/reminder-access';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   computeAllNotificationSchedules,
@@ -107,7 +108,7 @@ export type PhoneAlertAvailability=
   | {kind:'browser'|'unknown'}
   | {kind:'permission-needed'|'permission-blocked'}
   | {kind:'limited-ios'}
-  | {kind:'allowed';task:PhoneAlertChannel|null;medication:PhoneAlertChannel|null};
+  | {kind:'allowed';task:PhoneAlertChannel|null;medication:PhoneAlertChannel|null;timing:AlarmTiming|null};
 
 /** Read the OS, not the saved X switch. Never initialize channels, prompt,
  * inspect private queued payloads, schedule, cancel, or write account data.
@@ -125,7 +126,7 @@ export async function readPhoneAlertAvailability():Promise<PhoneAlertAvailabilit
     if(Platform.OS==='ios'&&(permission.ios?.status===Notifications.IosAuthorizationStatus.PROVISIONAL||permission.ios?.allowsAlert===false)){
       return {kind:'limited-ios'};
     }
-    if(Platform.OS!=='android')return {kind:'allowed',task:null,medication:null};
+    if(Platform.OS!=='android')return {kind:'allowed',task:null,medication:null,timing:null};
     const readChannel=async(id:string):Promise<PhoneAlertChannel>=>{
       try{
         const channel=await Notifications.getNotificationChannelAsync(id);
@@ -134,8 +135,8 @@ export async function readPhoneAlertAvailability():Promise<PhoneAlertAvailabilit
         return channel.importance>=Notifications.AndroidImportance.MIN?'available':'unknown';
       }catch{return 'unknown';}
     };
-    const [task,medication]=await Promise.all([readChannel(CHANNEL_ID),readChannel(MEDICATION_CHANNEL_ID)]);
-    return {kind:'allowed',task,medication};
+    const [task,medication,timing]=await Promise.all([readChannel(CHANNEL_ID),readChannel(MEDICATION_CHANNEL_ID),readAlarmTiming()]);
+    return {kind:'allowed',task,medication,timing};
   }catch{return {kind:'unknown'};}
 }
 

@@ -1,3 +1,6 @@
+import {makeMixedPlanningWindow,keepMixedPlanningWindow,mixedPlanningStudyWindow,mixedPlanningWindowStatus,type MixedPlanningWindow,type MixedDayPriority,type MixedPlanningWindowScope} from '@foundation/core';
+import {useMixedPlanningWindows} from './src/lib/useMixedPlanningWindows';
+import type {ResumePlanningKind} from './src/components/MixedPlanningWindowsPanel';
 import {resolvePlannerReminder,type PlannerReminderTarget,type TaskReminderTarget} from '@foundation/core';
 import PlannerReminderReview from './src/components/PlannerReminderReview';
 import {studySlotDay} from '@foundation/core';
@@ -173,6 +176,7 @@ function SignedInShell({
     transition();return true;
   },[]);
   const setRoute=useCallback((next:AppRoute)=>guardedRoute(next,()=>setRouteRaw(next)),[guardedRoute]);
+  const [agendaEntryVersion,setAgendaEntryVersion]=useState(0);
   const [agendaBatchOffset,setAgendaBatchOffset]=useState(0);
   const [returnToUpcoming,setReturnToUpcoming]=useState(false);
   useEffect(()=>{if(route!=='agenda')setReturnToUpcoming(false);},[route]);
@@ -278,6 +282,7 @@ function SignedInShell({
   const protectedPlan=useProtectedTime(session.user.id);
   const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent});
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
+  const savedWindows=useMixedPlanningWindows(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
   const draftDay=draftZone?profileDayKey(data.now,draftZone):null;
   const draftOnline=!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.loading&&!data.calendarChanging;
@@ -401,6 +406,40 @@ function SignedInShell({
   const protectedUnresolved=useMemo(()=>unresolvedProtectedTimes(protectedPlan.rows,data.todayDate,data.timezone),[protectedPlan.rows,data.todayDate,data.timezone]);
   const studyClockIssues=useMemo(()=>unresolvedStudySessions(projects.cards,data.todayDate,data.timezone),[projects.cards,data.todayDate,data.timezone]);
   const protectedReady=protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&!protectedUnresolved.length&&!studyClockIssues.length&&!data.calendarChanging&&medicationPlanReady;
+  const windowScope:MixedPlanningWindowScope={owner:session.user.id,today:data.todayDate,zone:data.timezone,now:new Date()};
+  const windowReady=!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable&&protectedReady&&projects.ready&&!projects.error&&!projects.saving;
+  const liveWindows=useRef({scope:windowScope,ready:windowReady,store:savedWindows});liveWindows.current={scope:windowScope,ready:windowReady,store:savedWindows};
+  const keepPlanningWindow=async(seed:SingleDayPlannerSeed,priority:MixedDayPriority)=>{
+    const origin=liveWindows.current,scope={...origin.scope,now:new Date()};
+    if(!origin.ready||seed.owner!==scope.owner||seed.today!==scope.today||seed.zone!==scope.zone||!origin.store.ready)return false;
+    const record=makeMixedPlanningWindow(seed,priority,Crypto.randomUUID(),scope);
+    if(!record)return false;
+    const next=keepMixedPlanningWindow(origin.store.windows,record,scope.owner);
+    if(!next)return false;
+    const guard=()=>{const live=liveWindows.current;return live.ready&&live.scope.owner===scope.owner&&live.scope.today===scope.today&&live.scope.zone===scope.zone&&mixedPlanningWindowStatus(record,{...live.scope,now:new Date()})==='available';};
+    return origin.store.write(next,origin.store.windows,guard);
+  };
+  const resumePlanningWindow=async(window:MixedPlanningWindow,kind:ResumePlanningKind)=>{
+    const before=liveWindows.current;
+    const reopenable=(scope:MixedPlanningWindowScope)=>{const status=mixedPlanningWindowStatus(window,scope);return status==='available'||kind==='mixed'&&status==='started';};
+    if(!before.ready||!reopenable({...before.scope,now:new Date()})||!await before.store.verify(window))return false;
+    const live=liveWindows.current,scope={...live.scope,now:new Date()};
+    if(!live.ready||live.scope.owner!==before.scope.owner||live.scope.today!==before.scope.today||live.scope.zone!==before.scope.zone||live.store.windows!==before.store.windows||!reopenable(scope))return false;
+    const offset=Array.from({length:7},(_,n)=>studySlotDay(scope.today,n)).indexOf(window.day);
+    if(offset<0)return false;
+    const seed={owner:scope.owner,today:scope.today,zone:scope.zone,day:window.day,start:window.start,end:window.end,rest:window.rest,priority:window.first};
+    if(kind==='study'){
+      const free=mixedPlanningStudyWindow(window,scope);if(!free)return false;
+      setMixedStudyReturn(undefined);setInitialRecovery(false);setDayWindowDraft(undefined);setReturnToTimeline(false);setReturnToStudy(true);setReturnToUpcoming(false);setAgendaAlert(null);
+      setStudySlotsDraft({window:free,day:scope.today,zone:scope.zone,owner:scope.owner});setAgendaEntryVersion(n=>n+1);setRoute('agenda');
+    }else openAgendaBatch(offset,'agenda',undefined,kind==='mixed',seed);
+    return true;
+  };
+  const removePlanningWindow=async(window:MixedPlanningWindow)=>{
+    const before=liveWindows.current;if(!before.store.ready||!await before.store.verify(window))return false;
+    const live=liveWindows.current;if(before.scope.owner!==live.scope.owner||before.store.windows!==live.store.windows)return false;
+    return live.store.write(live.store.windows.filter(w=>w.id!==window.id),live.store.windows,()=>liveWindows.current.scope.owner===before.scope.owner);
+  };
   const prayerSummary=data.agendaUnavailable&&data.prayersEnabled&&data.hasPrayerLocation?'Prayer times not verified':prayerProgressLabel(data.prayerOccurrences,data.todayDate,data.timezone,data.prayersEnabled,data.hasPrayerLocation,data.loading||data.calendarChanging);
   const prayerCandidate=(id:string)=>{
     const row=data.prayerOccurrences.find(row=>row.id===id);
@@ -712,7 +751,7 @@ function SignedInShell({
         <AgendaBatchPlannerScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone} now={data.now}
           initialOffset={agendaBatchOffset} initialSeed={agendaBatchSeed} initialMixed={agendaBatchMixed} initialSingle={agendaBatchSingle} defaultRest={restPreference} ready={!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.calendarChanging&&!data.loading&&!data.busy&&projects.ready&&!projects.error&&!projects.saving&&protectedReady}
           blocks={[...activeStudyBlocks(projects.cards,data.now,data.timezone),...protectedBlocks]} cards={projects.cards} privateBlocks={protectedBlocks}
-          onStudyReview={(seed,window,returnToTasks)=>{
+          mixedWindowReady={savedWindows.ready&&!savedWindows.saving} onKeepMixedWindow={keepPlanningWindow} onStudyReview={(seed,window,returnToTasks)=>{
             const offset=Array.from({length:7},(_,n)=>studySlotDay(data.todayDate,n)).indexOf(seed.day);
             if(seed.owner!==session.user.id||seed.today!==data.todayDate||seed.zone!==data.timezone||profileDayKey(new Date(),data.timezone)!==data.todayDate||offset<0||data.calendarChanging||data.agendaUnavailable)return;
             setMixedStudyReturn(returnToTasks?seed:undefined);setReturnToTimeline(false);setReturnToStudy(true);
@@ -737,7 +776,8 @@ function SignedInShell({
           onDismissCreation={()=>setLaterDateTaskNotice(undefined)}
           onRefreshProfile={()=>void data.refreshData({silent:true})} revision={laterRevision} onReviewTask={id=>setOneOffEditor({id})} onReviewRecovery={()=>setOneOffEditor({id:null})}/>
       ) : route === 'agenda' ? (
-        <AgendaScreen
+        <AgendaScreen key={session.user.id+':'+agendaEntryVersion}
+          savedPlanningWindows={{scope:windowScope,windows:savedWindows.windows,ready:savedWindows.ready,busy:savedWindows.saving,error:savedWindows.error,canResume:windowReady,damaged:savedWindows.damaged,onDiscardDamaged:()=>savedWindows.discardDamaged(()=>liveWindows.current.scope.owner===session.user.id),onResume:resumePlanningWindow,onRemove:removePlanningWindow,onReload:savedWindows.retry}}
           recoveryOwner={session.user.id} initialRecovery={initialRecovery} initialRecoveryDay={initialRecoveryDay} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}
           blueHourReview
           initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : returnToUpcoming?'Coming up':'Today'}

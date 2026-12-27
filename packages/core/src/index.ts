@@ -188,6 +188,7 @@ export * from "./game/focusRewardSession";
 
 export * from "./planner/agendaBatchSchedule";
 export * from "./planner/mixedDayPlan";
+export * from "./planner/mixedPlanningWindows";
 
 export * from "./planner/projectBrief";
 export * from './planner/reviewedTaskCreation';

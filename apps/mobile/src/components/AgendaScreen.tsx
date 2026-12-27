@@ -1,3 +1,4 @@
+import MixedPlanningWindowsPanel,{type MixedPlanningWindowsPanelProps} from './MixedPlanningWindowsPanel';
 import * as Crypto from 'expo-crypto';
 import {makeReviewedRoutineStop,routineStopStillMatches,type ReviewedRoutineStop,type RoutineStopOutcome} from '@foundation/core';
 import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
@@ -52,6 +53,7 @@ type AgendaScreenProps = {
   prayers?: PrayerOccurrenceItem[];
   onOpenBatchPlanner?:(offset:number)=>void;
   onResumeMixedTaskPlan?:()=>void;
+  savedPlanningWindows?:MixedPlanningWindowsPanelProps;
   onOpenLaterAgenda?:()=>void;
   onReviewEditRecovery?:()=>void;
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
@@ -95,7 +97,7 @@ export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today', reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,onRecoveryActive,onRecoveredTask,
-  todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
+  todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,onFocusStudy,
@@ -350,6 +352,7 @@ export default function AgendaScreen({
                 style={({pressed})=>[review.lightButton,styles.planningAction,pressed&&buttonArt.pressed]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
             </View>}
           </View>}
+          {!!savedPlanningWindows&&!loading&&!focusedAlert&&!showingPlan&&!studyPlannerOpen&&(section==='Today'||section==='Study')&&<MixedPlanningWindowsPanel {...savedPlanningWindows}/>}
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
           {recoveryPanel}
           </>}

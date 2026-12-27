@@ -26,6 +26,9 @@ export default function StudySlotPlanner(props:Props){
  const [delay,setDelay]=useState(delaySeedValid),[delaySource,setDelaySource]=useState<StudySlot|null>(null);
  const sources=delay?delayedStudyChoices(props.projects.cards,props.today,props.zone):[];
  const [offset,setOffset]=useState<number>(initialWindow?.dayOffset??0);
+ // Navigation owners may clear an already-consumed seed during a remount.
+ // Keep its explicit buffer for the life of the reviewed planner, not props.
+ const [taskSpacing,setTaskSpacing]=useState(initialWindow?.taskBufferMinutes);
  const target=studySlotDay(props.today,offset)??props.today;
  const incoming=verifyChatStudyWindowSeed(props.initialWindows,props.today,props.zone,props.initialDay,props.initialZone);
  const [multi,setMulti]=useState(!!incoming),[offsets,setOffsets]=useState<number[]>(()=>incoming?.map(w=>Array.from({length:7},(_,i)=>studySlotDay(props.today,i)).indexOf(w.day)).filter(i=>i>=0)??[]);
@@ -38,7 +41,7 @@ export default function StudySlotPlanner(props:Props){
  useEffect(()=>{props.onActiveChange?.(open)},[open,props.onActiveChange]);
  useEffect(()=>()=>props.onActiveChange?.(false),[props.onActiveChange]);
  const initialIdentity=useRef([props.owner,props.today,props.zone].join('|'));
- useEffect(()=>{const identity=[props.owner,props.today,props.zone].join('|');if(initialIdentity.current===identity)return;initialIdentity.current=identity;setPlan(null);setSelected([]);setNotice('The calendar changed. Choose your study dates again.');setDayWindows({});setSeparate(false);setMulti(false);setOffsets([]);setDelaySource(null);if(delay){setStart('');setEnd('');setOpen(false);}setDelay(false);},[props.owner,props.today,props.zone]);
+ useEffect(()=>{const identity=[props.owner,props.today,props.zone].join('|');if(initialIdentity.current===identity)return;initialIdentity.current=identity;setPlan(null);setSelected([]);setNotice('The calendar changed. Choose your study dates again.');setDayWindows({});setSeparate(false);setMulti(false);setOffsets([]);setDelaySource(null);setTaskSpacing(undefined);if(delay){setStart('');setEnd('');setOpen(false);}setDelay(false);},[props.owner,props.today,props.zone]);
  function validOrigin(origin:Props){
   const p=latest.current;
   return live.current&&p.owner===origin.owner&&p.today===origin.today&&p.zone===origin.zone&&p.ready&&p.projects.ready&&!p.projects.saving&&!p.projects.error&&profileDayKey(p.now,p.zone)===p.today;
@@ -57,7 +60,6 @@ export default function StudySlotPlanner(props:Props){
   if(lock.current)return;
   const origin=latest.current;
   if(!validOrigin(origin)){if(confirm){setPlan(null);setSelected([]);}setNotice(confirm?'Your saved plan or calendar changed or is unavailable. No study times were saved. Reload before reviewing again.':'Wait for Agenda, study plans and protected time to load.');return;}
-  const taskSpacing=initialWindow?.taskBufferMinutes;
   const window=confirm&&plan?plan.window:{start:start.trim(),end:end.trim(),...(taskSpacing?{taskBufferMinutes:taskSpacing}:{})};
   const wanted=confirm&&plan?plan.slots.filter(s=>selected.includes(slotKey(s))):[];
   if(confirm&&!wanted.length)return;
@@ -98,7 +100,7 @@ export default function StudySlotPlanner(props:Props){
    if(!ok){setNotice('Couldn’t save the slots. Your review is still here to retry.');return;}
    setPlan(null);setSelected([]);
    setNotice(applied?(p.onSaved?'':'Study times saved. No reminders were enabled.'):'The schedule changed. Review the available times again; nothing was saved.');
-   if(applied){p.onSaved?.();setOpen(false);setDelay(false);setDelaySource(null);}
+   if(applied){p.onSaved?.();setOpen(false);setDelay(false);setDelaySource(null);setTaskSpacing(undefined);}
   }catch{if(live.current)setNotice('Couldn’t check the schedule. No changes saved.');}
   finally{lock.current=false;if(live.current){if(confirm){setPlan(null);setSelected([]);}setBusy(false);}}
  }
@@ -107,7 +109,7 @@ export default function StudySlotPlanner(props:Props){
  return <View style={[review.panel,styles.root]} testID="study-slot-planner">
   <Text style={review.heading} accessibilityRole="header">{delay?'Review delayed study':'Find time to study'}</Text>
   {open?<Text style={review.body}>{focusedReview?'Choose what to keep. Your existing commitments stay reserved.':delay?'Choose one affected session and the actual free hours after class, travel and rest. X keeps all other commitments, including private reminders, as saved.':"Choose when you're free over the next seven days. X finds space around tasks, routines, study, protected breaks and private reminders. Leave time free if you prefer."}</Text>:<Text style={review.body}>Give untimed blocks a quiet space, around your commitments.</Text>}
-  {!focusedReview&&control(open?'Close time planner':'Plan quiet study time',()=>{setOpen(!open);setPlan(null);setSelected([]);setNotice('');if(open){setDelay(false);setDelaySource(null);}},busy)}
+  {!focusedReview&&control(open?'Close time planner':'Plan quiet study time',()=>{setOpen(!open);setPlan(null);setSelected([]);setNotice('');if(open){setDelay(false);setDelaySource(null);setTaskSpacing(undefined);}},busy)}
   {!open&&!!notice&&<Text accessibilityLiveRegion="polite" style={review.body}>{notice}</Text>}
   {open&&<>
    {!focusedReview&&<>
@@ -126,7 +128,7 @@ export default function StudySlotPlanner(props:Props){
     <View style={styles.dateLabel}><Text accessibilityLiveRegion="polite" style={[review.heading,styles.center]}>{offset===0?'Today':offset===1?'Tomorrow':('In '+offset+' days')}</Text><Text style={[review.body,styles.center]}>{formatProjectDate(target)}</Text></View>
     <Pressable accessibilityRole="button" accessibilityLabel="Next study day" disabled={busy||offset===6} onPress={()=>{setOffset(v=>Math.min(6,v+1));setPlan(null);setSelected([]);setNotice('');}} style={[blueHourButtons.tile,styles.arrow,(busy||offset===6)&&styles.disabled]}><Text style={[blueHourButtons.label,styles.arrowLabel]}>›</Text></Pressable>
    </View>}
-   <Text style={review.body}>{props.zone} · 24-hour time{initialWindow?.taskBufferMinutes?' · 5 min spacing around tasks':''}</Text>
+   <Text style={review.body}>{props.zone} · 24-hour time{taskSpacing?' · 5 min spacing around tasks':''}</Text>
    {multi&&control(separate?'Use same hours on all days':'Use different hours by day',()=>{
     if(!separate)setDayWindows(before=>{const next={...before};for(const offset of offsets){const d=studySlotDay(props.today,offset);if(d&&!next[d])next[d]={start,end};}return next;});
     setSeparate(v=>!v);setPlan(null);setSelected([]);setNotice('');

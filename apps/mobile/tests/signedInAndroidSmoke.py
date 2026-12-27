@@ -692,10 +692,31 @@ def multi_day_study(review_free_study=False):
             fill(label,value,clear=True,dismiss=False,verify_focus=True)
             ui.adb("shell","input","keyevent","KEYCODE_ENTER")
         button("Review tasks and study",scroll=True);ui.scroll_find("Cedar arrays");ui.scroll_find("Cedar mixed review")
-        ui.capture("native-mixed-day-review");button("Keep time free")
+        ui.capture("native-mixed-day-review")
+        button("Keep this window for later",scroll=True)
+        ui.scroll_find("Planning window saved on this device.",exact=False)
+        button("Keep time free")
         assert ui.editable_input("Window start").get("text")=="06:00"
         button("Chat");ui.find("Message X")
-        print("PASS: installed authored future task/study, one mixed-day review and non-mutating cancellation.",flush=True)
+        # Cold-start normal installed app, not a seeded review. The relative
+        # original date is preserved as an exact calendar date.
+        ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda")
+        button("Show saved planning windows",scroll=True)
+        date_label=datetime.strptime(dates[0],"%Y-%m-%d").strftime("%-d %b %Y")
+        button("Review saved window for "+date_label+" 06:00 to 08:30",scroll=True)
+        ui.capture("native-saved-planning-window")
+        button("Review tasks and study again",scroll=True)
+        assert ui.editable_input("Window start").get("text")=="06:00"
+        assert ui.editable_input("Window end").get("text")=="08:30"
+        assert ui.editable_input("Rest minutes at start").get("text")=="5"
+        button("Agenda");button("Show saved planning windows",scroll=True)
+        button("Review saved window for "+date_label+" 06:00 to 08:30",scroll=True)
+        button("Remove saved window",scroll=True);button("Confirm remove window",scroll=True)
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline and ui.matching_node(ui.ui_tree(),"Continue planning",exact=False,checkable=False):time.sleep(.25)
+        absent("Continue planning")
+        button("← Home");button("Chat with X",scroll=True);ui.find("Message X")
+        print("PASS: installed authored future task/study, cancelled review, cold exact saved-window resume and removal without schedule writes.",flush=True)
     fill("Message X","Plan study tomorrow from 6 am to 7:30 am and on "+dates[1]+" from 7:15 am to 8:30 am",clear=True);button("Send message")
     assert ui.editable_input("Free window start for "+dates[0]).get("text")=="06:00"
     assert ui.editable_input("Free window end for "+dates[0]).get("text")=="07:30"
@@ -1957,17 +1978,52 @@ def planner_reminders_phase():
     credentials(EXISTING,"fixturepass123")
     ui.find("Returning River")
     ui.adb("shell","pm","grant",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
+    # Match the existing installed Agenda alarm test's exact-alarm permission.
+    # Android 14+ can deny this distinct special app access even when posting
+    # permission is granted. 17947802841 lacked this explicit setup and never
+    # observed a posted alarm; do not assume a routing failure.
+    ui.adb("shell","cmd","appops","set",ui.PACKAGE,"SCHEDULE_EXACT_ALARM","deny")
+    ui.launch_clean_qa();ui.find("Returning River")
     button("Settings");button("Reminder settings",scroll=True)
+    ui.scroll_find("Alarm timing: May be delayed")
+    ui.capture("planner-alarm-timing-denied")
+    button("Open alarm timing settings",scroll=True)
+    deadline=time.monotonic()+10
+    while time.monotonic()<deadline:
+        top=ui.adb("shell","dumpsys","activity","activities").decode(errors="replace")
+        if re.search(r"(topResumedActivity|mResumedActivity).*com.android.settings",top):break
+        time.sleep(.3)
+    else:raise AssertionError("Exact alarm access action did not open Android Settings")
+    ui.capture("planner-alarm-timing-settings")
+    ui.adb("shell","cmd","appops","set",ui.PACKAGE,"SCHEDULE_EXACT_ALARM","allow")
+    appops=ui.adb("shell","cmd","appops","get",ui.PACKAGE,"SCHEDULE_EXACT_ALARM").decode(errors="replace")
+    assert re.search(r"SCHEDULE_EXACT_ALARM:\s*allow",appops),appops
+    (ui.OUTPUT/"planner-alarm-permission.txt").write_text(appops)
+    ui.launch_clean_qa();ui.find("Returning River")
+    button("Settings");button("Reminder settings",scroll=True);ui.scroll_find("Alarm timing: Exact alarms allowed")
+    ui.capture("planner-alarm-timing-allowed")
     switch=ui.study_find("X reminders")
     assert switch.get("checked")=="false"
     ui.touch(switch)
     button("Save changes",scroll=True);ui.find("Returning River")
+    # Independent fictional account readback: confirm the actual profile
+    # preference and exact canonical occurrence instant before sleeping.
+    def read_fixture(path,token=None,body=None):
+        headers={"apikey":KEY,"Content-Type":"application/json"}
+        if token:headers["Authorization"]="Bearer "+token
+        request=Request("http://127.0.0.1:"+str(PORT)+path,json.dumps(body).encode() if body is not None else None,headers)
+        with urlopen(request,timeout=5) as result:return json.load(result)
+    peer=read_fixture("/auth/v1/token?grant_type=password",body={"email":EXISTING,"password":"fixturepass123"})
+    token=peer["access_token"]
+    assert read_fixture("/rest/v1/profiles",token)["nags_enabled"] is True,"Saved reminders must be on"
 
     def future_clock(seconds=150):
         epoch=int(ui.adb("shell","date","+%s").decode().strip())
         return datetime.fromtimestamp(((epoch+seconds+59)//60)*60,timezone.utc)
 
     def wait_and_tap(label,name,at,cold=False):
+        alarm_before=ui.adb("shell","dumpsys","alarm").decode(errors="replace")
+        (ui.OUTPUT/(name+"-alarm-before.txt")).write_text(alarm_before)
         ui.adb("shell","input","keyevent","KEYCODE_HOME")
         if cold:
             # Ordinary process death, not force-stop (which cancels alarms).
@@ -1989,7 +2045,10 @@ def planner_reminders_phase():
                     (ui.OUTPUT/(name+"-posted.txt")).write_text(at.isoformat()+"\n"+power+"\n"+records)
                     break
                 time.sleep(.5)
-            else:raise AssertionError("No real active Android alert for "+name)
+            else:
+                (ui.OUTPUT/(name+"-active-notifications-timeout.txt")).write_text(ui.active_notification_records())
+                (ui.OUTPUT/(name+"-alarm-timeout.txt")).write_text(ui.adb("shell","dumpsys","alarm").decode(errors="replace"))
+                raise AssertionError("No real active Android alert for "+name)
         finally:
             ui.adb("shell","input","keyevent","KEYCODE_WAKEUP")
             ui.adb("shell","wm","dismiss-keyguard")
@@ -2006,10 +2065,17 @@ def planner_reminders_phase():
     if at.date()!=datetime.now(timezone.utc).date():
         fill("Task date",at.date().isoformat(),clear=True,verify_focus=True)
     fill("Schedule time",at.strftime("%H:%M"),clear=True,verify_focus=True)
+    assert ui.editable_input("Schedule time").get("text")==at.strftime("%H:%M")
     button("Add task",scroll=True)
     button("Agenda")
     if at.date()!=datetime.now(timezone.utc).date():button("Coming up")
     ui.scroll_find("River tray review",exact=False)
+    tasks=read_fixture("/rest/v1/tasks",token)
+    task=next(t for t in tasks if t["title"]=="River tray review")
+    rows=read_fixture("/rest/v1/task_occurrences",token)
+    row=next(r for r in rows if r["task_id"]==task["id"])
+    assert row["status"]=="pending" and datetime.fromisoformat(row["scheduled_at"])==at and row["planned_clock"][:5]==at.strftime("%H:%M"),"The canonical task clock did not match the scheduled control"
+    ui.capture("task-tray-saved-clock")
     button("← Home");ui.find("0 Coins")
     # The gentle source bank is deterministic, using a fictional title.
     wait_and_tap("River tray review is up. Want to start with one small bit?","task-tray",at)

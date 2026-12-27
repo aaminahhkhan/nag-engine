@@ -43,6 +43,7 @@ jobs:
         run: |
           npm exec --workspace mobile -- expo prebuild --platform android --no-install
           (cd apps/mobile && node ../../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android) | grep 'FolderEvidenceModule'
+          (cd apps/mobile && node ../../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android) | grep 'ReminderAccessModule'
           test -f apps/mobile/android/app/src/main/res/xml/lifequest_auth_qa_network.xml
           grep -F 'android:networkSecurityConfig="@xml/lifequest_auth_qa_network"' apps/mobile/android/app/src/main/AndroidManifest.xml
           grep -F '<base-config cleartextTrafficPermitted="false"/>' apps/mobile/android/app/src/main/res/xml/lifequest_auth_qa_network.xml

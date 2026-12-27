@@ -18,8 +18,16 @@ fs.mkdirSync(out,{recursive:true});
  try{
   await page.clock.install({time:clock});await page.goto(site);await f('Email').fill('agenda@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Agenda Birch').waitFor();await t('Birch chat check').waitFor();await chat();
   const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id);
-  const key='@lifequest/project-cards/v1/'+owner,protectKey='@lifequest/protected-time/v1/'+owner,medKey='@lifequest/medications/v1/'+owner;
-  const read=k=>page.evaluate(k=>localStorage.getItem(k),k),cards=async()=>JSON.parse(await read(key)),exam=async()=>(await cards()).find(x=>x.title==='Whole day exam');
+  const windowKey='@lifequest/mixed-planning-windows/v1/'+owner,key='@lifequest/project-cards/v1/'+owner,protectKey='@lifequest/protected-time/v1/'+owner,medKey='@lifequest/medications/v1/'+owner;
+  const read=k=>page.evaluate(k=>localStorage.getItem(k),k),cards=async()=>JSON.parse(await read(key)),exam=async()=>(await cards()).find(x=>x.title==='Whole day exam'),windows=async()=>JSON.parse(await read(windowKey))?.windows??[];
+  const openWindow=async(day)=>{
+   const chosen=(await windows()).find(x=>x.day===day);assert(chosen,'Expected exact saved window for '+day);
+   const panel=page.getByTestId('mixed-planning-windows');await panel.waitFor();
+   const show=b('Show saved planning windows');if(await show.count())await show.tap();
+   const row=panel.getByTestId('saved-planning-window-'+chosen.id);await row.waitFor();
+   const opener=row.getByRole('button',{name:/Review saved window for/});if(await opener.getAttribute('aria-expanded')!=='true')await opener.tap();
+   return row;
+  };
   step='author study and private commitments';await send('I have Whole day exam on '+deadline);await heading('Review what’s on your plate').waitFor();await b('Save selected cards').tap();await heading('Review what’s on your plate').waitFor({state:'hidden'});
   await send('Add chapters to Whole day exam: Testing / Boundaries / 45 min; Testing / Review / 45 min');const syllabus=page.getByTestId('chat-syllabus-review');await syllabus.waitFor();await syllabus.getByRole('button',{name:'Add 2 selected chapters',exact:true}).tap();await b('Open saved syllabus').tap();await heading('Whole day exam').waitFor();await b('Open syllabus').tap();
   for(const [title,day] of [['Boundaries',first],['Review',later]]){await b('Plan study: '+title).tap();await f('Chapter study day').fill(day);await b('Save chapter study block').tap();await t('Study block added to Agenda.').waitFor();}
@@ -32,11 +40,22 @@ fs.mkdirSync(out,{recursive:true});
   await f('Window start').fill('08:00');await f('Window end').fill('12:00');await f('Rest minutes at start').fill('10');await b('Review tasks and study').tap();await mixed.waitFor();
   await mixed.getByText('Testing: Boundaries',{exact:true}).waitFor();await mixed.getByText('Birch fixed class',{exact:true}).waitFor();await mixed.getByText('Private reminder',{exact:true}).waitFor();
   const text=await mixed.innerText();assert(text.includes('08:10 – 08:55')&&text.includes('09:11 – 09:41')&&text.includes('10:55 – 11:25'));assert(!text.includes('Fictional mixed label'));assert(text.indexOf('Keep time for rest')<text.indexOf('Testing: Boundaries')&&text.indexOf('Testing: Boundaries')<text.indexOf('Birch fixed class'));
-  assert.equal(await f('Window start').count(),0);assert.equal(await read(key),baseline);assert.equal(writes().length,0);await snap('mixed-study-first');
-  await b('Keep time free').tap();await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'08:00');assert.equal(await read(key),baseline);assert.equal(writes().length,0);
-  await b('Review tasks and study').tap();await mixed.waitFor();await b('Review study times first').tap();await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'08:10');assert.equal(await f('Free window end').inputValue(),'12:00');
+  assert.equal(await f('Window start').count(),0);assert.equal(await read(key),baseline);assert.equal(writes().length,0);assert.equal(await read(windowKey),null);await snap('mixed-study-first');
+  await b('Keep time free').tap();await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'08:00');assert.equal(await read(key),baseline);assert.equal(writes().length,0);assert.equal(await read(windowKey),null);
+  await b('Review tasks and study').tap();await mixed.waitFor();
+  // A user can explicitly retain the availability without keeping proposed
+  // assignments or starting either phase.
+  await b('Keep this window for later').tap();await t('Planning window saved on this device. No times were scheduled. Continue from Agenda even after closing LifeQuest.').waitFor();
+  assert.deepEqual((await windows()).map(x=>[x.day,x.start,x.end,x.rest,x.first]),[[first,'08:00','12:00',10,'study']]);assert.equal(await read(key),baseline);assert.equal(writes().length,0);
+  assert(!JSON.stringify(await windows()).includes('Fictional mixed label'));assert(!JSON.stringify(await windows()).includes('Birch'));
+  await b('Review study times first').tap();await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'08:10');assert.equal(await f('Free window end').inputValue(),'12:00');
   await b('Review study times').tap();await study.getByRole('checkbox',{name:/Choose Testing: Boundaries at 08:10/}).waitFor();await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();assert.equal((await exam()).studyPlan.sessions[0].plannedTime,'08:10');assert.equal(writes().length,0);
   await b('Review remaining tasks').tap();await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'08:00');assert.equal(await f('Window end').inputValue(),'12:00');assert.equal(await f('Rest minutes at start').inputValue(),'10');
+  // The original receipt's direct continuation worked, but it must also
+  // survive actual reload after the first domain's confirmed save.
+  step='cold resume after study save';await page.reload();await page.getByTestId('agenda-batch-planner').waitFor();await b('Agenda').tap();
+  let row=await openWindow(first);await row.getByRole('button',{name:'Review tasks',exact:true}).tap();
+  await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'08:00');assert.equal(await f('Window end').inputValue(),'12:00');assert.equal(await f('Rest minutes at start').inputValue(),'10');assert.equal((await exam()).studyPlan.sessions[0].plannedTime,'08:10');assert.equal(writes().length,0);
   await b('Review available task times').tap();const tasks=page.getByTestId('agenda-batch-review');const firstTask=tasks.getByRole('checkbox',{name:/Select suggested time for Birch .* · 09:11 – 09:41/});await firstTask.waitFor();
   await b('Save 2 selected task times').tap();await t('2 task times saved together.').waitFor();assert.equal(writes().length,1);assert.equal(writes()[0].body.p_plan.day,first);assert.deepEqual(writes()[0].body.p_plan.rows.map(r=>r.time),['09:11','10:55']);
   const afterStudy=await read(key);
@@ -53,10 +72,46 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await read(protectKey),privateBefore[0]);
   }
   await b('Save 1 selected task time').tap();await t('1 task time saved together.').waitFor();assert.equal(writes().length,2);assert.equal(writes()[1].body.p_plan.day,later);assert.equal(writes()[1].body.p_plan.rows[0].time,'14:15');await b('Review study in this window').waitFor();await snap('task-receipt');
-  await b('Review study in this window').tap();await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'14:15');assert.equal(await f('Free window end').inputValue(),'16:30');await b('Review study times').tap();await study.getByRole('checkbox',{name:/Choose Testing: Review at 14:45/}).waitFor();await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
+  await b('Review study in this window').tap();await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'14:15');assert.equal(await f('Free window end').inputValue(),'16:30');
+  // The remote task receipt is already confirmed; the second domain is not.
+  // Closing the whole app restores the exact saved planning window and
+  // original 15-min rest, not stale suggested study times.
+  step='cold resume after task save';assert.deepEqual((await windows()).map(x=>[x.day,x.first]),[[first,'study'],[later,'tasks']]);await page.reload();
+  await page.getByRole('tab',{name:'Today',exact:true}).tap();row=await openWindow(later);await row.scrollIntoViewIfNeeded();await snap('saved-window');
+  await row.getByRole('button',{name:'Review study',exact:true}).tap();await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'14:15');assert.equal(await f('Free window end').inputValue(),'16:30');await t(/5 min spacing around tasks/).waitFor();
+  await b('Review study times').tap();await study.getByRole('checkbox',{name:/Choose Testing: Review at 14:45/}).waitFor();await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
   const saved=await exam();assert.deepEqual(saved.studyPlan.sessions.map(s=>[s.day,s.plannedTime]),[[first,'08:10'],[later,'14:45']]);assert(saved.studyPlan.sessions.every(s=>!s.reminderTime&&!s.complete));assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);
   await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();await t('Testing: Review',{exact:true}).first().waitFor();assert.deepEqual((await exam()).studyPlan.sessions,saved.studyPlan.sessions);
-  await b('← Home').tap();await t('0 Coins').waitFor();assert(!rpc.some(x=>/complete_occurrence|uncomplete_occurrence|adjust_trust|award|purchase/.test(x.name)));assert(!rpc.some(x=>JSON.stringify(x.body).includes('Fictional mixed label')));assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log(w+'px real credential mixed-day staged study-first and tasks-first review, exact receipts, buffers, rest, private commitments, cancel, restart PASS');
+  step='remove one exact saved window';await page.getByRole('tab',{name:'Today',exact:true}).tap();row=await openWindow(first);
+  await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Keep saved window',exact:true}).tap();assert.equal((await windows()).length,2);
+  if(w===430){
+   const peer=await ctx.newPage();await peer.goto(site);const modified=JSON.parse(await read(windowKey));modified.windows[0].first='tasks';
+   await peer.evaluate(({key,value})=>localStorage.setItem(key,value),{key:windowKey,value:JSON.stringify(modified)});await t('Saved planning windows changed or could not be checked. Reload them before continuing.').waitFor();
+   assert.equal((await windows())[0].first,'tasks');await b('Reload saved windows').tap();await page.getByTestId('saved-planning-window-'+modified.windows[0].id).waitFor();await peer.close();row=await openWindow(first);
+  }
+  await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Confirm remove window',exact:true}).tap();await row.waitFor({state:'hidden'});assert.deepEqual((await windows()).map(x=>x.day),[later]);assert.equal(writes().length,2);assert.deepEqual((await exam()).studyPlan.sessions,saved.studyPlan.sessions);
+  if(w===430){
+   step='elapsed-start recovery';await b('Plan several tasks').tap();await b('Plan tasks + study').tap();
+   await f('Window start').fill('11:30');await f('Window end').fill('13:00');await f('Rest minutes at start').fill('5');await b('Review tasks and study').tap();await mixed.waitFor();
+   await b('Keep this window for later').tap();await t('Planning window saved on this device. No times were scheduled. Continue from Agenda even after closing LifeQuest.').waitFor();
+   await b('Agenda').tap();await page.clock.fastForward(31*60000);
+   row=await openWindow(date(0));await row.getByText('The original start has passed. Choose new remaining hours before reviewing.',{exact:true}).waitFor();
+   await row.getByRole('button',{name:'Edit remaining window',exact:true}).tap();await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'11:30');assert.equal(await f('Window end').inputValue(),'13:00');
+   await b('Review tasks and study').tap();await page.getByText(/Choose a future|Choose a valid time window|Choose future|Choose an available|The time window must/i).first().waitFor();assert.equal(writes().length,2);
+   await f('Window start').fill('12:00');await b('Review tasks and study').tap();await mixed.waitFor();await b('Keep time free').tap();await b('Agenda').tap();
+   row=await openWindow(date(0));await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Confirm remove window',exact:true}).tap();await row.waitFor({state:'hidden'});assert.deepEqual((await windows()).map(x=>x.day),[later]);assert.equal(writes().length,2);
+  }
+  await b('← Home').tap();await t('0 Coins').waitFor();
+  step='account isolation';const retained=await read(windowKey);await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await f('Email').fill('returning@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Returning River').waitFor();await b('Agenda').tap();await t('River private task').waitFor();assert.equal(await page.getByTestId('mixed-planning-windows').count(),0);assert.equal(await read(windowKey),retained);
+  if(w===430){
+   step='explicit corrupt window recovery';
+   const otherOwner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id),badKey='@lifequest/mixed-planning-windows/v1/'+otherOwner;
+   await page.evaluate(k=>localStorage.setItem(k,'{unreadable'),badKey);await page.reload();await b('Show saved planning windows').tap();
+   await t('Saved planning windows are unreadable. Nothing was overwritten.').waitFor();assert.equal(await read(badKey),'{unreadable');
+   await b('Remove unreadable window copy').tap();await b('Keep unreadable copy').tap();assert.equal(await read(badKey),'{unreadable');
+   await b('Remove unreadable window copy').tap();await b('Confirm remove unreadable copy').tap();await page.getByTestId('mixed-planning-windows').waitFor({state:'hidden'});assert.equal(await read(badKey),null);assert.equal(await read(windowKey),retained);
+  }
+  assert(!rpc.some(x=>/complete_occurrence|uncomplete_occurrence|adjust_trust|award|purchase/.test(x.name)));assert(!rpc.some(x=>JSON.stringify(x.body).includes('Fictional mixed label')));assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+  console.log(w+'px real credential mixed-day staged study-first and tasks-first review; saved availability, cold follow-through, exact receipts, peer edit, removal and owner isolation PASS');
  }catch(e){console.error('Failed stage',step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,errors,external}));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e}finally{await ctx.close()}
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

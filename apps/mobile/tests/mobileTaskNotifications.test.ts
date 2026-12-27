@@ -7,11 +7,12 @@ import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/st
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
-  listen:vi.fn(),lastResponse:vi.fn(),clearResponse:vi.fn(),removeListener:vi.fn(),appListen:vi.fn(),removeAppListener:vi.fn(),storageGet:vi.fn(),storageRemove:vi.fn(),
+  readTiming:vi.fn(),openTiming:vi.fn(),listen:vi.fn(),lastResponse:vi.fn(),clearResponse:vi.fn(),removeListener:vi.fn(),appListen:vi.fn(),removeAppListener:vi.fn(),storageGet:vi.fn(),storageRemove:vi.fn(),
   schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),request:vi.fn(),handler:vi.fn(),channel:vi.fn(),readChannel:vi.fn(),dismiss:vi.fn(),platform:{OS:'android'},
 }));
 // Use the core source from this checkout, including under linked local dependencies.
 vi.mock('@foundation/core', () => import('../../../packages/core/src/index'));
+vi.mock('../modules/reminder-access',()=>({readAlarmTiming:phone.readTiming,openAlarmTimingSettings:phone.openTiming}));
 vi.mock('react-native', () => ({ Platform: phone.platform,AppState:{addEventListener:phone.appListen} }));
 vi.mock('@react-native-async-storage/async-storage',()=>({default:{
   getItem:phone.storageGet,removeItem:phone.storageRemove,
@@ -30,6 +31,7 @@ const id = 'task_fictional_beat1';
 
 beforeEach(() => {
   vi.setSystemTime(now);
+  phone.readTiming.mockReset().mockResolvedValue('exact');phone.openTiming.mockClear();
   phone.listen.mockReset().mockReturnValue({remove:phone.removeListener});phone.appListen.mockReset().mockReturnValue({remove:phone.removeAppListener});
   phone.lastResponse.mockReset().mockResolvedValue(null);phone.clearResponse.mockReset().mockResolvedValue(undefined);phone.storageGet.mockReset().mockResolvedValue(null);phone.storageRemove.mockReset().mockResolvedValue(undefined);phone.removeListener.mockClear();phone.removeAppListener.mockClear();
   phone.records.clear();phone.platform.OS='android';phone.readChannel.mockReset().mockResolvedValue({importance:6});
@@ -60,12 +62,12 @@ describe('offline test of the mobile OS scheduling adapter', () => {
   it('reads real app permission and separate channel status without scheduling or asking',async()=>{
     phone.permissions.mockResolvedValue({granted:true});
     phone.readChannel.mockImplementation(async id=>({importance:id==='task-reminders'?2:6}));
-    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:'blocked',medication:'available'});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:'blocked',medication:'available',timing:'exact'});
     expect(phone.readChannel.mock.calls).toEqual([['task-reminders'],['medication-reminders']]);
     expect(phone.request).not.toHaveBeenCalled();expect(phone.channel).not.toHaveBeenCalled();
     expect(phone.schedule).not.toHaveBeenCalled();expect(phone.cancel).not.toHaveBeenCalled();expect(phone.read).not.toHaveBeenCalled();
     phone.readChannel.mockReset().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('OS error'));
-    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:'unknown',medication:'unknown'});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:'unknown',medication:'unknown',timing:'exact'});
     phone.readChannel.mockClear();phone.permissions.mockResolvedValue({granted:false,canAskAgain:true});
     expect(await readPhoneAlertAvailability()).toEqual({kind:'permission-needed'});
     phone.permissions.mockResolvedValue({granted:false,canAskAgain:false});
@@ -83,7 +85,15 @@ describe('offline test of the mobile OS scheduling adapter', () => {
     phone.permissions.mockResolvedValue({granted:true,ios:{status:2,allowsAlert:false}});
     expect(await readPhoneAlertAvailability()).toEqual({kind:'limited-ios'});
     phone.permissions.mockResolvedValue({granted:true,ios:{status:2,allowsAlert:true}});
-    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:null,medication:null});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:null,medication:null,timing:null});
+  });
+  it('separates posting permission from exact alarm access without prompting or changing either',async()=>{
+    phone.permissions.mockResolvedValue({granted:true});phone.readTiming.mockResolvedValueOnce('approximate').mockResolvedValueOnce('unknown').mockResolvedValueOnce('exact');
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:'available',medication:'available',timing:'approximate'});
+    expect(await readPhoneAlertAvailability()).toMatchObject({kind:'allowed',timing:'unknown'});
+    expect(await readPhoneAlertAvailability()).toMatchObject({kind:'allowed',timing:'exact'});
+    phone.permissions.mockResolvedValue({granted:false,canAskAgain:true});expect(await readPhoneAlertAvailability()).toEqual({kind:'permission-needed'});
+    expect(phone.readTiming).toHaveBeenCalledTimes(3);expect(phone.openTiming).not.toHaveBeenCalled();expect(phone.request).not.toHaveBeenCalled();expect(phone.schedule).not.toHaveBeenCalled();
   });
   it('leaves an unchanged reminder in place; changes time and wording without keeping the old alert', async () => {
     await syncAllTaskReminders([task], state);

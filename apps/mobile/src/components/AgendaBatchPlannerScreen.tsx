@@ -12,8 +12,8 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-export type SingleDayPlannerSeed={owner:string;today:string;zone:string;day:string;start:string;end:string;rest:number};
-type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;blocks:NamedStudyBlock[];defaultRest:number;initialOffset?:number;initialSeed?:ChatAgendaWindowSeed;initialSingle?:SingleDayPlannerSeed;initialMixed?:boolean;cards?:ProjectCard[];privateBlocks?:NamedStudyBlock[];onStudyReview?:(seed:SingleDayPlannerSeed,window:StudySlotWindow,returnToTasks:boolean)=>void;
+export type SingleDayPlannerSeed={owner:string;today:string;zone:string;day:string;start:string;end:string;rest:number;priority?:MixedDayPriority};
+type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;blocks:NamedStudyBlock[];defaultRest:number;initialOffset?:number;initialSeed?:ChatAgendaWindowSeed;initialSingle?:SingleDayPlannerSeed;initialMixed?:boolean;cards?:ProjectCard[];privateBlocks?:NamedStudyBlock[];mixedWindowReady?:boolean;onKeepMixedWindow?:(seed:SingleDayPlannerSeed,priority:MixedDayPriority)=>Promise<boolean>;onStudyReview?:(seed:SingleDayPlannerSeed,window:StudySlotWindow,returnToTasks:boolean)=>void;
  verify:()=>Promise<boolean>;onSaved:()=>void;onReload:()=>void;onBack:(day?:string,openAgenda?:boolean)=>void;backLabel?:string};
 const retryKey=(owner:string)=>'@lifequest/agenda-schedule-retry/v1/'+owner;
 const errorMessage='Couldn’t confirm the schedule. Check the saved request before trying again.';
@@ -99,7 +99,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
   const seed=profileDayKey(c.now,c.zone)===c.today?verifyChatAgendaWindowSeed(c.initialSeed,c.owner,c.today,c.zone):null;
   const single=c.initialSingle,validSingle=single&&single.owner===c.owner&&single.today===c.today&&single.zone===c.zone&&profileDayKey(c.now,c.zone)===c.today&&Array.from({length:7},(_,n)=>studySlotDay(c.today,n)).includes(single.day);
   setSeedProblem(!!c.initialSeed&&!seed||!!single&&!validSingle);setStart(validSingle?single.start:'');setEnd(validSingle?single.end:'');setRest(validSingle?String(single.rest):restValue);
-  setMixedPriority(c.initialMixed&&!seed?'study':null);
+  setMixedPriority(c.initialMixed&&!seed?(validSingle?single.priority??'study':'study'):null);
   if(validSingle)setOffset(Array.from({length:7},(_,n)=>studySlotDay(c.today,n)).indexOf(single.day));
   const options=Array.from({length:7},(_,n)=>studySlotDay(c.today,n));
   if(seed){
@@ -207,6 +207,13 @@ export default function AgendaBatchPlannerScreen(props:Props){
    if(!same){
     setError('The exact reviewed times no longer fit. No new times were saved. Check the current Agenda and review again.');setPreview(null);setMixedPlan(null);setSelected([]);return;
    }
+   if(!retry&&mixedPlan?.priority==='tasks'&&req.version===1&&current.current.onKeepMixedWindow){
+    const p=req.plan;
+    if(!await current.current.onKeepMixedWindow({owner:req.owner,today:req.today,zone:req.zone,day:p.day,start:p.start,end:p.end,rest:p.rest},'tasks')){
+     setError('Couldn’t keep the planning window. Nothing was scheduled. Reload saved windows in Agenda and try again.');return;
+    }
+    if(!alive(g))return;
+   }
    if(!ref.current.request)await persist(req,g);
    // The exact review is persisted before the network call. Recheck local
    // private plans and auth after persistence; no private interval is sent.
@@ -225,6 +232,21 @@ export default function AgendaBatchPlannerScreen(props:Props){
     await persist(null,g);setPreview(null);setMixedPlan(null);setSelected([]);setError('The server found a changed task or conflict. No times in this batch were saved. Review the latest plan.');current.current.onSaved();
    }else throw Error('Unconfirmed save');
   }catch{if(alive(g)){setError(errorMessage);setPreview(null);setMixedPlan(null);setSelected([]);}}
+  finally{if(alive(g)){lock.current=false;setBusy(false);}}
+ };
+ const keepMixed=async(openStudy=false)=>{
+  if(lock.current||!loaded||pending||damaged||!props.ready||!mixedPlan||!props.onKeepMixedWindow)return;
+  const g=generation.current,plan=mixedPlan,p=plan.task.plan;
+  const seed={owner:props.owner,today:props.today,zone:props.zone,day:p.day,start:p.start,end:p.end,rest:p.rest,priority:plan.priority};
+  lock.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   await checkOwner(seed.owner,g);await readExact(g);
+   if(!await current.current.onKeepMixedWindow?.(seed,plan.priority)||!alive(g)){if(alive(g))setError('Couldn’t keep this planning window. Nothing was scheduled. Reload saved windows in Agenda and try again.');return;}
+   if(openStudy){
+    if(current.current.ready&&current.current.today===seed.today&&current.current.zone===seed.zone)current.current.onStudyReview?.(seed,plan.studyWindow,true);
+    else setNotice('Window saved. Your calendar changed; continue from Agenda when ready.');
+   }else setNotice('Planning window saved on this device. No times were scheduled. Continue from Agenda even after closing LifeQuest.');
+  }catch{if(alive(g))setError('Couldn’t keep this planning window. Nothing was scheduled.');}
   finally{if(alive(g)){lock.current=false;setBusy(false);}}
  };
  const discard=async()=>{
@@ -253,7 +275,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
     <Text style={styles.light}>Choose a day or several dates and free windows. Existing appointments, private reminders and rest stay where they are. Select the task times you want, then save them together. Nothing is checked off or rewarded.</Text></View>}
    {!!error&&<Text style={styles.alert} accessibilityLiveRegion="polite">{error}</Text>}
    {seedProblem&&<Text style={styles.alert} accessibilityLiveRegion="polite">The profile day, time zone or account changed. Choose your task dates again; nothing was scheduled.</Text>}
-   {!!notice&&<Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text>}
+   {!!notice&&!(mixedPlan&&notice.startsWith('Planning window saved on this device.'))&&<Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text>}
    {!props.ready&&!lastSaved&&<View style={styles.panel}>{button('Reload planning data',()=>{clearReview();props.onReload();})}<Text style={styles.copy}>Recheck saved Agenda, study and private plans without sending a schedule.</Text></View>}
    {!!lastSaved&&<View style={styles.panel} testID="agenda-batch-saved">
      <Text accessibilityRole="header" style={styles.heading}>Saved task times</Text>
@@ -287,7 +309,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
     {button(mixedPriority?'Review tasks and study':'Review available task times',()=>void review(),!props.ready||multi&&dates.length<2,true)}
     {!props.ready&&<Text style={styles.copy}>Wait until Agenda and private plans are available. No schedule is sent while they are unverified.</Text>}
    </View>}
-   {mixedPlan&&!pending&&<MixedDayReview plan={mixedPlan} zone={props.zone} selected={selected} onToggle={id=>setSelected(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id])} busy={busy} ready={props.ready}/>}
+   {mixedPlan&&!pending&&<><MixedDayReview plan={mixedPlan} zone={props.zone} selected={selected} onToggle={id=>setSelected(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id])} busy={busy} ready={props.ready}/>{props.onKeepMixedWindow&&<View style={styles.panel}><Text style={styles.copy}>Reviewing either type also keeps these free hours on this device. No suggested times are kept as a schedule until you confirm.</Text>{props.mixedWindowReady===false&&<Text style={styles.alert}>Saved windows are unavailable. Return to Agenda to reload or review the unreadable copy.</Text>}{button('Keep this window for later',()=>void keepMixed(),!props.ready||props.mixedWindowReady===false)}{notice.startsWith('Planning window saved on this device.')&&<Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text>}</View>}</>}
    {!!preview&&!pending&&!mixedPlan&&<View style={styles.panel} testID="agenda-batch-review">
     <Text accessibilityRole="header" style={styles.heading}>Review your suggested times</Text>
     <View style={styles.summary}><Text style={styles.summaryText}>{selected.length} selected · {selectedDays} {selectedDays===1?'date':'dates'}</Text><Text style={styles.summaryCopy}>Nothing saved yet. Ten-minute task gaps are preserved. Up to eight tasks per date.</Text></View>
@@ -309,7 +331,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
     <View style={styles.reviewTools}>{focusedReview&&button('Edit availability',clearReview)}{button('Cancel review',clearReview)}</View>
    </View>}
   </ScrollView>
-  {mixedPlan&&!pending&&<MixedDayReviewActions plan={mixedPlan} selected={selected} busy={busy} ready={props.ready} onSaveTasks={()=>void submit(false)} onStudy={()=>{if(!props.ready||!mixedPlan)return;const p=mixedPlan.task.plan;props.onStudyReview?.({owner:props.owner,today:props.today,zone:props.zone,day:p.day,start:p.start,end:p.end,rest:p.rest},mixedPlan.studyWindow,true);}} onEdit={()=>{if(mixedPlan.priority==='study'&&!mixedPlan.study.length)setMixedPriority(null);clearReview();}} onCancel={()=>{clearReview();setNotice('Nothing changed. Keep your time free.');}}/>}
+  {mixedPlan&&!pending&&<MixedDayReviewActions plan={mixedPlan} selected={selected} busy={busy} ready={props.ready&&props.mixedWindowReady!==false} onSaveTasks={()=>void submit(false)} onStudy={()=>{if(props.onKeepMixedWindow){void keepMixed(true);return;}if(!props.ready||!mixedPlan)return;const p=mixedPlan.task.plan;props.onStudyReview?.({owner:props.owner,today:props.today,zone:props.zone,day:p.day,start:p.start,end:p.end,rest:p.rest},mixedPlan.studyWindow,true);}} onEdit={()=>{if(mixedPlan.priority==='study'&&!mixedPlan.study.length)setMixedPriority(null);clearReview();}} onCancel={()=>{clearReview();setNotice('Nothing changed. Keep your time free.');}}/>}
  </View>;
 }
 const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,padding:14,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12},eyebrow:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:21,lineHeight:27,fontWeight:'800'},light:{color:blue.cream,fontSize:14,lineHeight:20},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:10},heading:{fontSize:16,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},row:{flexDirection:'row',flexWrap:'wrap',gap:8},field:{flex:1,minWidth:86,gap:4},input:{borderRadius:7,borderColor:'#9995b2',borderWidth:1,minHeight:44,paddingHorizontal:8,backgroundColor:'#f7f3ff',color:'#32294A'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:7,justifyContent:'center',alignItems:'center',flexShrink:1},disabled:{opacity:.55},reviewTools:{flexDirection:'row',gap:8,justifyContent:'space-between',flexWrap:'wrap'},summary:{padding:10,gap:5,borderRadius:8,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},summaryText:{fontSize:16,fontWeight:'800',color:semantic.plan.ink},summaryCopy:{fontSize:14,lineHeight:20,color:semantic.plan.ink},task:{padding:10,gap:4,borderRadius:8,borderWidth:2,minHeight:56},taskSelected:{borderColor:semantic.care.ink,backgroundColor:semantic.care.surface},taskSelectedInk:{color:semantic.care.ink},taskUnselected:{borderColor:semantic.muted.border,backgroundColor:semantic.muted.surface},taskUnselectedInk:{color:semantic.muted.ink},group:{gap:8,padding:9,borderWidth:1,borderColor:blue.paperBorder,borderRadius:9},dateTile:{minHeight:48,width:'47%',padding:8,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,flexGrow:1,justifyContent:'center'},dateLabel:{fontSize:14,lineHeight:18,fontWeight:'800',color:blue.ink},dateHint:{fontSize:12,lineHeight:16,color:blue.secondary},selected:{borderColor:'#6B5C95',backgroundColor:'#f1eafc'},alert:{backgroundColor:'#f4dadd',color:'#782d37',padding:10,borderRadius:8,fontSize:14,lineHeight:20},notice:{backgroundColor:'#E5E9D4',color:'#34462b',padding:10,borderRadius:8,fontSize:14,lineHeight:20}});
