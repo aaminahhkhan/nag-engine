@@ -12,7 +12,8 @@ export type ProtectedKind=typeof protectedKinds[number];
 export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break',class:'Class / university',work:'Work / tuition',travel:'Travel',prayer:'Prayer break'};
 /** `day` is the start date, and optional ISO weekdays repeat from that date. */
 export type ProtectedEarlyEnd={date:string;kind:'class'|'work';clock:string;plannedMinutes:number;elapsedMs:number;zone:string};
-export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean;prayerWindow?:PrayerBreakWindow;earlyEnds?:ProtectedEarlyEnd[]};
+export type ProtectedDateCancellation={date:string;kind:'class'|'work';fromDay:string;clock:string;minutes:number;days:number[]};
+export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean;prayerWindow?:PrayerBreakWindow;earlyEnds?:ProtectedEarlyEnd[];cancelledDates?:ProtectedDateCancellation[]};
 export type ProtectedOccurrence={entry:ProtectedTime;date:string;startsAt:string;endsAt:string;earlyEnd?:ProtectedEarlyEnd};
 const DAY=86400000;
 const dayShift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*DAY).toISOString().slice(0,10);
@@ -25,6 +26,27 @@ function validEarlyEnd(value:unknown):value is ProtectedEarlyEnd{
   Number.isInteger(e.plannedMinutes)&&e.plannedMinutes>=1&&e.plannedMinutes<=1440&&Number.isSafeInteger(e.elapsedMs)&&e.elapsedMs>0&&e.elapsedMs<e.plannedMinutes*60000&&
   typeof e.zone==='string'&&validLifeQuestTimezone(e.zone)&&!!uniqueWallTimeDate(e.date,e.clock,e.zone);
 }
+function validDateCancellation(value:unknown):value is ProtectedDateCancellation{
+ if(!value||typeof value!=='object')return false;
+ const c=value as ProtectedDateCancellation;
+ const days=Array.isArray(c.days)?normalizeRoutineDays(c.days):null;
+ return typeof c.date==='string'&&validProjectDate(c.date)&&typeof c.fromDay==='string'&&validProjectDate(c.fromDay)&&
+  c.date>=c.fromDay&&(c.kind==='class'||c.kind==='work')&&typeof c.clock==='string'&&validReminderTime(c.clock)&&
+  Number.isInteger(c.minutes)&&c.minutes>=1&&c.minutes<=1440&&!!days&&days.length===c.days.length&&days.includes(weekDay(c.date));
+}
+/** A cancellation belongs to one date of the original recurring schedule.
+ * A changed clock/duration/start/day pattern cannot inherit that exception. */
+function matchingCancellation(row:ProtectedTime,c:ProtectedDateCancellation):boolean{
+ const days=row.days;
+ return isClassOrWork(row.kind)&&!!days?.length&&c.kind===row.kind&&c.fromDay===row.day&&c.clock===row.time&&c.minutes===row.minutes&&
+   c.days.length===days.length&&c.days.every(d=>days.includes(d))&&c.date>=row.day&&days.includes(weekDay(c.date));
+}
+export function cancelledProtectedDates(row:ProtectedTime):ProtectedDateCancellation[]{
+ return (row.cancelledDates??[]).filter(c=>matchingCancellation(row,c)).sort((a,b)=>a.date.localeCompare(b.date));
+}
+export function protectedDateCancelled(row:ProtectedTime,date:string):boolean{
+ return (row.cancelledDates??[]).some(c=>c.date===date&&matchingCancellation(row,c));
+}
 export function validProtectedTime(value:unknown):value is ProtectedTime{
  if(!value||typeof value!=='object')return false;
  const row=value as ProtectedTime;
@@ -36,6 +58,7 @@ export function validProtectedTime(value:unknown):value is ProtectedTime{
   if(!at||!Number.isInteger(row.minutes)||at.getTime()<Date.parse(prayer.startsAt)||at.getTime()+row.minutes*60000>Date.parse(prayer.endsAt))return false;
  }else if(prayer!==undefined)return false;
  return typeof row.id==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(row.id)&&protectedKinds.includes(row.kind)
+  &&(row.cancelledDates===undefined||row.kind!=='prayer'&&Array.isArray(row.cancelledDates)&&row.cancelledDates.length<=366&&row.cancelledDates.every(validDateCancellation)&&new Set(row.cancelledDates.map(c=>c.date)).size===row.cancelledDates.length)
   &&(row.earlyEnds===undefined||row.kind!=='prayer'&&Array.isArray(row.earlyEnds)&&row.earlyEnds.length<=366&&row.earlyEnds.every(validEarlyEnd)&&new Set(row.earlyEnds.map(e=>e.date)).size===row.earlyEnds.length)
   &&typeof row.title==='string'&&row.title===row.title.trim()&&row.title.length>=1&&row.title.length<=80&&typeof row.day==='string'&&validProjectDate(row.day)&&
   typeof row.time==='string'&&validReminderTime(row.time)&&Number.isInteger(row.minutes)&&row.minutes>=1&&row.minutes<=1440&&
@@ -55,11 +78,11 @@ export function decodeProtectedTimes(raw:string|null):ProtectedTime[]{
 function occurrenceDates(entry:ProtectedTime,today:string){
  if(!entry.days)return [entry.day];
  const dates=Array.from({length:10},(_,index)=>dayShift(today,index-1));
- return dates.filter(date=>date>=entry.day&&entry.days!.includes(weekDay(date)));
+ return dates.filter(date=>date>=entry.day&&entry.days!.includes(weekDay(date))&&!protectedDateCancelled(entry,date));
 }
 export function protectedOccurrence(entry:ProtectedTime,timeZone:string,date?:string,resolve:UniqueWallTimeResolver=uniqueWallTimeDate):ProtectedOccurrence|null{
  const occurrenceDay=date??(entry.days?Array.from({length:7},(_,i)=>dayShift(entry.day,i)).find(day=>entry.days!.includes(weekDay(day))):entry.day);
- if(!occurrenceDay)return null;
+ if(!occurrenceDay||date!==undefined&&protectedDateCancelled(entry,occurrenceDay))return null;
  const start=resolve(occurrenceDay,entry.time,entry.prayerWindow?.zone??timeZone);
  if(!start)return null;
  const earlyEnd=isClassOrWork(entry.kind)?entry.earlyEnds?.find(e=>e.date===occurrenceDay&&e.kind===entry.kind&&e.clock===entry.time&&e.plannedMinutes===entry.minutes):undefined;
@@ -160,7 +183,7 @@ export function laterProtectedDay(entries:readonly ProtectedTime[],day:string,zo
  return entries.flatMap<LaterProtectedDayRow>(entry=>{
   if(entry.kind==='prayer'||!validProtectedTime(entry))return [];
   return [earlier,prior,day].flatMap<LaterProtectedDayRow>(date=>{
-   if(entry.days?date<entry.day||!entry.days.includes(weekDay(date)):date!==entry.day)return [];
+   if((entry.days?date<entry.day||!entry.days.includes(weekDay(date)):date!==entry.day)||protectedDateCancelled(entry,date))return [];
    const occ=protectedOccurrence(entry,zone,date,resolve);
    if(!occ){
     // An unresolved previous-day clock may affect this date. Do not imply

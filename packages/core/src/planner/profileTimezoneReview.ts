@@ -4,7 +4,7 @@ import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyRemind
 import {validLifeQuestTimezone} from './onboarding';
 import {validProjectDate,type ProjectCard} from './projects';
 import {normalizeRoutineDays} from './routineDays';
-import {type ProtectedTime,protectedOccurrence} from './protectedTime';
+import {type ProtectedTime,protectedOccurrence,protectedDateCancelled} from './protectedTime';
 import type {MedicationStore} from './medication';
 
 type ZonedOneOff={id:string;taskId:string;title:string;day:string;scheduledAt:string|null;minutes:number|null;plannedClock?:string|null;routineOverride?:boolean};
@@ -150,7 +150,7 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
         detail:'The exact saved prayer break stays fixed in its original '+entry.prayerWindow.zone+' window. Review the new prayer location; no prayer is marked.'});
       continue;
     }
-    const dates=entry.days?daysInHorizon.filter(d=>d>=entry.day&&entry.days!.includes(weekday(d))):
+    const dates=entry.days?daysInHorizon.filter(d=>d>=entry.day&&entry.days!.includes(weekday(d))&&!protectedDateCancelled(entry,d)):
       entry.day>=earliest?[entry.day]:[];
     wallRow('protected',entry.id,entry.title,dates,entry.time,'Protected time remains protected, with the same planned duration.');
     const current=entry.days?earliest>=entry.day&&entry.days.includes(weekday(earliest))?protectedOccurrence(entry,oldZone,earliest):null:

@@ -2,7 +2,7 @@ import {profileDayKey} from '../clock/profileDay';
 import {privateTaskWindowCheck} from './reviewedOneOffEdit';
 import type {ReviewedTaskCreation} from './reviewedTaskCreation';
 import type {ProjectCard} from './projects';
-import {protectedOccurrence,type ProtectedTime} from './protectedTime';
+import {protectedOccurrence,protectedDateCancelled,type ProtectedTime} from './protectedTime';
 import {privateReminderPlanning} from './privateReminderPlanning';
 import {studySessionClock,studyClockNeedsReview} from './studyWeek';
 import {scopedUniqueWallTimeResolver,studyReminderDate,type UniqueWallTimeResolver} from '../notifications/studyReminders';
@@ -70,6 +70,7 @@ function projectedPrivateReview(request:ReviewedTaskCreation,starts:readonly {da
  for(const entry of windows){
   const candidates=entry.days?relevantDays.filter(day=>day>=entry.day&&entry.days!.includes(weekday(day))):nearby.has(entry.day)?[entry.day]:[];
   for(const day of candidates){
+   if(protectedDateCancelled(entry,day))continue;
    const occurrence=protectedOccurrence(entry,request.zone,day,resolve);
    if(!occurrence)return unavailable(day);
    if(overlaps(Date.parse(occurrence.startsAt),Date.parse(occurrence.endsAt))&&!request.private_overlap_ack)return conflictResult(day);

@@ -65,7 +65,7 @@ def fill_exact(label, value, attempts=3):
     raise AssertionError(f"Native input {label!r} did not match exact fictional text before submitting")
 
 
-def fill_chat_command(value):
+def fill_chat_command(value, dismiss_fallback=True):
     # Real Android IME changed the exact singular "step" into "steps" in
     # 54b0e85's failed artifact (the app had not received a command). Try a
     # single verified text injection for ordinary ASCII command words; never
@@ -85,7 +85,12 @@ def fill_chat_command(value):
                 # Keep the adjacent Send control available; don't dismiss via
                 # Back, which could apply an IME suggestion or exit a route.
                 return
-    fill_exact("Message X",value)
+    if dismiss_fallback:
+        fill_exact("Message X",value);return
+    for _ in range(3):
+        fill("Message X",value,clear=True,dismiss=False,verify_focus=True)
+        if ui.editable_input("Message X").get("text")==value:return
+    raise AssertionError("Native Chat composer did not receive exact fictional input")
 
 
 def button(label, scroll=False):
@@ -463,6 +468,24 @@ def reviewed_agenda_schedule():
     button("Agenda");button("← Chat")
     ui.scroll_find("Your plan for "+tomorrow_label);button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed X natural fixed windows, cancel, atomic save and actual Agenda readback; temporary QA windows removed.",flush=True)
+    # Actual recurring tuition retains every other day while one future
+    # occurrence is cancelled. No task/reward or alarm is created.
+    fill_chat_command("I have tuition from 4 pm to 5 pm every day",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("Review personal time");button("Save window",scroll=True);button("Chat");ui.find("Message X")
+    exception_tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")
+    fill_chat_command("Tuition is cancelled tomorrow",dismiss_fallback=False);button("Send message");ui.scroll_find("Cancel one date")
+    ui.capture("native-tuition-date-review");button("Keep schedule unchanged");ui.find("Message X")
+    fill_chat_command("Tuition is cancelled tomorrow",dismiss_fallback=False);button("Send message");button("Confirm cancel date");ui.scroll_find("Date cancelled")
+    button("Return to X");ui.scroll_find("Cancelled Tuition on",exact=False);ui.capture("native-tuition-date-cancelled")
+    fill_chat_command("What do I have tomorrow?",dismiss_fallback=False);button("Send message");ui.scroll_find("Your plan for "+exception_tomorrow_label)
+    absent("16:00 · Tuition");button("Close day overview",scroll=True)
+    fill_chat_command("Tuition is back tomorrow",dismiss_fallback=False);button("Send message");button("Confirm restore date");ui.scroll_find("Date restored")
+    button("Return to X");ui.scroll_find("Restored Tuition on",exact=False)
+    fill_chat_command("What do I have tomorrow?",dismiss_fallback=False);button("Send message");ui.scroll_find("16:00 · Tuition");ui.capture("native-tuition-date-restored")
+    button("Open Agenda timeline",scroll=True);button("Manage protected time",scroll=True)
+    button("Remove Tuition",scroll=True);button("Confirm remove window",scroll=True)
+    button("Agenda");button("← Chat");ui.scroll_find("Your plan for "+exception_tomorrow_label);button("Close day overview",scroll=True);ui.find("Message X")
+    print("PASS: installed recurring tuition one-date cancellation, live Agenda omission, reviewed restoration and cleanup.",flush=True)
     today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
     first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
     fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")
@@ -2400,15 +2423,20 @@ def restart_online_care():
 
 
 def private_reminder_chat():
+    def fill_care_command(value):
+        # 5342c9a native artifact showed the launcher after the first
+        # chat fill. Never dismiss via Back when platform IME state can
+        # be stale; keep the actual Send target and verify exact text.
+        fill_chat_command(value,dismiss_fallback=False)
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Chat with X",scroll=True)
     command="Private reminder: Synthetic private reminder tomorrow at 9 am"
-    fill("Message X",command,clear=True);button("Send message")
+    fill_care_command(command);button("Send message")
     ui.scroll_find("Private review from X.",exact=False)
     assert ui.editable_input("Medication name").get("text")=="Synthetic private reminder"
     assert ui.editable_input("Medication reminder time").get("text")=="09:00"
     assert not ui.editable_input("Dose as written").get("text"),"X must not infer a dose"
     ui.capture("private-reminder-chat-review");button("Cancel reminder",scroll=True);ui.find("Message X")
-    fill("Message X",command,clear=True);button("Send message");ui.scroll_find("Private review from X.",exact=False)
+    fill_care_command(command);button("Send message");ui.scroll_find("Private review from X.",exact=False)
     fill("Dose as written","1",clear=True);fill("Dose unit","sample unit",clear=True)
     fill("Medication instruction source","Fictional test label",clear=True)
     ui.adb("shell","pm","grant",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
@@ -2417,20 +2445,20 @@ def private_reminder_chat():
     # Actual owner creates a distinct far-dated reminder, then explicitly
     # discloses only its time inside the future Saved Plan.
     future=(datetime.now(timezone.utc).date()+timedelta(days=10))
-    fill("Message X","Private reminder: Synthetic future private label on "+future.isoformat()+" at 8:15 am",clear=True);button("Send message")
+    fill_care_command("Private reminder: Synthetic future private label on "+future.isoformat()+" at 8:15 am");button("Send message")
     ui.scroll_find("Private review from X.",exact=False)
     assert ui.editable_input("Medication reminder time").get("text")=="08:15"
     fill("Dose as written","1",clear=True);fill("Dose unit","sample unit",clear=True)
     fill("Medication instruction source","Fictional test label",clear=True)
     button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
-    fill("Message X","Show my saved plan on "+future.strftime("%b %d, %Y"),clear=True);button("Send message")
+    fill_care_command("Show my saved plan on "+future.strftime("%b %d, %Y"));button("Send message")
     ui.scroll_find("Private reminders");button("Show private reminder times",scroll=True)
     ui.scroll_find("08:15");ui.scroll_find("Private reminder")
     assert not ui.matching_node(ui.ui_tree(),"Synthetic future private label",exact=False,checkable=False)
     ui.capture("native-later-private-reminder-time");button("Hide private reminder times",scroll=True)
     assert not ui.matching_node(ui.ui_tree(),"08:15",exact=True,checkable=False)
     button("Chat");ui.find("Message X")
-    fill("Message X","Open private reminders",clear=True);button("Send message")
+    fill_care_command("Open private reminders");button("Send message")
     button("Saved schedules");ui.scroll_find("Synthetic private reminder · Scheduled");ui.capture("private-reminder-saved-list")
     button("Paused & ended",scroll=True);ui.scroll_find("No reminders match this filter.")
     assert not ui.matching_node(ui.ui_tree(),"Synthetic private reminder · Scheduled",exact=True,checkable=False)
@@ -2454,7 +2482,7 @@ def private_reminder_chat():
     button("Day",scroll=True);ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-week-return")
     button("Health log");button("Home");button("Help",scroll=True);button("Water & sleep log",scroll=True);ui.find("Daily care");ui.scroll_find("250 mL");ui.capture("private-daily-care-help-route");button("Help");ui.find("Help");button("Home");button("Chat with X",scroll=True)
-    fill("Message X","Log water: 125 mL now",clear=True);button("Send message")
+    fill_care_command("Log water: 125 mL now");button("Send message")
     ui.scroll_find("Private review from Chat.",exact=False)
     assert ui.editable_input("Amount (mL)").get("text")=="125"
     exact_care_day=ui.editable_input("Water date").get("text")
@@ -2472,7 +2500,7 @@ def private_reminder_chat():
     ui.scroll_find(start.strftime("%-d %b %Y")+" – "+end.strftime("%-d %b %Y"))
     ui.capture("native-private-care-history-from-chat")
     button("Chat");ui.find("Message X")
-    fill("Message X","Morning check-in",clear=True);button("Send message");ui.find("Morning check-in")
+    fill_care_command("Morning check-in");button("Send message");ui.find("Morning check-in")
     ui.find("Save private check-in");assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
     button("Energy low",scroll=True);fill("Private check-in note","Need quiet time",clear=True)
     button("Review yesterday in Day history",scroll=True);ui.scroll_find("Saved Agenda history")
@@ -2486,7 +2514,7 @@ def private_reminder_chat():
     assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
     ui.capture("focused-morning-review");button("Save private check-in");ui.find("Check-in saved on this device.")
     button("Close check-in");ui.scroll_find("Saved your private check-in on this device.",exact=False)
-    fill("Message X","Daily review history",clear=True);button("Send message");ui.scroll_find("Need quiet time");ui.scroll_find("Saved in UTC")
+    fill_care_command("Daily review history");button("Send message");ui.scroll_find("Need quiet time");ui.scroll_find("Saved in UTC")
     button("Evening",scroll=True);ui.scroll_find("No saved check-ins match this filter.")
     assert not ui.matching_node(ui.ui_tree(),"Need quiet time",exact=True,checkable=False)
     button("Morning",scroll=True);ui.scroll_find("Need quiet time");ui.capture("focused-checkin-history")
