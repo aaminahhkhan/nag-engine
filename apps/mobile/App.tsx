@@ -1,3 +1,5 @@
+import {verifyLearningScheduleSeed} from '@foundation/core';
+import {readLearningDay} from './src/lib/readLearningDay';
 import {makeMixedPlanningWindow,keepMixedPlanningWindow,mixedPlanningStudyWindow,mixedPlanningWindowStatus,type MixedPlanningWindow,type MixedDayPriority,type MixedPlanningWindowScope} from '@foundation/core';
 import {useMixedPlanningWindows} from './src/lib/useMixedPlanningWindows';
 import type {ResumePlanningKind} from './src/components/MixedPlanningWindowsPanel';
@@ -972,9 +974,18 @@ function SignedInShell({
         onConflictMessage={data.reviewedTaskConflictMessage}
         onReviewedStatus={data.checkReviewedTaskCreation}
         onReviewedCancel={data.cancelReviewedTaskCreation}
-        onVerifyCreation={async request=>{
+        onVerifyCreation={async (request,phase)=>{
           const origin=currentPlan.current;
           if(origin.owner!==request.owner||origin.day!==request.day||origin.zone!==request.zone||data.calendarChanging)return {kind:'unavailable',message:'Your account calendar changed. Open a fresh review.'};
+          if(request.task.distinct_title&&phase==='first'){
+            const source=chatTaskCreation?.draft.learningSource;
+            const exact=()=>{const live=currentPlan.current;return !!source&&!!source.step&&request.task.title===source.step.title&&live.owner===origin.owner&&live.day===origin.day&&live.zone===origin.zone&&live.cards===origin.cards&&profileDayKey(new Date(),live.zone)===live.day&&verifyLearningScheduleSeed(source,live.owner,live.day,live.zone,live.cards);};
+            if(!exact()||!await savedProjects.verifyCurrent(origin.cards)||!exact())return {kind:'unavailable',message:'The saved learning path changed. Close this draft and ask X again. Nothing was added.'};
+            const checked=await readLearningDay(request.owner,request.day,request.zone,request.task.target_day??request.day,request.task.title,exact);
+            if(!checked||!exact())return {kind:'unavailable',message:'That date could not be verified. Try again when Agenda is ready.'};
+            if(checked.outcome==='duplicate')return {kind:'unavailable',message:'That learning step already has a saved entry or routine on this date. Choose another day.'};
+            if(!await savedProjects.verifyCurrent(origin.cards)||!exact())return {kind:'unavailable',message:'The saved learning path changed. Close this draft and ask X again.'};
+          }
           if(request.task.series){
             if(!request.task.projection_token)return {kind:'unavailable',message:'This older routine review must be closed before reviewing its current schedule.'};
             const projection=await data.reviewRoutineProjection(request);

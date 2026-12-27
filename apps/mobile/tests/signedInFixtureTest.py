@@ -571,6 +571,26 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(claim,other,{"p_request":r})[0],403)
         self.assertEqual(a["state"]["coins"],0)
 
+    def test_learning_task_day_and_exact_duplicate_receipt(self):
+        at=fixture.datetime(2026,12,23,11,0,tzinfo=fixture.timezone.utc)
+        with patch.object(fixture,"now",return_value=at):
+            token,owner=self.login(fixture.LEARNING_SCHEDULE_USER)
+            other,_=self.login(fixture.EXISTING)
+            query={"expected_owner":owner,"expected_zone":"UTC","expected_today":"2026-12-23","target_day":"2027-01-13","p_title":"Arrays"}
+            self.assertEqual(self.call("/rest/v1/rpc/check_learning_task_day",token,query)[1]["planned"],1)
+            self.assertEqual(self.call("/rest/v1/rpc/check_learning_task_day",other,query)[0],403)
+            req={"expected_owner":owner,"expected_zone":"UTC","expected_today":"2026-12-23","p_request_id":str(uuid.uuid4()),
+                 "p_review":{"title":"Arrays","kind":"one_off","effort":2,"important":False,"duration":25,"clock":None,"days":None,"target_day":"2027-01-12","distinct_title":True}}
+            path="/rest/v1/rpc/save_reviewed_learning_task_creation"
+            self.assertEqual(self.call("/rest/v1/rpc/save_reviewed_task_creation",token,req)[0],400)
+            result=self.call(path,token,req);self.assertEqual(result[1]["outcome"],"saved")
+            self.assertEqual(self.call(path,token,req),result)
+            self.assertEqual(self.call("/rest/v1/rpc/reviewed_task_creation_status",token,{"expected_owner":owner,"p_request_id":req["p_request_id"]}),result)
+            other_req={**req,"p_request_id":str(uuid.uuid4())}
+            duplicate=self.call(path,token,other_req);self.assertEqual(duplicate[1]["outcome"],"duplicate")
+            self.assertEqual(self.call(path,token,other_req),duplicate)
+            self.assertEqual(self.call(path,other,req)[0],403)
+
     def test_overdue_claim_exact_revisions_owner_and_no_duplicate(self):
         at=fixture.datetime(2026,12,23,11,0,tzinfo=fixture.timezone.utc)
         with patch.object(fixture,"now",return_value=at):

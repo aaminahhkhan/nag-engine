@@ -887,6 +887,23 @@ def multi_day_study(review_free_study=False):
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
     ui.capture("chat-roadmap-restored");button("Home");ui.find("0 Coins")
     print("PASS: installed Chat learning roadmap prefilled exact text, cancel/review/explicit chain and cold restore, no new reward.",flush=True)
+    # The real roadmap above leaves Arrays ready and Lists waiting. Plan
+    # that exact ready step tomorrow from X, with no inferred clock.
+    button("Chat with X",scroll=True)
+    def open_learning_date():
+        fill_exact("Message X","Plan my next learning step for Cedar roadmap tomorrow");button("Send message")
+        ui.scroll_find("X · LEARNING PLAN");ui.scroll_find("Cedar roadmap")
+        assert ui.editable_input("Task date").get("text")==((datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat())
+        ui.scroll_find("Arrays")
+    open_learning_date();ui.capture("native-learning-date-review");button("Close",scroll=True)
+    ui.find("Message X");open_learning_date();button("Add task",scroll=True)
+    ui.scroll_find("Your learning progress is unchanged.",exact=False);ui.capture("native-learning-date-saved")
+    fill_exact("Message X","Plan my next learning step for Cedar roadmap tomorrow");button("Send message")
+    ui.scroll_find("already has a saved entry on",exact=False)
+    button("Agenda");button("Coming up");ui.scroll_find("Arrays",exact=False);ui.capture("native-learning-date-agenda")
+    button("← Home");ui.find("0 Coins")
+    print("PASS: installed named future learning task review/cancel, exact normal Agenda save, duplicate refusal, unchanged learning progress and Coins.",flush=True)
+
 
     # Existing ready learning step opens the canonical ordinary task draft.
     button("Chat with X",scroll=True);fill("Message X","Draft my next learning task",clear=True);button("Send message")

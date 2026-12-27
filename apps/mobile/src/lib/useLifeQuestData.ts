@@ -1509,7 +1509,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const submitReviewedTaskCreation=useCallback(async(request:ReviewedTaskCreation):Promise<ReviewedTaskCreationOutcome|null>=>{
     if(!supabase||!validReviewedTaskCreation(request,session.user.id))return null;
     try{
-      const {data,error}=await supabase.rpc('save_reviewed_task_creation',{
+      const {data,error}=await supabase.rpc(request.task.distinct_title?'save_reviewed_learning_task_creation':'save_reviewed_task_creation',{
         expected_owner:request.owner,expected_zone:request.zone,expected_today:request.day,
         p_request_id:request.id,p_review:request.task,
       });

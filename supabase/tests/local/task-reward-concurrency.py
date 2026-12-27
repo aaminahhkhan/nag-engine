@@ -1417,3 +1417,32 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from events where user_id=%s and type='nag_shown'",(OVERDUE_OWNER,)).fetchone()==(0,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(OVERDUE_OWNER,)).fetchone()==before
 print("PASS: independent B2 reservations serialize under actual owner calendar lock, isolated second owner, no fabricated dialogue or reward.")
+
+# Two devices independently plan the same named learning step for an exact
+# future day. This is not merely a pre-read check: the existing calendar lock
+# makes the duplicate decision and ordinary creation one transaction.
+LEARNING_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'learning-race@example.invalid')",(LEARNING_OWNER,))
+    control.execute("update profiles set timezone='UTC',onboarded_at=now() where user_id=%s",(LEARNING_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0];target=today+timedelta(days=30)
+    review={"title":"Read Kotlin","kind":"one_off","effort":2,"important":False,"duration":25,"clock":None,"days":None,"target_day":target.isoformat(),"distinct_title":True}
+    ids=[uuid4(),uuid4()]
+    def create_learning(conn,i):
+        return actor(conn,LEARNING_OWNER,"select save_reviewed_learning_task_creation(%s,'UTC',%s,%s,%s::jsonb)",(LEARNING_OWNER,today,ids[i],json.dumps(review)))[0]
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(LEARNING_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(LEARNING_OWNER),))
+            f1=pool.submit(create_learning,a,0);wait_wallet(a,f1)
+            f2=pool.submit(create_learning,b,1);wait_wallet(b,f2)
+            gate.commit();results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["outcome"] for r in results)==["duplicate","saved"]
+    for i,r in enumerate(results):
+        assert create_learning(control,i)==r
+        assert actor(control,LEARNING_OWNER,"select reviewed_task_creation_status(%s,%s)",(LEARNING_OWNER,ids[i]))[0]==r
+        assert r["review"]["task"]==review
+    assert control.execute("select count(*) from task_occurrences where user_id=%s and occurrence_date=%s",(LEARNING_OWNER,target)).fetchone()==(1,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(LEARNING_OWNER,)).fetchone()==before
+print("PASS: simultaneous learning plans for one date reserve one ordinary task and one immutable duplicate refusal, exact status/retry and no reward.")

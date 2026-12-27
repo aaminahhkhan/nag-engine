@@ -5,7 +5,7 @@ import AsyncStorage from './accountStorage';
 
 const webLock=<T,>(key:string,work:()=>Promise<T>)=>Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?navigator.locks.request('lifequest:'+key,work):work();
 type Options={status?:(request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>;cancel?:(request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>;
- verify?:(request:ReviewedTaskCreation)=>Promise<CreationPrivateResult|null>;conflictMessage?:(request:ReviewedTaskCreation)=>string|undefined;today?:string;zone?:string};
+ verify?:(request:ReviewedTaskCreation,phase:'first'|'retry')=>Promise<CreationPrivateResult|null>;conflictMessage?:(request:ReviewedTaskCreation)=>string|undefined;today?:string;zone?:string};
 export function useReviewedTaskCreation(owner:string|undefined,submit?: (request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>,options:Options={}){
  const latest=useRef(options);latest.current=options;
  const [conflict,setConflict]=useState<{kind:'private'|'remote';request:ReviewedTaskCreation;message?:string;ackToken?:string}|null>(null);
@@ -35,7 +35,7 @@ export function useReviewedTaskCreation(owner:string|undefined,submit?: (request
     if(!guard())return false;
     if(!pending){
      if(cancel)return false;
-     const privateReview=await latest.current.verify?.(request);
+     const privateReview=await latest.current.verify?.(request,'first');
      if(!guard())return false;
      if(privateReview){if(privateReview.kind==='conflict')setConflict({kind:'private',request,message:privateReview.message,ackToken:privateReview.ackToken});else setNotice(privateReview.message);return false;}
      if(!await AsyncStorage.compareAndSetItem(key,null,bytes,guard)){
@@ -61,7 +61,7 @@ export function useReviewedTaskCreation(owner:string|undefined,submit?: (request
      }
      if(result===null||result==='none'){
       if(request.day===latest.current.today&&request.zone===latest.current.zone){
-       const privateReview=await latest.current.verify?.(request);
+       const privateReview=await latest.current.verify?.(request,pending?'retry':'first');
        if(!guard())return false;
        if(privateReview){setNotice(privateReview.message+' Close the unsaved review or retry after checking it.');return false;}
       }
@@ -80,7 +80,7 @@ export function useReviewedTaskCreation(owner:string|undefined,submit?: (request
     if(result==='saved')return true;
     if(result==='conflict'&&!cancel){setConflict({kind:'remote',request,message:latest.current.conflictMessage?.(request)});return false;}
     if(result==='cancelled'||result==='conflict'&&cancel){setNotice('The unsaved task review was closed. No task was added.');return false;}
-    setReady(true);setNotice(result==='series_changed'?'This routine changed. Close the form, refresh Agenda, and try again.':result==='calendar_changed'?'Your calendar changed. Close the form and review the new date.':
+    setReady(true);setNotice(result==='duplicate'?'That learning step already has a saved entry or routine on this date. Choose another day. No new task was added.':result==='series_changed'?'This routine changed. Close the form, refresh Agenda, and try again.':result==='calendar_changed'?'Your calendar changed. Close the form and review the new date.':
       result==='day_closed'?'This day is closed. No task was added.':result==='date_unavailable'?'Choose a date from today through the next 365 days.':'That reminder clock has passed or is unavailable in your time zone. Choose another time.');
     return false;
    });

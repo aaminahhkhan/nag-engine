@@ -31,6 +31,7 @@ ADVICE_OTHER = "advice-other@example.invalid"
 OVERDUE_USER = "overdue@example.invalid"
 OVERDUE_OTHER = "overdue-other@example.invalid"
 OVERDUE_REST = "overdue-rest@example.invalid"
+LEARNING_SCHEDULE_USER = "learning-schedule@example.invalid"
 OVERDUE_USERS = (OVERDUE_USER,OVERDUE_OTHER,OVERDUE_REST)
 LATE_USER = "late@example.invalid"
 EARLY_USER = "early@example.invalid"
@@ -129,6 +130,25 @@ def add_task(a, title, date, effort=1, important=False, duration=None):
                              "status": "pending", "xp_awarded": 0, "coins_awarded": 0,
                              "scheduled_at": None, "planned_clock": None, "clock_override": False, "offline_revision": str(uuid.uuid4())}
     return tid
+
+
+def learning_schedule_account():
+    a=account(LEARNING_SCHEDULE_USER,"Learning Rowan")
+    today=now().date()
+    far=today+timedelta(days=21)
+    tid=add_task(a,"Arrays",far.isoformat(),duration=25)
+    a["tasks"][tid].update(kind="routine",recurrence={"days":[far.isoweekday()]},routine_start_date=far.isoformat())
+    a["occurrences"]={oid:o for oid,o in a["occurrences"].items() if o["task_id"]!=tid}
+    a["closures"].update((today-timedelta(days=i)).isoformat() for i in range(1,8))
+    return a
+
+def learning_day_counts(a,target,title):
+    def key(v):return " ".join(v.split()).lower()
+    tasks=[t for t in a["tasks"].values() if not t.get("archived_at") and key(t["title"])==key(title)]
+    saved=[o for o in a["occurrences"].values() if o["occurrence_date"]==target.isoformat() and any(t["id"]==o["task_id"] for t in tasks)]
+    planned=[t for t in tasks if t["kind"]=="routine" and (not t.get("routine_start_date") or t["routine_start_date"]<=target.isoformat())
+             and target.isoweekday() in (t.get("recurrence") or {}).get("days",[]) and not any(o["task_id"]==t["id"] for o in saved)]
+    return {"outcome":"duplicate" if saved or planned else "clear","saved":len(saved),"planned":len(planned)}
 
 
 def overdue_account(email):
@@ -712,7 +732,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a.get("timed_attempts",a["passive_attempts"]),"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,*OVERDUE_USERS,*COMPLETION_USERS)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,LEARNING_SCHEDULE_USER,*OVERDUE_USERS,*COMPLETION_USERS)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -742,6 +762,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=advice_account(email)
                 if email in OVERDUE_USERS and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=overdue_account(email)
+                if email==LEARNING_SCHEDULE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=learning_schedule_account()
                 if email==LATE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=late_account()
                 if email in TIMED_USERS and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
@@ -1628,7 +1650,16 @@ class Handler(BaseHTTPRequestHandler):
             if projection is None:return self.respond({"outcome":"series_changed"})
             rows,token=projection
             return self.respond({"outcome":"review","owner_id":owner,"day":today.isoformat(),"zone":"UTC","task_id":review["series"]["id"],"revision":review["series"]["revision"],"proposal":{k:v for k,v in review.items() if k not in ("projection_token","conflict_policy")},"rows":rows,"token":token})
-        if action == "save_reviewed_task_creation":
+        if action=="check_learning_task_day":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date()
+            if set(b)!={"expected_owner","expected_zone","expected_today","target_day","p_title"} or b.get("expected_owner")!=owner:return self.reject("Exact learning owner required",403)
+            if b["expected_zone"]!=zone or b["expected_today"]!=today.isoformat() or not isinstance(b["p_title"],str) or not 1<=len(b["p_title"].strip())<=120:return self.reject("Exact learning scope required")
+            try:target=calendar_date.fromisoformat(b["target_day"])
+            except (ValueError,TypeError):return self.reject("Invalid learning day")
+            if not today<=target<=today+timedelta(days=365) or target.isoformat() in a["closures"]:return self.reject("Learning calendar changed")
+            return self.respond({"owner_id":owner,"today":today.isoformat(),"zone":zone,"day":target.isoformat(),"title":b["p_title"],**learning_day_counts(a,target,b["p_title"])})
+        if action in ("save_reviewed_task_creation","save_reviewed_learning_task_creation"):
+            learning=action=="save_reviewed_learning_task_creation"
             if set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_review"} or b["expected_owner"]!=a["user"]["id"]:
                 return self.reject("Exact creation owner and request required",403)
             request_id=b["p_request_id"]
@@ -1644,6 +1675,7 @@ class Handler(BaseHTTPRequestHandler):
             if b["expected_today"]!=date or b["expected_zone"]!=a["profile"]["timezone"]:
                 return self.respond(outcome("calendar_changed"))
             row=b["p_review"]
+            if not isinstance(row,dict) or learning and (row.get("distinct_title") is not True or row.get("kind")!="one_off") or not learning and "distinct_title" in row:return self.reject("Exact learning lane required")
             if isinstance(row,dict) and "series" in row:
                 try:projection=routine_projection(a,row,calendar_date.fromisoformat(date))
                 except (TypeError,ValueError,KeyError):return self.reject("Invalid routine review")
@@ -1666,7 +1698,7 @@ class Handler(BaseHTTPRequestHandler):
                         result.update(outcome="saved",task_id=tid,occurrence_id=None)
                 a["creation_receipts"][request_id]={"payload":b,"result":result}
                 return self.respond(result)
-            if (not isinstance(row,dict) or set(row)-{"target_day","conflict_policy"}!={"title","kind","effort","important","duration","clock","days"}
+            if (not isinstance(row,dict) or set(row)-{"target_day","conflict_policy","distinct_title"}!={"title","kind","effort","important","duration","clock","days"}
                 or row["kind"]!="one_off" or row["days"] is not None
                 or not isinstance(row["title"],str) or not 1<=len(row["title"].strip())<=120
                 or type(row["effort"]) is not int or not 1<=row["effort"]<=5 or type(row["important"]) is not bool
@@ -1678,6 +1710,11 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,TypeError):return self.reject("Invalid date")
             current=calendar_date.fromisoformat(date)
             if not current<=target<=current+timedelta(days=365):return self.respond(outcome("date_unavailable"))
+            if learning and target.isoformat() in a["closures"]:return self.respond(outcome("day_closed"))
+            if learning and learning_day_counts(a,target,row["title"])["outcome"]=="duplicate":
+                result={**outcome("duplicate"),"review":{"zone":b["expected_zone"],"today":date,"task":row}}
+                a["creation_receipts"][request_id]={"payload":copy.deepcopy(b),"result":result}
+                return self.respond(result)
             scheduled=None
             if row["clock"] is not None:
                 if a["profile"]["timezone"]!="UTC":return self.reject("Only UTC clock fixture supported")
