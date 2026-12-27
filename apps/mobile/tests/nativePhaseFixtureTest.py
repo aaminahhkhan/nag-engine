@@ -178,25 +178,28 @@ class NativePhaseFixture(unittest.TestCase):
             smoke.fill('Note','x',dismiss=True)
             self.assertEqual([c.args for c in adb.call_args_list],[('shell','input','text','x'),('shell','dumpsys','input_method'),('shell','input','keyevent','KEYCODE_BACK')])
 
-    def test_all_original_phase_routes(self):
+    def test_all_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","learning_phase","evidence_phase","domain_phase","care_phase","planner_reminders_phase"]),
+            ("all",["setup_native","account_phase","learning_phase","evidence_phase","planning_review_phase","domain_phase","care_phase","planner_reminders_phase"]),
             ("account",["setup_native","account_phase"]),
             ("learning",["setup_native","learning_phase"]),
             ("domain",["setup_native","domain_phase"]),
             ("evidence",["setup_native","evidence_phase"]),
             ("care",["setup_native","care_phase"]),
             ("reminders",["setup_native","planner_reminders_phase"]),
+            ("planning-review",["setup_native","planning_review_phase"]),
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
                     if phase in ("all","learning"):
                         calls.learning_phase.assert_called_once_with(existing=phase=="all")
                     if phase in ("all","evidence"):
                         calls.evidence_phase.assert_called_once_with(existing=phase=="all")
+                    if phase in ("all","planning-review"):
+                        calls.planning_review_phase.assert_called_once_with(existing=phase=="all")
         with patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":"invalid"}),patch.object(smoke,"setup_native") as setup:
             with self.assertRaises(ValueError):smoke.run()
             setup.assert_not_called()

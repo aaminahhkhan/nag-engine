@@ -194,7 +194,7 @@ export default function AddTaskModal({
         if(!proceed||!alive.current||latestForm.current!==formIdentity)return;
       }
       let request:ReviewedTaskCreation={owner,id:Crypto.randomUUID(),day:clockReview.day,zone:clockReview.timeZone,
-       task:{title:trimmed,kind,effort:parsedEffort,important,duration:durationMinutes,clock:time||null,days:kind==='routine'?selectedDays!:null,...(routineEdit?{series:{id:task.task_id,revision:task.routineRevision!,start:task.routineStartDate!,title:task.title,effort:task.effort,important:task.important,duration:task.duration_min??null,clock:originalClock??null,days:normalizeRoutineDays(task.routineDays)!}}:time?{conflict_policy:'check' as const}:{}),...(!routineEdit&&targetDay!==clockReview.day?{target_day:targetDay}:{}),...(initialDraft?.learningSource?{distinct_title:true as const}:{})}};
+       task:{title:trimmed,kind,effort:parsedEffort,important,duration:durationMinutes,clock:time||null,days:kind==='routine'?selectedDays!:null,...(routineEdit?{series:{id:task.task_id,revision:task.routineRevision!,start:task.routineStartDate!,title:task.title,effort:task.effort,important:task.important,duration:task.duration_min??null,clock:originalClock??null,days:normalizeRoutineDays(task.routineDays)!}}:time?{conflict_policy:'check' as const}:{}),...(!routineEdit&&targetDay!==clockReview.day?{target_day:targetDay}:{}),...((initialDraft?.learningSource||initialDraft?.cardNextSource)?{distinct_title:true as const}:{})}};
       if(routineEdit){
         if(!onPrepareSeries){setLocalError('Routine schedule review is unavailable. Refresh Agenda.');return;}
         prepLock.current=true;setPreparing(true);Keyboard.dismiss();
@@ -322,10 +322,10 @@ export default function AddTaskModal({
             <Text accessibilityRole="header" style={styles.xDraftHeading}>{validReviewedTaskDate(targetDay,clockReview.day??'')?'New task for '+formatProjectDate(targetDay):'Check the task date'}</Text>
             <Text style={styles.xDraftCopy}>Opened from {formatProjectDate(initialAgendaDate)}. Check or change the date before saving; nothing has been added yet.</Text>
           </View>}
-          {initialDraft&&!task&&<View style={styles.xDraftIntro} testID={initialDraft.learningSource?'learning-task-intro':undefined}>
-            <Text style={styles.xDraftKicker}>{initialDraft.learningSource?'X · LEARNING PLAN':'X · YOUR PLAN'}</Text>
-            <Text accessibilityRole="header" style={styles.xDraftHeading}>{initialDraft.learningSource?initialDraft.learningSource.original.title:'Check the details'}</Text>
-            <Text style={styles.xDraftCopy}>{initialDraft.learningSource?'Next ready step from your saved path. Choose its day and effort. This is a separate Agenda task; it will not check off the learning step.':'Nothing is saved yet. Make it yours before adding it.'}</Text>
+          {initialDraft&&!task&&<View style={styles.xDraftIntro} testID={initialDraft.learningSource?'learning-task-intro':initialDraft.cardNextSource?'card-next-task-intro':undefined}>
+            <Text style={styles.xDraftKicker}>{initialDraft.learningSource?'X · LEARNING PLAN':initialDraft.cardNextSource?'X · CARD TO AGENDA':'X · YOUR PLAN'}</Text>
+            <Text accessibilityRole="header" style={styles.xDraftHeading}>{(initialDraft.learningSource??initialDraft.cardNextSource)?.original.title??'Check the details'}</Text>
+            <Text style={styles.xDraftCopy}>{initialDraft.learningSource?'Next ready step from your saved path. Choose its day and effort. This is a separate Agenda task; it will not check off the learning step.':initialDraft.cardNextSource?'Your saved next step. Choose its day, effort and estimate. This adds a separate task, not a card progress entry.':'Nothing is saved yet. Make it yours before adding it.'}</Text>
           </View>}
           {initialRoutineProposal&&task&&<Text style={styles.hint}>Routine review from X. Check future days and time before saving. Today’s saved entry stays.</Text>}
           {!task&&!initialDraft&&!initialAgendaDate&&templateContent}
@@ -333,7 +333,7 @@ export default function AddTaskModal({
           <Text style={styles.label}>Title</Text>
           <TextInput
             accessibilityLabel="Task title"
-            editable={!initialDraft?.learningSource}
+            editable={!initialDraft?.learningSource&&!initialDraft?.cardNextSource}
             onChangeText={setTitle}
             placeholder="e.g. gym, read 20 pages"
             placeholderTextColor={theme.colors.textMuted}
@@ -342,7 +342,7 @@ export default function AddTaskModal({
           />
 
           <View style={styles.row}>
-            {!task && !initialDraft?.learningSource && <View style={styles.flexOne}>
+            {!task && !initialDraft?.learningSource && !initialDraft?.cardNextSource && <View style={styles.flexOne}>
               <Text style={styles.label}>Type</Text>
               <View style={styles.segment}>
                 <Pressable
@@ -424,7 +424,7 @@ export default function AddTaskModal({
           <TextInput
             accessibilityLabel="Schedule time"
             onChangeText={value => { setScheduleTime(value); setQuickSelection(null); setLocalError(null); }}
-            placeholder="14:30"
+            placeholder="No fixed time"
             placeholderTextColor={theme.colors.textMuted}
             style={styles.input}
             value={scheduleTime}
@@ -465,7 +465,7 @@ export default function AddTaskModal({
             <Text style={styles.checkLabel}>Mark as important (urgent)</Text>
           </Pressable>
 
-          {!task&&!initialDraft?.learningSource&&(initialDraft||initialAgendaDate)&&templateContent}
+          {!task&&!initialDraft?.learningSource&&!initialDraft?.cardNextSource&&(initialDraft||initialAgendaDate)&&templateContent}
           {!recovery.pending&&!recovery.conflict&&<TaskPlanAdvicePanel advisor={advisor}/>}
 
           </ScrollView>

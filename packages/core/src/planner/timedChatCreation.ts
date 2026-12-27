@@ -1,7 +1,8 @@
 import {validReviewedTaskDate} from './reviewedTaskCreation';
 import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_REPEAT_SOURCE,normalizeChatClock,resolveChatTaskDay,splitChatDuration,containsUnresolvedChatSchedule,containsChatTimingCue,normalizeChatRepeatDays} from './chatTimeWords';
+import type {CardNextTaskSeed} from './cardNextTask';
 import type {LearningScheduleSeed} from './learningSchedule';
-export type ChatTaskCreationDraft={title:string;kind:'one_off'|'routine';clock:string|null;durationMinutes:number|null;targetDay:string;routineDays:number[]|null;learningSource?:LearningScheduleSeed};
+export type ChatTaskCreationDraft={title:string;kind:'one_off'|'routine';clock:string|null;durationMinutes:number|null;targetDay:string;routineDays:number[]|null;learningSource?:LearningScheduleSeed;cardNextSource?:CardNextTaskSeed};
 export type ChatTaskCreationRequest={kind:'draft';draft:ChatTaskCreationDraft}|{kind:'clarify'};
 
 const safeTitle=(title:string)=>!!title&&title.length<=120&&!containsUnresolvedChatSchedule(title)&&!/[;\n]/.test(title);

@@ -16,7 +16,7 @@ export default function ChatProgressBatchReview({review,stale,saving,error,onCha
   <Text style={s.kicker}>X · YOUR PROGRESS</Text>
   <Text accessibilityRole="header" style={s.title}>What you worked on</Text>
   <Text style={s.note}>{formatProjectDate(review.day)} · {count} of {review.rows.length} selected</Text>
-  <Text style={s.note}>Card notes only. No tasks, study minutes or reminders change.</Text>
+  <Text style={s.note}>Card notes only. Tasks, study time and reminders stay unchanged.</Text>
   {review.rows.map((row,index)=><View key={row.id} style={[s.card,row.selected?row.original.kind==='exam'?s.exam:s.project:s.excluded]}>
    <View style={s.rowHeader}>
     <Pressable accessibilityRole="checkbox" accessibilityLabel={'Include progress for '+row.original.title} accessibilityState={{checked:row.selected,disabled:saving||stale}} disabled={saving||stale} onPress={()=>{onChange(row.id,{selected:!row.selected});if(editing===row.id)setEditing(null);}} style={s.select}>
@@ -32,10 +32,10 @@ export default function ChatProgressBatchReview({review,stale,saving,error,onCha
  </View>;
 }
 const styles=StyleSheet.create({
- panel:{padding:12,gap:8,borderWidth:1,borderColor:blue.paperBorder,borderRadius:10,backgroundColor:blue.paper},
+ panel:{padding:10,gap:6,borderWidth:1,borderColor:blue.paperBorder,borderRadius:10,backgroundColor:blue.paper},
  kicker:{fontSize:11,fontWeight:'800',letterSpacing:1,color:blue.secondary},title:{fontSize:19,fontWeight:'800',color:blue.ink},
  note:{fontSize:13,lineHeight:19,color:blue.secondary},meta:{fontSize:12,color:blue.secondary},heading:{fontSize:15,fontWeight:'800',color:blue.ink},
- card:{borderWidth:1,borderRadius:7,padding:9,gap:6},exam:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},project:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},
+ card:{borderWidth:1,borderRadius:7,padding:8,gap:5},exam:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},project:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},
  excluded:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},rowHeader:{flexDirection:'row',gap:8,alignItems:'center'},select:{flex:1,minHeight:44,justifyContent:'center',gap:3},
  preview:{fontSize:14,lineHeight:20,color:blue.ink},input:{minHeight:84,padding:8,backgroundColor:blue.paper,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,color:blue.ink,fontSize:14,textAlignVertical:'top'},
  small:{minWidth:48,minHeight:44,justifyContent:'center',paddingHorizontal:10},control:{minHeight:44,paddingHorizontal:10,paddingVertical:7,alignItems:'center',justifyContent:'center'},

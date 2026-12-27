@@ -2259,7 +2259,7 @@ def planning_review_phase(existing=False):
     # Author another saved exam and project via the real review, then record
     # notes on two existing named cards without moving tasks or crediting time.
     button("Chat with X",scroll=True)
-    fill_chat_command("Add cards: exam: Cedar review exam; project: Cedar review extra");button("Send message")
+    fill_chat_command("Add cards: exam: Cedar review exam; project: Cedar review extra | next: Draft Cedar handoff");button("Send message")
     ui.scroll_find("Review your new cards");button("Save selected cards",scroll=True)
     ui.scroll_find("Saved 2 new cards.",exact=False)
     fill_chat_command("Log progress: exam Cedar review exam: Revised chapter; project Cedar mixed report: Drafted outline")
@@ -2281,8 +2281,22 @@ def planning_review_phase(existing=False):
     ui.launch_clean_qa();ui.find("Fresh Cedar")
     button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True);ui.study_card_section("Records")
     ui.scroll_find("Drafted outline");ui.capture("native-progress-project-cold-readback")
-    button("Home");ui.find("0 Coins");sign_out()
+    button("Home");ui.find("0 Coins")
     print("PASS: installed shared-card progress batch exact authored notes and cold readback, no reward.",flush=True)
+    # A regular saved next step (not a learning-path step) becomes an
+    # independent reviewed one-off, without altering the card or progress.
+    button("Chat with X",scroll=True)
+    command="Plan next step for project Cedar review extra tomorrow for 20 minutes"
+    fill_chat_command(command);button("Send message")
+    ui.scroll_find("X · CARD TO AGENDA");ui.scroll_find("Draft Cedar handoff")
+    assert ui.editable_input("Task date").get("text")==((datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat())
+    assert ui.editable_input("Work time in minutes").get("text")=="20"
+    ui.capture("native-card-next-task-review");button("Add task",scroll=True)
+    ui.scroll_find("Your card is unchanged.",exact=False)
+    fill_chat_command(command);button("Send message");ui.scroll_find("already has a saved entry on",exact=False)
+    button("Agenda");button("Coming up");ui.scroll_find("Draft Cedar handoff",exact=False);ui.capture("native-card-next-task-agenda")
+    button("← Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed exact ordinary card next step to future Agenda, duplicate refusal, no reward.",flush=True)
 
 
 def restart_online_care():
