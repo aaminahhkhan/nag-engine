@@ -101,7 +101,11 @@ async function verify(browser, width, height) {
   try {
     const page = await context.newPage();
     const button = name => page.getByRole('button', {name,exact:true});
-    const focusId = id => page.waitForFunction(id => document.activeElement?.getAttribute('data-testid')===id,id);
+    const focusId = async id => {try{await page.waitForFunction(id => document.activeElement?.getAttribute('data-testid')===id,id);}catch(error){
+      console.error('Focus failure',width,id,await page.evaluate(()=>({activeId:document.activeElement?.getAttribute('data-testid'),activeLabel:document.activeElement?.getAttribute('aria-label'),activeTag:document.activeElement?.tagName,drawer:!!document.querySelector('[aria-label="The drawer"]'),envelope:!!document.querySelector('[data-testid="room-drawer-letters"]'),inert:!!document.querySelector('[data-testid="room-drawer-letters"]')?.closest('[inert]')})));
+      if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:path.join(process.env.LIFEQUEST_QA_SHOTS,'room-keyboard-failure-'+width+'.png')}).catch(()=>{});
+      throw error;
+    }};
     await page.goto(process.env.LIFEQUEST_QA_URL ?? 'http://127.0.0.1:8765/');
     await button('Cupboard ›').focus();
     await page.keyboard.press('Enter');
@@ -143,7 +147,7 @@ async function verify(browser, width, height) {
     await focusId('room-drawer-letters');
     // Verify the target survives trap setup and old requestAnimationFrame
     // cleanup. Repeated keyboard entry/exit catches delayed focus steals.
-    for(let attempt=0;attempt<(width===320?3:1);attempt++){
+    for(let attempt=0;attempt<(width===320||width===430?3:1);attempt++){
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-testid')),'room-drawer-letters');
       await page.keyboard.press('Enter');

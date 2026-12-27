@@ -11,9 +11,9 @@ export default function RoomDrawerScene({note,onOpen,hasPhotos=false,onPhotos,on
     <View style={styles.flap}/><View style={styles.seal}/>
   </View>;
   return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-    <Image source={openDrawer} testID="room-drawer-open-art" accessible={false} resizeMode="stretch" style={[styles.art,pixelRendering]}/>
+    <Image source={openDrawer} testID="room-drawer-open-art" pointerEvents="none" accessible={false} resizeMode="stretch" style={[styles.art,pixelRendering]}/>
     {note && <>
-      <Image source={foldedNote} testID="room-drawer-note-art" accessible={false} resizeMode="stretch" style={[styles.art,pixelRendering]}/>
+      <Image source={foldedNote} testID="room-drawer-note-art" pointerEvents="none" accessible={false} resizeMode="stretch" style={[styles.art,pixelRendering]}/>
       {onOpen && <Pressable testID="room-drawer-note-opener"
         accessibilityRole="button" accessibilityLabel={`Inspect note in the drawer: ${note}`}
         onPress={onOpen} style={styles.note}/>}

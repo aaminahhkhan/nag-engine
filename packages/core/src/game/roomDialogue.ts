@@ -51,17 +51,22 @@ const firstPokes={
  rug:['Hm? What is it?','Hey. What’s up?','Yeah?','Oh, hello.','Was that a tap or a hello?','Mm-hm?','Did you come to hang out?'],
  back:['Oh. Back already?','Hey. Fresh start?','Ah, you’re back.','Okay, hi again.','Welcome back.','We can just talk this time.'],
 } as const;
+const habitPokes={
+ reading:['Oh. One sec, let me finish this line.','Hm? I was in the middle of a page.','Alright, book down. What is it?','Hey. I nearly lost my place.','Mm? I was just reading.'],
+ window:['Hm? I was looking out the window.','Oh. Didn’t see you there.','Hey. Distracted for a second.','Yeah? I was watching the window.','Oh, hi. I was looking outside.'],
+} as const;
 const familiar={
  wary:['Hey. Tell me.','Mm? Go on.'],
  grudging:['Oi, you!','Hah. Yes?','I felt that. What’s up?'],
  reluctant:['Psst. Hi, pal.','Oh, you’re here!','Heh. Hello to you too.','Hey. Come sit for a bit.'],
 } as const;
 
-export function roomFirstPoke(spot:'chair'|'rug',priorExits:number,pick:number,trust=20,recent:readonly string[]=[]){
+export function roomFirstPoke(spot:'chair'|'rug',priorExits:number,pick:number,trust=20,recent:readonly string[]=[],habit?:'reading'|'window'){
  const tier=getTrustTier(trust);
  // A recent ejection gets its own measured return response; don't pretend
  // X was reading or happy when his current pose doesn't establish that.
- const choices=[...firstPokes[priorExits>0?'back':spot],...(priorExits===0&&tier!=='sus'?familiar[tier]:[])];
+ const activeHabit=priorExits===0&&((habit==='reading'&&spot==='chair')||(habit==='window'&&spot==='rug'))?habit:null;
+ const choices=activeHabit?[...habitPokes[activeHabit]]:[...firstPokes[priorExits>0?'back':spot],...(priorExits===0&&tier!=='sus'?familiar[tier]:[])];
  const available=choices.filter(line=>!recent.includes(line));
  if(!available.length)return pickFreshReply(choices,recent);
  const bounded=Number.isFinite(pick)?Math.max(0,Math.min(available.length-1,Math.floor(pick*available.length))):0;

@@ -1,3 +1,4 @@
+import {useState,type ReactNode} from 'react';
 import {Image,StyleSheet,View,type ImageSourcePropType,type StyleProp,type ViewStyle} from 'react-native';
 import type {WardrobeItemId} from '@foundation/core';
 
@@ -24,13 +25,17 @@ export function XOutfitLayer({outfit,pose='standing'}:{outfit?:WardrobeItemId|nu
   </View>;
 }
 
-export default function OutfittedX({source,outfit,pose='standing',style,resizeMode='contain',testID}:{
+export type XImageLayout={x:number;y:number;width:number;height:number};
+export default function OutfittedX({source,outfit,pose='standing',style,resizeMode='contain',testID,overlay}:{
   source:ImageSourcePropType;outfit?:WardrobeItemId|null;pose?:XOutfitPose;style?:StyleProp<ViewStyle>;
-  resizeMode?:'contain'|'cover'|'stretch'|'center';testID?:string;
+  resizeMode?:'contain'|'cover'|'stretch'|'center';testID?:string;overlay?:(layout:XImageLayout)=>ReactNode;
 }){
+  const [imageLayout,setImageLayout]=useState<XImageLayout|null>(null);
   return <View testID={testID} style={style} pointerEvents="none">
-    <Image source={source} resizeMode={resizeMode} style={StyleSheet.absoluteFill} accessible={false}/>
+    <Image source={source} resizeMode={resizeMode} style={StyleSheet.absoluteFill} accessible={false}
+      testID={overlay?'x-chair-sprite-image':undefined} onLayout={overlay?({nativeEvent:{layout}})=>setImageLayout(before=>before&&before.x===layout.x&&before.y===layout.y&&before.width===layout.width&&before.height===layout.height?before:layout):undefined}/>
     <XOutfitLayer outfit={outfit} pose={pose}/>
+    {overlay&&imageLayout&&overlay(imageLayout)}
   </View>;
 }
 

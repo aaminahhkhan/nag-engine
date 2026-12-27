@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomQuietActivity, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomIdleWalk from './RoomIdleWalk';
 import RoomStarMoment from './RoomStarMoment';
@@ -33,6 +33,8 @@ import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import { useRoomActionsKeyboard } from '../lib/useRoomActionsKeyboard';
 import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
+import ChairReadingBeat from './ChairReadingBeat';
+import {useRoomQuietHabit} from './useRoomQuietHabit';
 import FoldedRoomNote from './FoldedRoomNote';
 import RoomDrawerScene from './RoomDrawerScene';
 import RoomPhotoAlbum from './RoomPhotoAlbum';
@@ -90,6 +92,7 @@ function useRoomForeground() {
 
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust, intensity }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
+  const [drawerReturnFocus,setDrawerReturnFocus]=useState<'back'|'envelope'>('back');
   const panelKind = detail === 'desk' || detail === 'decor' ? detail : null;
   const [deskReplaysOpen,setDeskReplaysOpen]=useState(false);
   const dismissPanel = useCallback(() => setDetail(null), []);
@@ -409,6 +412,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     !shown && !hasNote && !aside && !activeMoment && !focusPresent && !planeActive &&
     !teaOpen && !duel && !activitiesOpen && !hideSeekOpen && !livingOpen && !lettersOpen && !roomToolsOpen;
   const idleActing = canIdle && !reduceMotion && idleWalk?.from === spot && idleWalk.visibility === visibility;
+  const quietBeat=useRoomQuietHabit({eligible:canIdle&&!idleWalk&&!sideEye,spot,interaction,visibility,latestVisibility,reduceMotion,owner:noteKey});
   useLayoutEffect(() => {
     if (idleWalk && !idleActing) setIdleWalk(null);
   }, [idleActing, idleWalk]);
@@ -454,7 +458,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     if (next.visit.taps === 1) {
       if (spot === 'chair' && !reduceMotion) setSideEye(true);
       onDismiss();
-      const line = roomFirstPoke(spot,priorExits,Math.random(),trust??20,roomVoiceRecent.current);
+      const line = roomFirstPoke(spot,priorExits,Math.random(),trust??20,roomVoiceRecent.current,roomQuietActivity(quietBeat));
       enqueue({id:'poke-'+now,text:line});
     } else if (next.visit.taps === 3) {
       enqueue({id:'nudge-'+now,text:copy.nudge});
@@ -483,7 +487,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   function openDetail(item: NonNullable<Detail>) {
     if(item==='desk')setDeskReplaysOpen(false);
     noteRoomInteraction();
-    setDetail(item);
+    setDrawerReturnFocus('back');setDetail(item);
     setDrawerPage(null);
     setPhotoAlbumOpen(false);
     setSelectedPhoto(null);
@@ -497,7 +501,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const closeUpLabel = closeUp === 'drawer' ? 'The drawer' : 'Keepsake shelf';
   const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen : !!keepsakeId;
   function closeFurniture() {
-    setDetail(null);
+    setDrawerReturnFocus('back');setDetail(null);
     setDrawerPage(null);
     setPhotoAlbumOpen(false);
     setSelectedPhoto(null);
@@ -511,17 +515,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     else closeFurniture();
   }
   const lettersFromDrawer = closeUp==='drawer' && lettersOpen;
-  const restoreLetterEnvelope = useRef(false);
-  // The resumed trap itself selects the envelope. A separate focus effect
-  // used to race the old letter trap's cleanup and the new drawer trap.
+  // Keep the return destination as part of this drawer visit, not a
+  // one-render ref that can be cleared before the resumed trap is installed.
   const closeUpRef = usePanelKeyboard(closeUp && !lettersFromDrawer ? 'room-closeup' : null, dismissFurnitureLayer,
-    undefined,restoreLetterEnvelope.current&&closeUp==='drawer'?'room-drawer-letters':'room-closeup-back');
+    undefined,drawerReturnFocus==='envelope'&&closeUp==='drawer'?'room-drawer-letters':'room-closeup-back');
   useLayoutEffect(()=>{
     if(Platform.OS==='web') (closeUpRef.current as unknown as HTMLElement|null)?.toggleAttribute('inert',lettersFromDrawer);
   },[closeUp,closeUpRef,lettersFromDrawer]);
-  useEffect(()=>{
-    if(!lettersFromDrawer)restoreLetterEnvelope.current=false;
-  },[lettersFromDrawer]);
   // Frame the same room artwork around its actual furniture, not a separate menu backdrop.
   const zoom = closeUp === 'shelf' ? {scale:2.6,left:-152.8,top:-35}
     : {scale:2.25,left:0,top:-97};
@@ -741,18 +741,23 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <OutfittedX source={xSulk} outfit={outfit} pose="seated" style={styles.xSprite} />
       </View> : focusPresent ? <View accessible accessibilityRole="image"
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
-        <OutfittedX source={xChair} outfit={outfit} pose="seated" style={styles.xSprite}/>
+        <OutfittedX source={xChair} outfit={outfit} pose="seated" style={styles.xSprite}
+          overlay={layout=>deskReading?<ChairReadingBeat phase="reading" layout={layout}/>:null}/>
       </View> : planeActive || teaOpen || playingHideSeek ? null : idleActing ?
         <RoomIdleWalk from={spot} size={idleRoomSize} outfit={outfit} onArrive={finishIdleWalk}/> : <Pressable ref={pokeButtonRef} accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         onBlur={Platform.OS === 'web' ? () => setInteraction(value => value + 1) : undefined}
-        accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
+        accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : quietBeat==='page-lift'||quietBeat==='page-settle'?'X is turning a page':quietBeat==='reading'?'X is quietly reading in the armchair':'X is resting with his book') : quietBeat==='window'?'X is looking toward the window':'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
         <Animated.View pointerEvents="none" style={[styles.xSprite,{transform:[{translateY:step}]}]}>
           <OutfittedX source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle}
-            outfit={outfit} pose={spot==='chair'?'seated':'standing'} style={styles.xSprite}/>
+            outfit={outfit} pose={spot==='chair'?'seated':'standing'} testID={quietBeat==='window'?'x-rug-window-gaze':undefined}
+            style={[styles.xSprite,spot==='rug'&&quietBeat==='window'&&styles.windowFacing]}
+            overlay={spot==='chair'?layout=><>
+              {!duel&&quietBeat&&quietBeat!=='window'&&<ChairReadingBeat phase={quietBeat} layout={layout}/>}
+              {!duel&&sideEye&&!reduceMotion&&!warning&&!hasNote&&<ChairSideEye layout={layout}/>}
+            </>:undefined}/>
           {duel&&<RoomDuelGesture pose={spot} presentation={duel}/>}
-          {!duel && spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
       </Pressable>}
       {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
@@ -887,7 +892,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
       }}/>
       {/* Put the exit in reading/tab order before the physical objects. */}
-      <View style={styles.zoomHeader}>
+      <View pointerEvents="box-none" style={styles.zoomHeader}>
         {control('Back to room',closeFurniture,false,undefined,'room-closeup-back')}
         <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
           <Text accessibilityRole="header" style={styles.name}>{closeUpLabel}</Text>
@@ -905,7 +910,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
         onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
         hasPhotos={photos.album.earned.length>0} onPhotos={inCloseUpDetail?undefined:()=>setPhotoAlbumOpen(true)}
-        onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();restoreLetterEnvelope.current=true;setLettersOpen(true);}}/>}
+        onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setDrawerReturnFocus('envelope');setLettersOpen(true);}}/>}
       {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !photos.album.earned.length) &&
       <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
@@ -1051,6 +1056,7 @@ const styles=StyleSheet.create({
   rainMark:{position:'absolute',width:2,backgroundColor:'#b5d7e9'},
   quiet:{color:worldPalette.cream,backgroundColor:'rgba(31,27,21,0.92)',alignSelf:'center',paddingHorizontal:10,paddingVertical:5,borderRadius:4,fontSize:12},
   xSprite:{width:'100%',height:'100%'},
+  windowFacing:{transform:[{scaleX:-1}]},
   bottom:{position:'absolute',zIndex:4,bottom:0,left:0,right:0,padding:10,gap:7},
   roomActions:{alignSelf:'stretch',gap:6,alignItems:'flex-end'},
   roomPrimaryRow:{flexDirection:'row',gap:7,justifyContent:'flex-end',alignItems:'center'},
@@ -1069,7 +1075,7 @@ const styles=StyleSheet.create({
   dialogue:{color:'#f1e9d6',fontSize:15,lineHeight:22},
   collection:{maxHeight:145},
   zoomStage:{position:'absolute',top:0,right:0,bottom:0,left:0,overflow:'hidden',backgroundColor:worldPalette.dusk},
-  zoomHeader:{position:'absolute',top:0,left:0,right:0,minHeight:56,padding:10,
+  zoomHeader:{position:'absolute',zIndex:5,top:0,left:0,right:0,minHeight:56,padding:10,
     flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},
   zoomDetails:{position:'absolute',bottom:0,left:0,right:0,maxHeight:'45%',backgroundColor:'#211b19ed',
     borderTopWidth:1,borderColor:'#91775a'},

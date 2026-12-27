@@ -37,6 +37,7 @@ export * from './planner/dayCheckIn';
 export * from './game/roomNote';
 
 export * from './game/roomDialogue';
+export * from './game/roomQuietHabit';
 export * from './game/roomFurnitureDialogue';
 
 export * from './planner/workloadCapture';

@@ -173,6 +173,16 @@ async function checkSharedAlbum(browser,width,height){
           await page.screenshot({path:path.join(output,width+'-earned-photo-'+ids[i]+'.png')});
           await button('Return photo to album').tap();
         }
+        // Android failure artifact showed the header painted but the drawer
+        // art still intercepted its tap after the tab-order correction.
+        await button('Back to drawer').tap();await packet.waitFor();
+        const header=button('Back to room'),headerBox=await header.boundingBox();
+        assert(headerBox&&headerBox.height>=44);
+        const headerCenter={x:headerBox.x+headerBox.width/2,y:headerBox.y+headerBox.height/2};
+        assert(await header.evaluate((element,p)=>element.contains(document.elementFromPoint(p.x,p.y)),headerCenter),'Real header must be above the drawer art at its painted touch location');
+        await page.touchscreen.tap(headerCenter.x,headerCenter.y);
+        await button('Kettle on the side table').waitFor();
+        assert.equal(await page.getByRole('dialog',{name:'The drawer',exact:true}).count(),0);
         const saved=JSON.parse(await page.evaluate(key=>localStorage.getItem(key),key));
         assert.deepEqual(saved.earned,ids);assert.deepEqual(saved.viewed,ids);
         // A new low-trust/low-level session on the same account retains earned

@@ -649,14 +649,23 @@ async function checkPlant(browser,width,height){
     assert.equal(await wet.count(),0);
     if(width!==430) await page.evaluate(()=>{
       window.sawMovingWater=false;
+      window.waterFrame=null;
       function detectPour(){
         const drops=document.querySelector('[data-testid="window-plant-water-drops"]');
+        const soil=document.querySelector('[data-testid="window-plant-wet-soil"]');
+        // The real pour lasts 580ms. Read both visible boxes in the same
+        // animation frame rather than racing the end between two remote calls.
+        if(drops&&soil){
+          const water=drops.getBoundingClientRect(),pot=soil.getBoundingClientRect();
+          if(water.width>0&&water.height>0&&pot.width>0&&pot.height>0)
+            window.waterFrame={water:{x:water.x,y:water.y},pot:{x:pot.x,y:pot.y}};
+        }
         if(drops&&Array.from(drops.children).some(node=>{
           const style=getComputedStyle(node);
           return Number(style.opacity)>.35 && style.transform!=='none' &&
             style.transform!=='matrix(1, 0, 0, 1, 0, -22)';
         }))window.sawMovingWater=true;
-        else requestAnimationFrame(detectPour);
+        if(!window.sawMovingWater||!window.waterFrame)requestAnimationFrame(detectPour);
       }
       requestAnimationFrame(detectPour);
     });
@@ -665,11 +674,10 @@ async function checkPlant(browser,width,height){
     await wet.waitFor({state:'visible'});
     if(width===430) assert.equal(await drops.count(),0,prefix+' reduced motion keeps just the soil');
     else {
-      await drops.waitFor({state:'visible'});
-      const pot=await wet.boundingBox(),water=await drops.boundingBox();
+      await page.waitForFunction(()=>window.sawMovingWater&&window.waterFrame,{},{timeout:2000});
+      const {pot,water}=await page.evaluate(()=>window.waterFrame);
       assert(pot&&water&&Math.abs(pot.y-water.y)<1&&Math.abs(pot.x-water.x)<1,
         prefix+' water ends in the actual pot');
-      await page.waitForFunction(()=>window.sawMovingWater,{},{timeout:2000});
       await drops.waitFor({state:'hidden'});
     }
     await page.screenshot({path:path.join(output,prefix+'-plant-watered.png')});

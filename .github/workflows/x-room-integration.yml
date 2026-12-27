@@ -163,9 +163,10 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomKeepsakeShelfBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomHideSeekBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomPhotoAlbumBrowserSmoke.cjs
-          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomKeyboardFocusBrowserSmoke.cjs
+          LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomKeyboardFocusBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomActivityTouchBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomIdleBrowserSmoke.cjs
+          LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots/quiet-habits NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomQuietHabitBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomHandDuelBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaTimeZoneBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaAppearanceBrowserSmoke.cjs

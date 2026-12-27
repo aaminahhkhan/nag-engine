@@ -860,6 +860,7 @@ def room_smoke():
     tap("Return photo to album")
     tap_room_panel("Back to drawer")
     tap("Back to room")
+    find("X’s room")
     tap("Kettle on the side table")
     tap("Pour tea")
     tap("Take your cup")
@@ -891,7 +892,21 @@ def room_smoke():
     find("Photo of X: Caught napping")
     find("X: “again? really?”")
     capture("room-earned-photo-restored")
-    print("PASS: native isolated X Room loaded and restored earned photo, and physical hide-and-seek on both room sides")
+    tap("Return photo to album")
+    tap_room_panel("Back to drawer")
+    tap("Back to room")
+    tap("Desk")
+    tap("Start 10 min")
+    find("X is reading alongside you")
+    # Let real native Image layout settle before recording the lap book.
+    time.sleep(.5)
+    capture("room-focus-book-open")
+    tap("Open desk timer")
+    tap("Pause study")
+    tap("Close")
+    find("X is keeping your place in his book")
+    capture("room-focus-book-paused")
+    print("PASS: native isolated X Room loaded and restored earned photo, physical hide-and-seek on both room sides, and running/paused desk reading poses")
 
 
 def matching_editable_input(tree,label):

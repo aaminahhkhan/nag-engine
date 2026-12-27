@@ -52,11 +52,35 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
       }
     };
 
-    const initial=initialFocusTestId?candidates().find(option=>option.dataset.testid===initialFocusTestId):null;
-    (initial??candidates()[0]??node).focus({preventScroll:true});
+    const preferred=()=>initialFocusTestId?candidates().find(option=>option.dataset.testid===initialFocusTestId):null;
+    (preferred()??candidates()[0]??node).focus({preventScroll:true});
     doc.addEventListener('keydown', onKey, captureKeys);
     doc.addEventListener('focusin', onFocus);
+    // During nested drawer/letters handoff, the old modal's DOM/focus cleanup
+    // can arrive one or two frames after the new trap. Reconcile the exact
+    // return target after those frames, but never steal it after user input.
+    let interrupted=false;
+    const cancelReturn=()=>{interrupted=true;};
+    const pendingFrames:number[]=[];
+    if(kind==='room-closeup'&&initialFocusTestId==='room-drawer-letters'&&doc.defaultView){
+      const view=doc.defaultView;
+      doc.addEventListener('keydown',cancelReturn,true);
+      doc.addEventListener('pointerdown',cancelReturn,true);
+      const correct=()=>{
+        if(interrupted||!node.isConnected||node.closest('[inert], [aria-hidden="true"]'))return;
+        const target=preferred();
+        if(target&&doc.activeElement!==target)target.focus({preventScroll:true});
+      };
+      pendingFrames.push(view.requestAnimationFrame(()=>{
+        correct();
+        pendingFrames.push(view.requestAnimationFrame(correct));
+      }));
+    }
     return () => {
+      interrupted=true;
+      pendingFrames.forEach(frame=>doc.defaultView?.cancelAnimationFrame(frame));
+      doc.removeEventListener('keydown',cancelReturn,true);
+      doc.removeEventListener('pointerdown',cancelReturn,true);
       doc.removeEventListener('keydown', onKey, captureKeys);
       doc.removeEventListener('focusin', onFocus);
       doc.defaultView?.requestAnimationFrame(() => {
