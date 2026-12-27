@@ -79,6 +79,9 @@ export default function SelectedUsagePreviewHarness(){
         <Pressable accessibilityRole="button" accessibilityLabel="Cycle fictional receipt evidence" style={buttons.tile} onPress={()=>{
           const next=state.current.receipts==='empty'?'posted':state.current.receipts==='posted'?'many':state.current.receipts==='many'?'foreign':'empty';state.current.receipts=next;setReceiptMode(next);
         }}><Text style={buttons.label}>Receipt QA</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Stop fictional service from tray" style={buttons.tile} onPress={()=>{state.current.live=false;}}>
+          <Text style={buttons.label}>Tray stop QA</Text>
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Switch fictional owner" style={buttons.tile} onPress={()=>{
           const next=owner==='A'?'B':'A';bridge.bindOwner(next);setOwner(next);
         }}><Text style={buttons.label}>Switch owner</Text></Pressable>

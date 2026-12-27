@@ -502,6 +502,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const sendLock = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const utilityScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const taskReviewAnchor=useRef<ComponentRef<typeof View>>(null);
+  const taskReviewY=useRef<number|null>(null);
+  const taskReviewJump=useRef<{attempt:number;until:number;align:()=>void;remaining:number}|null>(null);
+  const revealNewTaskReview=useRef(false);
   const composerRef=useRef<ComponentRef<typeof TextInput>>(null);
   const quickButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
   const historyButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
@@ -535,6 +539,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   function reconcileWebScroll(node:HTMLElement){
     if(auxiliaryLive.current){pinHiddenFeed();return;}
     if(pendingScrollRestore.current)return;
+    const reviewJump=taskReviewJump.current;
+    if(reviewJump&&reviewJump.attempt===latestScrollAttempt.current&&performance.now()<=reviewJump.until){
+      if(reviewJump.remaining>0){reviewJump.remaining--;reviewJump.align();}
+      return;
+    }
+    taskReviewJump.current=null;
     const pulse=autoFollow.current;
     if(validFollow(pulse)){
       const remaining=maxScroll(node)-node.scrollTop;
@@ -673,6 +683,48 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       const g=nativeGeometry.current;
       if(g.view>0){const reached=g.height-g.view-g.y<10;stickToLatest.current=reached;setAtLatest(reached);}
     },settleMs);
+  }
+  function goToTaskReview(){
+    if(!scrollActive.current||auxiliaryLive.current||!taskReviewAnchor.current)return;
+    // A review can be taller than the viewport. End-of-conversation is
+    // not its heading; navigate to the actual laid-out review instead.
+    stopFollowing();const attempt=latestScrollAttempt.current;
+    composerRef.current?.blur();Keyboard.dismiss();
+    const node=webFeed();
+    const anchor=taskReviewAnchor.current;
+    const webAnchor=node?.querySelector('[data-testid="chat-task-batch"]') as HTMLElement|null|undefined;
+    if(node&&typeof document!=='undefined'){
+      const focused=document.activeElement as HTMLElement|null;
+      if(focused&&(node.contains(focused)||focused.getAttribute('aria-label')==='Go to task review'))focused.blur();
+    }
+    const align=()=>{
+      if(attempt!==latestScrollAttempt.current||!scrollActive.current||auxiliaryLive.current||taskReviewAnchor.current!==anchor)return;
+      if(node&&webAnchor){
+        const target=Math.max(0,Math.min(maxScroll(node),node.scrollTop+webAnchor.getBoundingClientRect().top-node.getBoundingClientRect().top-8));
+        // Cancel older compositor motion from the send / reading movement
+        // before anchoring. Do not use a smooth scroller here.
+        if(target>0)node.scrollTo({top:target-1,behavior:'instant'});
+        node.scrollTo({top:target,behavior:'instant'});node.scrollTop=target;
+        scrollY.current=node.scrollTop;setAtLatest(maxScroll(node)-node.scrollTop<10);
+      }else if(taskReviewY.current!==null){
+        const y=Math.max(0,taskReviewY.current+6);scrollY.current=y;scroll.current?.scrollTo({y,animated:false});
+      }
+    };
+    if(node){
+      const receipt={attempt,until:performance.now()+350,align,remaining:4};
+      taskReviewJump.current=receipt;
+      align();
+      setTimeout(()=>{
+        if(taskReviewJump.current!==receipt||attempt!==latestScrollAttempt.current)return;
+        align();taskReviewJump.current=null;
+        if(webFeed()===node)trackWebPosition(node);
+      },300);
+    }else{
+      align();
+      // Wait once for a native keyboard/layout correction. A user drag,
+      // new send, route change or closed review invalidates this attempt.
+      requestAnimationFrame(align);setTimeout(align,180);
+    }
   }
   function latestMessage(){
     const node=webFeed();
@@ -1762,7 +1814,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
       if(datedTask.kind==='clarify'){say('Tell me one exact day, like “Add task: Review notes on Friday for an hour”. If Friday is today or you mean a different week, give the date. Nothing was added.');return;}
       if(!batchReady||agendaLoading||busy||taskError){say('I can’t verify your profile calendar yet. Refresh Agenda and ask again.');return;}
-      const row=datedTask.row;setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
+      const row=datedTask.row;revealNewTaskReview.current=Platform.OS!=='web';setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
       setBatchRows([{...row,key:'0',selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}]);
       say('I drafted “'+row.title+'” for '+formatProjectDate(row.day)+'. Check the date and effort before saving. No reminder was scheduled.'+((Date.parse(row.day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000>=7?' That date is beyond the current seven-day view.':''));return;
@@ -1777,6 +1829,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
       datedBatchScope.current=list.hasExplicitDates?{owner:ownerId,day:today,zone:timeZone}:null;
+      revealNewTaskReview.current=Platform.OS!=='web';
       setBatchRows(list.rows.map((row,index)=>({...row,key:String(index),selected:true,compact:list.hasExplicitDates,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
       say('Here are '+list.rows.length+' separate tasks. '+(list.hasExplicitDates?'I kept the dates you gave me; undated tasks are on today’s date. ':'')+'Pick what to keep, change the dates and effort, and review before adding them.');
       return;
@@ -2508,10 +2561,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>
           <Pressable accessibilityRole="button" onPress={onOfflineDrafts} style={styles.primary}><Text style={styles.primaryText}>Open offline task drafts</Text></Pressable>
         </View>}
-        {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving||taskAdvisor.checking} blocked={!batchReady} error={batchError} today={today}
+        {batchRows && <View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;
+          if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }}><ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving||taskAdvisor.checking} blocked={!batchReady} error={batchError} today={today}
           advice={!frozenBatch?<TaskPlanAdvicePanel advisor={taskAdvisor}/>:undefined} saveLabel={taskAdvisor.keep?'Keep and add selected tasks':undefined}
           onChange={(key,patch)=>{setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null);if(!frozenBatch&&/^(?:Check each title|Enter whole minutes|Choose a date from today|Those dates are no longer valid)/.test(batchError))setBatchError('');}}
-          onPark={!frozenBatch&&onParkDraft?parkBatch:undefined} onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}
+          onPark={!frozenBatch&&onParkDraft?parkBatch:undefined} onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/></View>}
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>
           <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
@@ -2587,7 +2643,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         {/* Keep the feed height fixed when the scroll threshold changes. A
             late scroll event must not move an in-flight review button. */}
-        {!auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
+        {!auxiliaryOpen&&batchRows?<Pressable accessibilityRole="button" accessibilityLabel="Go to task review"
+          style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={goToTaskReview}><Text numberOfLines={1} style={styles.jumpLabel}>Review</Text></Pressable>:
+          !auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving || history.mode==='loading'}
           accessibilityState={{disabled:!input.trim() || saving || syllabus.saving || history.mode==='loading'}}

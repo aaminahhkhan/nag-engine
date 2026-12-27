@@ -124,6 +124,22 @@ fs.mkdirSync(out,{recursive:true});
    await btn('Review posted reminders').tap();
    await receipts.getByText('No posted reminders recorded for this private session.',{exact:true}).waitFor();
    assert.equal(await btn('Stop live break reminders').isEnabled(),true,'Active service has a visible stop control even while viewing receipts');
+   // Actual native run showed a successful tray stop but the old active
+   // label remained. The fixture simulates an external stop without a
+   // React state change; status-only refresh must not query more receipts.
+   await btn('Stop fictional service from tray').tap();
+   await page.clock.runFor(2000);
+   await page.getByText('Live status: off',{exact:true}).waitFor();
+   assert.equal(await btn('Stop live break reminders').count(),0);
+   await receipts.getByText('No posted reminders recorded for this private session.',{exact:true}).waitFor();
+   await page.getByText('Fictional receipt reads 5 · empty',{exact:true}).waitFor();
+   await page.getByText('Live status: off',{exact:true}).scrollIntoViewIfNeeded();
+   await page.screenshot({path:out+'/'+width+'-selected-app-tray-stopped.png'});
+   await reads(2).waitFor();
+   await btn('Close reminder review').tap();
+   await btn('Start live break reminders').tap();await page.getByText('Live status: active',{exact:true}).waitFor();
+   await btn('Review posted reminders').tap();
+   await receipts.getByText('No posted reminders recorded for this private session.',{exact:true}).waitFor();
    await btn('Revoke fictional permission').tap();
    await btn('Refresh reminder review').tap();await page.getByText('Session or permission changed. No reminder history was displayed.').waitFor();
    assert.equal(await receipts.count(),0);

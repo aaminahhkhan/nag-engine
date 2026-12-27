@@ -718,7 +718,7 @@ def selected_usage_smoke():
     stop_usage_from_tray()
     wait_usage_service(False)
     adb("shell","cmd","statusbar","collapse")
-    scroll_tap("Check live service status")
+    # No manual status tap: the real visible screen must reflect tray Stop.
     scroll_find("Live status: off",exact=False)
     capture("selected-usage-live-stopped")
     # Explicit read of native in-memory notification receipts; the real short

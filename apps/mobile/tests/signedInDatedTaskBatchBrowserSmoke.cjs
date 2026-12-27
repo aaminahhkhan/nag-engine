@@ -14,7 +14,18 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id);
  const cmd='Add tasks: QA draft teaching test tomorrow for 25 minutes; QA review HCI on Friday for an hour; QA optional reading';
  step='reject ambiguous date without partial save';await send('Add tasks: QA no partial tomorrow; QA unclear next Friday');await page.getByText(/List two to eight tasks separated by semicolons/).last().waitFor();assert.equal(await panel.count(),0);assert.deepEqual(writes,[]);
- step='review distinct dates with one open editor';await send(cmd);await panel.waitFor();
+ step='review distinct dates with one open editor';
+ for(let i=0;i<10;i++){await send('Hello X, message '+i);await page.getByText('Hello X, message '+i,{exact:true}).waitFor();}
+ await send(cmd);await panel.waitFor();
+ // Simulate returning to the top of a long conversation. The fixed
+ // task-review button should reveal the heading, not the last row.
+ const feed=page.getByTestId('chat-conversation-feed');
+ await feed.evaluate(el=>{el.scrollTop=0;});await b('Go to task review').click();
+ await panel.getByRole('heading',{name:'Review your tasks',exact:true}).waitFor();
+ await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-task-batch"] [role="heading"]'),feed=document.querySelector('[data-testid="chat-conversation-feed"]');if(!el||!feed)return false;const r=el.getBoundingClientRect(),f=feed.getBoundingClientRect();return r.top>=f.top&&r.bottom<=f.bottom;},{},{timeout:4000});
+ await page.waitForTimeout(650);
+ assert(await panel.getByRole('heading',{name:'Review your tasks',exact:true}).evaluate(el=>{const r=el.getBoundingClientRect(),f=el.closest('[data-testid="chat-conversation-feed"]').getBoundingClientRect();return r.top>=f.top&&r.bottom<=f.bottom;}),'review heading must remain in the visible feed after settling');
+ await page.screenshot({path:out+'/dated-task-anchor-'+w+'.png'});
  await panel.getByText('3 of 3 selected',{exact:true}).waitFor();assert.equal(await panel.getByRole('textbox').count(),0);
  await b('Edit task 1').tap();assert.equal(await f('Task 1 date').inputValue(),'2026-12-24');assert.equal(await f('Task 1 minutes').inputValue(),'25');
  await b('Edit task 2').tap();assert.equal(await f('Task 1 date').count(),0);assert.equal(await f('Task 2 date').inputValue(),'2026-12-25');assert.equal(await f('Task 2 minutes').inputValue(),'60');

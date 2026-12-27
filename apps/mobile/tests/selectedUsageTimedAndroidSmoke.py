@@ -142,6 +142,7 @@ def run(apk):
         ui.adb("shell","cmd","statusbar","collapse")
         assert not usage_tags(ui.active_notification_records()),"Live warning remained after tray Stop"
         ui.scroll_tap("Review posted reminders")
+        ui.scroll_find("Live status: off",exact=False)
         ui.scroll_find("2 posted reminders")
         ui.scroll_find("Second break reminder posted")
         ui.scroll_find("X posted a response after a verified break",exact=False)

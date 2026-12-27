@@ -97,6 +97,26 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     return()=>{liveness.current++;pending.current=null;refreshOnIdle.current=false;subscription.remove();};
   },[refresh]);
 
+  // The notification tray can stop the native service while this screen
+  // remains mounted and AppState never changes. Query only the existing
+  // same-owner service metadata while it is visibly starting/active.
+  // Do not read usage events or receipts, restart, or request permission.
+  useEffect(()=>{
+    if(!bridge?.liveStatus||!status?.liveConfigured||!consent||live.state==='off')return;
+    const epoch=liveness.current;
+    const verify=()=>{
+      if(epoch!==liveness.current||pending.current||AppState.currentState!=='active')return;
+      try{
+        const next=bridge.liveStatus!(owner,consent.sessionId);
+        setLive(previous=>previous.state===next.state&&previous.reason===next.reason?previous:next);
+        if(next.state==='off')setNotice(previous=>previous.startsWith('Live warnings active.')||previous.startsWith('Waiting for Android to confirm the service.')
+          ?'Live warnings stopped. Your private manual review remains available.':previous);
+      }catch{/* Leave the last verified state; explicit status check remains available. */}
+    };
+    const timer=setInterval(verify,1500);
+    const focus=Platform.OS==='android'?AppState.addEventListener('focus',verify):null;
+    return()=>{clearInterval(timer);focus?.remove();};
+  },[bridge,owner,consent?.sessionId,status?.liveConfigured,live.state]);
   const openSettings=()=>void run(async current=>{
     if(!bridge)return;
     if(!await bridge.openUsageAccessSettings(owner)&&current())setNotice('Usage Access settings could not open. You can use Android Settings manually.');
@@ -131,6 +151,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!latestStatus.permissionGranted||latest?.enabledAtMs!==consent.enabledAtMs||latest?.sessionId!==consent.sessionId||latest?.packageId!==consent.packageId){
       setReceiptReview(undefined);setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
     }
+    setLive(latestStatus.liveConfigured&&bridge.liveStatus?bridge.liveStatus(owner,consent.sessionId):{state:'off'});
     setReview(window?reviewSelectedAppUsage(consent,window,Date.now()):{kind:'unavailable',reason:'incomplete'});
     setNotice('');
   });
@@ -152,6 +173,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!after.permissionGranted||!same(latest)){
       setReview(null);setLive({state:'off'});setNotice('Session or permission changed. No reminder history was displayed.');return;
     }
+    setLive(after.liveConfigured&&bridge.liveStatus?bridge.liveStatus(owner,consent.sessionId):{state:'off'});
     setReceiptReview(parseUsageReceiptReview(raw,scope,Date.now()));
     setNotice('');
   });
