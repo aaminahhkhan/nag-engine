@@ -684,16 +684,29 @@ async function checkPlaneFlick(browser, width, height, touch) {
 }
 
 async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMotion=true) {
+  const framePaddingChanges=rotate&&!reduceMotion&&height>824;
   const page=await browser.newPage({
     viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:reduceMotion?'reduce':'no-preference',
   });
   page.setDefaultTimeout(8000);
   try {
-    if(rotate) await page.addInitScript(()=>{
+    if(rotate) await page.addInitScript(holdViewportResize=>{
       const Original=window.ResizeObserver;
       let paused=false;
       let latestLayout;
+      let latestViewportResize;
+      if(holdViewportResize){
+        const viewport=window.visualViewport;
+        const addListener=viewport.addEventListener.bind(viewport);
+        viewport.addEventListener=(type,listener,options)=>{
+          addListener(type,type==='resize'?event=>{
+            if(paused) latestViewportResize=()=>listener.call(viewport,event);
+            else listener.call(viewport,event);
+          }:listener,options);
+        };
+      }
       window.pausePlaneLayout=()=>{paused=true;};
+      window.releaseViewportResize=()=>{latestViewportResize?.();latestViewportResize=undefined;};
       window.releasePlaneLayout=()=>{
         paused=false;
         latestLayout?.();
@@ -708,7 +721,7 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
           });
         }
       };
-    });
+    },framePaddingChanges);
     const button=name=>page.getByRole('button',{name,exact:true});
     const floor=button('Pick up airplane from the floor');
     const again=button('Pick it up and try again');
@@ -749,21 +762,39 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
     const after=await landingInRoom();
     assert(Math.abs(after.x-before.x)<.005&&Math.abs(after.y-before.y)<.005,
       'The landing stays in the same part of the room: '+JSON.stringify({before,after}));
+    if(!reduceMotion){
+      const actor=await page.getByTestId('x-holds-plane').boundingBox();
+      assert(actor&&Math.abs(actor.x+actor.width/2-(room.x+room.width*.5))<1&&
+        Math.abs(actor.y+actor.height-(room.y+room.height*.694))<1,
+      'X stays at the desk before pickup, even while the layout callback is delayed');
+    }
     await page.touchscreen.tap(target.x,target.y);
     const groundPlane=page.getByTestId('plane-waits-on-floor');
     if(!reduceMotion){
       const walk=page.getByTestId('x-walks-to-landed-plane');
       await walk.waitFor();
-      const [actor,waitingPlane]=await Promise.all([walk.boundingBox(),groundPlane.boundingBox()]);
-      assert(actor&&waitingPlane);
-      const foot={
-        x:(actor.x+actor.width/2-room.x)/room.width,
-        y:(actor.y+actor.height-room.y)/room.height,
-      };
+      if(framePaddingChanges){
+        // Let the real phone-frame padding update during the walk while the
+        // airplane's ResizeObserver still holds its own layout notification.
+        await page.evaluate(()=>window.releaseViewportResize());
+        await page.waitForFunction(previousHeight=>document.querySelector('[data-testid="room-plane-dialog"]')
+          .getBoundingClientRect().height>previousHeight,room.height);
+      }
+      const {foot,waitingPlane,currentRoom}=await walk.evaluate(node=>{
+        const actor=node.getBoundingClientRect();
+        const dialog=node.closest('[data-testid="room-plane-dialog"]');
+        const room=dialog.getBoundingClientRect();
+        return {
+          foot:{x:(actor.x+actor.width/2-room.x)/room.width,y:(actor.y+actor.height-room.y)/room.height},
+          waitingPlane:dialog.querySelector('[data-testid="plane-waits-on-floor"]').getBoundingClientRect().toJSON(),
+          currentRoom:room.toJSON(),
+        };
+      });
       assert(foot.x>=.49&&foot.x<=.59&&foot.y>=.66&&foot.y<=.76,
         'X starts the pickup at the desk in the resized room: '+JSON.stringify(foot));
-      assert(Math.abs(waitingPlane.x-prop.x)<1&&Math.abs(waitingPlane.y-prop.y)<1,
-        'The airplane stays at its landing point while X starts walking');
+      assert(Math.abs(waitingPlane.x+waitingPlane.width/2-(currentRoom.x+after.x*currentRoom.width))<1&&
+        Math.abs(waitingPlane.y+waitingPlane.height/2-(currentRoom.y+after.y*currentRoom.height))<1,
+      'The airplane stays at its landing point in the moving room while X walks');
     }
     if(rotate) await page.evaluate(()=>window.releasePlaneLayout());
     if(!reduceMotion){

@@ -137,6 +137,14 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const routeEnd=returning?start:phase==='retrieve'?pickup:atDesk;
   const rugRoute=!fromChair&&(phase==='approach'||returning);
   const facing=phase==='retrieve'||returning&&routeEnd.left>=routeStart.left?1:-1;
+  const web = Platform.OS === 'web';
+  const worldPickupWalk=web&&(phase==='retrieve'||phase==='carry');
+  const walkLeft = routeProgress.interpolate({inputRange:[0,1],
+    outputRange:[routeStart,routeEnd].map(point=>
+      `${(point.left+width/2)*100/Math.max(1,size.width)}%`)});
+  const walkTop = routeProgress.interpolate({inputRange:[0,1],
+    outputRange:[routeStart,routeEnd].map(point=>
+      `${(point.top+height)*100/Math.max(1,size.height)}%`)});
   const requestThrow=useRef<(power?:number,angle?:number)=>void>(()=>{});
   requestThrow.current=(nextPower,nextAngle)=>{
     if(phase!=='folded'||launching.current||exitRequested.current)return;
@@ -296,7 +304,6 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const inputRange=samples;
   // On the web, percentages let the browser resize the scene and plane
   // together, even before React Native Web sends the next layout event.
-  const web = Platform.OS === 'web';
   const x=progress.interpolate({inputRange,outputRange:path.map(p=>p.x*size.width-planeWidth/2),extrapolate:'clamp'});
   const y=progress.interpolate({inputRange,outputRange:path.map(p=>p.y*size.height-planeHeight/2),extrapolate:'clamp'});
   const left=progress.interpolate({inputRange,outputRange:path.map(p=>p.x*100+'%'),extrapolate:'clamp'});
@@ -412,13 +419,16 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {walking && roomMeasured && <Animated.View
         testID={returning?'x-walks-back-from-plane':phase==='approach'?'x-walks-to-paper'
           :phase==='retrieve'?'x-walks-to-landed-plane':'x-carries-plane-back'}
-        pointerEvents="none" style={[styles.actor,routeStart,{transform:[
+        pointerEvents="none" style={[styles.actor,worldPickupWalk
+          // Feet follow the room even if the frame reflows during pickup.
+          ? {left:walkLeft,top:walkTop,width,height,marginLeft:-width/2,marginTop:-height}
+          : [routeStart,{transform:[
         {translateX:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.left-routeStart.left]})},
         {translateY:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.top-routeStart.top]})},
         {scale:rugRoute
           ? routeProgress.interpolate({inputRange:[0,1],outputRange:returning?[1,idleSize.width/width]:[idleSize.width/width,1]})
           : 1},
-      ]}]}>
+      ]}]]}>
         <WalkingRoomSprite width={width} height={height} stride={stride} outfit={outfit}
           facing={facing} sprite={phase==='carry'?holdArt:undefined}/>
         {phase==='carry'&&<View pointerEvents="none" style={[styles.animatedPlane,
@@ -427,7 +437,10 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {phase!=='paper'&&phase!=='rise'&&!sitting&&!walking&&<OutfittedX
         testID={phase==='release'||phase==='flying'?'x-releases-plane':'x-holds-plane'}
         source={phase==='landed'?idleArt:phase==='release'||phase==='flying'?releaseArt:holdArt}
-        outfit={outfit} pose={phase==='landed'?'standing':'plane'} resizeMode="stretch" style={[styles.actor,atDesk]}/>}
+        outfit={outfit} pose={phase==='landed'?'standing':'plane'} resizeMode="stretch"
+        style={[styles.actor,web&&phase==='landed'
+          ? {left:`${deskFoot.x*100}%`,top:`${deskFoot.y*100}%`,width,height,marginLeft:-width/2,marginTop:-height}
+          : atDesk]}/>}
       {phase==='paper' && <Pressable accessibilityRole="button" accessibilityLabel="Fold paper on X's desk"
         onPress={startFolding} style={styles.deskPaper}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
