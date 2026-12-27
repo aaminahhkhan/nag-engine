@@ -123,7 +123,8 @@ export function applyStudySlots(cards:ProjectCard[],snapshot:StudySlotSnapshot,w
 }
 
 /** A delay does not make a new free window. Only one explicitly selected,
- * linked, pending timed study session may be moved, later on this same day. */
+ * linked, pending timed study session from today may be moved into the
+ * explicitly selected next-seven-day window. No exam-day move is inferred. */
 export function delayedStudyChoices(cards:readonly ProjectCard[],day:string,zone:string):StudySlot[]{
  return cards.flatMap(card=>{
   if(card.kind!=='exam'||card.archived||card.completed||!card.studyPlan||card.dueDate&&card.dueDate<day||cards.filter(c=>c.id===card.id).length!==1)return [];
@@ -136,14 +137,17 @@ export function delayedStudyChoices(cards:readonly ProjectCard[],day:string,zone
 }
 
 export function proposeDelayedStudySlot(cards:readonly ProjectCard[],snapshot:StudySlotSnapshot,window:StudySlotWindow,blocks:readonly NamedStudyBlock[],now:Date,source:StudySlot):StudySlotProposal{
- if(snapshot.day!==(snapshot.today??snapshot.day)||profileDayKey(now,snapshot.zone)!==snapshot.day)return {error:'Choose a new time on today’s profile date.'};
- const fresh=delayedStudyChoices(cards,snapshot.day,snapshot.zone).find(s=>key(s)===key(source));
+ const today=snapshot.today??snapshot.day;
+ if(profileDayKey(now,snapshot.zone)!==today||source.day!==today||snapshot.day<today||snapshot.day>(studySlotDay(today,6)??''))
+  return {error:'Choose an available date in the next seven profile days.'};
+ const fresh=delayedStudyChoices(cards,today,snapshot.zone).find(s=>key(s)===key(source));
  if(!fresh||JSON.stringify(fresh)!==JSON.stringify(source)||!source.previous)return {error:'That study session changed. Choose it again before reviewing.'};
- if(window.start<=source.time)return {error:'Choose a free window after the original study start.'};
+ if(snapshot.day===today&&window.start<=source.time)return {error:'Choose a free window after the original study start.'};
+ if(snapshot.day!==today&&source.deadline&&snapshot.day>=source.deadline)return {error:'Choose a day before the saved exam date.'};
  // Reuse the quiet planner: release only the selected original reservation and
  // suppress other untimed candidates. All other timed work remains protected.
  const projection=cards.map(c=>!c.studyPlan?c:{...c,studyPlan:{...c.studyPlan,sessions:c.studyPlan.sessions.map(s=>{
-  if(c.id===source.cardId&&s.id===source.sessionId)return {...s,plannedTime:null,reminderTime:null};
+  if(c.id===source.cardId&&s.id===source.sessionId)return {...s,day:snapshot.day,plannedTime:null,reminderTime:null};
   return studySessionClock(s)?s:{...s,onAgenda:false};
  })}});
  const proposed=proposeStudySlots(projection,snapshot,window,blocks,now);
@@ -155,7 +159,7 @@ export function applyDelayedStudySlot(cards:ProjectCard[],snapshot:StudySlotSnap
  if('error'in proposed||selected.length!==1||proposed.slots.length!==1||JSON.stringify(proposed.slots[0])!==JSON.stringify(selected[0]))return null;
  const item=cards.find(c=>c.id===source.cardId)?.studyPlan?.sessions.find(s=>s.id===source.sessionId);
  if(!item)return null;
- const next=updateStudySession(cards,source,{kind:'edit',fields:{day:item.day,minutes:item.minutes,topic:item.topic,onAgenda:true,plannedTime:selected[0].time,reminderTime:null}},snapshot.day,snapshot.zone);
+ const next=updateStudySession(cards,source,{kind:'edit',fields:{day:selected[0].day,minutes:item.minutes,topic:item.topic,onAgenda:true,plannedTime:selected[0].time,reminderTime:null}},snapshot.today??snapshot.day,snapshot.zone);
  return next===cards?null:next;
 }
 

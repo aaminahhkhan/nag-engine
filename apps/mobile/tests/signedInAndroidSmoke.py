@@ -1787,7 +1787,16 @@ def delayed_study_entry():
     assert ui.editable_input("Free window end").get("text","") in ("","19:00")
     ui.capture("delay-review-no-guessed-time");button("Keep my plan as it is",scroll=True)
     ui.scroll_find("Nothing changed.");button("← Home");ui.find("Fresh Cedar")
-    print("PASS: installed late-class handoff asks for explicit time and cancels without scheduling.",flush=True)
+    button("Chat with X",scroll=True)
+    fill_chat_command("Move my delayed study session to tomorrow from 7 am to 10 am");button("Send message")
+    ui.scroll_find("Review delayed study");ui.scroll_find("Tomorrow")
+    ui.scroll_find("Free window start")
+    assert ui.editable_input("Free window start").get("text","")=="07:00"
+    ui.scroll_find("Free window end")
+    assert ui.editable_input("Free window end").get("text","")=="10:00"
+    ui.capture("delay-review-explicit-tomorrow");button("Keep my plan as it is",scroll=True)
+    ui.scroll_find("Nothing changed.");button("← Home");ui.find("Fresh Cedar")
+    print("PASS: installed late-class handoff asks for explicit time and cancels; explicit tomorrow date and hours also reviewed without scheduling.",flush=True)
 
 
 def learning_phase(existing=False):

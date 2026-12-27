@@ -86,6 +86,8 @@ fs.mkdirSync(out,{recursive:true});
   await send('Set aside time for class today at 18:00 for 30 min');await f('Window start').waitFor();await b('Save window').tap();await t('Class').waitFor();await b('Chat').tap();
   await send('Private reminder: Fictional private label today at 6:40 pm');await f('Medication name').waitFor();
   await f('Dose as written').fill('sample dose');await f('Dose unit').fill('sample unit');await f('Medication instruction source').fill('Fictional label');await b('Save reminder').tap();await t('Your private reminder is saved on this device. I won’t include its details in chat.').waitFor();
+  await send('Private reminder: Fictional future label tomorrow at 6:40 pm');await f('Medication name').waitFor();
+  await f('Dose as written').fill('sample dose');await f('Dose unit').fill('sample unit');await f('Medication instruction source').fill('Fictional label');await b('Save reminder').tap();await t('Your private reminder is saved on this device. I won’t include its details in chat.').last().waitFor();
   const privateKeys=['@lifequest/protected-time/v1/'+owner,'@lifequest/medications/v1/'+owner];
   const privateBytes=()=>page.evaluate(keys=>keys.map(k=>localStorage.getItem(k)),privateKeys);const privateBefore=await privateBytes(),beforeDelay=await card();
   const affected=beforeDelay.studyPlan.sessions.find(s=>s.id===boundary.id),snapshotCount=rpc.filter(r=>r.name==='study_slot_snapshot').length;
@@ -99,7 +101,29 @@ fs.mkdirSync(out,{recursive:true});
   const expectedDelay=structuredClone(beforeDelay);Object.assign(expectedDelay.studyPlan.sessions.find(s=>s.id===affected.id),{plannedTime:'18:41',reminderTime:null});
   assert.deepEqual(await card(),expectedDelay);assert.deepEqual(await privateBytes(),privateBefore);
   assert(rpc.filter(r=>r.name==='study_slot_snapshot').slice(snapshotCount).every(r=>r.body.expected_owner===owner&&r.body.expected_day===today&&r.body.expected_zone===zone));
-  assert(!JSON.stringify(rpc).includes('Fictional private label'));await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();await t('Study time: 18:41 · No alert').waitFor();assert.deepEqual(await card(),expectedDelay);await checkpoint('14-delayed-study-saved');
+  assert(!JSON.stringify(rpc).includes('Fictional private label')&&!JSON.stringify(rpc).includes('Fictional future label'));await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();await t('Study time: 18:41 · No alert').waitFor();assert.deepEqual(await card(),expectedDelay);await checkpoint('14-delayed-study-saved');
+  // Tomorrow is initially the actual exam date. The new cross-date review
+  // must refuse, without inferring the exam time or shifting the exam.
+  await b('← Home').tap();await chat();
+  await send('Move my delayed study session to tomorrow from 6:35 pm to 8 pm');await heading('Review delayed study').waitFor();
+  const nextChoice=page.getByRole('radio',{name:'Move '+affected.topic+' from 18:41',exact:true});
+  await nextChoice.tap();await b('Review study times').tap();await t('Choose a day before the saved exam date.').waitFor();assert.deepEqual(await card(),expectedDelay);
+  await b('Keep my plan as it is').tap();await b('← Home').tap();await chat();
+  // The owner explicitly changes the actual exam date, before a fresh review.
+  const postponed=new Date(dueDay+'T00:00:00Z');postponed.setUTCDate(postponed.getUTCDate()+2);const newExamDate=postponed.toISOString().slice(0,10);
+  await send('Move exam "Software exam" to '+newExamDate);await t('Review exam date from Chat').waitFor();await b('Save exam date').tap();
+  expectedDelay.dueDate=newExamDate;await page.waitForFunction(({owner,newExamDate})=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/'+owner)).some(c=>c.title==='Software exam'&&c.dueDate===newExamDate),{owner,newExamDate});
+  assert.deepEqual(await card(),expectedDelay);await b('Chat').tap();await f('Message X').waitFor();
+  const futureReads=rpc.filter(r=>r.name==='future_study_slot_snapshot').length;
+  await send('Move my delayed study session to tomorrow from 6:35 pm to 8 pm');await heading('Review delayed study').waitFor();await nextChoice.tap();
+  await b('Review study times').tap();await delayed.getByRole('checkbox',{name:'Choose '+affected.topic+' at 18:41',exact:true}).waitFor();
+  await delayed.getByText('New date: '+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(dueDay+'T00:00Z')),{exact:true}).waitFor();
+  assert.deepEqual(await card(),expectedDelay);assert.deepEqual(await privateBytes(),privateBefore);
+  await checkpoint('14b-delayed-study-tomorrow');await b('Cancel suggested move').tap();assert.deepEqual(await card(),expectedDelay);
+  await b('Review study times').tap();await delayed.getByRole('checkbox',{name:'Choose '+affected.topic+' at 18:41',exact:true}).waitFor();await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
+  expectedDelay.studyPlan.sessions.find(s=>s.id===affected.id).day=dueDay;assert.deepEqual(await card(),expectedDelay);assert.deepEqual(await privateBytes(),privateBefore);
+  assert(rpc.filter(r=>r.name==='future_study_slot_snapshot').slice(futureReads).every(r=>r.body.expected_owner===owner&&r.body.expected_day===today&&r.body.expected_zone===zone&&r.body.target_day===dueDay));
+  await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();assert.deepEqual(await card(),expectedDelay);await checkpoint('14c-delayed-study-tomorrow-saved');
   // The fixed server clock cannot really advance three days. Seed two
   // historical device-local sessions as fixture evidence after genuine signup
   // and the above completely authored study flow. Keep the other saved records.

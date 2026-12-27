@@ -89,8 +89,31 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
  const after=await bytes(),old=JSON.parse(before[0]);const expected=structuredClone(old);Object.assign(expected[0].studyPlan.sessions[0],{plannedTime:'17:30',reminderTime:null});assert.deepEqual(JSON.parse(after[0]),expected);assert.deepEqual(after.slice(1),before.slice(1));
  await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();await t('Study time: 17:30 · No alert').waitFor();assert.deepEqual(await bytes(),after);
+ // Move the exact same pending session to an explicit next day, around
+ // the actual future virtual routine and protected breakfast.
+ await b('← Home').tap();await b('Chat with X').tap();await f('Message X').waitFor();
+ await send(w===320?'Move my delayed study session tomorrow':'Move my delayed study session to tomorrow from 7:30 am to 10 am');
+ await t('Review delayed study').waitFor();await t('Tomorrow').waitFor();
+ const futureChoice=page.getByRole('radio',{name:'Move Arrays from 17:30',exact:true});await futureChoice.tap();
+ if(w===320){assert.equal(await f('Free window start').inputValue(),'');await f('Free window start').fill('07:30');await f('Free window end').fill('10:00');}
+ else{assert.equal(await f('Free window start').inputValue(),'07:30');assert.equal(await f('Free window end').inputValue(),'10:00');}
+ assert.deepEqual(await bytes(),after);
+ await b('Review study times').tap();await review.getByRole('checkbox',{name:'Choose Arrays at 07:30',exact:true}).waitFor();
+ // 07:30–07:55 is the first actual free gap; adding a conflicting fixed
+ // future task must invalidate the reviewed proposal, not move it silently.
+ await review.getByText('New date: 24 Dec 2026',{exact:true}).waitFor();
+ await review.getByText('Previously: 23 Dec 2026 · 17:30',{exact:true}).waitFor();
+ await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/delay-tomorrow-review-'+w+'.png'});
+ await b('Cancel suggested move').tap();assert.deepEqual(await bytes(),after);
+ await b('Review study times').tap();await review.getByRole('checkbox',{name:'Choose Arrays at 07:30',exact:true}).waitFor();
+ futureConflict=true;await b('Save selected study times').tap();await t('The schedule changed. Review the available times again; nothing was saved.').waitFor();assert.deepEqual(await bytes(),after);
+ await b('Review study times').tap();await review.getByRole('checkbox',{name:'Choose Arrays at 09:00',exact:true}).waitFor();
+ await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/delay-tomorrow-conflict-review-'+w+'.png'});
+ await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
+ const futureAfter=await bytes(),futureExpected=structuredClone(expected);Object.assign(futureExpected[0].studyPlan.sessions[0],{day:tomorrow,plannedTime:'09:00',reminderTime:null});assert.deepEqual(JSON.parse(futureAfter[0]),futureExpected);assert.deepEqual(futureAfter.slice(1),after.slice(1));
+ await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();assert.deepEqual(await bytes(),futureAfter);
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
- console.log('DELAYED STUDY PASS '+w);
+ console.log('SAME-DAY AND TOMORROW DELAYED STUDY PASS '+w);
  }catch(e){console.error(await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

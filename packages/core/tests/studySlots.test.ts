@@ -141,6 +141,32 @@ describe('explicit delayed study review',()=>{
   expect(interpretPlannerMessage("Class is running late. I'm free from 5 to 7")).toEqual({kind:'study_delay'});
   for(const input of ["I'm not late leaving class","I'm still in class","I'm leaving class now","Class is running late tomorrow","Do not move my delayed study"])expect(interpretPlannerMessage(input).kind).not.toBe('study_delay');
  });
+ it('prefills only explicit tomorrow availability, without inventing time or moving a future class',()=>{
+  expect(interpretPlannerMessage('Move my delayed study session to tomorrow from 7 am to 10 am')).toEqual({kind:'study_delay',window:{start:'07:00',end:'10:00',dayOffset:1}});
+  expect(interpretPlannerMessage('Move my delayed study session tomorrow')).toEqual({kind:'study_delay',window:{start:'',end:'',dayOffset:1}});
+  expect(interpretPlannerMessage("Class is running late. I'm free tomorrow from 5:30 pm to 7 pm")).toEqual({kind:'study_delay',window:{start:'17:30',end:'19:00',dayOffset:1}});
+  expect(interpretPlannerMessage('Class is running late tomorrow').kind).not.toBe('study_delay');
+ });
+ it('moves only today’s selected block to an explicitly reviewed later profile date',()=>{
+  const tomorrow='2026-12-24';
+  const daily=[card('exam','2026-12-30',[item('affected',25,{plannedTime:'15:10',reminderTime:'15:10',chapterId:'c',studyMethod:'recall'}),item('future-reservation',15,{day:tomorrow,plannedTime:'08:30'}),item('other-untimed',25,{day:tomorrow})])];
+  const source=delayedStudyChoices(daily,day,zone)[0],win={start:'08:00',end:'10:00'};
+  const future:StudySlotSnapshot={day:tomorrow,today:day,zone,at:now.toISOString(),tasks:[{id:'class',day:tomorrow,clock:'08:00',at:tomorrow+'T03:00Z',minutes:30}]};
+  const blocks=[{id:'meal',title:'Meal',starts_at:tomorrow+'T03:45Z',ends_at:tomorrow+'T04:00Z'}];
+  const proposal=proposeDelayedStudySlot(daily,future,win,blocks,now,source);
+  expect(proposal).toMatchObject({slots:[{sessionId:'affected',day:tomorrow,time:'09:00'}],left:0});
+  if('error'in proposal)throw Error(proposal.error);
+  const changed=applyDelayedStudySlot(daily,future,win,blocks,now,source,proposal.slots)!;
+  expect(changed[0].studyPlan!.sessions[0]).toEqual({...daily[0].studyPlan!.sessions[0],day:tomorrow,plannedTime:'09:00',reminderTime:null});
+  expect(changed[0].studyPlan!.sessions.slice(1)).toEqual(daily[0].studyPlan!.sessions.slice(1));
+  expect(computeStudyReminderPlan(changed,'owner',now,{enabled:true,timeZone:zone}).items).toEqual([]);
+  expect(applyDelayedStudySlot(daily,{...future,tasks:[...future.tasks,{id:'late',day:tomorrow,clock:'09:00',at:tomorrow+'T04:00Z',minutes:30}]},win,blocks,now,source,proposal.slots)).toBeNull();
+  expect(applyDelayedStudySlot(daily,{...future,today:undefined},win,blocks,now,source,proposal.slots)).toBeNull();
+  const altered=structuredClone(daily);altered[0].dueDate=tomorrow;
+  const newSource=delayedStudyChoices(altered,day,zone)[0];
+  expect(proposeDelayedStudySlot(altered,future,win,blocks,now,newSource)).toHaveProperty('error');
+  expect(applyDelayedStudySlot(daily,future,win,blocks,now,source,[{...proposal.slots[0],day:'2026-12-25'}])).toBeNull();
+ });
  it('moves only the selected exact pending timed study, around tasks, other study and private reminders',()=>{
   const daily=[card('exam','2027-01-01',[item('affected',25,{plannedTime:'15:10',reminderTime:'15:10',chapterId:'c',studyMethod:'recall'}),item('untimed',15),item('other',15,{plannedTime:'16:40'}),item('done',15,{plannedTime:'15:05',complete:true}),item('not-linked',20,{plannedTime:'16:30',onAgenda:false})])];
   const choices=delayedStudyChoices(daily,day,zone);expect(choices.map(s=>s.sessionId)).toEqual(['affected','other']);

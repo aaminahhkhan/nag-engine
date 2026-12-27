@@ -1591,7 +1591,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||deadlineChoices||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       if(!onStudySlots||offlineAgenda||agendaLoading||taskError||!projectsReady||!protectedReady||busy||profileDayKey(now,timeZone)!==today){say('I can’t verify your saved plans right now. Nothing changed.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
-      say('No rush. Choose the study block affected by the delay and the hours you actually have free after class, travel and rest. I’ll check for conflicts before you save anything.');
+      say('No rush. Choose the study block affected by the delay and the date and hours you actually have free after class, travel and rest. I’ll check for conflicts before you save anything.');
       onStudySlots(studySlots.window,undefined,true);return;
     }
     if(studySlots.kind==='study_slots'||studySlots.kind==='study_slots_batch'){

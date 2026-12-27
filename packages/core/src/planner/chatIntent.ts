@@ -66,6 +66,12 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   // Explicit delay only. A class running late is not evidence of spare time.
   const location="(?:class|uni(?:versity)?|work)";
   const delayClause="(?:(?:i am|i'm|i’m|im|i will be|i'll be|i’ll be) (?:leaving "+location+" late|(?:running )?late (?:leaving|getting out of) "+location+")|(?:my )?(?:class|lecture|work) (?:is running late|ran late|is going to finish late)|i (?:will leave|may leave) "+location+" late|(?:please )?(?:reschedule|move) (?:my )?delayed study(?: session)?)";
+  // A future date must be explicit, never inferred from being late.
+  const tomorrowDelay=new RegExp("^(?:(?:please )?(?:reschedule|move) (?:my )?delayed study(?: session)? (?:to )?tomorrow|"+delayClause+"(?: today)?[.,;] ?(?:i(?: am|'m|’m) free|i will be free|i'll be free|i’ll be free) tomorrow)(?: from ("+CHAT_CLOCK_SOURCE+") to ("+CHAT_CLOCK_SOURCE+"))?[.!?]?$","i").exec(message);
+  if(tomorrowDelay){
+    const window=tomorrowDelay[1]?normalizeChatClockRange(tomorrowDelay[1],tomorrowDelay[2]):null;
+    return {kind:'study_delay',window:{start:'',end:'',...window,dayOffset:1}};
+  }
   const delay=new RegExp("^"+delayClause+"(?: today)?(?:[.,;] ?(?:i(?: am|'m|’m) free|i will be free|i'll be free|i’ll be free) from ("+CHAT_CLOCK_SOURCE+") to ("+CHAT_CLOCK_SOURCE+"))?[.!?]?$","i").exec(message);
   if(delay){const window=delay[1]?normalizeChatClockRange(delay[1],delay[2]):null;return window?{kind:'study_delay',window}:{kind:'study_delay'};}
   // Reported finish/delay estimates are not travel or rest estimates. Ask for
