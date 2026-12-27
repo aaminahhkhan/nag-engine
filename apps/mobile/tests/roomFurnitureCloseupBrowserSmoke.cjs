@@ -92,7 +92,13 @@ async function checkFurniture(browser, width, height) {
     await button('Back to room').tap();
 
     await button('Cupboard ›').tap();
-    await button("Open X's cupboard doors").tap();
+    const open = button("Open X's cupboard doors");
+    const coat = button('Old olive coat, free starter outfit');
+    await open.focus();
+    await page.keyboard.press('Enter');
+    await coat.waitFor();
+    assert.equal(await coat.evaluate(element=>element===document.activeElement),true,
+      'Keyboard focus should move to the coat only once the opened cupboard shows it');
     await page.getByTestId('room-cupboard-open-art').waitFor();
     assert.equal(await page.getByTestId('room-cupboard-open-art').evaluate(e=>getComputedStyle(e).imageRendering),'pixelated','Cupboard frames use crisp pixel-art scaling');
     assert.equal(await page.getByText('Starter coat · Free',{exact:true}).count(),0,'No shop price printed into the scene');
@@ -110,8 +116,15 @@ async function checkFurniture(browser, width, height) {
     }
     const close = await button('Close cupboard doors').boundingBox();
     assert.ok(close && close.y+close.height<height*.2,'Close action belongs in the room header');
+    await button('Close cupboard doors').focus();
+    await page.keyboard.press('Enter');
+    await open.waitFor();
+    assert.equal(await open.evaluate(element=>element===document.activeElement),true,
+      'After closing, keyboard focus should return to the physical wardrobe');
+    await page.keyboard.press('Enter');
+    await coat.waitFor();
     await button('Close cupboard doors').tap();
-    await button("Open X's cupboard doors").waitFor();
+    await open.waitFor();
     console.log(`PASS: ${width}×${height} separate candle, book and plane controls; drawer and cupboard objects`);
   }finally{
     await context.close();

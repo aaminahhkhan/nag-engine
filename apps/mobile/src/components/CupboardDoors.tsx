@@ -55,9 +55,9 @@ export default function CupboardDoors({width,height,left,open,reduceMotion,onOpe
 
 export function CupboardItems({starterName,onInspect}:ItemProps){
   return <>
-      {starterName&&<Pressable accessibilityRole="button" accessibilityLabel={starterName+', free starter outfit'}
+      {starterName&&<Pressable testID="room-cupboard-coat" accessibilityRole="button" accessibilityLabel={starterName+', free starter outfit'}
         onPress={()=>onInspect('coat')} style={styles.coatTouch}/>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Inspect folded scarf"
+      <Pressable testID="room-cupboard-scarf" accessibilityRole="button" accessibilityLabel="Inspect folded scarf"
         onPress={()=>onInspect('scarf')} style={styles.scarfTouch}/>
       <Pressable accessibilityRole="button" accessibilityLabel="Inspect spare blanket"
         onPress={()=>onInspect('blanket')} style={styles.blanketTouch}/>

@@ -30,7 +30,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   outfit?:WardrobeItemId|null;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
-  onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; daylight:number; wateredToday:boolean; livingReady:boolean;
+  onTouchProp: (action:RoomLivingAction) => Promise<boolean>; living: RoomLivingState; daylight:number; wateredToday:boolean; livingReady:boolean;
   chairSideProps:ReactNode;
   speech?:string|null; activitiesOpen:boolean; interactionPaused:boolean; interactionRevision:number; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;onArtFailure:()=>void;
@@ -51,6 +51,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
   const sceneReady=size.width>0&&size.height>0&&loaded.panorama&&loaded.foreground&&loaded.standing&&
     (start!=='chair'||reduceMotion||loaded.chair);
 
+  const doorFocus = useRef<{open:boolean}|null>(null);
   const stageRef = useRef<ComponentRef<typeof View>>(null);
   const controlsBlocked=!sceneReady||hideSeekActive||activityModalOpen;
   const arrived = sceneReady && (scene === 'beside' || scene === 'empty');
@@ -68,6 +69,24 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
     if (active && active !== stage.ownerDocument.body && !active.closest('[inert]')) return;
     stage.querySelector<HTMLElement>('[data-testid="room-crossing-back"]')?.focus({preventScroll:true});
   }, [arrived, sceneReady,hideSeekActive]);
+
+  useLayoutEffect(()=>{
+    const request=doorFocus.current;
+    if(!request)return;
+    if(!arrived||controlsBlocked||interactionPaused||activitiesOpen||duel){
+      doorFocus.current=null;
+      return;
+    }
+    if(request.open!==open||open&&!doorsOpened)return;
+    doorFocus.current=null;
+    const stage=stageRef.current as unknown as HTMLElement|null;
+    if(!stage||stage.ownerDocument.activeElement!==stage.ownerDocument.body)return;
+    const target=open
+      ? stage.querySelector<HTMLElement>('[data-testid="room-cupboard-coat"]') ??
+        stage.querySelector<HTMLElement>('[data-testid="room-cupboard-scarf"]')
+      : stage.querySelector<HTMLElement>('[data-testid="room-cupboard-open"]');
+    target?.focus({preventScroll:true});
+  },[arrived,controlsBlocked,interactionPaused,activitiesOpen,duel,doorsOpened,open]);
 
   const exit=useRef(false);
   const stride=useRef(new Animated.Value(0)).current;
@@ -158,6 +177,18 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
     exit.current=true;
     setScene(scene==='empty'?'panning':'leaving');
   }
+  function moveDoors(nextOpen:boolean) {
+    const stage=Platform.OS==='web' ? stageRef.current as unknown as HTMLElement|null : null;
+    const opener=nextOpen?'room-cupboard-open':'room-cupboard-close';
+    const active=stage?.ownerDocument.activeElement;
+    const request=active?.getAttribute('data-testid')===opener ? {open:nextOpen} : null;
+    doorFocus.current=request;
+    if(nextOpen)setCupboardToolsOpen(false);
+    else setInspected(null);
+    void onTouchProp('wardrobe').then(saved=>{
+      if(!saved&&doorFocus.current===request)doorFocus.current=null;
+    });
+  }
   const swipeBack=useRef(back);swipeBack.current=back;
   const swipe=useRef(PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>g.dx>32 && g.dx>Math.abs(g.dy)*1.6,
@@ -240,7 +271,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
     </Animated.View>}
     {!duel&&!hideSeekActive&&<View style={styles.header}>
       {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty','‹ Chair','room-crossing-back')}
-      {second&&open&&(!active||independentDeparture)&&toggle('Shut doors',()=>{setInspected(null);onTouchProp('wardrobe');},false,'Close cupboard doors')}
+      {second&&open&&(!active||independentDeparture)&&toggle('Shut doors',()=>moveDoors(false),false,'Close cupboard doors','room-cupboard-close')}
       {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),active,'More room actions')}
     </View>}
     {second&&cupboardToolsOpen&&<View style={styles.cupboardMenu}>
@@ -252,9 +283,9 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
       })}
     </View>}
     {second&&(scene!=='leaving'||independentDeparture)&&<>
-      {!duel&&!open&&living.cupboardUnlocked&&<Pressable accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
+      {!duel&&!open&&living.cupboardUnlocked&&<Pressable testID="room-cupboard-open" accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
         accessibilityHint="Inspect the clothes inside the wardrobe" style={styles.wardrobeTouch}
-        onPress={()=>{setCupboardToolsOpen(false);onTouchProp('wardrobe');}}/>}
+        onPress={()=>moveDoors(true)}/>}
       {!duel&&<><Pressable accessibilityRole="button" accessibilityLabel="Lantern on the wall"
         style={styles.lanternTouch} onPress={()=>onTouchProp('lamp')}/>
       <Pressable accessibilityRole="button" accessibilityLabel="Fold the blanket on the stool"
