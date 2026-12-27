@@ -246,6 +246,24 @@ def profile_settings_peer():
 
 def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar notes", allow_rollover_retry=True):
     captured_day=datetime.now(timezone.utc).date()
+    def confirm_offline_draft():
+        button("Review and add selected tasks",scroll=True)
+        result=ui.wait_scrolled_either(["Tasks confirmed in Agenda. No reminders were created.","Keep and add selected tasks"],max_swipes=10)
+        if result=="Keep and add selected tasks":
+            # Late UTC runs can have a legitimate shorter-than-20-minute
+            # planning window. Do not assume a save or blindly resubmit:
+            # require the actual factual capacity warning and verify its bounds.
+            warning=ui.scroll_find("The known estimates for today add up to",exact=False)
+            text=warning.get("text","")+" "+warning.get("content-desc","")
+            import re
+            m=re.search(r"add up to (\d+h(?: \d+m)?|\d+ min), but at most (\d+h(?: \d+m)?|\d+ min) remains",text)
+            def minutes(value):
+                parts=re.fullmatch(r"(\d+)h(?: (\d+)m)?",value)
+                return int(parts[1])*60+int(parts[2] or 0) if parts else int(value.split()[0])
+            assert m and minutes(m[1])>=20 and minutes(m[2])<minutes(m[1]),text
+            ui.capture("offline-draft-capacity-confirmed-review")
+            button("Keep and add selected tasks",scroll=True)
+            ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
     # Remove only the synthetic service's adb tunnel, not the emulator's
     # actual Wi-Fi or unrelated connections. The installed APK still opens.
     time.sleep(3)
@@ -315,8 +333,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
             button("Review and add selected tasks",scroll=True)
             ui.scroll_find("Review each date in the current profile calendar.",exact=False)
             fill("Task 1 date",current_day,clear=True,verify_focus=True)
-        button("Review and add selected tasks",scroll=True)
-        ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
+        confirm_offline_draft()
         button("Home");ui.find("0 Coins");button("Agenda");checked(draft_title,False);button("← Home")
         fresh="Fresh rollover reading"
         button("Add task");fill("Task title",fresh);button("Add task",scroll=True)
@@ -339,8 +356,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
     ui.scroll_find("The live task still matches. You decide whether to apply this check.")
     button("Apply completion for "+task_title,scroll=True)
     ui.scroll_find("The exact task update was confirmed in your account.",exact=False)
-    button("Review and add selected tasks", scroll=True)
-    ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
+    confirm_offline_draft()
     button("Home")
     ui.find("0 Coins")
     button("Agenda")
@@ -983,6 +999,27 @@ def multi_day_study(review_free_study=False):
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
     ui.capture("chat-roadmap-restored");button("Home");ui.find("0 Coins")
     print("PASS: installed Chat learning roadmap prefilled exact text, cancel/review/explicit chain and cold restore, no new reward.",flush=True)
+    # Explicit Chat learning status uses the same saved prerequisite graph.
+    # Restore it before the subsequent exact next-learning-task journey.
+    if review_free_study:
+        button("Chat with X",scroll=True)
+        fill_chat_command("Mark learning step: Lists | Cedar roadmap");button("Send message")
+        button("Go to learning check");ui.scroll_find("Finish Arrays first.")
+        assert ui.scroll_find("Complete selected step").get("enabled")=="false"
+        ui.capture("native-learning-status-blocked");button("Close learning check",scroll=True)
+        fill_chat_command("Mark learning step: Arrays | Cedar roadmap");button("Send message")
+        button("Go to learning check");ui.scroll_find("Complete a learning step?")
+        ui.capture("native-learning-status-review");button("Close learning check",scroll=True)
+        fill_chat_command("Mark learning step: Arrays | Cedar roadmap");button("Send message")
+        button("Go to learning check");button("Complete selected step",scroll=True);ui.scroll_find("Checked off “Arrays” in Cedar roadmap.",exact=False)
+        ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+        button("Open card: Cedar roadmap",scroll=True);ui.study_card_section("Plan");button("Open learning path",scroll=True)
+        ui.scroll_find("Checked (1)");ui.scroll_find("Ready now (1)");ui.capture("native-learning-status-cold")
+        button("Home");button("Chat with X",scroll=True)
+        fill_chat_command("Undo learning step: Arrays | Cedar roadmap");button("Send message");button("Go to learning check")
+        button("Undo selected step",scroll=True);ui.scroll_find("Undid “Arrays” in Cedar roadmap.",exact=False)
+        button("Home");ui.find("0 Coins")
+        print("PASS: installed exact learning check, blocked prerequisite, cancel, cold readback and undo, no reward.",flush=True)
     # The real roadmap above leaves Arrays ready and Lists waiting. Plan
     # that exact ready step tomorrow from X, with no inferred clock.
     button("Chat with X",scroll=True)

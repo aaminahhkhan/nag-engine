@@ -252,3 +252,5 @@ export * from './planner/dailyCardCue';
 export * from './planner/chatStudyStatus';
 export * from './planner/protectedDateReview';
 export * from './planner/memoryManagement';
+
+export * from './planner/chatLearningStatus';
