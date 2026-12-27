@@ -715,9 +715,16 @@ def multi_day_study(review_free_study=False):
         assert ui.editable_input("Window end").get("text")=="08:30"
         fill("Rest minutes at start","5",clear=True,dismiss=False,verify_focus=True);ui.adb("shell","input","keyevent","KEYCODE_ENTER")
         button("Check unassigned time",scroll=True);ui.scroll_find("Open time in your saved day")
-        ui.scroll_find("145 min unassigned");ui.scroll_find("06:05 – 08:30")
+        ui.scroll_find("145 min unassigned");ui.scroll_find("Choose opening 06:05 – 08:30 · 145 min")
         ui.scroll_find("1 saved untimed task",exact=False);ui.scroll_find("1 saved untimed study session",exact=False)
-        ui.capture("native-read-only-open-time");button("Keep time free",scroll=True);ui.find("Message X")
+        ui.capture("native-read-only-open-time")
+        button("Choose opening 06:05 – 08:30 · 145 min",scroll=True);button("Review work in selected opening",scroll=True)
+        assert ui.editable_input("Window start").get("text")=="06:05"
+        assert ui.editable_input("Window end").get("text")=="08:30"
+        assert ui.editable_input("Rest minutes at start").get("text")=="0"
+        ui.capture("native-selected-open-time")
+        button("Review available task times",scroll=True);ui.scroll_find("Cedar mixed review",exact=False)
+        ui.capture("native-selected-opening-review");button("Cancel review",scroll=True);button("Leave opening free",scroll=True);ui.find("Message X")
         fill("Message X","Plan my day tomorrow",clear=True);button("Send message");ui.find("Plan your day")
         for label,value in (("Window start","06:00"),("Window end","08:30"),("Rest minutes at start","5")):
             fill(label,value,clear=True,dismiss=False,verify_focus=True)

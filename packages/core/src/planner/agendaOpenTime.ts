@@ -47,3 +47,22 @@ export function inspectAgendaOpenTime(snapshot:AgendaPlanSnapshot,now:Date,windo
  for(const interval of intervals){if(interval.hi<=cursor)continue;add(cursor,interval.lo);cursor=Math.max(cursor,interval.hi);}
  add(cursor,hi);return result;
 }
+
+/** Revalidate the exact opening against a fresh owner/calendar snapshot.
+ * Changing even one boundary requires another explicit selection. Convert
+ * absolute endpoints back to the same profile wall times, never device time. */
+export function selectVerifiedOpenTime(previous:AgendaOpenTime,chosen:OpenTimeGap,fresh:AgendaOpenTime,now:Date):OpenTimeWindow|null{
+ if(previous.day!==fresh.day||previous.zone!==fresh.zone||
+  JSON.stringify(previous.window)!==JSON.stringify(fresh.window)||previous.needsDetails.length||fresh.needsDetails.length||
+  !Number.isFinite(now.getTime())||!Number.isFinite(Date.parse(previous.checkedAt))||
+  now.getTime()-Date.parse(previous.checkedAt)>5*minute||Date.parse(previous.checkedAt)>now.getTime()||
+  profileDayKey(new Date(previous.checkedAt),previous.zone)!==profileDayKey(now,previous.zone)||
+  profileDayKey(new Date(fresh.checkedAt),fresh.zone)!==profileDayKey(now,fresh.zone))return null;
+ const exact=(g:OpenTimeGap)=>g.startAt===chosen.startAt&&g.endAt===chosen.endAt&&g.minutes===chosen.minutes;
+ if(!previous.gaps.some(exact)||!fresh.gaps.some(exact)||Date.parse(chosen.startAt)<now.getTime()+minute||chosen.minutes<1)return null;
+ const clock=new Intl.DateTimeFormat('en-GB',{timeZone:fresh.zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const start=clock.format(new Date(chosen.startAt)),end=clock.format(new Date(chosen.endAt));
+ if(uniqueWallTimeDate(fresh.day,start,fresh.zone)?.getTime()!==Date.parse(chosen.startAt)||
+  uniqueWallTimeDate(fresh.day,end,fresh.zone)?.getTime()!==Date.parse(chosen.endAt))return null;
+ return {start,end,rest:0};
+}

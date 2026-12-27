@@ -55,7 +55,17 @@ fs.mkdirSync(out,{recursive:true});
    await peer.evaluate(({key,value})=>localStorage.setItem(key,value),{key:protectKey,value:privateBefore[0]});await peer.close();
    await b('Reload planning data').tap();await f('Window start').waitFor();await b('Check unassigned time').tap();await open.getByRole('heading',{name:'119 min unassigned'}).waitFor();
   }
-  await b('Keep time free').tap();await f('Message X').waitFor();assert.equal(await read(key),baseline);assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);assert.equal(writes().length,0);assert.equal(await read(windowKey),null);
+  step='choose a real opening for reviewed tasks, then leave it free';
+  const opening=open.getByRole('radio',{name:'Choose opening 09:11 – 09:50 · 39 min',exact:true});
+  assert.equal(await b('Review work in selected opening').count(),0);await opening.tap();assert.equal(await opening.getAttribute('aria-checked'),'true');await snap('chosen-opening');
+  await b('Review work in selected opening').tap();await f('Window start').waitFor();
+  assert.equal(await f('Window start').inputValue(),'09:11');assert.equal(await f('Window end').inputValue(),'09:50');assert.equal(await f('Rest minutes at start').inputValue(),'0');await t('Chosen opening: 09:11–09:50. Your earlier rest and commitments stay where they are. Review tasks, study, or leave it free.').waitFor();
+  assert.equal(writes().length,0);assert.equal(await read(windowKey),null);
+  assert.equal(await b('Plan several dates').count(),0);assert.equal(await b('Next day').count(),0);assert.equal(await b('Check unassigned time').count(),0);
+  for(const label of ['Review available task times','Leave opening free']){const box=await b(label).boundingBox();assert(box&&box.height>=44&&box.y>=0&&box.y+box.height<=(w===320?700:w===430?900:844)+1);}
+  await snap('chosen-hours');
+  await b('Review available task times').tap();const gapReview=page.getByTestId('agenda-batch-review');await gapReview.waitFor();const planned=await gapReview.getByRole('checkbox').all();assert.equal(planned.length,1);assert(/09:11 – 09:41/.test(await planned[0].getAttribute('aria-label')));assert.equal(writes().length,0);
+  await b('Cancel review').tap();await b('Leave opening free').tap();await f('Message X').waitFor();assert.equal(await read(key),baseline);assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);assert.equal(writes().length,0);assert.equal(await read(windowKey),null);
   step='read-only openings from Agenda';await b('Agenda').tap();await b('Plan several tasks').tap();await b('Next day').tap();
   await f('Window start').fill('08:00');await f('Window end').fill('12:00');await f('Rest minutes at start').fill('10');await b('Check unassigned time').tap();await open.getByRole('heading',{name:'119 min unassigned'}).waitFor();
   await b('Keep time free').tap();await b('← Home').tap();await chat();assert.equal(await read(key),baseline);assert.equal(writes().length,0);assert.equal(await read(windowKey),null);
@@ -67,7 +77,7 @@ fs.mkdirSync(out,{recursive:true});
    await send('When am I free tomorrow?');await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'');await b('Next day').tap();
    await f('Window start').fill('08:00');await f('Window end').fill('12:00');await f('Rest minutes at start').fill('0');await b('Check unassigned time').tap();
    await open.getByRole('heading',{name:'Could not confirm open time'}).waitFor();await open.getByText('Birch unknown duration',{exact:true}).waitFor();
-   assert.equal(await open.getByText(/min · leave it open/).count(),0);await snap('unknown-duration-open-time');await b('Leave unchanged').tap();await f('Message X').waitFor();
+   assert.equal(await open.getByText(/min · leave it open/).count(),0);assert.equal(await open.getByRole('radio').count(),0);assert.equal(await b('Review work in selected opening').count(),0);await snap('unknown-duration-open-time');await b('Leave unchanged').tap();await f('Message X').waitFor();
    assert.equal(await read(key),baseline);assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);assert.equal(writes().length,0);
   }
   step='study-first mixed review';await send('Plan my day tomorrow');await page.getByTestId('agenda-batch-planner').waitFor();
@@ -125,6 +135,16 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal((await windows())[0].first,'tasks');await b('Reload saved windows').tap();await page.getByTestId('saved-planning-window-'+modified.windows[0].id).waitFor();await peer.close();row=await openWindow(first);
   }
   await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Confirm remove window',exact:true}).tap();await row.waitFor({state:'hidden'});assert.deepEqual((await windows()).map(x=>x.day),[later]);assert.equal(writes().length,2);assert.deepEqual((await exam()).studyPlan.sessions,saved.studyPlan.sessions);
+  if(w!==390){
+   step='explicitly save one task in newly chosen opening';
+   await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Plan several tasks').tap();await b('Next day').tap();await b('Next day').tap();
+   await f('Window start').fill('14:00');await f('Window end').fill('15:00');await f('Rest minutes at start').fill('10');await b('Check unassigned time').tap();
+   await open.getByRole('radio',{name:'Choose opening 14:10 – 15:00 · 50 min',exact:true}).tap();await b('Review work in selected opening').tap();
+   await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'14:10');assert.equal(writes().length,2);await b('Review available task times').tap();
+   await tasks.getByRole('checkbox',{name:/Select suggested time for Birch prepare lesson · 14:10 – 14:40/}).waitFor();await b('Save 1 selected task time').tap();await t('1 task time saved together.').waitFor();
+   assert.equal(writes().length,3);assert.equal(writes()[2].body.p_plan.day,date(2));assert.equal(writes()[2].body.p_plan.rows[0].time,'14:10');assert.equal(writes()[2].body.p_plan.start,'14:10');assert.equal(writes()[2].body.p_plan.end,'15:00');assert.equal(writes()[2].body.p_plan.rest,0);assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);
+   await b('View Agenda').tap();
+  }
   if(w===430){
    step='elapsed-start recovery';await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Plan several tasks').tap();await b('Plan tasks + study').tap();
    await f('Window start').fill('11:30');await f('Window end').fill('13:00');await f('Rest minutes at start').fill('5');await b('Review tasks and study').tap();await mixed.waitFor();
@@ -132,9 +152,9 @@ fs.mkdirSync(out,{recursive:true});
    await b('Agenda').tap();await page.clock.fastForward(31*60000);
    row=await openWindow(date(0));await row.getByText('The original start has passed. Choose new remaining hours before reviewing.',{exact:true}).waitFor();
    await row.getByRole('button',{name:'Edit remaining window',exact:true}).tap();await f('Window start').waitFor();assert.equal(await f('Window start').inputValue(),'11:30');assert.equal(await f('Window end').inputValue(),'13:00');
-   await b('Review tasks and study').tap();await page.getByText(/Choose a future|Choose a valid time window|Choose future|Choose an available|The time window must/i).first().waitFor();assert.equal(writes().length,2);
+   await b('Review tasks and study').tap();await page.getByText(/Choose a future|Choose a valid time window|Choose future|Choose an available|The time window must/i).first().waitFor();assert.equal(writes().length,3);
    await f('Window start').fill('12:00');await b('Review tasks and study').tap();await mixed.waitFor();await b('Keep time free').tap();await b('Agenda').tap();
-   row=await openWindow(date(0));await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Confirm remove window',exact:true}).tap();await row.waitFor({state:'hidden'});assert.deepEqual((await windows()).map(x=>x.day),[later]);assert.equal(writes().length,2);
+   row=await openWindow(date(0));await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Confirm remove window',exact:true}).tap();await row.waitFor({state:'hidden'});assert.deepEqual((await windows()).map(x=>x.day),[later]);assert.equal(writes().length,3);
   }
   await b('← Home').tap();await t('0 Coins').waitFor();
   step='account isolation';const retained=await read(windowKey);await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await f('Email').fill('returning@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Returning River').waitFor();await b('Agenda').tap();await t('River private task').waitFor();assert.equal(await page.getByTestId('mixed-planning-windows').count(),0);assert.equal(await read(windowKey),retained);

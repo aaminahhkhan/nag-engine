@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseOpenTimeChat,inspectAgendaOpenTime} from '../src/planner/agendaOpenTime';
+import {parseOpenTimeChat,inspectAgendaOpenTime,selectVerifiedOpenTime} from '../src/planner/agendaOpenTime';
 import {parseAgendaPlanSnapshot,type AgendaPlanSource} from '../src/planner/agendaBatchSchedule';
 import type {ProjectCard} from '../src/planner/projects';
 const owner='00000000-0000-4000-8000-000000000801',today='2026-12-24',day='2026-12-25',zone='Asia/Karachi',now=new Date(today+'T10:00:00+05:00');
@@ -44,6 +44,22 @@ describe('read-only saved-calendar openings',()=>{
   if('error'in result)throw Error(result.error);
   expect(result.untimedStudy).toBe(1);expect(result.totalMinutes).toBe(40);
   expect(inspectAgendaOpenTime(s,now,{start:'10:15',end:'11:00',rest:5},[],[{...card,focusSession:{...card.focusSession!,endAtMs:now.getTime()+900000}}])).toHaveProperty('error');
+ });
+ it('converts only the same freshly confirmed opening to editable profile-wall hours, with no duplicated rest',()=>{
+  const window={start:'08:00',end:'12:00',rest:10};
+  const s=snap([row(1,{clock:'10:00',at:at(day,'10:00'),minutes:45})]);
+  const initial=inspectAgendaOpenTime(s,now,window,[]);
+  if('error'in initial)throw Error(initial.error);
+  const chosen=initial.gaps[0];
+  const next=inspectAgendaOpenTime({...s,at:new Date(+now+60000).toISOString()},new Date(+now+60000),window,[]);
+  if('error'in next)throw Error(next.error);
+  expect(selectVerifiedOpenTime(initial,chosen,next,new Date(+now+60000))).toEqual({start:'08:10',end:'09:50',rest:0});
+  expect(selectVerifiedOpenTime(initial,{...chosen,minutes:99},next,now)).toBeNull();
+  expect(selectVerifiedOpenTime(initial,chosen,{...next,gaps:[]},now)).toBeNull();
+  expect(selectVerifiedOpenTime(initial,chosen,{...next,needsDetails:['Unknown task']},now)).toBeNull();
+  expect(selectVerifiedOpenTime(initial,chosen,{...next,day:today},now)).toBeNull();
+  expect(selectVerifiedOpenTime(initial,chosen,next,new Date(+now+301000))).toBeNull();
+  expect(selectVerifiedOpenTime(initial,chosen,{...next,window:{...window,rest:0}},now)).toBeNull();
  });
  it('does not report elapsed, invalid or DST-shifted windows',()=>{
   expect(inspectAgendaOpenTime(snap([]),new Date('2026-12-25T12:00:00+05:00'),{start:'09:00',end:'13:00',rest:0},[])).toHaveProperty('error');
