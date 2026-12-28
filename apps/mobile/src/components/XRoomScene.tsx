@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
-import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, BackHandler, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import { advanceRoomNote, achievementDefs, describeDailyGift, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomQuietActivity, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
@@ -514,15 +514,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const closeUp = detail === 'drawer' || detail === 'shelf' ? detail : null;
   const closeUpLabel = closeUp === 'drawer' ? 'The drawer' : 'Keepsake shelf';
   const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen || !!drawerPacket : !!keepsakeId;
-  function closeFurniture() {
+  const closeFurniture = useCallback(() => {
     setDrawerReturnFocus('back');setDetail(null);
     setDrawerPage(null);
     setPhotoAlbumOpen(false);
     setDrawerPacket(null);
     setSelectedPhoto(null);
     setKeepsakeId(null);
-  }
-  function dismissFurnitureLayer() {
+  }, []);
+  const dismissFurnitureLayer = useCallback(() => {
     if (selectedPhoto) setSelectedPhoto(null);
     else if (photoAlbumOpen) setPhotoAlbumOpen(false);
     else if (drawerPacket==='gift') setDrawerPacket(hasRoomPhotos?'choice':null);
@@ -530,8 +530,16 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     else if (drawerPage) setDrawerPage(null);
     else if (keepsakeId) setKeepsakeId(null);
     else closeFurniture();
-  }
+  }, [selectedPhoto, photoAlbumOpen, drawerPacket, hasRoomPhotos, drawerPage, keepsakeId, closeFurniture]);
   const lettersFromDrawer = closeUp==='drawer' && lettersOpen;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !closeUp || lettersFromDrawer) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismissFurnitureLayer();
+      return true;
+    });
+    return () => back.remove();
+  }, [closeUp, lettersFromDrawer, dismissFurnitureLayer]);
   // Keep the return destination as part of this drawer visit, not a
   // one-render ref that can be cleared before the resumed trap is installed.
   const closeUpRef = usePanelKeyboard(closeUp && !lettersFromDrawer ? 'room-closeup' : null, dismissFurnitureLayer,
