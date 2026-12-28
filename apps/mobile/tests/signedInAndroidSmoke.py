@@ -2521,6 +2521,25 @@ def native_study_order():
     print("PASS: installed two competing actual exam blocks, explicit non-default study order, quiet saved clock and cold unchanged earlier exam.",flush=True)
 
 
+def native_deadline_review():
+    # Author a card through the real app, then edit to an actual past date.
+    now=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add cards: exam: Cedar date review due "+now.isoformat()+"; project: Cedar open ended")
+    button("Send message");ui.scroll_find("Review your new cards");button("Save selected cards",scroll=True);ui.scroll_find("Saved 2 new cards.",exact=False)
+    button("Home");ui.find("Fresh Cedar");button("Cards",scroll=True);button("Open card: Cedar date review",scroll=True)
+    button("Edit Cedar date review",scroll=True);fill("Deadline",(now-timedelta(days=1)).isoformat(),clear=True)
+    button("Save card",scroll=True);ui.scroll_find("1 day past deadline")
+    button("Show all cards",scroll=True);button("Date review cards",scroll=True);ui.scroll_find("Review saved dates")
+    ui.scroll_find("Cedar date review",exact=False);ui.capture("native-deadline-review-library")
+    button("Home");ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    fill_chat_command("Which deadlines are overdue?");button("Send message");ui.scroll_find("Past saved deadlines");ui.scroll_find("Cedar date review")
+    ui.capture("native-deadline-review-chat")
+    button("Open Cedar date review · card 1",scroll=True);ui.scroll_find("1 day past deadline")
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed real date review and read-only exact-card handoff.",flush=True)
+
+
 def planning_review_phase(existing=False):
     # The earlier evidence phase already consumed over 31 of its 35
     # available minutes. Independently run the unchanged mixed review
@@ -2670,6 +2689,7 @@ def planning_review_phase(existing=False):
         print("PASS: installed actual opted-in project cue, date-only Not today survives restart without reward.",flush=True)
     native_local_conversation()
     native_study_order()
+    native_deadline_review()
     sign_out()
 
 

@@ -52,7 +52,7 @@ import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,ver
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
-import {projectBrief,projectBriefIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
+import {projectBrief,projectBriefIntent,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,parseOpenTimeChat,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
@@ -961,7 +961,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const serial=++briefSerial.current,scope=briefScope,verified=briefContext.verifiedSnapshot;
     void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
       if(ok&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id);}
-      else say('The saved cards changed. Reload Cards before choosing a card.');
+      else {if(briefContext.request.deadlineReview){setBriefContext(null);setShowCardsLink(true);}say('The saved cards changed. Reload Cards before choosing a card.');}
     }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});
   };
   const say = (text: string, recall?:MemoryEntry[],topicRecall=false) => setMessages((previous) => [...previous, {from:'x',text,recall,topicRecall}]);
@@ -1715,28 +1715,29 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       setWeekContext({owner:ownerId,day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
     }
-    const horizonBrief=projectHorizonIntent(trimmed,today);
-    const datedBrief=horizonBrief?null:datedProjectBriefIntent(trimmed,today);
-    if((datedBrief||horizonBrief)&&profileDayKey(new Date(Date.now()),timeZone)!==today){
+    const deadlineReviewBrief=projectDeadlineReviewIntent(trimmed);
+    const horizonBrief=deadlineReviewBrief?null:projectHorizonIntent(trimmed,today);
+    const datedBrief=horizonBrief||deadlineReviewBrief?null:datedProjectBriefIntent(trimmed,today);
+    if((datedBrief||horizonBrief||deadlineReviewBrief)&&profileDayKey(new Date(Date.now()),timeZone)!==today){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);say('Your profile day changed. Refresh the calendar before asking for a date.');return;
     }
     if(datedBrief&&datedBrief.kind!=='review'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       say(datedBrief.kind==='clarify'?'Tell me the exact date for your saved study or deadlines. Nothing changed.':datedBrief.day<today?'That date has passed. Open Cards for saved history.':'That date is beyond the next 365 days I can show here. Open Cards for your saved plans.');return;
     }
-    const brief:ProjectBriefRequest|null=horizonBrief??(datedBrief?.kind==='review'?datedBrief.request:projectBriefIntent(trimmed));
+    const brief:ProjectBriefRequest|null=deadlineReviewBrief??horizonBrief??(datedBrief?.kind==='review'?datedBrief.request:projectBriefIntent(trimmed));
     if(brief){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
         say('Finish or close the current review first. Nothing changed.');return;
       }
       if(!projectsReady||busy||!ownerId||!validProjectDate(today)||!onVerifyCards){say('I can’t verify your saved cards right now. Open Cards or try again when they load.');return;}
-      const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date||brief.range?briefSnapshot:undefined;
+      const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date||brief.range||brief.deadlineReview?briefSnapshot:undefined;
       void onVerifyCards(projects).then(ok=>{
         if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
         if(!ok||verifiedSnapshot!==undefined&&(latestBriefSnapshot.current!==verifiedSnapshot||profileDayKey(new Date(Date.now()),timeZone)!==today)){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
         setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief,verifiedSnapshot});
-        say(brief.range?'Here are the saved card dates for that period. This is not your full schedule, so I won’t assume you are free.':brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
+        say(brief.deadlineReview?'Here are the dates you’ve saved. If a deadline has passed, I won’t assume you didn’t finish.':brief.range?'Here are the saved card dates for that period. This is not your full schedule, so I won’t assume you are free.':brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
       }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved cards. Try again.');});
       return;
     }

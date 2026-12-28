@@ -60,6 +60,27 @@ export function projectDeadlineState(card:Pick<ProjectCard,'dueDate'|'completed'
   return {kind:days<0?'past':days===0?'today':'upcoming',days};
 }
 
+/** Explicit review categories for active cards. An undated card is not a
+ * missed obligation; the user may intentionally keep it open-ended. */
+export type ProjectDeadlineReview='attention'|'past'|'today'|'undated'|'soon';
+export function projectDeadlineReviewCards(cards:readonly ProjectCard[],today:string|null,review:ProjectDeadlineReview):ProjectCard[]{
+  if(!today||!validProjectDate(today))return [];
+  const counts=new Map<string,number>();
+  for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
+  return sortProjectCards(cards.filter(card=>{
+    if(card.archived||card.completed||counts.get(card.id)!==1)return false;
+    const state=projectDeadlineState(card,today);
+    switch(review){
+      case 'attention':return ['past','today','none','review'].includes(state.kind);
+      case 'past':return state.kind==='past';
+      case 'today':return state.kind==='today';
+      case 'undated':return state.kind==='none'||state.kind==='review';
+      case 'soon':return state.kind==='today'||state.kind==='upcoming'&&state.days<=7;
+      default:return false;
+    }
+  }));
+}
+
 /** A progress bar is only a count of explicitly saved reviews/checkmarks,
  * not a predicted exam score or percentage of the whole project. */
 export function projectChecklistProgress(card:ProjectCard,today:string|null):{kind:'chapters'|'steps';count:number;total:number}|null{

@@ -11,9 +11,11 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{r
  const s=usePaletteStyles(paletteBase_styles),art=usePaletteStyles(paletteBase_buttons);
  const action=(label:string,run:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={run} style={({pressed})=>[s.button,pressed&&art.pressed]}><Text style={art.label}>{label}</Text></Pressable>;
  const date=request.date;
- const heading=date?'Saved '+(date.scope==='both'?'study and deadlines':date.scope==='deadlines'?'deadlines':'study')+' · '+formatProjectDate(date.day):request.title?'Saved card matches':request.completed?'Completed cards':request.kind==='exam'?'Your exams':request.kind==='project'?'Your projects':'Your saved deadlines and cards';
+ const deadlineReview=request.deadlineReview;
+ const reviewHeading=deadlineReview==='past'?'Past saved deadlines':deadlineReview==='today'?'Deadlines today':deadlineReview==='soon'?'Deadlines within 7 days':deadlineReview==='undated'?'Cards without a valid date':'Dates to review';
+ const heading=deadlineReview?reviewHeading:date?'Saved '+(date.scope==='both'?'study and deadlines':date.scope==='deadlines'?'deadlines':'study')+' · '+formatProjectDate(date.day):request.title?'Saved card matches':request.completed?'Completed cards':request.kind==='exam'?'Your exams':request.kind==='project'?'Your projects':'Your saved deadlines and cards';
  return <View testID="chat-project-brief" style={s.panel}>
-  {date?<View style={s.dateHero}><Text style={s.dateKicker}>X · CARD CALENDAR</Text><Text accessibilityRole="header" style={s.dateHeading}>{heading}</Text><Text style={s.dateCopy}>Only your saved card dates. This is not your full schedule. Nothing is added, moved or marked.</Text></View>:<><Text accessibilityRole="header" style={s.heading}>{heading}</Text><Text style={s.copy}>Only your saved cards. Nothing is added, moved or marked.</Text></>}
+  {deadlineReview?<View style={s.reviewHero}><Text style={s.reviewKicker}>X · DATE REVIEW</Text><Text accessibilityRole="header" style={s.reviewHeading}>{heading}</Text><Text style={s.reviewCopy}>{request.kind==='exam'?'Your active exams.':request.kind==='project'?'Your active projects.':'Your active saved cards.'} A past date doesn’t mean you didn’t finish. Cards can stay undated.</Text></View>:date?<View style={s.dateHero}><Text style={s.dateKicker}>X · CARD CALENDAR</Text><Text accessibilityRole="header" style={s.dateHeading}>{heading}</Text><Text style={s.dateCopy}>Only your saved card dates. This is not your full schedule. Nothing is added, moved or marked.</Text></View>:<><Text accessibilityRole="header" style={s.heading}>{heading}</Text><Text style={s.copy}>Only your saved cards. Nothing is added, moved or marked.</Text></>}
   {stale?<Text accessibilityLiveRegion="polite" style={s.copy}>Your saved cards or profile changed. Ask again when they are ready.</Text>:<>
    <Text style={s.copy}>{rows.length} {rows.length===1?'card':'cards'}{request.title&&rows.length>1?' · Same name; choose the right card.':''}</Text>
    {!rows.length&&<Text style={s.copy}>{date?(date.scope==='study'?'No saved study sessions on this date.':date.scope==='deadlines'?'No saved deadlines on this date.':'No matching saved study sessions or deadlines on this date.'):request.title?'No card matches that exact saved name.':'No cards match this view yet.'}</Text>}
@@ -28,7 +30,7 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{r
       </View>)}
       {row.dateItems.study.length>8&&action(expanded===row.id?'Show fewer sessions for '+row.title:'Show more sessions for '+row.title,()=>setExpanded(v=>v===row.id?null:row.id))}
     </View>:<>
-    <Text style={s.copy}>{row.dueLabel}</Text>
+    <Text style={deadlineReview?s.reviewDate:s.copy}>{row.dueLabel}</Text>
     {!row.complete&&<Text style={s.copy}>{row.nextStep?'Next step: '+row.nextStep:'No next step saved'}</Text>}
     {!!row.study&&<Text style={s.copy}>{row.study}</Text>}
     {!!row.learning&&<Text style={s.copy}>{row.learning}</Text>}
@@ -45,6 +47,7 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{r
  </View>;
 }
 const styles=StyleSheet.create({
+ reviewHero:{padding:10,gap:4,borderRadius:8,borderWidth:1,borderColor:semantic.pending.border,backgroundColor:semantic.pending.surface},reviewKicker:{color:semantic.pending.ink,fontSize:11,fontWeight:'800',letterSpacing:1},reviewHeading:{color:semantic.pending.ink,fontSize:17,fontWeight:'800'},reviewCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:19},reviewDate:{color:semantic.pending.ink,fontSize:13,lineHeight:19,fontWeight:'700'},
  dateHero:{padding:10,gap:4,borderRadius:8,borderWidth:1,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},
  dateKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:1},dateHeading:{color:semantic.plan.ink,fontSize:17,fontWeight:'800'},dateCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:19},
  dateItems:{gap:6},deadlineRow:{padding:8,gap:3,borderRadius:6,borderWidth:1,borderColor:semantic.pending.border,backgroundColor:semantic.pending.surface},

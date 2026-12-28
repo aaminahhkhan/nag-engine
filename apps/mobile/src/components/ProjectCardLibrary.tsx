@@ -2,16 +2,16 @@ import QuestArtBadge from './QuestArtBadge';
 import ProjectCardStatus,{cardStatusHint} from './ProjectCardStatus';
 import {useMemo,useRef,type ComponentRef} from 'react';
 import {Platform,Pressable,StyleSheet,Text,TextInput,View,type ViewProps} from 'react-native';
-import {sortProjectCards,formatProjectDate,type ProjectCard} from '@foundation/core';
+import {sortProjectCards,formatProjectDate,projectDeadlineReviewCards,type ProjectCard} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {theme} from '../theme/theme';
 
-export type ProjectLibraryFilter='all'|'exam'|'project'|'complete'|'archived';
-const filterTone=(id:ProjectLibraryFilter)=>id==='exam'?semantic.plan:id==='project'?semantic.care:id==='complete'?semantic.done:semantic.muted;
+export type ProjectLibraryFilter='all'|'attention'|'exam'|'project'|'complete'|'archived';
+const filterTone=(id:ProjectLibraryFilter)=>id==='attention'?semantic.pending:id==='exam'?semantic.plan:id==='project'?semantic.care:id==='complete'?semantic.done:semantic.muted;
 const cardTone=(card:ProjectCard)=>card.archived?semantic.muted:card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care;
-const defaultFilters:readonly {id:ProjectLibraryFilter;label:string}[]=[{id:'all',label:'Current'},{id:'exam',label:'Exams'},{id:'project',label:'Projects'},{id:'complete',label:'Completed'},{id:'archived',label:'Archived'}];
+const defaultFilters:readonly {id:ProjectLibraryFilter;label:string}[]=[{id:'all',label:'Current'},{id:'attention',label:'Date review'},{id:'exam',label:'Exams'},{id:'project',label:'Projects'},{id:'complete',label:'Completed'},{id:'archived',label:'Archived'}];
 
 /** A concise library, not a duplicate detail editor. All actions and reviews
  * remain on the exact saved card after deliberate selection. */
@@ -29,12 +29,13 @@ export default function ProjectCardLibrary({cards,today,disabled,onOpen,filter,q
   requestAnimationFrame(()=>{(radioRefs.current[choice] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});
  };
 
- const counts=useMemo(()=>({all:cards.filter(c=>!c.archived&&!c.completed).length,exam:cards.filter(c=>!c.archived&&!c.completed&&c.kind==='exam').length,project:cards.filter(c=>!c.archived&&!c.completed&&c.kind==='project').length,complete:cards.filter(c=>!c.archived&&c.completed).length,archived:cards.filter(c=>c.archived).length}),[cards]);
+ const attention=useMemo(()=>projectDeadlineReviewCards(cards,today,'attention'),[cards,today]);
+ const counts=useMemo(()=>({attention:attention.length,all:cards.filter(c=>!c.archived&&!c.completed).length,exam:cards.filter(c=>!c.archived&&!c.completed&&c.kind==='exam').length,project:cards.filter(c=>!c.archived&&!c.completed&&c.kind==='project').length,complete:cards.filter(c=>!c.archived&&c.completed).length,archived:cards.filter(c=>c.archived).length}),[cards,attention]);
  const groups=useMemo(()=>{const map=new Map<string,string[]>();for(const c of cards){const name=c.title.trim().toLocaleLowerCase(),ids=map.get(name);if(ids)ids.push(c.id);else map.set(name,[c.id]);}return map;},[cards]);
  const rows=useMemo(()=>{
   const q=query.trim().toLocaleLowerCase();
-  return sortProjectCards(cards.filter(c=>(filter==='archived'?!!c.archived:!c.archived&&(filter==='complete'?!!c.completed:!c.completed&&(filter==='all'||c.kind===filter)))&&(!q||[c.title,c.nextStep].some(v=>v?.toLocaleLowerCase().includes(q)))));
- },[cards,filter,query]);
+  return sortProjectCards((filter==='attention'?attention:cards).filter(c=>(filter==='archived'?!!c.archived:!c.archived&&(filter==='complete'?!!c.completed:!c.completed&&(filter==='all'||filter==='attention'||c.kind===filter)))&&(!q||[c.title,c.nextStep].some(v=>v?.toLocaleLowerCase().includes(q)))));
+ },[cards,attention,filter,query]);
  return <View style={styles.library} testID="project-card-library">
    <View style={styles.header}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.headerCopy}><Text accessibilityRole="header" style={styles.heading}>Your cards</Text><Text style={styles.summary}>{counts.all} current · {counts.complete} completed{counts.archived?' · '+counts.archived+' archived':''}</Text></View></View>
    <View style={styles.filters} accessibilityRole="radiogroup" accessibilityLabel="Filter cards">
@@ -42,9 +43,10 @@ export default function ProjectCardLibrary({cards,today,disabled,onOpen,filter,q
      <Text style={[styles.filterText,filter===id&&{color:filterTone(id).ink,fontWeight:'800'}]}>{label} {counts[id]}</Text>
     </Pressable>)}
    </View>
+   {filter==='attention'&&<View style={styles.reviewHint}><Text style={styles.reviewTitle}>{today?'Review saved dates':'Calendar unavailable'}</Text><Text style={styles.reviewCopy}>{today?'Past or current deadlines, and cards with no valid date. A missing date can be intentional. Nothing is marked or moved.':'Refresh your profile calendar before reviewing saved dates.'}</Text></View>}
    {cards.length>0&&<TextInput accessibilityLabel="Search cards" placeholder="Find a card…" placeholderTextColor={theme.colors.textMuted} value={query} onChangeText={onQuery} editable={!disabled} style={styles.search} maxLength={100}/>}
    {!cards.length?<Text style={styles.empty}>No cards yet. Add an exam or ongoing project when you’re ready.</Text>:
-    !rows.length?<Text accessibilityLiveRegion="polite" style={styles.empty}>{query.trim()?'No matching cards. Try another search.':filter==='archived'?'No archived cards.':filter==='complete'?'No completed cards yet.':'No current cards in this group.'}</Text>:null}
+    !rows.length?<Text accessibilityLiveRegion="polite" style={styles.empty}>{query.trim()?'No matching cards. Try another search.':filter==='attention'?'No cards match this date review.':filter==='archived'?'No archived cards.':filter==='complete'?'No completed cards yet.':'No current cards in this group.'}</Text>:null}
    {rows.map(card=>{const same=groups.get(card.title.trim().toLocaleLowerCase())??[];const suffix=same.length>1?' · card '+(same.indexOf(card.id)+1):'';const label='Open card: '+card.title+suffix,tone=cardTone(card);return <Pressable key={card.id} testID={'project-library-card-'+card.id} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={(card.kind==='exam'?'Exam':'Project')+(card.archived?', archived. ':card.completed?', completed. ':'. ')+(card.archived?'Read-only saved history.':cardStatusHint(card,today)+(card.pausedRevision?' Paused recall, '+card.pausedRevision.answers.length+' of '+card.pausedRevision.questions.length+' answered.':''))} disabled={disabled} onPress={()=>onOpen(card.id)} style={({pressed})=>[styles.row,{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},pressed&&buttonArt.pressed]}>
      <QuestArtBadge id={card.archived?'cards':card.completed?'achievements':card.kind==='exam'?'cards':'plan'} tone={tone} inset/>
      <View style={styles.rowBody}>
@@ -58,7 +60,7 @@ export default function ProjectCardLibrary({cards,today,disabled,onOpen,filter,q
  </View>;
 }
 const paletteBase=StyleSheet.create({
- library:{gap:10},header:{flexDirection:'row',alignItems:'center',gap:9},headerCopy:{flex:1,minWidth:0,gap:2},heading:{fontSize:20,fontWeight:'800',color:theme.colors.textPrimary},summary:{fontSize:13,color:theme.colors.textSecondary},
+ reviewHint:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:10,gap:4},reviewTitle:{fontWeight:'800',color:semantic.pending.ink,fontSize:14},reviewCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:19},library:{gap:10},header:{flexDirection:'row',alignItems:'center',gap:9},headerCopy:{flex:1,minWidth:0,gap:2},heading:{fontSize:20,fontWeight:'800',color:theme.colors.textPrimary},summary:{fontSize:13,color:theme.colors.textSecondary},
  filters:{flexDirection:'row',flexWrap:'wrap',gap:6},filter:{...buttonArt.tile,backgroundColor:theme.colors.surface,borderColor:theme.colors.border,borderBottomColor:theme.colors.border,flexBasis:'47%',flexGrow:1,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:5},filterText:{...buttonArt.label,color:theme.colors.textPrimary,fontSize:12,textAlign:'center'},selectedFilter:{borderBottomWidth:3},
  search:{minHeight:46,paddingHorizontal:12,borderWidth:1,borderColor:theme.colors.border,borderRadius:12,backgroundColor:theme.colors.surface,color:theme.colors.textPrimary},
  row:{flexDirection:'row',alignItems:'center',minHeight:76,borderWidth:1,borderLeftWidth:4,borderColor:theme.colors.border,borderRadius:12,backgroundColor:theme.colors.surfaceMuted,padding:12,gap:10},

@@ -99,3 +99,25 @@ describe('bounded saved card horizon',()=>{
   expect(result.days[0].entries[0]).toMatchObject({type:'study',session:{id:'fold',clock:null,clockNeedsReview:true}});
  });
 });
+
+describe('explicit deadline review without inferring missed work',()=>{
+ it('recognizes only bounded saved card queries',()=>{
+  expect(projectBriefIntent('Which deadlines are overdue?')).toEqual({kind:'all',deadlineReview:'past'});
+  expect(projectBriefIntent('Show my exams without deadlines')).toEqual({kind:'exam',deadlineReview:'undated'});
+  expect(projectBriefIntent('List projects due today')).toEqual({kind:'project',deadlineReview:'today'});
+  expect(projectBriefIntent('Show deadlines due soon')).toEqual({kind:'all',deadlineReview:'soon'});
+  expect(projectBriefIntent('Show cards needing attention')).toEqual({kind:'all',deadlineReview:'attention'});
+  for(const q of ['Mark my overdue exams done','Move overdue tasks','What should I do about overdue work?','Show overdue deadlines tomorrow'])expect(projectBriefIntent(q)).toBeNull();
+ });
+ it('uses exact active dates, includes intentionally undated separately, excludes archived/completed and ambiguous IDs',()=>{
+  const cards=[exam,{...base,id:'today',dueDate:today},{...base,id:'soon',dueDate:'2026-12-31'},{...base,id:'later',dueDate:'2027-01-01'},{...base,id:'none',dueDate:''},{...base,id:'invalid',dueDate:'2026-02-30'},{...exam,id:'complete',completed:true},{...exam,id:'archived',archived:{day:today}},{...exam,id:'dup'},{...base,id:'dup',dueDate:''}] as ProjectCard[];
+  const bytes=JSON.stringify(cards),ids=(query:string)=>projectBrief(cards,projectBriefIntent(query)!,today,'Asia/Karachi').map(c=>c.id);
+  expect(ids('Show overdue deadlines')).toEqual(['b']);
+  expect(ids('Show deadlines due today')).toEqual(['today']);
+  expect(ids('Show deadlines due soon')).toEqual(['today','soon']);
+  expect(ids('Show cards without dates')).toEqual(['invalid','none']);
+  expect(new Set(ids('Show cards needing attention'))).toEqual(new Set(['b','today','none','invalid']));
+  expect(projectBrief(cards,{kind:'all',deadlineReview:'past'},'bad','Asia/Karachi')).toEqual([]);
+  expect(JSON.stringify(cards)).toBe(bytes);
+ });
+});
