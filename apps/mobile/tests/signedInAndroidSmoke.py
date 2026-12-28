@@ -674,6 +674,11 @@ def prayer_break():
     ui.capture("saved-prayer-reservation")
     button("← Home")
     ui.find("0 Coins")
+    # The saved calendar window must be visible on Home without revealing
+    # the private protected title or treating it as a checkable task.
+    if start.date()==datetime.now(timezone.utc).date():
+        ui.wait_either(["Next saved window","Time set aside"]);ui.scroll_find("Prayer break",exact=False);ui.capture("native-home-saved-window")
+        button("Open today's timeline",scroll=True);ui.scroll_find(name+" prayer break");button("← Home");ui.find("0 Coins")
     button("Chat with X",scroll=True);fill("Message X","Evening review",clear=True);button("Send message")
     ui.find("Evening wrap-up");button("Show personal day",scroll=True);ui.scroll_find("0/5 prayers")
     if start.date()==now.date():ui.scroll_find("1 window planned today")

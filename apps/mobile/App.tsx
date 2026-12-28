@@ -959,7 +959,7 @@ function SignedInShell({
           displayName={data.displayName}
           userState={data.userState}
           occurrences={data.occurrences}
-          protectedBlocks={protectedBlocks} protectedReady={protectedReady}
+          protectedBlocks={protectedBlocks} studyBlocks={activeStudyBlocks(projects.cards,data.now,data.timezone)} protectedReady={protectedReady&&projects.ready&&!projects.saving&&!projects.error&&!data.agendaUnavailable}
           prayerOccurrences={data.prayerOccurrences}
           prayerTimeZone={data.timezone}
           selectedPrayerId={selectedPrayerId}
@@ -981,6 +981,7 @@ function SignedInShell({
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onTogglePrayer={(item) => void data.togglePrayer(item)}
           onOpenAgenda={() => {setReturnToTimeline(!!selectedPrayerId);setReturnToStudy(false);setSelectedPrayerId(undefined);setRoute('agenda');}}
+          onOpenTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setReturnToUpcoming(false);setTimelineChatFocus(undefined);setInitialRecovery(false);setRecoveryOrigin(null);setAgendaAlert(null);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setSelectedPrayerId(undefined);setRoute('agenda');}}
           onOpenChat={() => setRoute('chat')}
           onOpenCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onOpenHelp={() => setRoute('help')}

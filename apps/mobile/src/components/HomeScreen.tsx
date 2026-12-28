@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import {
   selectHomeTasks,
-  homePriorityState,
+  homePriorityState,homeSchedulePreview,
   type NamedStudyBlock,
   equippedPlayerTitle,
   equippedPlayerCharacter,
@@ -45,6 +45,7 @@ type HomeScreenProps = {
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
   protectedBlocks:NamedStudyBlock[];
+  studyBlocks:NamedStudyBlock[];
   protectedReady:boolean;
   prayerOccurrences: PrayerOccurrenceItem[];
   prayerTimeZone:string;
@@ -67,6 +68,7 @@ type HomeScreenProps = {
   onToggleTask: (task: HomeTaskItem) => void;
   onTogglePrayer: (item: PrayerOccurrenceItem) => void;
   onOpenAgenda: () => void;
+  onOpenTimeline: () => void;
   onOpenChat: () => void;
   onOpenCards: () => void;
   onOpenHelp: () => void;
@@ -130,7 +132,7 @@ const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
 export default function HomeScreen({
   displayName,
   userState,
-  occurrences,protectedBlocks,protectedReady,
+  occurrences,protectedBlocks,studyBlocks,protectedReady,
   prayerOccurrences,
   prayerTimeZone,
   selectedPrayerId,
@@ -151,7 +153,7 @@ export default function HomeScreen({
   onRefresh,
   onToggleTask,
   onTogglePrayer,
-  onOpenAgenda,
+  onOpenAgenda,onOpenTimeline,
   onOpenChat,
   onOpenCards,
   onOpenHelp,
@@ -210,8 +212,10 @@ export default function HomeScreen({
 
 
   const homeTasks = selectHomeTasks(occurrences, now, 5);
-  const activeProtected=protectedBlocks.some(block=>Date.parse(block.starts_at)<=now.getTime()&&Date.parse(block.ends_at)>now.getTime());
-  const priority=homePriorityState(homeTasks,now,{planning:activeProtected?'protected':protectedReady?'ready':'unverified',
+  const schedule=homeSchedulePreview(studyBlocks,protectedBlocks,now,prayerTimeZone,protectedReady&&!loading&&!error);
+  const activeProtected=schedule.kind==='active';
+  const scheduleKnown=schedule.kind!=='unverified';
+  const priority=homePriorityState(homeTasks,now,{planning:activeProtected?'protected':scheduleKnown?'ready':'unverified',
     lockedTaskIds:homeTasks.filter(task=>isTaskLocked(task.task_id)).map(task=>task.task_id),
     clockNeedsReview:task=>taskPlannedPhase(task,now,prayerTimeZone,resolvePlanClock)==='review'});
   const totalCount = occurrences.length;
@@ -326,6 +330,16 @@ export default function HomeScreen({
             </View>
 
             {!loading&&actionableCount>0&&<BlueHourProgress count={completedCount} total={actionableCount} fillTestID="home-progress-fill"/>}
+            {(schedule.kind==='active'||schedule.kind==='upcoming')&&<Pressable
+              testID="home-saved-window" accessibilityRole="button" accessibilityLabel="Open today's timeline"
+              onPress={onOpenTimeline} style={({pressed})=>[styles.savedWindow,schedule.kind==='active'?styles.savedActive:styles.savedUpcoming,pressed&&buttonArt.pressed]}>
+              <View style={styles.savedEmblem}><HomeQuestGlyph id={schedule.label==='Study'?'cards':'rest'} size={28}/></View>
+              <View style={styles.savedCopy}>
+                <Text style={[styles.savedTitle,{color:schedule.kind==='active'?meaning.care.ink:meaning.plan.ink}]}>{schedule.kind==='active'?(schedule.label==='Study'?'Study time set aside':'Time set aside'):'Next saved window'}</Text>
+                <Text style={[styles.savedDetail,{color:schedule.kind==='active'?meaning.care.ink:meaning.plan.ink}]}>{schedule.label}{schedule.title?' · '+schedule.title:''}{schedule.clock?' · '+schedule.clock:''}{schedule.overlaps?' · '+schedule.overlaps+' more active':''}</Text>
+                <Text style={styles.savedLink}>Open timeline ›</Text>
+              </View>
+            </Pressable>}
             {loading ? (
               <View style={styles.stateBox}>
                 <ActivityIndicator color={theme.colors.primary} />
@@ -335,12 +349,11 @@ export default function HomeScreen({
               <View style={[styles.stateBox,styles.quietState,styles.restPanel]}>
                 <View style={styles.restEmblem}><HomeQuestGlyph id="rest"/></View>
                 <View style={styles.restCopy}><Text style={styles.emptyTitle}>No tasks today</Text>
-                <Text style={styles.quietCopy}>{activeProtected?'Time set aside. Keep this window free.':'A little breathing room. Add a task only if you need to.'}</Text></View>
+                <Text style={styles.quietCopy}>{!scheduleKnown?'Schedule not verified. Check Agenda before choosing work.':activeProtected?'Keep this saved window free.':schedule.kind==='upcoming'?'Keep your saved window in mind.':'A little breathing room. Add a task only if you need to.'}</Text></View>
               </View>
             ) : (
               <View style={styles.taskList}>
                 {priority.kind==='settled'&&<View style={[styles.contextBanner,styles.quietState]}><Text style={styles.emptyTitle}>No pending tasks</Text><Text style={styles.quietCopy}>{completedCount?'Recent items stay below. Undo a completion if needed.':'Skipped items stay in history. Review them in Agenda if needed.'}</Text></View>}
-                {priority.kind==='protected'&&<View style={[styles.contextBanner,styles.quietState]}><Text style={styles.emptyTitle}>Time set aside</Text><Text style={styles.quietCopy}>Your task list can wait. Keep the protected window free.</Text></View>}
                 {priority.kind==='clock'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>Check the first task’s time</Text><Text style={styles.attentionCopy}>Review the saved clock in Agenda before treating it as due.</Text></View>}
                 {priority.kind==='locked'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>First task is temporarily locked</Text><Text style={styles.attentionCopy}>You can view the list while the lock clears.</Text></View>}
                 {priority.kind==='unverified'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>Schedule not verified</Text><Text style={styles.attentionCopy}>Open Agenda to review your plan. Nothing is suggested automatically.</Text></View>}
@@ -632,6 +645,12 @@ const styles = StyleSheet.create({
   restPanel:{flexDirection:'row',alignItems:'center',gap:9},
   restEmblem:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:meaning.care.border,backgroundColor:'#f2f8ee'},
   restCopy:{flex:1,minWidth:0,gap:3},
+  savedWindow:{minHeight:64,flexDirection:'row',alignItems:'center',gap:9,padding:9,borderWidth:1,borderRadius:9},
+  savedActive:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},
+  savedUpcoming:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},
+  savedEmblem:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:blue.paper},
+  savedCopy:{flex:1,minWidth:0,gap:3},savedTitle:{fontSize:14,fontWeight:'800'},savedDetail:{fontSize:13,lineHeight:18},
+  savedLink:{fontSize:12,fontWeight:'800',color:blue.secondary},
   contextBanner:{gap:4,padding:10,borderRadius:8,borderWidth:1},
   attentionState:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},
   attentionTitle:{color:meaning.pending.ink,fontSize:14,fontWeight:'800'},

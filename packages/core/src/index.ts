@@ -8,6 +8,7 @@ export * from './notifications/scheduler';
 export * from './notifications/plannerReminderTarget';
 export * from './notifications/studyReminders';
 export * from './home/taskOrdering';
+export * from './home/homeSchedule';
 export * from './home/taskPlannedWindow';
 export * from './home/xSession';
 export * from './prayers/prayerSchedule';

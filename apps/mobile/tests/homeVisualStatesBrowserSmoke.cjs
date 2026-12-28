@@ -67,6 +67,15 @@ fs.mkdirSync(out,{recursive:true});
   mode='rest';await page.evaluate(({pk,day})=>localStorage.setItem(pk,JSON.stringify({version:1,entries:[{id:'rest',kind:'rest',title:'Private rest window',day,time:'15:55',minutes:35}]})),{pk,day});
   await page.reload();await paper.getByRole('checkbox',{name:/Submit assignment/}).waitFor();await page.clock.runFor(400);await shot('rest');
   if(!baseline){await paper.getByText('Time set aside',{exact:true}).waitFor();assert.equal(await priority().count(),0);assert.equal(await paper.getByText('Private rest window',{exact:true}).count(),0);const card=await b('Cards').evaluate(el=>getComputedStyle(el).backgroundColor);const care=await b('Health log').evaluate(el=>getComputedStyle(el).backgroundColor);assert.notEqual(card,care,'Related destinations use purposeful distinct color');}
+  if(!baseline){
+   // A damaged saved work-card snapshot must not be mistaken for a free day
+   // or an absent planned study. Never flatten or overwrite these bytes.
+   const projectKey='@lifequest/project-cards/v1/'+owner,damaged='damaged fictional project store';
+   await page.evaluate(({projectKey,damaged})=>localStorage.setItem(projectKey,damaged),{projectKey,damaged});
+   await page.reload();await paper.getByText('Schedule not verified',{exact:true}).waitFor();assert.equal(await priority().count(),0);assert.equal(await paper.getByTestId('home-saved-window').count(),0);
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),projectKey),damaged);
+   await shot('unverified');
+  }
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(external,[]);console.log(w+'px Home visual states '+(baseline?'BASELINE REPRODUCED':'PASS'));
  }catch(e){console.error(w,mode,await page.locator('body').innerText().catch(()=>''),{errors,writes,external});await page.screenshot({path:out+'/'+w+'-failure.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }
