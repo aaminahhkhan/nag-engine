@@ -101,6 +101,8 @@ import {useDeviceAlertPreferences} from './src/lib/useDeviceAlertPreferences';
 import PrayerBreakReview from './src/components/PrayerBreakReview';
 import {capturePrayerBreak,prayerProgressLabel,parseStudySlotSnapshot,samePrayerBreakWindow,type PrayerBreakDraft,type PrayerOccurrenceItem} from '@foundation/core';
 import OfflineAgendaScreen from './src/components/OfflineAgendaScreen';
+import OfflineReconnectBanner from './src/components/OfflineReconnectBanner';
+import {offlineWorkGroups} from '@foundation/core';
 import {useOfflineAgendaDraft} from './src/lib/useOfflineAgendaDraft';
 import {useOfflineTaskStatus} from './src/lib/useOfflineTaskStatus';
 import {useOfflineMoveIntent} from './src/lib/useOfflineMoveIntent';
@@ -318,6 +320,11 @@ function SignedInShell({
   const draftOnline=!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.loading&&!data.calendarChanging;
   const offlineStatus=useOfflineTaskStatus({owner:session.user.id,online:draftOnline,today:draftDay,zone:draftZone,snapshot:data.lastConfirmedAgenda,onConfirmed:()=>void data.refreshData({silent:true})});
   const offlineMoves=useOfflineMoveIntent({owner:session.user.id,online:draftOnline,today:draftDay,zone:draftZone,snapshot:data.lastConfirmedAgenda,onReview:(seed,note)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,offlineMoveId:note.id}),onRecover:note=>setOneOffEditor({id:null,offlineMoveId:note.id})});
+  const offlineGroups=offlineWorkGroups({
+        drafts:{count:offlineDrafts.record?.batch.rows.length??0,unreadable:!!offlineDrafts.error,uncertain:offlineDrafts.record?.stage==='uncertain'},
+        checks:{count:offlineStatus.items.length,unreadable:offlineStatus.damaged||!offlineStatus.ready&&!!offlineStatus.notice,uncertain:offlineStatus.items.some(item=>item.stage==='uncertain')},
+        edits:{count:offlineMoves.items.length,unreadable:offlineMoves.damaged||!offlineMoves.ready&&!!offlineMoves.notice},
+       });
   const parkScope=JSON.stringify([session.user.id,draftDay,draftZone]);
   const latestParkScope=useRef(parkScope);latestParkScope.current=parkScope;
   async function parkChatDraft(batch:ChatTaskBatch){
@@ -646,19 +653,8 @@ function SignedInShell({
         </View>
       )}
       {!!data.nagHistoryNotice&&!appLocked&&<View style={styles.devClockBanner}><Text accessibilityLiveRegion="polite" style={styles.devClockBannerText}>{data.nagHistoryNotice}</Text></View>}
-      {!data.needsOnboarding&&!data.agendaUnavailable&&guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
-      {draftOnline&&route!=='offline-plan'&&(route==='home'||route==='agenda')&&(offlineDrafts.record||offlineDrafts.error)&&<View style={styles.guestImportBanner}>
-        <Text style={styles.guestImportText}>{offlineDrafts.record?'Saved offline task drafts':'Offline drafts need review'}</Text>
-        <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review drafts</Text></Pressable>
-      </View>}
-      {draftOnline&&route!=='offline-plan'&&(route==='home'||route==='agenda')&&(offlineStatus.items.length>0||offlineStatus.damaged||!offlineStatus.ready&&!!offlineStatus.notice)&&<View style={styles.guestImportBanner}>
-        <Text style={styles.guestImportText}>{offlineStatus.damaged||!offlineStatus.ready?'Offline checks need review':offlineStatus.items.length+' offline check intention'+(offlineStatus.items.length===1?'':'s')}</Text>
-        <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review offline checks</Text></Pressable>
-      </View>}
-      {draftOnline&&route!=='offline-plan'&&(route==='home'||route==='agenda')&&(offlineMoves.items.length>0||offlineMoves.damaged||!offlineMoves.ready&&!!offlineMoves.notice)&&<View style={styles.guestImportBanner}>
-        <Text style={styles.guestImportText}>{offlineMoves.damaged||!offlineMoves.ready?'Offline edit notes need review':offlineMoves.items.length+' offline edit note'+(offlineMoves.items.length===1?'':'s')}</Text>
-        <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review offline edits</Text></Pressable>
-      </View>}
+      {!appLocked&&(route==='home'||route==='agenda')&&!data.needsOnboarding&&!data.agendaUnavailable&&
+       <OfflineReconnectBanner groups={draftOnline?offlineGroups:[]} guestCount={guest.tasks.length} onReview={()=>setRoute('offline-plan')} onImport={()=>setGuestImportOpen(true)}/>}
       {!data.agendaUnavailable&&route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
         <StarterInvite pending={starter.state.stage==='pending'} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} onOpen={()=>setRoute('starter')} onSkip={()=>{if(starter.state&&starter.state.stage!=='pending')
           void starter.save({...starter.state,stage:'skipped'},starter.state.stage);}}/>}
@@ -779,7 +775,7 @@ function SignedInShell({
       {route === 'chat' || appLocked ? null : route==='offline-plan'||data.agendaUnavailable&&(route==='home'||route==='agenda')?(
         <OfflineAgendaScreen owner={session.user.id} online={draftOnline} refreshing={data.loading||data.busy}
           adviceContext={{tasks:data.agendaUnavailable?[]:data.occurrences,protectedTimes:protectedPlan.rows,cards:projects.cards,privateReminders,ready:windowReady&&!data.busy,verify:verifyPlanSnapshot}}
-          snapshot={data.lastConfirmedAgenda} today={draftDay} zone={draftZone} drafts={offlineDrafts} statusIntent={offlineStatus} moveIntent={offlineMoves} explicit={route==='offline-plan'}
+          groups={offlineGroups} snapshot={data.lastConfirmedAgenda} today={draftDay} zone={draftZone} drafts={offlineDrafts} statusIntent={offlineStatus} moveIntent={offlineMoves} explicit={route==='offline-plan'}
           onHome={()=>setRoute('home')} onOpen={()=>setRoute('offline-plan')} onRetry={()=>void data.refreshData()}
           onChat={()=>setRoute('chat')} onCards={()=>setRoute('cards')} onAgenda={()=>setRoute('agenda')} onSignOut={onLocalSignOut}
           onHealth={data.profile?()=>{setMedicationFromAgenda(false);setRoute('medications');}:undefined}
@@ -1609,7 +1605,7 @@ const styles = StyleSheet.create({
   modeButtonText: { color:blue.ink,fontWeight:'800',
     fontSize: theme.typography.size.md,
   },
-  guestImportBanner:{backgroundColor:'#efe3bd',borderBottomColor:blue.gold,borderBottomWidth:1,paddingHorizontal:12,paddingVertical:7,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},guestImportText:{color:blue.ink,fontWeight:'800',flex:1},guestImportButton:{...buttonArt.tile,paddingHorizontal:10,paddingVertical:7},guestButton:{...buttonArt.tile,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:10},guestButtonText:{color:semantic.plan.ink,fontWeight:'800',fontSize:theme.typography.size.base},guestNote:{color:theme.colors.textSecondary,fontSize:12,lineHeight:17,textAlign:'center',marginTop:6},
+  guestButton:{...buttonArt.tile,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:10},guestButtonText:{color:semantic.plan.ink,fontWeight:'800',fontSize:theme.typography.size.base},guestNote:{color:theme.colors.textSecondary,fontSize:12,lineHeight:17,textAlign:'center',marginTop:6},
   loading: {
     flex: 1,
     alignItems: 'center',

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
+import {Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {type AgendaReadbackRow,type AgendaReadback,type ChatTaskBatch,type OfflineAgendaDraft,validateChatTaskBatch,formatProjectDate} from '@foundation/core';
+import {type AgendaReadbackRow,type AgendaReadback,type ChatTaskBatch,type OfflineAgendaDraft,validateChatTaskBatch,formatProjectDate,type OfflineWorkGroup,type OfflineWorkKind} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {agendaReview as reviewBase} from '../theme/blueHourAgendaReview';
 import {blueHourButtons as buttonBase} from '../theme/blueHourButtons';
@@ -18,7 +18,7 @@ import OfflineMovePanel from './OfflineMovePanel';
 import OfflineReviewStatus from './OfflineReviewStatus';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
-type Props={owner:string;online:boolean;refreshing:boolean;adviceContext?:TaskAdviceContext;snapshot:AgendaReadback|null;today:string|null;zone:string|null;
+type Props={owner:string;online:boolean;refreshing:boolean;adviceContext?:TaskAdviceContext;groups:readonly OfflineWorkGroup[];snapshot:AgendaReadback|null;today:string|null;zone:string|null;
  drafts:ReturnType<typeof useOfflineAgendaDraft>;statusIntent:ReturnType<typeof useOfflineTaskStatus>;moveIntent:ReturnType<typeof useOfflineMoveIntent>;onRetry:()=>void;onHome:()=>void;onOpen:()=>void;onChat:()=>void;onCards:()=>void;onAgenda:()=>void;onSignOut:()=>void;
  onHealth?:()=>void;onSettings?:()=>void;onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;explicit:boolean};
 const rowsOf=(record:OfflineAgendaDraft|null):ChatTaskReviewRow[]=>record?.batch.rows.map((row,index)=>({...row,key:String(index),duration:row.durationMinutes===null?'':String(row.durationMinutes),selected:true}))??[];
@@ -26,7 +26,8 @@ const rowsOf=(record:OfflineAgendaDraft|null):ChatTaskReviewRow[]=>record?.batch
 export default function OfflineAgendaScreen(props:Props){
  const review=usePaletteStyles(reviewBase),buttons=usePaletteStyles(buttonBase),styles=usePaletteStyles(base);
  const compact=useWindowDimensions().width<360;
- const scroll=useRef<ComponentRef<typeof ScrollView>>(null),draftOffset=useRef<number|null>(null);
+ const scroll=useRef<ComponentRef<typeof ScrollView>>(null),draftOffset=useRef<number|null>(null),editorOffset=useRef<number|null>(null),sectionOffsets=useRef<Partial<Record<OfflineWorkKind,number>>>({});
+ const sectionRefs=useRef<Partial<Record<OfflineWorkKind|'editor',ComponentRef<typeof View>|null>>>({});
  const [rows,setRows]=useState<ChatTaskReviewRow[]>([]),[editing,setEditing]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[confirmDiscard,setConfirmDiscard]=useState(false);
  const latest=useRef(props);latest.current=props;
  const alive=useRef(true),submitting=useRef(false),serial=useRef(8);
@@ -35,6 +36,7 @@ export default function OfflineAgendaScreen(props:Props){
  const closeMove=()=>setMoveSource(null);
  useEffect(()=>{setMoveSource(null);},[props.online,props.owner,props.today,props.zone]);
  const record=props.drafts.record,uncertain=record?.stage==='uncertain',intent=props.statusIntent;
+ const groups=props.groups;
  const [loadedRecord,setLoadedRecord]=useState<OfflineAgendaDraft|null|undefined>(undefined);
  const rowsReady=props.drafts.ready&&loadedRecord===record;
  const advisor=useTaskPlanAdvice({owner:props.owner,today:props.today??'',zone:props.zone??'',active:props.online&&!uncertain&&editing&&rowsReady,
@@ -53,6 +55,18 @@ export default function OfflineAgendaScreen(props:Props){
     <Text style={[kind==='care'?styles.careLabel:kind==='plan'?styles.planLabel:kind==='danger'?buttons.dangerLabel:buttons.label,wide&&styles.quickCentered]}>{visible}</Text>
   </Pressable>;
  const jumpToDrafts=()=>{if(draftOffset.current!==null)scroll.current?.scrollTo({y:Math.max(0,draftOffset.current-12),animated:false});};
+ const jumpToReview=(kind:OfflineWorkKind)=>{
+  const editor=kind==='drafts'&&!!sectionRefs.current.editor&&editorOffset.current!==null;
+  const y=kind==='drafts'?(editor?editorOffset.current:draftOffset.current):sectionOffsets.current[kind];
+  if(y===null||y===undefined)return;
+  scroll.current?.scrollTo({y:Math.max(0,y-12),animated:false});
+  // Keyboard users should continue from the chosen section, not from an
+  // off-screen shortcut. Do not focus editable text or open a mobile keyboard.
+  if(Platform.OS==='web')requestAnimationFrame(()=>{
+   if(!alive.current)return;
+   (sectionRefs.current[editor?'editor':kind] as unknown as {focus?:(options?:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true});
+  });
+ };
  const addRow=()=>{props.onOpen();setNotice('');setEditing(true);setRows(v=>[...v,{key:String(++serial.current),title:'',day:props.today??'',effort:2,important:false,selected:true,duration:''}].slice(0,8));};
 
  async function save(){
@@ -109,6 +123,13 @@ export default function OfflineAgendaScreen(props:Props){
    {props.online&&<OfflineReviewStatus tone="care" label="Connected · review only"
      copy={props.today&&props.zone?'Current calendar: '+formatProjectDate(props.today)+' · '+props.zone+'. Nothing sends automatically.':'Refresh to verify your calendar. Nothing sends automatically.'}
      testID="offline-review-context"/>}
+   {props.online&&groups.length>1&&<View style={styles.reviewShortcuts} testID="offline-review-shortcuts">
+    <Text accessibilityRole="header" style={review.heading}>Choose what to review</Text>
+    {groups.map(group=><Pressable key={group.kind} accessibilityRole="button" accessibilityLabel={{drafts:'Review task drafts',checks:'Review check intentions',edits:'Review edit notes'}[group.kind]} accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>jumpToReview(group.kind)} style={({pressed})=>[styles.reviewShortcut,group.unreadable||group.uncertain?styles.shortcutAttention:group.kind==='checks'?styles.shortcutCare:styles.shortcutPlan,pressed&&buttons.pressed]}>
+     <View style={styles.shortcutCopy}><Text style={styles.shortcutTitle}>{group.summary}</Text>{(group.unreadable||group.uncertain)&&<Text style={styles.shortcutStatus}>{group.unreadable?'Check the local copy':'An exact receipt needs checking'}</Text>}</View>
+     <Text accessible={false} style={styles.shortcutTitle}>↓</Text>
+    </Pressable>)}
+   </View>}
    {!props.online&&<View style={review.panel}>
     <OfflineReviewStatus tone="pending" label="Offline · read-only" copy="Live Agenda is unavailable. Saved checks, rewards and reminders stay unchanged." testID="offline-readback-context"/>
     <View testID="offline-quick-actions" style={styles.quickTools}>
@@ -139,8 +160,8 @@ export default function OfflineAgendaScreen(props:Props){
       </View>)}
     </>:<Text style={review.body}>There is no readable confirmed plan for this account on this device yet.</Text>}
    </View>}
-   {!moveSource&&<OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} zone={props.zone} source={null} onClose={closeMove}/>}
-   <View style={review.panel} testID="offline-status-intentions">
+   {!moveSource&&<View ref={node=>{sectionRefs.current.edits=node;}} testID="offline-edit-anchor" {...(Platform.OS==='web'?{tabIndex:-1}:{})} onLayout={event=>{sectionOffsets.current.edits=event.nativeEvent.layout.y;}}><OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} zone={props.zone} source={null} onClose={closeMove}/></View>}
+   <View style={review.panel} testID="offline-status-intentions" ref={node=>{sectionRefs.current.checks=node;}} {...(Platform.OS==='web'?{tabIndex:-1}:{})} onLayout={event=>{sectionOffsets.current.checks=event.nativeEvent.layout.y;}}>
     <Text accessibilityRole="header" style={review.heading}>Offline check intentions</Text>
     <Text style={review.body}>{props.online?'Check each live task first. Only an explicit Apply updates Agenda.':'These are notes about what you want to check or undo, not completed tasks. Nothing is sent on reconnect.'}</Text>
     {!intent.ready&&!intent.damaged&&action('Reload offline checks',intent.retry,intent.busy)}
@@ -167,7 +188,7 @@ export default function OfflineAgendaScreen(props:Props){
       {!!intent.notice&&intent.noticeTarget===id&&<Text accessibilityLiveRegion="polite" style={review.body}>{intent.notice}</Text>}
      </View>;})}
    </View>
-   <View testID="offline-draft-section" onLayout={event=>{draftOffset.current=event.nativeEvent.layout.y;}} style={[review.panel,styles.draftPanel]}>
+   <View testID="offline-draft-section" ref={node=>{sectionRefs.current.drafts=node;}} {...(Platform.OS==='web'?{tabIndex:-1}:{})} onLayout={event=>{draftOffset.current=event.nativeEvent.layout.y;}} style={[review.panel,styles.draftPanel]}>
     <Text accessibilityRole="header" style={review.heading}>Task drafts on this device</Text>
     <Text style={review.body}>{props.online?'Review the exact dates in your current profile calendar, then choose what to add.':'You can write up to eight dated tasks. They stay private on this device until you explicitly review and send them when connected.'}</Text>
     {!props.online&&!!props.zone&&<Text style={review.body}>Last known calendar: {props.zone}{props.today?' · '+formatProjectDate(props.today):''}</Text>}
@@ -177,13 +198,13 @@ export default function OfflineAgendaScreen(props:Props){
     {rowsReady&&!uncertain&&rows.length<8&&action(editing?'Add another draft':'New task draft',addRow,busy)}
     {!!notice&&<Text style={review.body} accessibilityLiveRegion="polite">{notice}</Text>}
    </View>
-   {rowsReady&&editing&&rows.length>0&&<ChatTaskBatchReview rows={rows} frozen={uncertain} saving={busy||props.drafts.saving||advisor.checking} error="" today={props.today??''}
+   {rowsReady&&editing&&rows.length>0&&<View testID="offline-draft-editor-anchor" ref={node=>{sectionRefs.current.editor=node;}} {...(Platform.OS==='web'?{tabIndex:-1}:{})} onLayout={event=>{editorOffset.current=event.nativeEvent.layout.y;}}><ChatTaskBatchReview rows={rows} frozen={uncertain} saving={busy||props.drafts.saving||advisor.checking} error="" today={props.today??''}
     advice={props.online&&!uncertain?<TaskPlanAdvicePanel advisor={advisor}/>:undefined}
     note={uncertain?'The request is frozen. A retry checks the same exact payload.':props.online?'Check each date and estimate. Sending requires confirmation; no phone reminder is created.':'These are local drafts. Save them here, then review before adding to Agenda.'}
     saveDisabled={uncertain&&!props.online} saveLabel={uncertain?(props.online?'Retry exact task request':'Connect to retry exact request'):props.online?(advisor.keep?'Keep and add selected tasks':'Review and add selected tasks'):'Save drafts on this device'}
     discardLabel={uncertain?'Close retry copy':'Discard offline drafts'}
     onChange={(key,patch)=>setRows(v=>v.map(row=>row.key===key?{...row,...patch}:row))}
-    onSave={()=>void save()} onDiscard={()=>void discard()} onAgenda={props.onAgenda}/>}
+    onSave={()=>void save()} onDiscard={()=>void discard()} onAgenda={props.onAgenda}/></View>}
    <View style={[review.panel,styles.secondaryPanel]}>
     <Text style={review.eyebrow}>OTHER TOOLS</Text>
     <View style={styles.actions}>{props.online&&<>{action('Chat with X',props.onChat,busy)}{action('Study & project cards',props.onCards,busy)}
@@ -192,4 +213,11 @@ export default function OfflineAgendaScreen(props:Props){
   </ScrollView>
  </View>;
 }
-const base=StyleSheet.create({compactTitle:{fontSize:16,lineHeight:20},content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,minWidth:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},careButton:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},planButton:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},careLabel:{color:semantic.care.ink,fontWeight:'800'},planLabel:{color:semantic.plan.ink,fontWeight:'800'},disabled:{opacity:.55},rowTitle:{color:blue.ink,fontSize:16,lineHeight:22,fontWeight:'800'},readbackRow:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:10,gap:5},intentRow:{backgroundColor:'#fff7e8',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:10,gap:7},draftPanel:{borderLeftWidth:4,borderLeftColor:semantic.plan.border},secondaryPanel:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},quickTools:{gap:7,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:9,padding:9},quickRow:{flexDirection:'row',gap:7},quickWide:{flex:1,minWidth:44,alignSelf:'stretch',alignItems:'center'},quickCentered:{textAlign:'center',flexShrink:1},quickPrimary:{flex:1,minHeight:44,minWidth:44,paddingHorizontal:12,justifyContent:'center',alignItems:'center'},quickPrimaryLabel:{color:blue.cream,fontWeight:'800',textAlign:'center'},snapshotHeading:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:10,gap:5},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});
+const base=StyleSheet.create({
+ reviewShortcuts:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10,gap:6},
+ reviewShortcut:{minHeight:44,borderRadius:6,borderWidth:1,borderBottomWidth:3,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:9,paddingVertical:7,gap:8},
+ shortcutPlan:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink},
+ shortcutCare:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:semantic.care.ink},
+ shortcutAttention:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderBottomColor:semantic.pending.ink},
+ shortcutCopy:{flex:1,minWidth:0,gap:2},shortcutTitle:{color:blue.ink,fontWeight:'800',fontSize:13,lineHeight:18},shortcutStatus:{color:blue.ink,fontSize:12,lineHeight:16},
+ compactTitle:{fontSize:16,lineHeight:20},content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,minWidth:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},careButton:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},planButton:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},careLabel:{color:semantic.care.ink,fontWeight:'800'},planLabel:{color:semantic.plan.ink,fontWeight:'800'},disabled:{opacity:.55},rowTitle:{color:blue.ink,fontSize:16,lineHeight:22,fontWeight:'800'},readbackRow:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:10,gap:5},intentRow:{backgroundColor:'#fff7e8',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:10,gap:7},draftPanel:{borderLeftWidth:4,borderLeftColor:semantic.plan.border},secondaryPanel:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},quickTools:{gap:7,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:9,padding:9},quickRow:{flexDirection:'row',gap:7},quickWide:{flex:1,minWidth:44,alignSelf:'stretch',alignItems:'center'},quickCentered:{textAlign:'center',flexShrink:1},quickPrimary:{flex:1,minHeight:44,minWidth:44,paddingHorizontal:12,justifyContent:'center',alignItems:'center'},quickPrimaryLabel:{color:blue.cream,fontWeight:'800',textAlign:'center'},snapshotHeading:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:10,gap:5},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});

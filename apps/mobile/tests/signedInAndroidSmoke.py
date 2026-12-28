@@ -350,8 +350,13 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
         ui.adb("reverse", "tcp:18765", "tcp:18765")
     button("Refresh")
     ui.find("Fresh Cedar", timeout=90)
-    button("Review offline checks", scroll=True)
+    ui.find("1 draft · 1 check intention · 1 edit note",timeout=40)
+    ui.capture("offline-reconnect-home")
+    button("Review saved offline work", scroll=True)
     ui.find("Saved offline work")
+    ui.find("Choose what to review",timeout=20)
+    ui.capture("offline-reconnect-inbox")
+    button("Review edit notes",scroll=True)
     # A genuine midnight may occur while the installed process is offline
     # (9cfc8d9 artifact). Old notes must not enter an actionable new-day
     # editor. Exercise the refusal and a freshly captured positive journey.

@@ -54,10 +54,11 @@ async function run(browser,w,h){
   });
   const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),panel=page.getByTestId('offline-agenda'),editor=page.getByTestId('reviewed-one-off-editor');
   const status=page.getByTestId('offline-status-intentions'),move=page.getByTestId('offline-move-intentions');
+  const field=name=>page.getByRole('textbox',{name,exact:true});
   const read=key=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
   const confirmed=async title=>{await page.getByRole('checkbox',{name:new RegExp(title)}).waitFor();await page.waitForFunction(({k,d})=>{const s=JSON.parse(localStorage.getItem(k));return s?.day===d&&s.rows.some(r=>r.day===d&&r.offlineSource);},{k:cache,d:current});};
   const disconnect=async()=>{offline=true;await page.reload();await panel.waitFor({timeout:60000});};
-  const reconnect=async()=>{offline=false;await b('Refresh').tap();const entry=b('Review offline checks').or(b('Review offline edits')).first();await entry.or(b('Check live task Previous notes')).or(b('Check live task Fresh reading')).first().waitFor({timeout:60000});if(await entry.isVisible())await entry.tap();await panel.getByText('Saved offline work',{exact:true}).waitFor();};
+  const reconnect=async()=>{offline=false;await b('Refresh').tap();const entry=b('Review saved offline work').or(b('Review offline checks')).or(b('Review offline edits')).first();await entry.or(b('Check live task Previous notes')).or(b('Check live task Fresh reading')).first().waitFor({timeout:60000});if(await entry.isVisible())await entry.tap();await panel.getByText('Saved offline work',{exact:true}).waitFor();};
   const recordMove=async(title)=>{await b('Record edit note for '+title).tap();await b('Record edit note').tap();await t('Edit note saved on this device. The task and its reminders are unchanged.').waitFor();};
   const recordCheck=async title=>{await b('Record completion intention for '+title).tap();await t('Intention recorded on this device. Your saved checkmark, rewards and reminders have not changed.').waitFor();};
   const size=async target=>{const r=await target.boundingBox();assert(r&&r.width>=44&&r.height>=44&&r.x>=0&&r.x+r.width<=w);};
@@ -65,7 +66,32 @@ async function run(browser,w,h){
   await recordMove('Previous notes');await recordCheck('Previous notes');await recordCheck('Lost response');
   await page.screenshot({path:out+'/'+w+'-offline-notes.png'});
   assert.equal(writes.length,0);assert.equal(edits.length,0);assert.equal(calls.length,0);
-  await reconnect();await b('Check live task Lost response').tap();await b('Apply completion for Lost response').waitFor();await b('Apply completion for Lost response').tap();await t('The exact result was not confirmed. Keep this intention and check again.').waitFor();
+  await b('Go to task drafts').tap();await b('New task draft').tap();await field('Task 1 title').fill('Offline project draft');await field('Task 1 minutes').fill('15');
+  await b('Save drafts on this device').tap();await t('Saved on this device. Nothing was sent, scheduled or rewarded.').waitFor();
+  const unchanged=[await read(statusKey),await read(moveKey),await read('@lifequest/offline-agenda-draft/v1/'+owner)];
+  await reconnect();await b('Home').tap();await page.getByTestId('home-blue-hour').waitFor();
+  const inbox=page.getByTestId('offline-reconnect-banner');await inbox.waitFor();
+  await inbox.getByText('1 draft · 2 check intentions · 1 edit note',{exact:true}).waitFor();
+  const reviewButton=inbox.getByRole('button',{name:'Review saved offline work',exact:true});
+  assert.equal(await inbox.getByRole('button').count(),1,'One entry point for the three account queues');await size(reviewButton);
+  await page.screenshot({path:out+'/'+w+'-reconnect-home.png'});
+  await b('Chat with X').tap();await page.getByRole('textbox',{name:'Message X',exact:true}).waitFor();assert.equal(await inbox.count(),0,'Account recovery belongs to the planning surfaces, not chat');
+  await b('Home').tap();await inbox.waitFor();assert.equal(await reviewButton.count(),1);
+  await b('Agenda').tap();await inbox.waitFor();await size(reviewButton);
+  await page.screenshot({path:out+'/'+w+'-reconnect-agenda.png'});
+  await reviewButton.tap();await panel.waitFor();
+  const shortcuts=panel.getByTestId('offline-review-shortcuts');
+  for(const name of ['Review edit notes','Review check intentions','Review task drafts'])await size(shortcuts.getByRole('button',{name,exact:true}));
+  await page.screenshot({path:out+'/'+w+'-reconnect-inbox.png'});
+  const draftShortcut=shortcuts.getByRole('button',{name:'Review task drafts',exact:true});
+  if(w===430){await draftShortcut.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='offline-draft-editor-anchor');}
+  else await draftShortcut.tap();
+  const draftBox=await field('Task 1 title').boundingBox();assert(draftBox&&draftBox.y>=0&&draftBox.y+draftBox.height<=h,'Draft editor is brought into view');
+  assert.equal(await field('Task 1 title').inputValue(),'Offline project draft');
+  assert.deepEqual([await read(statusKey),await read(moveKey),await read('@lifequest/offline-agenda-draft/v1/'+owner)],unchanged,'Opening and jumping do not mutate queues');
+  assert.equal(writes.length,0);assert.equal(edits.length,0);assert.equal(calls.length,0);
+  await b('Discard offline drafts').tap();await t('Local draft closed. Nothing was removed from Agenda.').waitFor();
+  await b('Check live task Lost response').tap();await b('Apply completion for Lost response').waitFor();await b('Apply completion for Lost response').tap();await t('The exact result was not confirmed. Keep this intention and check again.').waitFor();
   assert.equal(writes.length,1);assert.equal((await read(statusKey)).items.find(i=>i.request.source.title==='Lost response').stage,'uncertain');
   // Genuine profile day rollover with the previous local queues still intact.
   current=next;await page.clock.setSystemTime(new Date(next+'T10:00:00+05:00'));await page.reload();await panel.waitFor({timeout:60000});
@@ -99,7 +125,17 @@ async function run(browser,w,h){
   await ready.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/'+w+'-fresh-confirm.png'});
   await b('Apply completion for Fresh reading').tap();await t('The exact task update was confirmed in your account. Refreshing Agenda.').waitFor();
   assert.equal(writes.length,2);assert.equal(rows[0].status,'pending');assert.equal(rows[2].status,'done');assert.equal(await read(statusKey),null);assert.equal(await read(moveKey),null);assert.deepEqual(errors,[]);
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),w);console.log(w+'px: offline move/check older calendar, refused fresh Apply, exact old receipt, discard, new-day capture and exact explicit check PASS');
+  await b('Home').tap();await page.getByTestId('home-blue-hour').waitFor();await inbox.waitFor({state:'hidden'});
+  if(w===430){
+   const damage='unreadable-check-copy';
+   await page.evaluate(({key,value})=>localStorage.setItem(key,value),{key:statusKey,value:damage});await page.reload();
+   await inbox.getByText('Checks need review',{exact:true}).waitFor();await inbox.getByRole('button',{name:'Review offline checks',exact:true}).waitFor();
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),statusKey),damage);
+   await page.screenshot({path:out+'/'+w+'-unreadable-copy.png'});
+   await inbox.getByRole('button',{name:'Review offline checks',exact:true}).tap();await b('Close unreadable check copy').waitFor();
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),statusKey),damage);assert.equal(writes.length,2);
+  }
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),w);console.log(w+'px: mixed offline inbox, unaffected chat, older calendar refusal, exact old receipt, discard, new-day capture and exact explicit check PASS');
  }catch(e){console.error(await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/'+w+'-failure.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }
 (async()=>{const browser=await chromium.launch({headless:true});try{for(const[w,h]of[[320,700],[390,844],[430,900]].filter(([w])=>!process.env.LIFEQUEST_QA_WIDTH||w===Number(process.env.LIFEQUEST_QA_WIDTH)))await run(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});
