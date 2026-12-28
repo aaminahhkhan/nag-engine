@@ -21,7 +21,7 @@ const guides:Record<Topic,Guide>={
   {label:'Agenda',description:'Today, routines, upcoming tasks and the timeline.',route:'agenda'},
   {label:'First plan',description:'Set up a task, routine, goal or protected time at your own pace.',route:'starter'},
   {label:'Protected time',description:'Keep appointments, sleep and rest clear of study plans.',route:'protected'},
-  {label:'Water & sleep log',description:'Record actual water and sleep, or review your private 7-day history.',route:'care'},
+  {label:'Water & sleep log',description:'Record actual water, sleep or meals, or review your private 7-day history.',route:'care'},
   {label:'Health reminders',description:'Set your own medication and supplement reminders. No inferred doses.',route:'medications'},
  ],note:'A free moment can be a break. X offers ideas; you decide what to do.'},
  study:{title:'Study in your own rhythm',intro:'Keep the next step visible, rather than cramming everything into today.',actions:[

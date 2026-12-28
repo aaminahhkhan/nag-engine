@@ -52,3 +52,15 @@ describe('private daily care review from Chat',()=>{
   expect(reviewedCareEntry({kind:'water',day,time:'11:00',ml:'250'},zone,'future',now,[])).toHaveProperty('error');
  });
 });
+
+it('opens only explicitly requested meal log reviews and redacts their details',()=>{
+ expect(parse('Log meal: Breakfast at 8:13 am today')).toEqual({kind:'draft',input:{kind:'meal',meal:'breakfast',day,time:'08:13'}});
+ expect(parse('Record meal: Dinner yesterday at 7 pm')).toEqual({kind:'draft',input:{kind:'meal',meal:'dinner',day:'2026-12-22',time:'19:00'}});
+ expect(parse('Log meal: Snack now')).toEqual({kind:'draft',input:{kind:'meal',meal:'snack',day,time:'10:00'}});
+ expect(parse('Show my meal log yesterday')).toEqual({kind:'read',target:{date:'2026-12-22',view:'day',category:'meal'}});
+ expect(parse('Show my meal history')).toEqual({kind:'read',target:{date:day,view:'history',category:'all'}});
+ for(const input of ['Log meal: Lunch at 1 today','Log meal: lunch tomorrow at 1 pm','Log meal: unknown 8 am today','Log meal: private text; other text','Log meal']){expect(parse(input),input).toEqual({kind:'blank',recordKind:'meal'});expect(privateCareHistoryDraft(input)).toBe('');}
+ for(const input of ['I ate lunch','Remind me to eat lunch','Add task: cook dinner'])expect(parse(input),input).toBeNull();
+ expect(privateCareHistoryDraft('Show my meal log yesterday')).toBe('');
+ expect(blankChatCareInput('meal')).toEqual({kind:'meal',meal:'',day:'',time:''});
+});

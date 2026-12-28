@@ -2895,6 +2895,14 @@ def private_reminder_chat():
     ui.scroll_find(start.strftime("%-d %b %Y")+" – "+end.strftime("%-d %b %Y"))
     ui.capture("native-private-care-history-from-chat")
     button("Chat");ui.find("Message X")
+    fill_care_command("Log meal: Lunch now");button("Send message")
+    ui.scroll_find("Record meal");assert ui.editable_input("Meal date").get("text")==exact_care_day
+    assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Meal time").get("text",""))
+    ui.capture("native-private-meal-review");button("Save care record",scroll=True);ui.scroll_find("1 meal recorded")
+    button("Chat");ui.find("Message X")
+    fill_chat_command("Show my meal log on "+exact_care_day);button("Send message")
+    ui.find("Daily care");ui.scroll_find("Lunch");ui.scroll_find("1 meal recorded");ui.capture("native-private-meal-saved")
+    button("Chat");ui.find("Message X")
     fill_care_command("Morning check-in");button("Send message");ui.find("Morning check-in")
     ui.find("Save private check-in");assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
     button("Energy low",scroll=True);fill("Private check-in note","Need quiet time",clear=True)

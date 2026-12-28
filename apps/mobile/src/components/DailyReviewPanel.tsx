@@ -314,6 +314,7 @@ function PersonalDayContext({ownerId,day,zone,prayerSummary,protectedTimes,prote
       !log.ready?<Text style={styles.workNote}>Checking private care log…</Text>:<>
         <Text style={styles.workNote}>{care.waterCount?care.waterMl+' mL logged':'No water logged'}</Text>
         <Text style={styles.workNote}>{care.sleepCount?careDuration(care.sleepMinutes)+' sleep logged':'No sleep logged'}</Text>
+        <Text style={styles.workNote}>{care.mealCount?care.mealCount+' '+(care.mealCount===1?'meal':'meals')+' recorded':'No meal records'}</Text>
       </>}
       {onCare&&<Pressable accessibilityRole="button" style={styles.disclosure} onPress={()=>{if(!onCare())setNotice('The care log could not open. Your check-in is unchanged.');}}><Text style={styles.paperLink}>Open water &amp; sleep log</Text></Pressable>}
       {!!notice&&<Text accessibilityRole="alert" style={styles.workNote}>{notice}</Text>}

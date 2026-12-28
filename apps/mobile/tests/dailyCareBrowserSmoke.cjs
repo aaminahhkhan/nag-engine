@@ -202,6 +202,7 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    await btn('Previous day').tap();await recordWater('150','14:00');await water.getByText('150 mL',{exact:true}).waitFor();
    await btn('Choose record date').tap();await field('View date').fill('2026-12-15');await btn('Show date').tap();
    await recordWater('250','13:00');await water.getByText('250 mL',{exact:true}).waitFor();
+   await btn('Record meal').tap();assert.equal(await field('Meal date').inputValue(),'2026-12-15');await btn('Dinner').tap();await field('Meal time').fill('18:25');await btn('Save care record').tap();await page.getByTestId('meal-total').getByText('1 meal recorded',{exact:true}).waitFor();
    const beforeHistory=await page.evaluate(k=>localStorage.getItem(k),key(A));
    await openHistory();await historyDay('2026-12-15').waitFor();await historyDay('2026-12-15').getByText('250 mL',{exact:true}).waitFor();assert.equal(await historyDay(today).count(),0);
    await btn('Latest 7 days').tap();await historyDay(today).getByText('300 mL',{exact:true}).waitFor();await historyDay(today).getByText('9h 0m',{exact:true}).waitFor();
@@ -216,11 +217,11 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await history.getByTestId('care-history-range').evaluate(el=>el.scrollIntoView({block:'center'}));
    await page.screenshot({path:out+'/care-history-'+w+'.png'});
-   await btn('Earlier 7 days').tap();await historyDay('2026-12-15').getByText('250 mL',{exact:true}).waitFor();assert.equal(await history.getByTestId('care-week-water-total').innerText(),'250 mL');assert.equal(await history.getByTestId('care-week-sleep-total').innerText(),'Not logged');
+   await btn('Earlier 7 days').tap();await historyDay('2026-12-15').getByText('250 mL',{exact:true}).waitFor();assert.equal(await history.getByTestId('care-week-water-total').innerText(),'250 mL');assert.equal(await history.getByTestId('care-week-sleep-total').innerText(),'Not logged');assert.equal(await history.getByTestId('care-week-meal-total').innerText(),'1 saved · 1 of 7 dates');
    await btn('Newer 7 days').tap();await historyDay(today).getByText('9h 0m',{exact:true}).waitFor();await openDay(today);
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),beforeHistory,'History browsing leaves all records byte-exact');
    const real=JSON.parse(beforeHistory);
-   assert.equal(real.entries.length,4);assert.equal(real.entries.find(e=>e.kind==='water').at,today+'T10:00:00.000Z');
+   assert.equal(real.entries.length,5);assert.deepEqual(real.entries.find(e=>e.kind==='meal'),{id:real.entries.find(e=>e.kind==='meal').id,kind:'meal',meal:'dinner',day:'2026-12-15',time:'18:25',zone,at:'2026-12-15T13:25:00.000Z',recordedAt:real.entries.find(e=>e.kind==='meal').recordedAt});assert.equal(real.entries.find(e=>e.kind==='water').at,today+'T10:00:00.000Z');
    assert(real.entries.every(e=>e.zone===zone));assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(B)),other);
    if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/care-'+w+'.png'});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -231,7 +232,7 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    assert.deepEqual(JSON.parse(health.device.find(d=>d.key===key(A)).value),real);assert(!JSON.stringify(file).includes('b-water'));
    await btn('Settings').tap();await btn('Sign out').tap();await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
    await field('Email').fill(session(B).user.email);await page.getByLabel('Password',{exact:true}).fill('test-only');await btn('Sign in').tap();
-   await page.getByText('Lina',{exact:true}).waitFor();await open();await water.getByText('777 mL',{exact:true}).waitFor();await sleep.getByText('Not logged',{exact:true}).waitFor();
+   await page.getByText('Lina',{exact:true}).waitFor();await open();await water.getByText('777 mL',{exact:true}).waitFor();await sleep.getByText('Not logged',{exact:true}).waitFor();await page.getByTestId('meal-total').getByText('Not logged',{exact:true}).waitFor();
    await openHistory();assert.equal(await history.getByTestId('care-week-water-total').innerText(),'777 mL');assert.equal(await history.getByTestId('care-week-sleep-total').innerText(),'Not logged');assert.equal(await history.getByText('450 mL',{exact:true}).count(),0);await openDay(today);
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),JSON.stringify(real));
    // A malformed owned store is left untouched and cannot be replaced by an empty log.

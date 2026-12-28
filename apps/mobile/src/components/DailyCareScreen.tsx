@@ -2,7 +2,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import {Image,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {careDay,careDuration,careSummary,careDateOffset,careHistoryWindow,profileDayKey,formatProjectDate,MAX_CARE_ENTRIES,reviewedCareEntry,validProjectDate,sameChatCareScope,sameChatCareReadScope,duplicateChatCareEntry,type ChatDailyCareSeed,type ChatDailyCareReadSeed,type CareEntry,type CareInput} from '@foundation/core';
+import {careDay,careDuration,careMealLabels,type CareMealKind,careSummary,careDateOffset,careHistoryWindow,profileDayKey,formatProjectDate,MAX_CARE_ENTRIES,reviewedCareEntry,validProjectDate,sameChatCareScope,sameChatCareReadScope,duplicateChatCareEntry,type ChatDailyCareSeed,type ChatDailyCareReadSeed,type CareEntry,type CareInput} from '@foundation/core';
 import {useDailyCareLog} from '../lib/useDailyCareLog';
 import BlueHourHeader from './BlueHourHeader';
 import FocusedSectionTabs from './FocusedSectionTabs';
@@ -12,10 +12,10 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
-type RecordView='all'|'water'|'sleep';
+type RecordView='all'|'water'|'sleep'|'meal';
 type CareView='day'|'history';
 const careViews=[{id:'day',label:'Day'},{id:'history',label:'7-day history'}] as const;
-const careSections=[{id:'all',label:'All records'},{id:'water',label:'Water'},{id:'sleep',label:'Sleep'}] as const;
+const careSections=[{id:'all',label:'All records'},{id:'water',label:'Water'},{id:'sleep',label:'Sleep'},{id:'meal',label:'Meals'}] as const;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 export default function DailyCareScreen({owner,today,zone,profileReady,onBack,chatSeed,readSeed,backLabel='Health log',onChatSaved}:{owner:string;today:string;zone:string;profileReady:boolean;onBack:()=>void;chatSeed?:ChatDailyCareSeed;readSeed?:ChatDailyCareReadSeed;backLabel?:string;onChatSaved?:()=>void}){
   const buttons=usePaletteStyles(paletteBase_buttons);
@@ -61,7 +61,7 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
  const showWeek=(candidate:string)=>{if(candidate<=today&&careDateOffset(candidate,-6)){setWeekEnd(candidate);setError('');}};
 
  const dated=log.entries.filter(entry=>careDay(entry)===day);
- const visible=dated.filter(entry=>recordView==='all'||entry.kind===recordView).sort((a,b)=>(a.kind==='water'?a.at:a.endsAt).localeCompare(b.kind==='water'?b.at:b.endsAt));
+ const visible=dated.filter(entry=>recordView==='all'||entry.kind===recordView).sort((a,b)=>(a.kind==='sleep'?a.endsAt:a.at).localeCompare(b.kind==='sleep'?b.endsAt:b.at));
  const clockNow=()=>{try{return new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());}catch{return '';}};
  const showDay=(candidate:string)=>{
    if(!validProjectDate(candidate)||candidate>today){setError('Choose today or a date in the past.');return;}
@@ -73,8 +73,10 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
    if(profileDayKey(new Date(),zone)!==today){setError('The profile date is changing. Wait for the calendar to refresh before recording.');return;}
    setManualScope({owner,today,zone});setChatScope(undefined);chatSnapshot.current=null;setChooseDate(false);setRemoving(null);setEditing(entry??null);setError('');setNotice('');
    if(entry?.kind==='water')setEditor({kind:'water',day:entry.day,time:entry.time,ml:String(entry.ml)});
+   else if(entry?.kind==='meal')setEditor({kind:'meal',day:entry.day,time:entry.time,meal:entry.meal});
    else if(entry?.kind==='sleep')setEditor({kind:'sleep',startDay:entry.startDay,startTime:entry.startTime,wakeDay:entry.wakeDay,wakeTime:entry.wakeTime});
    else if(kind==='water')setEditor({kind,day,time:day===today?clockNow():'',ml:''});
+   else if(kind==='meal')setEditor({kind,day,time:day===today?clockNow():'',meal:''});
    else setEditor({kind,startDay:shift(day,-1),startTime:'',wakeDay:day,wakeTime:day===today?clockNow():''});
    scroll.current?.scrollTo({y:0,animated:false});
  };
@@ -114,19 +116,19 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
  const cancelEditor=()=>{setManualScope(null);setChatScope(undefined);chatSnapshot.current=null;setEditing(null);setEditor(null);setError('');};
  const back=()=>{if(log.saving)return;if(editor){setLeave(true);return;}onBack();};
 
- const action=(label:string,fn:()=>void,primary=false,disabled=false,danger=false,kind?:'water'|'sleep')=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} onPress={fn} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,kind==='water'?styles.waterAction:kind==='sleep'?styles.sleepAction:null,danger&&styles.dangerAction,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={danger?styles.dangerText:kind==='water'?styles.waterInk:kind==='sleep'?styles.sleepInk:buttons.label}>{label}</Text></Pressable>;
+ const action=(label:string,fn:()=>void,primary=false,disabled=false,danger=false,kind?:'water'|'sleep'|'meal')=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} onPress={fn} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,kind==='water'?styles.waterAction:kind==='sleep'?styles.sleepAction:kind==='meal'?styles.mealAction:null,danger&&styles.dangerAction,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={danger?styles.dangerText:kind==='water'?styles.waterInk:kind==='sleep'?styles.sleepInk:kind==='meal'?styles.mealInk:buttons.label}>{label}</Text></Pressable>;
  const field=(label:string,value:string,change:(v:string)=>void,placeholder?:string,number=false,maxLength=10)=><View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} editable={editable} value={value} onChangeText={v=>{setError('');change(v);}} style={styles.input} placeholder={placeholder} keyboardType={number?'number-pad':'default'} maxLength={maxLength}/></View>;
  return <View style={styles.root} testID="daily-care-screen">
   <BlueHourHeader title={editor?'Review record':'Daily care'} back={{label:backLabel,onPress:back,disabled:log.saving||leave}}/>
   {invalidRead?<View style={styles.leave}><Text accessibilityRole="alert" style={styles.error}>The profile calendar or account changed. Open the private date again from Chat.</Text>{action('Return to Chat',onBack)}</View>:leave?<View style={styles.leave} testID="care-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished record?</Text><Text style={styles.copy}>Your saved log stays unchanged. Keep editing to retain this draft.</Text>{action('Keep editing',()=>setLeave(false))}{action('Discard draft and continue',()=>{setLeave(false);cancelEditor();onBack();},false,false,true)}</View>:<>
   <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    {!editor&&!!error&&(!profileReady||!log.ready)&&<Text accessibilityRole="alert" style={styles.lightCopy}>{error}</Text>}
-   {!editor&&view==='day'&&<View style={styles.intro}><QuestArtBadge id="rest" tone={semantic.care} inset/><View style={styles.introText}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.introCopy}>{initialRead?'Opened from X · only your private records.':'Private records, not goals or rewards.'}</Text></View></View>}
+   {!editor&&view==='day'&&<View style={styles.intro}><QuestArtBadge id="rest" tone={semantic.care} inset/><View style={styles.introText}><Text style={styles.title}>Care journal</Text><Text style={styles.introCopy}>{initialRead?'Water, sleep and meals · opened privately from X.':'Water, sleep and meals. Private records, not goals or rewards.'}</Text></View></View>}
    {!!log.error&&!(manualStale&&log.error==='The private review expired. Open a fresh review. Nothing was overwritten.')&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{log.error}</Text>{!log.ready&&action('Retry daily care',log.retry)}</View>}
    {!log.ready&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.lightCopy}>Opening private records…</Text>}
    {!editor&&profileReady&&log.ready&&<FocusedSectionTabs sections={careViews} selected={view} onSelect={changeView} label="Care time views" disabled={log.saving}/>}
-   {editor?<View style={[styles.card,editor.kind==='water'?styles.waterEditor:styles.sleepEditor]} testID="daily-care-editor">
-      <Text accessibilityRole="header" style={styles.heading}>{editing?'Edit record':editor.kind==='water'?'Record water':'Record sleep'}</Text>
+   {editor?<View style={[styles.card,editor.kind==='water'?styles.waterEditor:editor.kind==='meal'?styles.mealEditor:styles.sleepEditor]} testID="daily-care-editor">
+      <Text accessibilityRole="header" style={styles.heading}>{editing?'Edit record':editor.kind==='water'?'Record water':editor.kind==='meal'?'Record meal':'Record sleep'}</Text>
       {!!chatScope&&<Text style={styles.hint}>Private review from Chat. Check the details before saving.</Text>}
       {chatStale&&<Text accessibilityRole="alert" style={styles.error}>The account, profile calendar or records changed. Cancel and reopen from Chat. Nothing was saved.</Text>}
       {manualStale&&<View style={styles.calendarWarning} testID="care-calendar-changed"><Text accessibilityRole="alert" style={styles.calendarWarningText}>The profile calendar changed. Your typed dates and original timezone are still here. Nothing was saved.</Text>{manualScope?.owner===owner&&manualScope.zone===zone&&profileReady&&profileDayKey(new Date(),zone)===today?action('Review these dates again',()=>{setManualScope({owner,today,zone});setError('');log.clearExpiredReview();},false,log.saving):<Text style={styles.calendarWarningText}>{manualScope?.zone===zone?'Wait for the current profile date to finish loading.':'Cancel and reopen to use the current timezone.'}</Text>}</View>}
@@ -136,6 +138,11 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
         {field('Amount (mL)',editor.ml,value=>setEditor({...editor,ml:value}),'e.g. 250',true,5)}
         <View style={styles.row}>{[150,250,500].map(ml=><Pressable accessibilityRole="button" key={ml} disabled={!editable} onPress={()=>{setEditor({...editor,ml:String(ml)});setError('');}} style={[styles.amount,editor.ml===String(ml)&&styles.amountActive]}><Text style={styles.amountText}>{ml} mL</Text></Pressable>)}</View>
         <Text style={styles.hint}>Enter the amount you drank. A preset only fills in the field.</Text>
+      </>:editor.kind==='meal'?<>
+        <Text style={styles.label}>What did you have?</Text>
+        <View style={styles.mealChoices}>{Object.entries(careMealLabels).map(([key,label])=><Pressable key={key} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected:editor.meal===key,disabled:!editable}} aria-pressed={editor.meal===key} disabled={!editable} onPress={()=>{setEditor({...editor,meal:key as CareMealKind});setError('');}} style={[styles.mealChoice,editor.meal===key&&styles.mealChoiceSelected]}><Text style={styles.mealInk}>{editor.meal===key?'✓ ':''}{label}</Text></Pressable>)}</View>
+        <View style={styles.row}>{field('Meal date',editor.day,value=>setEditor({...editor,day:value}),'YYYY-MM-DD')}{field('Meal time',editor.time,value=>setEditor({...editor,time:value}),'HH:MM',false,5)}</View>
+        <Text style={styles.hint}>Only a meal you actually had. No calories, targets, scores or judgment.</Text>
       </>:<>
         <Text style={styles.label}>Fell asleep</Text><View style={styles.row}>{field('Sleep start date',editor.startDay,value=>setEditor({...editor,startDay:value}),'YYYY-MM-DD')}{field('Sleep start time',editor.startTime,value=>setEditor({...editor,startTime:value}),'HH:MM',false,5)}</View>
         <Text style={styles.label}>Woke up</Text><View style={styles.row}>{field('Wake date',editor.wakeDay,value=>setEditor({...editor,wakeDay:value}),'YYYY-MM-DD')}{field('Wake time',editor.wakeTime,value=>setEditor({...editor,wakeTime:value}),'HH:MM',false,5)}</View>
@@ -152,21 +159,23 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
         <Pressable accessibilityRole="button" accessibilityLabel="Newer 7 days" accessibilityState={{disabled:weekEnd>=today}} disabled={weekEnd>=today} onPress={()=>showWeek(nextWeek&&nextWeek<today?nextWeek:today)} style={[styles.historyNavButton,weekEnd>=today&&styles.disabled]}><Text style={styles.historyNavText}>Newer ›</Text></Pressable>
        </View>
        {weekEnd!==today&&<Pressable accessibilityRole="button" onPress={()=>showWeek(today)} style={styles.latestButton}><Text style={styles.linkText}>Latest 7 days</Text></Pressable>}
-       <Text style={styles.hint}>Only saved entries. Missing days are not zero intake or zero sleep.</Text>
+       <Text style={styles.hint}>Only saved entries. Missing days do not mean you skipped meals or had no water or sleep.</Text>
       </View>
       {!!week&&<>
        <View style={styles.statRow}>
         <View style={[styles.weekMetric,styles.water]}><Text style={[styles.statIcon,styles.waterInk]}>WATER LOGGED</Text><Text style={[styles.weekMetricValue,styles.waterInk]} testID="care-week-water-total">{week.waterMl!==null?week.waterMl.toLocaleString('en-US')+' mL':'Not logged'}</Text><Text style={[styles.hint,styles.waterInk]}>{week.waterDays} of 7 dates</Text></View>
         <View style={[styles.weekMetric,styles.sleep]}><Text style={[styles.statIcon,styles.sleepInk]}>SLEEP LOGGED</Text><Text style={[styles.weekMetricValue,styles.sleepInk]} testID="care-week-sleep-total">{week.sleepMinutes!==null?careDuration(week.sleepMinutes):'Not logged'}</Text><Text style={[styles.hint,styles.sleepInk]}>{week.sleepDays} of 7 dates</Text></View>
        </View>
+       <View style={[styles.mealSummary,styles.meal]}><Text style={styles.mealInk}>Meals recorded</Text><Text testID="care-week-meal-total" style={styles.mealInk}>{week.mealCount?week.mealCount+' saved · '+week.mealDays+' of 7 dates':'Not logged'}</Text></View>
        <Text style={styles.lightCopy}>Sleep is grouped by the saved wake date. Select a date to see or edit its original records.</Text>
        <View style={styles.historyRows}>
        {week.days.map(row=>{
         const waterLabel=row.waterMl===null?'Not logged':row.waterMl.toLocaleString('en-US')+' mL',sleepLabel=row.sleepMinutes===null?'Not logged':careDuration(row.sleepMinutes);
-        return <Pressable key={row.day} accessibilityRole="button" accessibilityLabel={'Open care records for '+formatProjectDate(row.day)+'. Water: '+waterLabel+'. Sleep: '+sleepLabel} accessibilityHint="View this day’s saved records" onPress={()=>openHistoryDay(row.day)} testID={'care-history-day-'+row.day}
+        return <Pressable key={row.day} accessibilityRole="button" accessibilityLabel={'Open care records for '+formatProjectDate(row.day)+'. Water: '+waterLabel+'. Sleep: '+sleepLabel+(row.mealCount?'. Meals recorded: '+row.mealCount:'')} accessibilityHint="View this day’s saved records" onPress={()=>openHistoryDay(row.day)} testID={'care-history-day-'+row.day}
          style={({pressed})=>[styles.historyRow,pressed&&buttons.pressed]}>
          <View style={styles.historyRowTitle}><Text style={styles.historyDate}>{formatProjectDate(row.day)}{row.day===today?' · Today':''}</Text><Text style={styles.historyArrow}>›</Text></View>
          <View style={styles.historyValues}><View style={[styles.historyValue, row.waterCount?styles.water:styles.unknown]}><Text style={row.waterCount?styles.waterInk:styles.unknownInk}>Water</Text><Text style={[styles.historyAmount,row.waterCount?styles.waterInk:styles.unknownInk]}>{waterLabel}</Text></View><View style={[styles.historyValue,row.sleepCount?styles.sleep:styles.unknown]}><Text style={row.sleepCount?styles.sleepInk:styles.unknownInk}>Sleep</Text><Text style={[styles.historyAmount,row.sleepCount?styles.sleepInk:styles.unknownInk]}>{sleepLabel}</Text></View></View>
+         {row.mealCount>0&&<Text style={styles.mealInk}>{row.mealCount} {row.mealCount===1?'meal':'meals'} recorded</Text>}
         </Pressable>;
        })}
        </View>
@@ -183,18 +192,19 @@ export default function DailyCareScreen({owner,today,zone,profileReady,onBack,ch
        <View style={[styles.stat,styles.water]}><View style={styles.metricHeader}><Image source={require('../../assets/home/care-water.png')} accessible={false} accessibilityElementsHidden style={[styles.waterArt,pixelRendering]}/><Text style={[styles.statIcon,styles.waterInk]}>WATER</Text></View><Text testID="water-total" style={[styles.statValue,{color:semantic.plan.ink}]}>{summary.waterMl} mL</Text><Text style={[styles.hint,styles.waterInk]}>{summary.waterCount} recorded {summary.waterCount===1?'drink':'drinks'}</Text>{action('Record water',()=>start('water'),false,!editable,false,'water')}</View>
        <View style={[styles.stat,styles.sleep]}><View style={styles.metricHeader}><QuestArtBadge id="rest" tone={semantic.care} inset compact/><Text style={[styles.statIcon,styles.sleepInk]}>SLEEP</Text></View><Text testID="sleep-total" style={[styles.statValue,{color:semantic.care.ink}]}>{summary.sleepCount?careDuration(summary.sleepMinutes):'Not logged'}</Text><Text style={[styles.hint,styles.sleepInk]}>{summary.sleepCount} {summary.sleepCount===1?'interval':'intervals'} ending this day</Text>{action('Record sleep',()=>start('sleep'),false,!editable,false,'sleep')}</View>
       </View>
+      <View style={[styles.mealSummary,styles.meal]}><View style={styles.mealText}><Text style={[styles.statIcon,styles.mealInk]}>MEALS</Text><Text testID="meal-total" style={styles.mealInk}>{summary.mealCount?summary.mealCount+' '+(summary.mealCount===1?'meal':'meals')+' recorded':'Not logged'}</Text></View>{action('Record meal',()=>start('meal'),false,!editable,false,'meal')}</View>
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       <View style={styles.card}><Text accessibilityRole="header" style={styles.heading}>Your records</Text>
        <FocusedSectionTabs sections={careSections} selected={recordView} label="Care record views" onSelect={view=>{setRecordView(view);setRemoving(null);setError('');}} disabled={log.saving}/>
        {!dated.length?<Text style={styles.copy}>Nothing recorded for this day. It doesn’t mean you did nothing.</Text>:!visible.length?<Text style={styles.copy}>Nothing recorded in this category for the selected day.</Text>:null}
-       {visible.map(entry=><View key={entry.id} style={[styles.record,entry.kind==='water'?styles.water:styles.sleep]}>
-         <Text style={styles.heading}>{entry.kind==='water'?'Water · '+entry.ml+' mL':'Sleep · '+careDuration((Date.parse(entry.endsAt)-Date.parse(entry.startsAt))/60000)}</Text>
-         <Text style={styles.copy}>{entry.kind==='water'?entry.time:formatProjectDate(entry.startDay)+' '+entry.startTime+' → '+formatProjectDate(entry.wakeDay)+' '+entry.wakeTime}</Text>
+       {visible.map(entry=><View key={entry.id} style={[styles.record,entry.kind==='water'?styles.water:entry.kind==='meal'?styles.meal:styles.sleep]}>
+         <Text style={styles.heading}>{entry.kind==='water'?'Water · '+entry.ml+' mL':entry.kind==='meal'?careMealLabels[entry.meal]:'Sleep · '+careDuration((Date.parse(entry.endsAt)-Date.parse(entry.startsAt))/60000)}</Text>
+         <Text style={styles.copy}>{entry.kind!=='sleep'?entry.time:formatProjectDate(entry.startDay)+' '+entry.startTime+' → '+formatProjectDate(entry.wakeDay)+' '+entry.wakeTime}</Text>
          <Text style={styles.hint}>{entry.zone}</Text>
          {removing?.id===entry.id?<><Text style={styles.error}>Remove only this record?</Text><View style={styles.row}>{action('Confirm remove care record',()=>void remove(removing),false,!editable,true)}{action('Keep care record',()=>{setRemoving(null);setError('');},false,log.saving)}</View></>:
-          <View style={styles.row}>{action('Edit '+(entry.kind==='water'?'water':'sleep')+' record',()=>start(entry.kind,entry),false,!editable)}{action('Remove '+(entry.kind==='water'?'water':'sleep')+' record',()=>{setRemoving(entry);setError('');},false,!editable)}</View>}
+          <View style={styles.row}>{action('Edit '+entry.kind+' record',()=>start(entry.kind,entry),false,!editable)}{action('Remove '+entry.kind+' record',()=>{setRemoving(entry);setError('');},false,!editable)}</View>}
        </View>)}
-      </View><Text style={styles.lightCopy}>Only your entered records are counted. No automatic water goal, sleep judgement, calendar changes or phone alerts. Stored on this device; export or delete from Your data & privacy.</Text>
+      </View><Text style={styles.lightCopy}>Only your entered records are counted. No meal or water goals, sleep judgement, calendar changes or phone alerts. Stored on this device; export or delete from Your data & privacy.</Text>
     </>:null}
   </ScrollView>
   {!!editor&&<View style={styles.footer} testID="care-review-actions">{!!error&&<Text accessibilityRole="alert" style={styles.footerError}>{error}</Text>}<View style={styles.footerRow}><View style={styles.cancel}>{action('Cancel care record',cancelEditor,false,log.saving)}</View><View style={styles.save}>{action('Save care record',()=>void save(),true,!editable)}</View></View></View>}
@@ -208,7 +218,7 @@ const styles=StyleSheet.create({
  card:{backgroundColor:blue.paper,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,padding:11,gap:9},
  heading:{color:blue.ink,fontSize:17,fontWeight:'800'},label:{color:blue.ink,fontSize:12,fontWeight:'700'},copy:{color:blue.ink,fontSize:14,lineHeight:20},hint:{color:blue.ink,fontSize:12,lineHeight:17,opacity:.85},
  row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'flex-end'},field:{minWidth:100,flex:1,gap:4},input:{minHeight:44,padding:8,borderRadius:6,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#fffaf0',color:blue.ink},
- dateHead:{gap:8},dateHeading:{textAlign:'center',fontSize:19},dateNav:{flexDirection:'row',gap:7},dateNavAction:{flex:1,minWidth:0},statRow:{flexDirection:'row',gap:7},dateTools:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},dateLink:{minHeight:44,paddingHorizontal:5,justifyContent:'center'},linkText:{color:semantic.paperLink,fontWeight:'800',fontSize:13,textDecorationLine:'underline'},metricHeader:{flexDirection:'row',alignItems:'center',gap:5},waterArt:{width:32,height:32,flexShrink:0},
+ dateHead:{gap:8},dateHeading:{textAlign:'center',fontSize:19},dateNav:{flexDirection:'row',gap:7},dateNavAction:{flex:1,minWidth:0},statRow:{flexDirection:'row',gap:7},mealSummary:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,padding:10,borderRadius:10,borderWidth:1},mealText:{flex:1,minWidth:0,gap:4},meal:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},mealInk:{color:semantic.pending.ink,fontWeight:'700'},mealAction:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.ink,borderBottomColor:semantic.pending.ink},mealEditor:{borderTopWidth:4,borderTopColor:semantic.pending.ink},mealChoices:{flexDirection:'row',flexWrap:'wrap',gap:7},mealChoice:{flexBasis:'45%',flexGrow:1,minHeight:48,justifyContent:'center',alignItems:'center',padding:7,borderWidth:1,borderRadius:7,borderColor:semantic.pending.border,backgroundColor:blue.paper},mealChoiceSelected:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.ink,borderWidth:2},dateTools:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},dateLink:{minHeight:44,paddingHorizontal:5,justifyContent:'center'},linkText:{color:semantic.paperLink,fontWeight:'800',fontSize:13,textDecorationLine:'underline'},metricHeader:{flexDirection:'row',alignItems:'center',gap:5},waterArt:{width:32,height:32,flexShrink:0},
  stat:{flex:1,minWidth:0,padding:10,borderRadius:11,borderWidth:1,borderColor:blue.paperBorder,gap:9,justifyContent:'space-between'},
  water:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},sleep:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},waterInk:{color:semantic.plan.ink,fontWeight:'700'},sleepInk:{color:semantic.care.ink,fontWeight:'700'},waterAction:{backgroundColor:'#c7dce9',borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},sleepAction:{backgroundColor:'#c4e2d2',borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},waterEditor:{borderTopWidth:4,borderTopColor:semantic.plan.ink},sleepEditor:{borderTopWidth:4,borderTopColor:semantic.care.ink},statIcon:{color:blue.ink,fontSize:12,fontWeight:'800',letterSpacing:1},statValue:{color:blue.ink,fontSize:21,fontWeight:'800'},
  primary:{...buttons.primary,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},

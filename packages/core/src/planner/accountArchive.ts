@@ -7,7 +7,7 @@ export const archiveGroups = [
   {id:'device-plans',label:'Plans and notes on this device',detail:'Project cards, saved planning windows, plan advice acknowledgement dates, memory, daily reviews and card prompt dismissal date, first-plan, task, syllabus and promise review drafts, protected personal time, focus progress, device alert categories and local AI connection preferences.',source:'device'},
   {id:'device-chat',label:'Saved X chat on this device',detail:'Only your explicitly enabled local chat text and saved draft. No live action reviews or memory-note copies.',source:'device'},
   {id:'device-room',label:'X Room memories on this device',detail:'Room settings, notes, activities, paper stars, future letters, photos and drawings.',source:'device'},
-  {id:'device-health',label:'Health and daily care records',detail:'Medication instructions, corrections, water and sleep history. Only include if you want them in the file.',source:'device'},
+  {id:'device-health',label:'Health and daily care records',detail:'Medication instructions, corrections, water, sleep and meal history. Only include if you want them in the file.',source:'device'},
   {id:'device-photos',label:'Achievement proof photos and notes',detail:'Includes your saved images and descriptions. These can be large or sensitive.',source:'device'},
   {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence and carry-forward history, prayers, promises and results.',source:'cloud'},
   {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, titles, room purchases, wardrobe, gifts and daily closures.',source:'cloud'},

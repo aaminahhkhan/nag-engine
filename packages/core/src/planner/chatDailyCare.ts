@@ -2,13 +2,13 @@ import {normalizeChatClock,normalizeChatNamedDate} from './chatTimeWords';
 import {validProjectDate} from './projects';
 import {validLifeQuestTimezone} from './onboarding';
 import {profileDayKey} from '../clock/profileDay';
-import {careDateOffset,type CareInput,type CareEntry} from './dailyCare';
-export type CareReadTarget={date:string;view:'day'|'history';category:'all'|'water'|'sleep'};
+import {careDateOffset,careMealLabels,type CareMealKind,type CareInput,type CareEntry} from './dailyCare';
+export type CareReadTarget={date:string;view:'day'|'history';category:'all'|'water'|'sleep'|'meal'};
 export type ChatDailyCareReadSeed={owner:string;day:string;zone:string;target:CareReadTarget};
 export type ChatDailyCareIntent={kind:'open'}|{kind:'read';target:CareReadTarget}|{kind:'clarify_read'}|{kind:'draft';input:CareInput}|{kind:'blank';recordKind:CareInput['kind']};
 export type ChatDailyCareSeed={owner:string;day:string;zone:string;input:CareInput};
-const logging=/^\s*(?:please\s+)?(?:log|record)\s+(?:my\s+)?(water|sleep)\b/i;
-const opening=/^\s*(?:please\s+)?(?:open|show|view)\s+(?:me\s+)?(?:my\s+)?((?:daily care|water and sleep|water & sleep)(?: log| history)?|water log|sleep log|water history|sleep history)\b/i;
+const logging=/^\s*(?:please\s+)?(?:log|record)\s+(?:my\s+)?(water|sleep|meal)\b/i;
+const opening=/^\s*(?:please\s+)?(?:open|show|view)\s+(?:me\s+)?(?:my\s+)?((?:daily care|water and sleep|water & sleep)(?: log| history)?|water log|sleep log|water history|sleep history|meal log|meal history)\b/i;
 const reading=/^\s*(?:please\s+)?how much (water|sleep) did i (?:log|record)\b/i;
 /** Prefix-first: keep private health details out of unsent chat drafts, even
  * if an incomplete or malformed command needs clarification. */
@@ -40,7 +40,7 @@ function readCareTarget(text:string,today:string,zone:string,now:Date):ChatDaily
  const invalid={kind:'clarify_read' as const};
  if(!validProjectDate(today)||!validLifeQuestTimezone(zone)||profileDayKey(now,zone)!==today||/[;\r\n]/.test(text))return invalid;
  const subject=match[1].toLowerCase();
- const category=subject==='water'||subject.startsWith('water log')||subject==='water history'?'water':subject==='sleep'||subject.startsWith('sleep log')||subject==='sleep history'?'sleep':'all';
+ const category=subject==='water'||subject.startsWith('water log')||subject==='water history'?'water':subject==='sleep'||subject.startsWith('sleep log')||subject==='sleep history'?'sleep':subject.startsWith('meal log')||subject==='meal history'?'meal':'all';
  let tail=text.slice(match[0].length).trim().replace(/[.!?]+$/,'').toLowerCase();
  let history=subject.endsWith('history');
  const directHistory=/^(?:(?:for )?(?:the )?(?:last|latest|past) (?:7|seven) days|7-day history|history)$/.test(tail);
@@ -57,7 +57,7 @@ function readCareTarget(text:string,today:string,zone:string,now:Date):ChatDaily
 }
 export function validCareReadTarget(target:CareReadTarget,today:string):boolean{
  return !!target&&validProjectDate(today)&&validProjectDate(target.date)&&target.date<=today
-  &&(target.view==='day'&&['all','water','sleep'].includes(target.category)||target.view==='history'&&target.category==='all'&&!!careDateOffset(target.date,-6));
+  &&(target.view==='day'&&['all','water','sleep','meal'].includes(target.category)||target.view==='history'&&target.category==='all'&&!!careDateOffset(target.date,-6));
 }
 export function sameChatCareReadScope(seed:ChatDailyCareReadSeed,owner:string,today:string,zone:string,now:Date):boolean{
  return !!owner&&seed.owner===owner&&seed.day===today&&seed.zone===zone&&validLifeQuestTimezone(zone)&&profileDayKey(now,zone)===today&&validCareReadTarget(seed.target,today);
@@ -78,13 +78,22 @@ export function parseChatDailyCare(message:string,today:string,zone:string,now:D
   if(!moment)return blank;
   return {kind:'draft',input:{kind:'water',day:moment.day,time:moment.time,ml:String(Number(water[1]))}};
  }
+ if(recordKind==='meal'){
+  const meal=/^(breakfast|lunch|dinner|snack|other(?: meal)?)\s+(?:at\s+)?(.+)$/i.exec(body);
+  if(!meal)return blank;
+  const kind=meal[1].toLowerCase().replace('other meal','other');
+  if(!Object.prototype.hasOwnProperty.call(careMealLabels,kind))return blank;
+  const moment=meal[2].trim().toLowerCase()==='now'?{day:today,time:new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now)}:exactMoment(meal[2],today);
+  if(!moment)return blank;
+  return {kind:'draft',input:{kind:'meal',meal:kind as CareMealKind,...moment}};
+ }
  const sleep=/^(?:from\s+)?(.+?)\s+to\s+(.+)$/i.exec(body);
  const start=sleep&&exactMoment(sleep[1],today),wake=sleep&&exactMoment(sleep[2],today);
  if(!start||!wake)return blank;
  return {kind:'draft',input:{kind:'sleep',startDay:start.day,startTime:start.time,wakeDay:wake.day,wakeTime:wake.time}};
 }
 export function blankChatCareInput(kind:CareInput['kind']):CareInput{
- return kind==='water'?{kind,day:'',time:'',ml:''}:{kind,startDay:'',startTime:'',wakeDay:'',wakeTime:''};
+ return kind==='water'?{kind,day:'',time:'',ml:''}:kind==='meal'?{kind,day:'',time:'',meal:''}:{kind,startDay:'',startTime:'',wakeDay:'',wakeTime:''};
 }
 export function sameChatCareScope(seed:ChatDailyCareSeed,owner:string,today:string,zone:string,now:Date):boolean{
  return !!owner&&seed.owner===owner&&seed.day===today&&seed.zone===zone&&validProjectDate(today)&&validLifeQuestTimezone(zone)&&profileDayKey(now,zone)===today;
@@ -92,5 +101,5 @@ export function sameChatCareScope(seed:ChatDailyCareSeed,owner:string,today:stri
 /** Identical timestamp and measured amount is a repeat. Different amounts at
  * the same minute are still possible; exact separate records can be entered manually. */
 export function duplicateChatCareEntry(entry:CareEntry,existing:readonly CareEntry[]):boolean{
- return entry.kind==='water'?existing.some(row=>row.kind==='water'&&row.at===entry.at&&row.ml===entry.ml):existing.some(row=>row.kind==='sleep'&&row.startsAt===entry.startsAt&&row.endsAt===entry.endsAt);
+ return entry.kind==='water'?existing.some(row=>row.kind==='water'&&row.at===entry.at&&row.ml===entry.ml):entry.kind==='meal'?existing.some(row=>row.kind==='meal'&&row.meal===entry.meal&&row.at===entry.at):existing.some(row=>row.kind==='sleep'&&row.startsAt===entry.startsAt&&row.endsAt===entry.endsAt);
 }

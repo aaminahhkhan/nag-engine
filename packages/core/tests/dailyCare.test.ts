@@ -11,7 +11,7 @@ describe('daily care log',()=>{
  it('counts explicit water rounds by entered day, including zero and correction without rewards',()=>{
    const a=entry(voda,'a'),b=entry({...voda,ml:'500',time:'15:10'},'b');
    expect(a).toMatchObject({kind:'water',ml:250,at:'2026-12-23T10:00:00.000Z',zone});
-   expect(careSummary([a,b],'2026-12-23')).toEqual({waterMl:750,waterCount:2,sleepMinutes:0,sleepCount:0});
+   expect(careSummary([a,b],'2026-12-23')).toEqual({waterMl:750,waterCount:2,sleepMinutes:0,sleepCount:0,mealCount:0});
    const corrected=entry({...voda,ml:'300'},'a',[a,b]);
    expect(careSummary([corrected,b],'2026-12-23').waterMl).toBe(800);
    expect(careSummary([],'2026-12-23').waterCount).toBe(0);
@@ -74,4 +74,20 @@ it('shows a bounded seven-date history with absent metrics unknown, retaining sa
  expect(careDateOffset('2026-02-30',1)).toBeNull();
  expect(careDateOffset('9999-12-31',1)).toBeNull();
  expect(careDateOffset('2026-12-23',8)).toBeNull();
+});
+
+it('records an explicit private meal without inferring intake or changing other records',()=>{
+ const input:CareInput={kind:'meal',meal:'lunch',day:'2026-12-23',time:'13:15'};
+ const a=entry(input,'meal-one'),water=entry(voda,'water-one'),b=entry({...input,meal:'snack',time:'15:45'},'meal-two',[a]);
+ expect(a).toEqual({id:'meal-one',kind:'meal',meal:'lunch',day:'2026-12-23',time:'13:15',zone,at:'2026-12-23T08:15:00.000Z',recordedAt:now.toISOString()});
+ expect(careSummary([a,water,b],'2026-12-23')).toEqual({waterMl:250,waterCount:1,sleepMinutes:0,sleepCount:0,mealCount:2});
+ expect(careHistoryWindow([a,water,b],'2026-12-23','2026-12-23')).toMatchObject({mealDays:1,mealCount:2});
+ expect(careHistoryWindow([a,water,b],'2026-12-23','2026-12-23')?.days[1].mealCount).toBe(0);
+ expect(reviewedCareEntry(input,zone,'new',now,[a])).toHaveProperty('error');
+ expect(reviewedCareEntry({...input,time:'13:20'},zone,'meal-one',now,[a])).toHaveProperty('value');
+ for(const bad of [{...input,meal:'' as const},{...input,time:'17:00'},{...input,day:'2026-02-30'}])expect(reviewedCareEntry(bad,zone,'m',now,[])).toHaveProperty('error');
+ expect(reviewedCareEntry({...input,day:'2027-11-07',time:'01:30'},'America/New_York','m',new Date('2027-11-08T00:00Z'),[])).toHaveProperty('error');
+ expect(decodeDailyCare(JSON.stringify({version:1,entries:[a,water,b]}))).toEqual([a,water,b]);
+ expect(()=>decodeDailyCare(JSON.stringify({version:1,entries:[a,{...a,id:'duplicate'}]}))).toThrow();
+ expect(()=>decodeDailyCare(JSON.stringify({version:1,entries:[{...a,meal:'__proto__'}]}))).toThrow();
 });
