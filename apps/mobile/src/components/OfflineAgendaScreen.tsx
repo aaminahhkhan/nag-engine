@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {type AgendaReadbackRow,type AgendaReadback,type ChatTaskBatch,type OfflineAgendaDraft,validateChatTaskBatch,formatProjectDate} from '@foundation/core';
@@ -26,6 +26,7 @@ const rowsOf=(record:OfflineAgendaDraft|null):ChatTaskReviewRow[]=>record?.batch
 export default function OfflineAgendaScreen(props:Props){
  const review=usePaletteStyles(reviewBase),buttons=usePaletteStyles(buttonBase),styles=usePaletteStyles(base);
  const compact=useWindowDimensions().width<360;
+ const scroll=useRef<ComponentRef<typeof ScrollView>>(null),draftOffset=useRef<number|null>(null);
  const [rows,setRows]=useState<ChatTaskReviewRow[]>([]),[editing,setEditing]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[confirmDiscard,setConfirmDiscard]=useState(false);
  const latest=useRef(props);latest.current=props;
  const alive=useRef(true),submitting=useRef(false),serial=useRef(8);
@@ -46,11 +47,12 @@ export default function OfflineAgendaScreen(props:Props){
  },[props.drafts.ready,record]);
  const action=(label:string,onPress:()=>void,disabled=false)=> <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}}
   onPress={onPress} style={[buttons.tile,styles.button,disabled&&styles.disabled]}><Text style={buttons.label}>{label}</Text></Pressable>;
- const statusButton=(label:string,visible:string,onPress:()=>void,disabled=false,kind:'tile'|'primary'|'danger'|'care'|'plan'='tile')=>
+ const statusButton=(label:string,visible:string,onPress:()=>void,disabled=false,kind:'tile'|'primary'|'danger'|'care'|'plan'='tile',wide=false)=>
   <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled}
-    onPress={onPress} style={({pressed})=>[kind==='care'||kind==='plan'?buttons.tile:buttons[kind],styles.button,kind==='care'?styles.careButton:kind==='plan'?styles.planButton:null,disabled&&styles.disabled,pressed&&buttons.pressed]}>
-    <Text style={kind==='care'?styles.careLabel:kind==='plan'?styles.planLabel:kind==='danger'?buttons.dangerLabel:buttons.label}>{visible}</Text>
+    onPress={onPress} style={({pressed})=>[kind==='care'||kind==='plan'?buttons.tile:buttons[kind],styles.button,kind==='care'?styles.careButton:kind==='plan'?styles.planButton:null,disabled&&styles.disabled,wide&&styles.quickWide,pressed&&buttons.pressed]}>
+    <Text style={[kind==='care'?styles.careLabel:kind==='plan'?styles.planLabel:kind==='danger'?buttons.dangerLabel:buttons.label,wide&&styles.quickCentered]}>{visible}</Text>
   </Pressable>;
+ const jumpToDrafts=()=>{if(draftOffset.current!==null)scroll.current?.scrollTo({y:Math.max(0,draftOffset.current-12),animated:false});};
  const addRow=()=>{props.onOpen();setNotice('');setEditing(true);setRows(v=>[...v,{key:String(++serial.current),title:'',day:props.today??'',effort:2,important:false,selected:true,duration:''}].slice(0,8));};
 
  async function save(){
@@ -103,13 +105,26 @@ export default function OfflineAgendaScreen(props:Props){
 
  return <View style={[review.root,{flex:1}]} testID="offline-agenda">
   <BlueHourHeader titleStyle={compact?styles.compactTitle:undefined} title={props.online?(intent.items.length||intent.damaged||props.moveIntent.items.length||props.moveIntent.damaged?'Saved offline work':'Saved task drafts'):'Agenda unavailable'} back={{label:'Home',onPress:props.onHome,disabled:busy}} action={{label:'Refresh',onPress:props.onRetry,disabled:props.refreshing||busy}}/>
-  <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+  <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    {props.online&&<OfflineReviewStatus tone="care" label="Connected · review only"
      copy={props.today&&props.zone?'Current calendar: '+formatProjectDate(props.today)+' · '+props.zone+'. Nothing sends automatically.':'Refresh to verify your calendar. Nothing sends automatically.'}
      testID="offline-review-context"/>}
    {!props.online&&<View style={review.panel}>
-    <Text accessibilityRole="header" style={review.heading}>Your last confirmed plan</Text>
-    <OfflineReviewStatus tone="pending" label="Offline · read-only" copy="I can’t verify live Agenda right now. This copy changes no checks, rewards or reminders. Keep notes for today’s verified tasks." testID="offline-readback-context"/>
+    <OfflineReviewStatus tone="pending" label="Offline · read-only" copy="Live Agenda is unavailable. Saved checks, rewards and reminders stay unchanged." testID="offline-readback-context"/>
+    <View testID="offline-quick-actions" style={styles.quickTools}>
+      <Text accessibilityRole="header" style={review.heading}>Keep working offline</Text>
+      <Text style={review.body}>Draft tasks or open your private device tools.</Text>
+      <View style={styles.quickRow}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Go to task drafts" accessibilityState={{disabled:busy}} disabled={busy} onPress={jumpToDrafts} style={({pressed})=>[buttons.primary,styles.quickPrimary,busy&&styles.disabled,pressed&&buttons.pressed]}><Text style={styles.quickPrimaryLabel}>Task drafts ↓</Text></Pressable>
+        {statusButton('Chat with X','Chat with X',props.onChat,busy,'plan',true)}
+      </View>
+      <View style={styles.quickRow}>
+        {statusButton('Study & project cards','Study & project cards',props.onCards,busy,'plan',true)}
+        {!!props.onHealth&&statusButton('Private health log','Health log',props.onHealth,busy,'care',true)}
+      </View>
+    </View>
+    <View style={styles.snapshotHeading}><Text accessibilityRole="header" style={review.heading}>Your last confirmed plan</Text>
+    <Text style={review.body}>Keep notes for today’s verified tasks. Nothing sends automatically.</Text></View>
     {props.snapshot?<><Text style={review.body}>Saved {new Date(props.snapshot.confirmedAt).toLocaleString(undefined,{timeZone:props.snapshot.zone})} · {props.snapshot.zone}</Text>
       {props.snapshot.rows.length===0?<Text style={review.body}>No scheduled tasks in that saved read.</Text>:props.snapshot.rows.map((row,index)=><View key={row.id} style={styles.readbackRow}>
        {(index===0||props.snapshot!.rows[index-1].day!==row.day)&&<Text style={review.heading}>{formatProjectDate(row.day)}</Text>}
@@ -152,7 +167,7 @@ export default function OfflineAgendaScreen(props:Props){
       {!!intent.notice&&intent.noticeTarget===id&&<Text accessibilityLiveRegion="polite" style={review.body}>{intent.notice}</Text>}
      </View>;})}
    </View>
-   <View style={[review.panel,styles.draftPanel]}>
+   <View testID="offline-draft-section" onLayout={event=>{draftOffset.current=event.nativeEvent.layout.y;}} style={[review.panel,styles.draftPanel]}>
     <Text accessibilityRole="header" style={review.heading}>Task drafts on this device</Text>
     <Text style={review.body}>{props.online?'Review the exact dates in your current profile calendar, then choose what to add.':'You can write up to eight dated tasks. They stay private on this device until you explicitly review and send them when connected.'}</Text>
     {!props.online&&!!props.zone&&<Text style={review.body}>Last known calendar: {props.zone}{props.today?' · '+formatProjectDate(props.today):''}</Text>}
@@ -171,10 +186,10 @@ export default function OfflineAgendaScreen(props:Props){
     onSave={()=>void save()} onDiscard={()=>void discard()} onAgenda={props.onAgenda}/>}
    <View style={[review.panel,styles.secondaryPanel]}>
     <Text style={review.eyebrow}>OTHER TOOLS</Text>
-    <View style={styles.actions}>{action('Chat with X',props.onChat,busy)}{action('Study & project cards',props.onCards,busy)}
-    {!!props.onHealth&&action('Private health log',props.onHealth,busy)}{!!props.onSettings&&action('Settings',props.onSettings,busy)}{action('Sign out on this device',props.onSignOut,busy)}</View>
+    <View style={styles.actions}>{props.online&&<>{action('Chat with X',props.onChat,busy)}{action('Study & project cards',props.onCards,busy)}
+    {!!props.onHealth&&action('Private health log',props.onHealth,busy)}</>}{!!props.onSettings&&action('Settings',props.onSettings,busy)}{action('Sign out on this device',props.onSignOut,busy)}</View>
    </View>
   </ScrollView>
  </View>;
 }
-const base=StyleSheet.create({compactTitle:{fontSize:16,lineHeight:20},content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,minWidth:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},careButton:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},planButton:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},careLabel:{color:semantic.care.ink,fontWeight:'800'},planLabel:{color:semantic.plan.ink,fontWeight:'800'},disabled:{opacity:.55},rowTitle:{color:blue.ink,fontSize:16,lineHeight:22,fontWeight:'800'},readbackRow:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:10,gap:5},intentRow:{backgroundColor:'#fff7e8',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:10,gap:7},draftPanel:{borderLeftWidth:4,borderLeftColor:semantic.plan.border},secondaryPanel:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});
+const base=StyleSheet.create({compactTitle:{fontSize:16,lineHeight:20},content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,minWidth:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},careButton:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},planButton:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},careLabel:{color:semantic.care.ink,fontWeight:'800'},planLabel:{color:semantic.plan.ink,fontWeight:'800'},disabled:{opacity:.55},rowTitle:{color:blue.ink,fontSize:16,lineHeight:22,fontWeight:'800'},readbackRow:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:10,gap:5},intentRow:{backgroundColor:'#fff7e8',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:10,gap:7},draftPanel:{borderLeftWidth:4,borderLeftColor:semantic.plan.border},secondaryPanel:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},quickTools:{gap:7,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:9,padding:9},quickRow:{flexDirection:'row',gap:7},quickWide:{flex:1,minWidth:44,alignSelf:'stretch',alignItems:'center'},quickCentered:{textAlign:'center',flexShrink:1},quickPrimary:{flex:1,minHeight:44,minWidth:44,paddingHorizontal:12,justifyContent:'center',alignItems:'center'},quickPrimaryLabel:{color:blue.cream,fontWeight:'800',textAlign:'center'},snapshotHeading:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:10,gap:5},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});

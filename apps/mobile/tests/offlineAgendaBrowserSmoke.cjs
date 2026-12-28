@@ -68,7 +68,18 @@ const otherDraft={version:1,owner:B,stage:'draft',savedDay:today,savedZone:zone,
    assert.equal(await page.getByRole('checkbox',{name:/Confirmed lecture/}).count(),0);
    assert.equal(await page.getByText('Other account secret',{exact:true}).count(),0);
    assert.equal(await page.getByText('44 Coins',{exact:true}).count(),0);
+   const quick=page.getByTestId('offline-quick-actions');
+   for(const name of ['Go to task drafts','Chat with X','Study & project cards']){
+     const target=quick.getByRole('button',{name,exact:true}),box=await target.boundingBox();
+     assert(box&&box.height>=44&&box.width>=44&&box.x>=0&&box.x+box.width<=w&&box.y>=0&&box.y+box.height<=h,name+' must be actionable on first viewport');
+     assert.equal(await btn(name).count(),1);
+   }
    await page.screenshot({path:out+'/readback-'+w+'.png'});
+   const draftSection=page.getByTestId('offline-draft-section');
+   await btn('Go to task drafts').tap();
+   await page.waitForFunction(()=>{const section=document.querySelector('[data-testid=offline-draft-section]');const button=[...section.querySelectorAll('[role=button]')].find(el=>el.textContent==='New task draft');const r=button?.getBoundingClientRect();return !!r&&r.top>=0&&r.bottom<=innerHeight&&r.height>=44;});
+   assert.equal(await read(drafts(A)),null);
+   await page.reload();await quick.waitFor({timeout:60000});
    await btn('Chat with X').tap();
    await field('Message X').fill('Add: Draft notes');
    await btn('Send message').tap();await field('Draft task title').waitFor();

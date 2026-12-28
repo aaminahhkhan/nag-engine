@@ -290,7 +290,13 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
     try:
         ui.launch_clean_qa()
         ui.find("Agenda unavailable", timeout=90)
-        ui.find(task_title, timeout=35)
+        # First-screen navigation must be usable even with a long saved plan.
+        for label in ("Go to task drafts","Chat with X","Study & project cards"):
+            node=ui.find(label,timeout=35)
+            bounds=ui.visible_bounds(node)
+            assert bounds and bounds[3]-bounds[1]>=44 and bounds[2]-bounds[0]>=44,label
+        ui.capture("offline-workspace-quick-actions")
+        ui.scroll_find(task_title)
         assert not ui.matching_node(ui.ui_tree(), task_title, exact=False, checkable=True), "Cached task is read-only"
         ui.capture("offline-confirmed-agenda")
         move_day=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
@@ -307,7 +313,10 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
         ui.scroll_find("Intention recorded on this device.",exact=False)
         assert not ui.matching_node(ui.ui_tree(),task_title,exact=False,checkable=True),"Offline intention cannot create a false checkmark"
         ui.capture("offline-status-intention")
-        button("New task draft", scroll=True)
+        button("Go to task drafts",scroll=True)
+        ui.find("Task drafts on this device",timeout=35)
+        ui.capture("offline-task-drafts-jump")
+        button("New task draft")
         fill("Task 1 title", draft_title, clear=True)
         fill("Task 1 date", datetime.now(timezone.utc).date().isoformat(), clear=True)
         fill("Task 1 minutes", "20", clear=True)
@@ -2976,7 +2985,7 @@ def focused_memory():
     ui.scroll_find("No current notes are enabled for chat in that selection.")
     fill("Message X","What do you remember about native memory QA?",clear=True);button("Send message")
     ui.scroll_find("I couldn’t find a current chat-enabled note matching that topic. You can check X’s memory.")
-    ui.launch_clean_qa();ui.find("Agenda Birch");button("Chat with X",scroll=True);button("X’s memory")
+    restart_online_owner("Agenda Birch","native-private-memory-restart-offline-transport");button("Chat with X",scroll=True);button("X’s memory")
     ui.scroll_find(note);button("Edit memory",scroll=True);assert ui.editable_input("Memory note").get("text")==note
     button("Save memory",scroll=True);ui.scroll_find("No changes to save.")
     button("Edit memory",scroll=True)
