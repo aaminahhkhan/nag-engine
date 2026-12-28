@@ -33,6 +33,23 @@ def read_ime_visibility():
         return adb("shell","dumpsys","input_method")
 
 
+
+def wait_for_room_keyboard(visible):
+    # The input-method service can claim its view is shown even after the
+    # displayed IME insets have been removed and the composer has expanded.
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        window_dump = adb("shell", "dumpsys", "window").decode(errors="replace")
+        if foreground_package(window_dump) != PACKAGE:
+            raise AssertionError("Letter composer lost the foreground while checking the Android keyboard")
+        sources = re.findall(r"mSource=InsetsSource [^\n]*?\btype=ime\b[^\n]*?\bvisible=(true|false)\b", window_dump)
+        if len(sources) == 1 and (sources[0] == "true") == visible:
+            return
+        time.sleep(.25)
+    expected = "show" if visible else "close"
+    raise AssertionError(f"Letter keyboard did not {expected} in the actual Android window")
+
+
 def foreground_package(window_dump):
     """Use the actual current window, not an installed app or task back stack."""
     # Android 36 prints mCurrentFocus in the display/root part of the
@@ -864,18 +881,10 @@ def room_smoke():
     focus_editable_input("Letter message")
     adb("shell", "input", "text", "Window%splan")
     find("Window plan")
-    ime = read_ime_visibility()
-    if b"mInputShown=true" in ime or b"mIsInputViewShown=true" in ime:
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline:
-            ime = read_ime_visibility()
-            if b"mInputShown=true" not in ime and b"mIsInputViewShown=true" not in ime:
-                break
-            time.sleep(.25)
-        else:
-            raise AssertionError("Letter keyboard did not close before Android Back")
-        find("Window plan")
+    wait_for_room_keyboard(visible=True)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait_for_room_keyboard(visible=False)
+    find("Window plan")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("Leave this draft?")
     capture("room-letter-native-leave-review")

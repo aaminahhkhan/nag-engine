@@ -33,6 +33,23 @@ class ScrollContract(unittest.TestCase):
         with patch.object(smoke,"adb",side_effect=[offline,b"mCurrentFocus=Window{abc u0 com.android.launcher3/.Launcher}"]),patch.object(smoke.subprocess,"check_output"):
             with self.assertRaisesRegex(AssertionError,"different foreground"):smoke.read_ime_visibility()
 
+    def test_letter_keyboard_checks_displayed_insets_and_foreground(self):
+        focus=f"mCurrentFocus=Window{{id u0 {smoke.PACKAGE}/.MainActivity}}"
+        shown="mSource=InsetsSource id=3 type=ime frame=[0,400][320,640] visible=true flags="
+        hidden="mSource=InsetsSource id=3 type=ime frame=[0,0][0,0] visibleFrame=[0,640][320,640] visible=false flags="
+        def dump(source):
+            return f"{focus}\n{source}\nmInputShown=true".encode()
+        with patch.object(smoke,"adb",side_effect=[dump(shown),dump(shown),dump(hidden)]) as adb,patch.object(smoke.time,"sleep"):
+            smoke.wait_for_room_keyboard(visible=True)
+            smoke.wait_for_room_keyboard(visible=False)
+            self.assertEqual([c.args for c in adb.call_args_list],[("shell","dumpsys","window")]*3)
+        with patch.object(smoke,"adb",return_value=dump("mType=ime mInitiallyVisible=true")),patch.object(smoke.time,"monotonic",side_effect=[0,0,8]),patch.object(smoke.time,"sleep"):
+            with self.assertRaisesRegex(AssertionError,"did not close"):
+                smoke.wait_for_room_keyboard(visible=False)
+        with patch.object(smoke,"adb",return_value=dump(hidden).replace(smoke.PACKAGE.encode(),b"com.other")):
+            with self.assertRaisesRegex(AssertionError,"lost the foreground"):
+                smoke.wait_for_room_keyboard(visible=False)
+
     def test_ui_tree_never_accepts_stale_dump(self):
         fresh=b'<hierarchy><node text="Fresh" bounds="[0,0][44,44]"/></hierarchy>'
         with patch.object(smoke,"adb",side_effect=[b"",b"ERROR: could not get idle state",b"",b"dumped",fresh]) as adb, patch.object(smoke.time,"sleep"):

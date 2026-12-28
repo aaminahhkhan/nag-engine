@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import {
@@ -71,8 +71,10 @@ function OwnerFutureLetters({ownerKey,onClose,closeLabel='Close'}:{ownerKey:stri
     if (reviewDiscard) setReviewDiscard(false);
     else if (confirmDelete) setConfirmDelete(null);
     else if (reading) backToDrawer();
-    else if (hasDraft) setReviewDiscard(true);
-    else onClose();
+    else if (hasDraft) {
+      if (Platform.OS === 'android') Keyboard.dismiss();
+      setReviewDiscard(true);
+    } else onClose();
   }, [reviewDiscard, confirmDelete, reading, backToDrawer, hasDraft, onClose]);
   useEffect(() => {
     if (Platform.OS !== 'android') return;
