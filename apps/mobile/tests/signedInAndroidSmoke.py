@@ -679,6 +679,9 @@ def prayer_break():
     if start.date()==datetime.now(timezone.utc).date():
         ui.wait_either(["Next saved window","Time set aside"]);ui.scroll_find("Prayer break",exact=False);ui.capture("native-home-saved-window")
         button("Open today's timeline",scroll=True);ui.scroll_find(name+" prayer break");button("← Home");ui.find("0 Coins")
+    # Without an extra swipe, the explicit Home shortcut must bring Cards
+    # into view above the fixed X and dock, even with the prayer strip.
+    button("Home shortcuts");ui.find("Cards");ui.capture("native-home-shortcuts");button("Cards");ui.find("Your cards");button("Home");ui.find("0 Coins")
     button("Chat with X",scroll=True);fill("Message X","Evening review",clear=True);button("Send message")
     ui.find("Evening wrap-up");button("Show personal day",scroll=True);ui.scroll_find("0/5 prayers")
     if start.date()==now.date():ui.scroll_find("1 window planned today")

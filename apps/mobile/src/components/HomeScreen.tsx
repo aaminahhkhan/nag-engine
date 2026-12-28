@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import StarlightIcon from './StarlightIcon';
 import HomeQuestGlyph from './HomeQuestGlyph';
 import BlueHourSkyline from './BlueHourSkyline';
@@ -178,6 +178,23 @@ export default function HomeScreen({
   // until the gesture resolves while keeping the live data in those sections.
   const headerHeight=useRef(0);
   const precedingHeight=useRef(0);
+  const contentRef=useRef<ComponentRef<typeof ScrollView>>(null);
+  const shortcutOffset=useRef<number|null>(null);
+  const firstShortcut=useRef<ComponentRef<typeof Pressable>>(null);
+  const goToShortcuts=useCallback(()=>{
+    // Use the current web geometry after any late hydration, and the native
+    // content-relative layout if running as an installed app.
+    const content=Platform.OS==='web'&&typeof document!=='undefined'?document.querySelector<HTMLElement>('[data-testid="home-content"]'):null;
+    const target=content?.querySelector<HTMLElement>('[data-testid="home-shortcuts"]');
+    const y=content&&target?content.scrollTop+target.getBoundingClientRect().top-content.getBoundingClientRect().top:shortcutOffset.current;
+    if(y===null)return;
+    contentRef.current?.scrollTo({y:Math.max(0,y),animated:false});
+    // After keyboard activation continue at the first actual destination,
+    // rather than leaving focus on the now off-screen header button.
+    if(Platform.OS==='web')requestAnimationFrame(()=>{
+      (firstShortcut.current as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});
+    });
+  },[]);
   const releaseTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const [heldLayout,setHeldLayout]=useState<{header:number;today:number}|null>(null);
   const measureHeader=useCallback((event:LayoutChangeEvent)=>{
@@ -312,7 +329,7 @@ export default function HomeScreen({
       </View>
 
       {/* One reading order: today's work, prayer care, then secondary destinations. */}
-      <ScrollView testID="home-content" style={styles.mainBody} contentContainerStyle={styles.content}
+      <ScrollView ref={contentRef} testID="home-content" style={styles.mainBody} contentContainerStyle={styles.content}
         showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
         <View testID="home-today-flow" onLayout={measurePreceding}
           style={[styles.todayFlow,heldLayout&&{height:heldLayout.today,overflow:'hidden'}]}>
@@ -324,9 +341,14 @@ export default function HomeScreen({
                 <Text accessibilityRole="header" style={styles.cardTitle}>Today</Text>
                 {!loading&&actionableCount>0&&<Text style={styles.cardMeta} accessibilityLiveRegion="polite">{completedCount} of {actionableCount} done</Text>}
               </View>
-              <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.refreshBtn}>
-                <Text style={styles.refreshText}>Refresh</Text>
-              </Pressable>
+              <View style={styles.todayActions}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Home shortcuts" accessibilityHint="Scroll to planning, care and collections" onPress={goToShortcuts} style={({pressed})=>[styles.shortcutsBtn,pressed&&buttonArt.pressed]}>
+                  <Text style={styles.shortcutsText}>Shortcuts ↓</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.refreshBtn}>
+                  <Text style={styles.refreshText}>Refresh</Text>
+                </Pressable>
+              </View>
             </View>
 
             {!loading&&actionableCount>0&&<BlueHourProgress count={completedCount} total={actionableCount} fillTestID="home-progress-fill"/>}
@@ -337,8 +359,8 @@ export default function HomeScreen({
               <View style={styles.savedCopy}>
                 <Text style={[styles.savedTitle,{color:schedule.kind==='active'?meaning.care.ink:meaning.plan.ink}]}>{schedule.kind==='active'?(schedule.label==='Study'?'Study time set aside':'Time set aside'):'Next saved window'}</Text>
                 <Text style={[styles.savedDetail,{color:schedule.kind==='active'?meaning.care.ink:meaning.plan.ink}]}>{schedule.label}{schedule.title?' · '+schedule.title:''}{schedule.clock?' · '+schedule.clock:''}{schedule.overlaps?' · '+schedule.overlaps+' more active':''}</Text>
-                <Text style={styles.savedLink}>Open timeline ›</Text>
               </View>
+              <Text accessible={false} importantForAccessibility="no" style={styles.savedChevron}>›</Text>
             </Pressable>}
             {loading ? (
               <View style={styles.stateBox}>
@@ -427,11 +449,11 @@ export default function HomeScreen({
           </View>
         {!selectedPrayerId&&prayerStrip}
         </View>
-        {SECONDARY_GROUPS.map(group=><View key={group.title} style={styles.destinationGroup}>
+        {SECONDARY_GROUPS.map((group,index)=><View key={group.title} testID={index===0?"home-shortcuts":undefined} onLayout={index===0?event=>{shortcutOffset.current=event.nativeEvent.layout.y;}:undefined} style={styles.destinationGroup}>
           <View style={styles.groupHeadingRow}><Text accessibilityRole="header" style={styles.groupHeading}>{group.title}</Text><View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.groupRule}/></View>
           <View style={styles.destinationGrid}>
             {group.items.filter(item=>!!destinations[item.id]).map(item=><Pressable key={item.id}
-              accessibilityRole="button" accessibilityLabel={item.label}
+              ref={item.id==='cards'?firstShortcut:undefined} accessibilityRole="button" accessibilityLabel={item.label}
               onPress={()=>{destinations[item.id]?.();finishDestinations();}} onPressIn={holdDestinations} onPressOut={releaseDestinations}
               onTouchStart={holdDestinations} onTouchEnd={releaseDestinations} onTouchCancel={finishDestinations}
               style={({pressed})=>[styles.destinationTile,compact&&styles.destinationTileCompact,{backgroundColor:meaning[destinationTones[item.id]].surface,borderColor:meaning[destinationTones[item.id]].border},pressed&&buttonArt.pressed]}>
@@ -624,6 +646,9 @@ const styles = StyleSheet.create({
     fontSize: 23,
     fontWeight: theme.typography.weight.bold,
   },
+  todayActions:{flexDirection:"row",alignItems:"center",gap:1},
+  shortcutsBtn:{minHeight:44,justifyContent:"center",paddingHorizontal:5},
+  shortcutsText:{fontSize:12,fontWeight:"800",color:meaning.paperLink},
   refreshBtn: {
     minHeight:44,justifyContent:"center",
     paddingHorizontal: theme.spacing.xs,
@@ -645,12 +670,12 @@ const styles = StyleSheet.create({
   restPanel:{flexDirection:'row',alignItems:'center',gap:9},
   restEmblem:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:meaning.care.border,backgroundColor:'#f2f8ee'},
   restCopy:{flex:1,minWidth:0,gap:3},
-  savedWindow:{minHeight:64,flexDirection:'row',alignItems:'center',gap:9,padding:9,borderWidth:1,borderRadius:9},
+  savedWindow:{minHeight:54,flexDirection:'row',alignItems:'center',gap:7,padding:7,borderWidth:1,borderRadius:9},
   savedActive:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},
   savedUpcoming:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},
   savedEmblem:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:blue.paper},
   savedCopy:{flex:1,minWidth:0,gap:3},savedTitle:{fontSize:14,fontWeight:'800'},savedDetail:{fontSize:13,lineHeight:18},
-  savedLink:{fontSize:12,fontWeight:'800',color:blue.secondary},
+  savedChevron:{fontSize:24,lineHeight:26,fontWeight:'800',color:blue.secondary},
   contextBanner:{gap:4,padding:10,borderRadius:8,borderWidth:1},
   attentionState:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},
   attentionTitle:{color:meaning.pending.ink,fontSize:14,fontWeight:'800'},

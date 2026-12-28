@@ -215,12 +215,32 @@ fs.mkdirSync(out,{recursive:true});
    await agenda.getByRole('button',{name:/Home/}).tap();
    await page.getByRole('button',{name:'Agenda',exact:true}).waitFor();
    assert.equal(await agenda.count(),0,'Home did not adopt Agenda appearance');
-   const homeLinks=['Achievements','Cards','Help','Add task'];
-   for(const label of homeLinks){
-     const link=await page.getByRole('button',{name:label,exact:true}).boundingBox();
-     assert(link&&link.y>=0&&link.height>=44&&link.y+link.height<=h,label+' stays within the viewport');
-   }
+   const homeBody=page.getByTestId('home-content'),homeDock=page.getByTestId('home-primary-dock');
+   const shortcut=page.getByRole('button',{name:'Home shortcuts',exact:true});
+   const homeWindow=page.getByTestId('home-saved-window');
+   await homeWindow.getByText('Next saved window',{exact:true}).waitFor();
+   await page.clock.runFor(220);
+   await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('[data-testid="lifequest-route-stage"]')).opacity)>=.99);
+   const dockBefore=await homeDock.boundingBox();
    await page.screenshot({path:out+'/'+w+'x'+h+'-home.png'});
+   const hit=async(target,scroll)=>{
+     const box=await target.boundingBox(),region=scroll?await homeBody.boundingBox():await homeDock.boundingBox();
+     assert(box&&region&&box.width>=44&&box.height>=44&&box.y>=region.y-1&&box.y+box.height<=region.y+region.height+1,'Target fits its actual visible region');
+     assert(await target.evaluate(el=>{const r=el.getBoundingClientRect(),top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return top===el||el.contains(top);}), 'Target is not clipped or covered');
+   };
+   await hit(shortcut,true);
+   if(w===430){await shortcut.focus();await page.keyboard.press('Enter');await page.getByRole('button',{name:'Cards',exact:true}).waitFor();await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Cards');}
+   else await shortcut.tap();
+   await page.clock.runFor(200);
+   const cards=page.getByRole('button',{name:'Cards',exact:true});
+   await hit(cards,true); // The jump must actually expose the destination.
+   for(const label of ['Achievements','Help']){
+     const target=page.getByRole('button',{name:label,exact:true});
+     await target.scrollIntoViewIfNeeded();await hit(target,true);await target.tap({trial:true});
+   }
+   await hit(page.getByRole('button',{name:'Add task',exact:true}),false);
+   assert.deepEqual(await homeDock.boundingBox(),dockBefore,'Dock stays fixed while using shortcuts with a saved study window');
+   await page.screenshot({path:out+'/'+w+'x'+h+'-home-shortcuts.png'});
    await page.getByRole('button',{name:'Settings',exact:true}).tap();
    await page.getByText('Profile & Settings',{exact:true}).waitFor();
    await page.waitForFunction(()=>[...document.querySelectorAll('input')]
