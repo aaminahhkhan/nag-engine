@@ -1,6 +1,7 @@
 """Check the fictional loopback contract itself rejects unintended operations."""
 from zoneinfo import ZoneInfo
 import json
+import base64
 import os
 from unittest.mock import patch
 from http.server import ThreadingHTTPServer
@@ -48,6 +49,35 @@ class FixtureContract(unittest.TestCase):
                                    data={"email": email, "password": fixture.PASSWORD})
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
+
+    def test_encrypted_folder_handoff_owner_expiry_and_one_time_claim(self):
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.account(fixture.AGENDA_USER,"Agenda Birch")
+        first,owner=self.login(fixture.EXISTING)
+        other,other_owner=self.login(fixture.AGENDA_USER)
+        rpc="/rest/v1/rpc/lifequest_folder_handoff"
+        h="a"*64;sealed=base64.b64encode(b"x"*50).decode()
+        def call(token,who,op,h=None,blob=None,offer_id=None):
+            return self.call(rpc,token,{"expected_owner":who,"operation":op,"token_hash":h,"sealed":blob,"offer_id":offer_id})
+        self.assertEqual(call(first,other_owner,"status")[0],403)
+        self.assertEqual(call(first,owner,"create",h,"not opaque")[0],400)
+        code,created=call(first,owner,"create",h,sealed)
+        self.assertEqual((code,created["status"]),(200,"created"))
+        self.assertNotIn("sealed",created)
+        self.assertEqual(call(first,owner,"create","b"*64,sealed)[1]["offer_id"],created["offer_id"])
+        self.assertNotIn("token_hash",call(first,owner,"status")[1])
+        self.assertFalse(call(first,owner,"status")[1]["matches_code"])
+        self.assertTrue(call(first,owner,"status",h)[1]["matches_code"])
+        self.assertEqual(call(other,other_owner,"claim",h)[1]["status"],"unavailable")
+        self.assertEqual(call(first,owner,"claim","b"*64)[1]["status"],"unavailable")
+        self.assertEqual(call(first,owner,"claim",h)[1]["sealed"],sealed)
+        self.assertEqual(call(first,owner,"claim",h)[1]["status"],"unavailable")
+        self.assertEqual(call(first,owner,"create",h,sealed)[1]["status"],"created")
+        fixture.ACCOUNTS[fixture.EXISTING]["folder_handoff"]["expires_at"]=(fixture.now()-fixture.timedelta(seconds=1)).isoformat()
+        self.assertEqual(call(first,owner,"claim",h)[1]["status"],"unavailable")
+        new=call(first,owner,"create",h,sealed)[1]
+        self.assertEqual(new["status"],"created")
+        self.assertEqual(call(first,owner,"revoke",offer_id=new["offer_id"])[1]["status"],"revoked")
+        self.assertEqual(call(first,owner,"status")[1]["status"],"unavailable")
 
     def test_local_conversation_fixture_requires_exact_fictional_message_and_no_credentials(self):
         def raw(path,data=None,headers=None):

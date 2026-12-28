@@ -1997,6 +1997,47 @@ def native_folder_transfer():
     print("PASS: installed transferred folder list picker, explicit exact review, stored historical provenance and cold readback, no reward or source mutation.",flush=True)
 
 
+def native_encrypted_folder_pair():
+    # Independent fictional sender uses Node's standard AES-GCM, not the
+    # app's implementation, and the real signed-in Android recipient opens
+    # it through the normal device-code UI. No physical folders are read.
+    def call(path,data,token=None):
+        headers={"apikey":KEY,"Content-Type":"application/json"}
+        if token:headers["Authorization"]="Bearer "+token
+        request=Request(f"http://127.0.0.1:{PORT}"+path,json.dumps(data).encode(),headers)
+        with urlopen(request,timeout=5) as response:return json.load(response)
+    session=call("/auth/v1/token?grant_type=password",{"email":"fresh@example.invalid","password":"fixturepass123"})
+    owner=session["user"]["id"];token=session["access_token"]
+    at=(int(ui.adb("shell","date","+%s").decode().strip())-1)*1000
+    payload={"format":"lifequest-folder-list-v1","capturedAt":at,"files":[{"name":"Cedar relative exam notes.txt","modifiedAt":at-1000}]}
+    sender=subprocess.run(["node","-e",r"""
+const c=require('node:crypto'),{owner,payload}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const key=c.randomBytes(16),code=key.toString('hex'),hash=c.createHash('sha256').update('lifequest-folder-handoff:v1:'+owner+':'+code).digest('hex');
+const iv=c.randomBytes(12),cipher=c.createCipheriv('aes-128-gcm',key,iv);
+cipher.setAAD(Buffer.from('LifeQuest folder handoff v1:'+owner+':'+hash));
+const data=Buffer.concat([cipher.update(JSON.stringify(payload)),cipher.final()]);
+process.stdout.write(JSON.stringify({code,hash,sealed:Buffer.concat([iv,data,cipher.getAuthTag()]).toString('base64')}));
+"""],input=json.dumps({"owner":owner,"payload":payload}),text=True,capture_output=True,check=True)
+    offer=json.loads(sender.stdout);rpc="/rest/v1/rpc/lifequest_folder_handoff"
+    receipt=call(rpc,{"expected_owner":owner,"operation":"create","token_hash":offer["hash"],"sealed":offer["sealed"],"offer_id":None},token)
+    assert receipt["status"]=="created" and receipt["owner_id"]==owner and "token_hash" not in receipt
+    button("Agenda");button("Study");button("Open project cards",scroll=True);button("Check project files")
+    button("Send once between devices",scroll=True);ui.scroll_find("Send once to another device")
+    ui.capture("native-encrypted-folder-entry")
+    fill_exact("Private device code",offer["code"]);button("Open encrypted list",scroll=True)
+    ui.find("Review before saving");ui.find("1 transferred filenames",exact=False)
+    ui.find("historical, not a live computer check",exact=False)
+    label="Select Cedar relative exam notes.txt for Cedar relative exam"
+    ui.scroll_find(label,exact=False);ui.touch(checked(label,False))
+    ui.capture("native-encrypted-folder-review");button("Save selected file clues")
+    ui.find("Saved 1 file clue. No card was marked complete.")
+    assert call(rpc,{"expected_owner":owner,"operation":"claim","token_hash":offer["hash"],"sealed":None,"offer_id":None},token)["status"]=="unavailable"
+    button("Close folder review");button("Open card: Cedar relative exam",scroll=True);ui.study_card_section("Records");button("File evidence",scroll=True)
+    ui.scroll_find("Not a live check of the computer.",exact=False);ui.capture("native-encrypted-folder-saved")
+    button("Home");ui.find("0 Coins")
+    print("PASS: actual installed Android decrypts independent AES-GCM sender, explicit clue review/save, one-time code consumed and no reward.",flush=True)
+
+
 def setup_native():
     ui.adb("install", "-r", sys.argv[1])
     cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
@@ -2814,6 +2855,7 @@ def evidence_phase(existing=False):
     native_folder_evidence()
     native_selected_text_evidence()
     native_folder_transfer()
+    native_encrypted_folder_pair()
     project_chat_capture()
     sign_out()
     ui.launch_clean_qa();ui.find("Sign in")

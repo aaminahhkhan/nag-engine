@@ -1446,3 +1446,47 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from task_occurrences where user_id=%s and occurrence_date=%s",(LEARNING_OWNER,target)).fetchone()==(1,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(LEARNING_OWNER,)).fetchone()==before
 print("PASS: simultaneous learning plans for one date reserve one ordinary task and one immutable duplicate refusal, exact status/retry and no reward.")
+
+# Two owner-authenticated devices cannot publish two independent offers or
+# claim one code twice. The status receipt never reveals the claim hash.
+PAIR_OWNER,PAIR_OTHER=uuid4(),uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'pair-owner@example.invalid'),(%s,'pair-other@example.invalid')",(PAIR_OWNER,PAIR_OTHER))
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(PAIR_OWNER,)).fetchone()
+    import base64
+    opaque=base64.b64encode(bytes([7])*50).decode()
+    hashes=["a"*64,"b"*64]
+    def handoff(conn,owner,op,h=None,blob=None,offer=None):
+        return actor(conn,owner,"select public.lifequest_folder_handoff(%s,%s,%s,%s,%s)",(owner,op,h,blob,offer))[0]
+    def wait_pair_lock(conn,future):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            if control.execute("select cardinality(pg_blocking_pids(%s))",(conn.info.backend_pid,)).fetchone()[0]:return
+            assert not future.done(),"Folder handoff bypassed its owner lock"
+            time.sleep(.025)
+        raise AssertionError("Folder handoff did not reach its owner lock")
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest-folder-handoff:'||%s,0))",(str(PAIR_OWNER),))
+            f1=pool.submit(handoff,a,PAIR_OWNER,"create",hashes[0],opaque);wait_pair_lock(a,f1)
+            f2=pool.submit(handoff,b,PAIR_OWNER,"create",hashes[1],opaque);wait_pair_lock(b,f2)
+            assert handoff(control,PAIR_OTHER,"create",hashes[0],opaque)["status"]=="created"
+            gate.commit();offers=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["status"] for r in offers)==["created","pending"]
+    assert offers[0]["offer_id"]==offers[1]["offer_id"] and all("token_hash" not in r and "sealed" not in r for r in offers)
+    winner=hashes[next(i for i,r in enumerate(offers) if r["status"]=="created")]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest-folder-handoff:'||%s,0))",(str(PAIR_OWNER),))
+            f1=pool.submit(handoff,a,PAIR_OWNER,"claim",winner);wait_pair_lock(a,f1)
+            f2=pool.submit(handoff,b,PAIR_OWNER,"claim",winner);wait_pair_lock(b,f2)
+            assert handoff(control,PAIR_OTHER,"status")["status"]=="pending"
+            gate.commit();claims=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["status"] for r in claims)==["claimed","unavailable"]
+    assert [r["sealed"] for r in claims if r["status"]=="claimed"]==[opaque]
+    assert handoff(control,PAIR_OTHER,"status")["status"]=="pending"
+    assert control.execute("select count(*) from lifequest_private.folder_handoff where owner_id=%s",(PAIR_OWNER,)).fetchone()==(0,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(PAIR_OWNER,)).fetchone()==before
+print("PASS: real concurrent one-time folder offers and claims serialize per owner; opaque payload only, separate owner unaffected and no reward.")

@@ -51,6 +51,7 @@ try{
   await db.query("insert into lifequest_private.offline_status_receipts(user_id,request_id,request,result) values($1,gen_random_uuid(),'{}','{}')",[owner]);
   await db.query("insert into lifequest_private.passive_nag_claims(user_id,claim_id,rule_id,reminder_key,profile_day,claimed_at) values($1,gen_random_uuid(),'B6_morning_review','morning-review/2026-12-23','2026-12-23',now())",[owner]);
   await db.query("insert into lifequest_private.memory_sync(owner_id,enabled) values($1,true)",[owner]);
+  await db.query("insert into lifequest_private.folder_handoff(owner_id,token_hash,sealed,expires_at) values($1,repeat('a',64),repeat('A',40),now()+interval '10 minutes')",[owner]);
   await db.query("insert into lifequest_private.achievement_backup_state(user_id,revision) values($1,1)",[owner]);
   await db.query("insert into lifequest_private.achievement_backups(user_id,id,card) values($1,'fictional-proof',jsonb_build_object('id','fictional-proof','title','fictional'))",[owner]);
   await db.query("insert into task_carry_forward_receipts(user_id,source_task_id,source_occurrence_id,successor_task_id,successor_occurrence_id,source_day,target_day,review_zone,reviewed_title,reviewed_effort,reviewed_important) values($1,$2,$3,gen_random_uuid(),gen_random_uuid(),'2026-12-22','2026-12-23','UTC','fictional original',2,false)",[owner,task,occ]);

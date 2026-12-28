@@ -12,6 +12,8 @@ import json
 import os
 import copy
 import hashlib
+import base64
+import re
 import threading
 import uuid
 
@@ -974,6 +976,35 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
+        if action=="lifequest_folder_handoff":
+            owner=a["user"]["id"]
+            if set(b)!={"expected_owner","operation","token_hash","sealed","offer_id"} or b["expected_owner"]!=owner:
+                return self.reject("Exact folder handoff owner required",403)
+            op,h,sealed,offer_id=b["operation"],b["token_hash"],b["sealed"],b["offer_id"]
+            if op not in ("status","create","claim","revoke") or (op=="revoke" and (h is not None or not isinstance(offer_id,str))) or (op!="revoke" and offer_id is not None) or (op in ("create","claim") and (not isinstance(h,str) or not re.fullmatch(r"[0-9a-f]{64}",h))) or (op=="status" and h is not None and (not isinstance(h,str) or not re.fullmatch(r"[0-9a-f]{64}",h))):
+                return self.reject("Invalid handoff operation",400)
+            if op=="create":
+                try:
+                    if not isinstance(sealed,str) or len(sealed)>21884 or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}",sealed) or not 29<=len(base64.b64decode(sealed,validate=True))<=16412:
+                        return self.reject("Invalid ciphertext",400)
+                except (ValueError,TypeError):
+                    return self.reject("Invalid ciphertext",400)
+            elif sealed is not None:return self.reject("Invalid handoff operation",400)
+            with LOCK:
+                entry=a.get("folder_handoff")
+                if entry and datetime.fromisoformat(entry["expires_at"])<=now():
+                    a.pop("folder_handoff",None);entry=None
+                if op=="create" and not entry:
+                    entry={"offer_id":str(uuid.uuid4()),"token_hash":h,"sealed":sealed,"expires_at":(now()+timedelta(minutes=10)).isoformat()}
+                    a["folder_handoff"]=entry
+                    return self.respond({"owner_id":owner,"status":"created","offer_id":entry["offer_id"],"matches_code":True,"expires_at":entry["expires_at"]})
+                if op in ("create","status") and entry:
+                    return self.respond({"owner_id":owner,"status":"pending","offer_id":entry["offer_id"],"matches_code":h==entry["token_hash"],"expires_at":entry["expires_at"]})
+                if entry and ((op=="claim" and h==entry["token_hash"]) or (op=="revoke" and offer_id==entry["offer_id"])):
+                    a.pop("folder_handoff",None)
+                    return self.respond({"owner_id":owner,"status":"claimed" if op=="claim" else "revoked",**({"token_hash":h,"sealed":entry["sealed"]} if op=="claim" else {"offer_id":offer_id})})
+                return self.respond({"owner_id":owner,"status":"unavailable"})
+
         if action=="x_rewards_action":
             owner=a["user"]["id"]
             if set(b)!={"expected_owner","p_action","p_item"} or b.get("expected_owner")!=owner or b.get("p_item") is not None:
