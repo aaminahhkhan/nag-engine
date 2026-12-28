@@ -1932,6 +1932,18 @@ def account_phase():
     button("Home");ui.find("Fresh Cedar");ui.find("Add task")
     print("PASS: installed Home exposes the primary dock and reaches grouped Help without losing navigation.",flush=True)
     button("Add task")
+    # The ordinary editor should expose its title, date and quick-time control
+    # before the keyboard opens. Capture the real installed form, not a fixture.
+    ui.find("New task")
+    ui.editable_input("Task title")
+    tree=ui.ui_tree()
+    title_node=ui.matching_editable_input(tree,"Task title")
+    date_node=ui.matching_editable_input(tree,"Task date")
+    assert title_node is not None and date_node is not None,"Default task form must show title and date together"
+    quick_node=ui.find("+2 min")
+    quick_bounds=ui.visible_bounds(quick_node)
+    assert quick_bounds and quick_bounds[3]>quick_bounds[1],"Quick time must have a visible touch target"
+    ui.capture("native-focused-new-task")
     fill("Task title", "Cedar private task")
     button("Add task",scroll=True)
     ui.find("Cedar private task", exact=False)

@@ -49,7 +49,29 @@ async function check(browser,width,height){
   const add=async()=>{await button('Add task').first().tap();await dialog().waitFor();};
   const fill=async(title,clock)=>{await dialog().getByRole('textbox',{name:'Task title'}).fill(title);await dialog().getByRole('textbox',{name:'Schedule time'}).fill(clock);};
   const save=async()=>dialog().getByRole('button',{name:'Add task',exact:true}).tap();
-  await page.goto(url+'#/agenda');await add();await fill('Read notes before lunch','11:30');
+  await page.goto(url+'#/agenda');await add();
+  const titleField=dialog().getByRole('textbox',{name:'Task title'}),dateField=dialog().getByRole('textbox',{name:'Task date'});
+  const quick=dialog().getByRole('button',{name:'+2 min',exact:true}),urgent=dialog().getByRole('checkbox',{name:'Mark as important (urgent)',exact:true});
+  const template=dialog().getByRole('button',{name:'Meal or hydration templates',exact:true});
+  const footer=dialog().getByRole('button',{name:'Add task',exact:true});
+  // Inspect actual default form before any interaction. The prompt is first;
+  // the date and time controls remain readable, and quick/urgent are real
+  // 44px touch targets above the stationary save action.
+  const titleBox=await titleField.boundingBox(),dateBox=await dateField.boundingBox(),footerBox=await footer.boundingBox();
+  assert(titleBox&&dateBox&&footerBox&&titleBox.y<dateBox.y&&dateBox.y+dateBox.height<footerBox.y);
+  assert(dateBox.width>=90,'Date input can show its full value at '+width+'px');
+  for(const control of [quick,urgent]){
+    const box=await control.boundingBox();assert(box&&box.height>=44&&box.width>=44&&box.y+box.height<=footerBox.y,'Reachable form target '+width+': '+JSON.stringify(box));
+  }
+  if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/new-task-'+width+'.png'});}
+  await dialog().getByRole('button',{name:'Tomorrow',exact:true}).tap();assert.equal(await dateField.inputValue(),'2026-12-25');assert.equal(await quick.isDisabled(),true);
+  await dialog().getByRole('button',{name:'Today',exact:true}).tap();assert.equal(await dateField.inputValue(),today);assert.equal(await quick.isDisabled(),false);
+  await quick.tap();assert.match(await dialog().getByRole('textbox',{name:'Schedule time'}).inputValue(),/^10:0[23]$/);
+  await urgent.tap();assert.equal(await urgent.getAttribute('aria-checked'),'true');await urgent.tap();assert.equal(await urgent.getAttribute('aria-checked'),'false');
+  const beforeTemplates=await footer.boundingBox();await template.tap();await dialog().getByRole('button',{name:'Hydration reminder'}).waitFor();
+  const expandedFooter=await footer.boundingBox();assert(expandedFooter&&expandedFooter.y+expandedFooter.height<=height,'Save stays reachable with templates expanded');await template.tap();
+  assert.equal(calls.length,0);assert.deepEqual(await footer.boundingBox(),beforeTemplates,'Closing templates restores the same dock');
+  await fill('Read notes before lunch','11:30');
   await dialog().getByRole('textbox',{name:'Work time in minutes'}).fill('25');
   await save();await dialog().getByText('The save was not confirmed. Retry this exact task; it will not be added twice.',{exact:true}).waitFor();
   assert.equal(calls.length,1);assert.equal(tasks.length,1);

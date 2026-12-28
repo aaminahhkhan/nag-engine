@@ -292,8 +292,8 @@ export default function AddTaskModal({
   const templateContent=<View style={styles.templateSection}>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: templatesOpen }}
               aria-expanded={templatesOpen} disabled={busy} onPress={() => setTemplatesOpen(open => !open)}
-              style={styles.templateButton}>
-              <Text style={buttonArt.label}>{template ? `Template: ${template.label}` : 'Meal or hydration templates'}</Text>
+              style={styles.templateToggle}>
+              <Text style={styles.templateToggleLabel}>{template ? `Template: ${template.label}` : 'Meal or hydration templates'}</Text>
             </Pressable>
             {templatesOpen && <View style={styles.templateOptions}>
               {routineTemplates.map(option => (
@@ -405,8 +405,7 @@ export default function AddTaskModal({
             {initialDraft.reminderRequested&&<Text testID="task-reminder-delivery" style={styles.xDraftCopy}>{remindersEnabled===false?'Reminders are off in Settings. Saving won’t turn them on.':Platform.OS==='web'?'This browser does not post phone alerts.':'No phone alarm is confirmed yet.'}</Text>}
           </View>}
           {initialRoutineProposal&&task&&<Text style={styles.hint}>Routine review from X. Check future days and time before saving. Today’s saved entry stays.</Text>}
-          {!task&&!initialDraft&&!initialAgendaDate&&templateContent}
-
+          <View style={styles.titleFields}>
           <Text style={styles.label}>Title</Text>
           <TextInput
             accessibilityLabel="Task title"
@@ -417,33 +416,36 @@ export default function AddTaskModal({
             style={styles.input}
             value={title}
           />
+          </View>
 
           {!initialDraft?.reminderRequested&&taskTypeFields}
 
-          {!task&&owner&&clockReview.day&&<View style={[styles.templateSection,initialDraft&&styles.xDateCard]}>
+          {!task&&owner&&clockReview.day&&<View style={styles.dateFields}>
             <Text style={styles.label}>{kind==='routine'?'Routine starts on':'Task date'}</Text>
-            <View style={styles.presetRow}>
-              {[{label:'Today',day:clockReview.day},{label:'Tomorrow',day:new Date(Date.parse(clockReview.day+'T00:00:00Z')+86400000).toISOString().slice(0,10)}].map(choice=><Pressable key={choice.label} accessibilityRole="button" accessibilityState={{selected:targetDay===choice.day}} onPress={()=>{setTargetDay(choice.day);setQuickSelection(null);setLocalError(null);}} style={[styles.repeatPreset,targetDay===choice.day&&buttonArt.selected]}><Text style={[buttonArt.label,targetDay===choice.day&&buttonArt.selectedLabel]}>{choice.label}</Text></Pressable>)}
+            <View style={styles.dateRow}>
+              <TextInput accessibilityLabel="Task date" placeholder="YYYY-MM-DD" value={targetDay} onChangeText={value=>{setTargetDay(value);setQuickSelection(null);setLocalError(null);}} maxLength={10} style={[styles.input,styles.dateInput]}/>
+              {[{label:'Today',day:clockReview.day},{label:'Tomorrow',day:new Date(Date.parse(clockReview.day+'T00:00:00Z')+86400000).toISOString().slice(0,10)}].map(choice=><Pressable key={choice.label} accessibilityRole="button" accessibilityState={{selected:targetDay===choice.day}} onPress={()=>{setTargetDay(choice.day);setQuickSelection(null);setLocalError(null);}} style={[styles.datePreset,targetDay===choice.day&&buttonArt.selected]}><Text style={[buttonArt.label,targetDay===choice.day&&buttonArt.selectedLabel]}>{choice.label}</Text></Pressable>)}
             </View>
-            <TextInput accessibilityLabel="Task date" placeholder="YYYY-MM-DD" value={targetDay} onChangeText={value=>{setTargetDay(value);setQuickSelection(null);setLocalError(null);}} maxLength={10} style={styles.input}/>
-            {!initialDraft?.reminderRequested&&<Text style={styles.hint}>Choose up to 365 days ahead. Use Agenda → Later tasks to see dates beyond the next week.</Text>}
+            {!initialDraft?.reminderRequested&&<Text style={styles.hint}>Up to 365 days ahead · Agenda → Later tasks.</Text>}
           </View>}
           {(!task||routineEdit) && <>
-          <View style={styles.scheduleHeader}>
-            <Text style={styles.label}>{template ? 'Time in your LifeQuest time zone (HH:MM)' : initialDraft?.reminderRequested?'Reminder time (HH:MM)':'Time (HH:MM, optional)'}</Text>
-            {!template&&!routineEdit && <Pressable accessibilityRole="button" disabled={!task&&targetDay!==clockReview.day} accessibilityState={{disabled:!task&&targetDay!==clockReview.day}} onPress={setTwoMinutesFromNow} style={[styles.quickBtn,!task&&targetDay!==clockReview.day&&styles.disabled]}>
-              <Text style={styles.quickBtnText}>+2 min</Text>
-            </Pressable>}
-          </View>
+          <View style={styles.scheduleFields}>
+          <Text style={styles.label}>{template ? 'Time in your LifeQuest time zone (HH:MM)' : initialDraft?.reminderRequested?'Reminder time (HH:MM)':'Time (HH:MM, optional)'}</Text>
+          <View style={styles.dateRow}>
           <TextInput
             accessibilityLabel="Schedule time"
             onChangeText={value => { setScheduleTime(value); setQuickSelection(null); setLocalError(null); }}
             placeholder={initialDraft?.reminderRequested?"e.g. 18:00":"No fixed time"}
             placeholderTextColor={theme.colors.textMuted}
-            style={styles.input}
+            style={[styles.input,styles.dateInput]}
             value={scheduleTime}
           />
-          {!task&&clockReview.day&&<Text style={styles.hint}>{validReviewedTaskDate(targetDay,clockReview.day)?(kind==='routine'?'Starting ':'')+formatProjectDate(targetDay):'Check task date'} · {clockReview.timeZone}. Timed alerts follow Settings.</Text>}
+          {!template&&!routineEdit && <Pressable accessibilityRole="button" disabled={!task&&targetDay!==clockReview.day} accessibilityState={{disabled:!task&&targetDay!==clockReview.day}} onPress={setTwoMinutesFromNow} style={[styles.quickBtn,!task&&targetDay!==clockReview.day&&styles.disabled]}>
+              <Text style={styles.quickBtnText}>+2 min</Text>
+          </Pressable>}
+          </View>
+          {!task&&clockReview.day&&<Text style={styles.hint}>{!validReviewedTaskDate(targetDay,clockReview.day)?'Check task date · ':''}{clockReview.timeZone} · Alerts follow Settings.</Text>}
+          </View>
           {initialDraft?.reminderRequested&&clockReview.day&&validReviewedTaskDate(targetDay,clockReview.day)&&!catchUpDays(clockReview.day).includes(targetDay)&&<Text style={styles.reviewWarning}>This date is outside the current seven-day alert window. Reopen LifeQuest closer to the date to sync phone alerts.</Text>}
           {routineEdit&&<View style={styles.routineReview} testID="routine-clock-review">
             <Text style={styles.label}>Future routine review</Text>
@@ -455,8 +457,9 @@ export default function AddTaskModal({
 
           {initialDraft?.reminderRequested&&taskTypeFields}
 
-          <View>
-              <Text style={styles.label}>{template ? 'Break length in minutes' : 'Work time in minutes (optional)'}</Text>
+          <View style={styles.detailFields}>
+          <View style={styles.detailDuration}>
+              <Text style={styles.label}>{template ? 'Break length in minutes' : 'Work time (min, optional)'}</Text>
               <TextInput
                 accessibilityLabel={template ? 'Break length in minutes' : 'Work time in minutes'}
                 keyboardType="number-pad"
@@ -467,7 +470,7 @@ export default function AddTaskModal({
                 style={styles.input}
                 value={duration}
               />
-              <Text style={styles.hint}>{template ? 'This time is reserved in your day plan.' : scheduleTime ? 'Leave blank for a start reminder only.' : 'Helps X suggest work that fits your free time.'}</Text>
+              <Text style={styles.hint}>{template ? 'Reserves this time in your plan.' : scheduleTime ? 'Leave blank for a start reminder only.' : 'Helps X plan free time.'}</Text>
           </View>
 
           <Pressable
@@ -482,8 +485,9 @@ export default function AddTaskModal({
             </View>
             <Text style={styles.checkLabel}>Mark as important (urgent)</Text>
           </Pressable>
+          </View>
 
-          {!task&&!initialDraft?.learningSource&&!initialDraft?.cardNextSource&&(initialDraft||initialAgendaDate)&&templateContent}
+          {!task&&!initialDraft?.learningSource&&!initialDraft?.cardNextSource&&templateContent}
           {!recovery.pending&&!recovery.conflict&&<TaskPlanAdvicePanel advisor={advisor}/>}
 
           </ScrollView>
@@ -536,10 +540,10 @@ const styles = StyleSheet.create({
     width:'100%',maxWidth:theme.layout.phoneWidth-24,maxHeight:'100%',flexShrink:1,overflow:'hidden',
     backgroundColor:theme.colors.surface,borderRadius:theme.radii.lg,borderWidth:1,borderColor:theme.colors.border,
   },
-  stickyHeader:{paddingHorizontal:theme.spacing.lg,paddingTop:theme.spacing.md,paddingBottom:theme.spacing.sm,borderBottomWidth:1,borderColor:theme.colors.border,marginBottom:0},
+  stickyHeader:{paddingHorizontal:12,paddingTop:8,paddingBottom:8,borderBottomWidth:1,borderColor:theme.colors.border,marginBottom:0},
   formBody:{flexGrow:0,flexShrink:1,minHeight:0},
-  formContent:{paddingHorizontal:theme.spacing.lg,paddingVertical:theme.spacing.sm,gap:theme.spacing.sm},
-  stickyFooter:{paddingHorizontal:theme.spacing.lg,paddingTop:theme.spacing.xs,paddingBottom:theme.spacing.md,borderTopWidth:1,borderColor:theme.colors.border},
+  formContent:{paddingHorizontal:12,paddingVertical:8,gap:6},
+  stickyFooter:{paddingHorizontal:12,paddingTop:6,paddingBottom:8,borderTopWidth:1,borderColor:theme.colors.border},
   sheetContent: {
     padding: theme.spacing.lg,
     gap: theme.spacing.sm,
@@ -619,7 +623,16 @@ const styles = StyleSheet.create({
   xDraftKicker:{color:semantic.plan.ink,fontSize:theme.typography.size.xs,fontWeight:'800',letterSpacing:1},
   xDraftHeading:{color:semantic.plan.ink,fontSize:theme.typography.size.lg,fontWeight:'800'},
   xDraftCopy:{color:semantic.plan.ink,fontSize:theme.typography.size.sm},
-  xDateCard:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:theme.radii.sm,padding:theme.spacing.sm},
+  titleFields:{gap:2},
+  dateFields:{gap:3,padding:7,borderWidth:1,borderColor:semantic.plan.border,borderRadius:theme.radii.sm,backgroundColor:semantic.plan.surface},
+  scheduleFields:{gap:3,paddingHorizontal:7},
+  dateRow:{flexDirection:'row',alignItems:'center',gap:5},
+  dateInput:{flex:1,minWidth:0,paddingHorizontal:7},
+  datePreset:{...buttonArt.tile,minHeight:44,paddingHorizontal:7,justifyContent:'center'},
+  detailFields:{flexDirection:'row',alignItems:'center',gap:8,padding:7,borderWidth:1,borderColor:semantic.pending.border,borderRadius:theme.radii.sm,backgroundColor:semantic.pending.surface},
+  detailDuration:{flex:1,minWidth:0},
+  templateToggle:{...buttonArt.tile,minHeight:44,paddingHorizontal:10,justifyContent:'center',backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:semantic.care.ink},
+  templateToggleLabel:{...buttonArt.label,color:semantic.care.ink},
   templateSection: { gap: theme.spacing.xxs },
   templateOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
   templateButton: { ...buttonArt.tile, minHeight: 44, justifyContent: 'center', paddingHorizontal: theme.spacing.sm },
@@ -628,14 +641,8 @@ const styles = StyleSheet.create({
   repeatPreset: {...buttonArt.tile,minHeight:44,paddingHorizontal:10,justifyContent:'center'},
   weekdays: {flexDirection:'row',flexWrap:'wrap',gap:theme.spacing.xs},
   weekday: {...buttonArt.tile,width:58, minHeight:44,paddingHorizontal:6,alignItems:'center',justifyContent:'center'},
-  scheduleHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   quickBtn: { ...buttonArt.tile,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: theme.spacing.xxs,
+    minHeight:44,minWidth:60,justifyContent:'center',alignItems:'center',paddingHorizontal:theme.spacing.sm,
   },
   quickBtnText: { ...buttonArt.label,
     fontSize: theme.typography.size.xs,
@@ -643,8 +650,7 @@ const styles = StyleSheet.create({
   checkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
-    paddingVertical: theme.spacing.xs,
+    gap:6,flex:1,minWidth:0,minHeight:44,paddingVertical:4,
   },
   checkbox: {
     width: 22,
@@ -665,7 +671,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
   },
   checkLabel: {
-    color: theme.colors.textPrimary,
+    flex:1,minWidth:0,color: theme.colors.textPrimary,
     fontSize: theme.typography.size.md,
   },
   errorBox: {
