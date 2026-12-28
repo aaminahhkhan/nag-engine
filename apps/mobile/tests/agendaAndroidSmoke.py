@@ -1174,7 +1174,7 @@ def study_card_smoke():
     # then correctly becomes missed rather than planned. Author a future
     # date explicitly so the planned-total persistence assertion is stable.
     epoch = int(adb("shell", "date", "+%s").decode().strip())
-    future_day = (datetime.fromtimestamp(epoch, timezone(timedelta(hours=5))) + timedelta(days=1)).date().isoformat()
+    future_day = (datetime.fromtimestamp(epoch, timezone(timedelta(hours=5))) + timedelta(days=2)).date().isoformat()
     study_replace_input("Chapter study day", future_day, 10)
     study_tap("Save chapter study block")
     study_find("Study block added to Agenda.")
@@ -1251,11 +1251,16 @@ def study_card_smoke():
     tomorrow = (datetime.fromtimestamp(epoch, timezone(timedelta(hours=5))) + timedelta(days=1)).date().isoformat()
     study_tap("Study tomorrow")
     assert study_find("Study day").get("text") == tomorrow, "Study tomorrow did not choose the exact profile day"
+    # The actual tomorrow shortcut was verified above. Use a separate day
+    # at least two dates ahead so a genuine profile-midnight crossing cannot
+    # silently remove the deadline conflict under test.
+    quiet_day = (datetime.fromisoformat(tomorrow)+timedelta(days=1)).date().isoformat()
+    study_replace_input("Study day", quiet_day, 10)
     study_input("Study topic", "Quiet QA")
     study_tap("Choose a study start time")
     study_input("Study start time", "20:00")
     assert study_find("Study start time").get("text") == "20:00", "Actual study start input did not contain the requested time"
-    assert study_find("Study day").get("text") == tomorrow, "Actual study day input did not contain tomorrow"
+    assert study_find("Study day").get("text") == quiet_day, "Actual study day input did not contain the chosen future date"
     assert study_find("Study topic").get("text") == "Quiet QA", "Actual study topic input did not contain the requested topic"
     capture("native-quiet-study-before-save")
     study_tap("Add study session")
@@ -1346,22 +1351,20 @@ def study_card_smoke():
     find("Native study alarms: 1 verified")
     study_tap("Hide study plan")
     today = datetime.fromtimestamp(int(adb("shell", "date", "+%s").decode().strip()), timezone(timedelta(hours=5))).date().isoformat()
+    assert future_day > today and quiet_day > today, "Both explicitly authored dates must still be after the reviewed deadline"
     def deadline_review():
         study_card_section("Overview")
         study_tap("Edit Native QA exam")
         study_input("Deadline", today)
-        # The chapter was authored for tomorrow to keep its planned total
-        # stable over a midnight restart. It too is a real conflict when
-        # that day lies after the new deadline. Don't leave a date blank.
-        if future_day > today:
-            study_tap("Use exam date for Testing: Regression")
+        # Both actual future study entries must be explicitly moved.
+        # The two-day fixture margin preserves the conflicts over midnight.
+        study_tap("Use exam date for Testing: Regression")
         study_tap("Use exam date for Quiet QA")
         study_tap("Review exam and study moves")
         study_find("Review exam and study changes")
         study_find("Old reminder and time removed.")
-        if future_day > today:
-            study_find("Testing: Regression · 30 min")
-            study_find("No time or reminder added.")
+        study_find("Testing: Regression · 30 min")
+        study_find("No time or reminder added.")
     deadline_review()
     capture("native-deadline-moves-review")
     study_tap("Cancel")

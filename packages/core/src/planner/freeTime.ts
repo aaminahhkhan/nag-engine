@@ -5,6 +5,7 @@ import {nextLocalDayBoundary} from './agendaDayPreview';
 import {activeStudyBlocks} from './taskMove';
 import {studySessionClock,studyClockNeedsReview,type StudySession} from './studyWeek';
 import type {ProjectCard} from './projects';
+import {isFocusSession,focusRemainingMs} from './focusSession';
 
 type PlannerTask = Pick<HomeTaskItem, 'id' | 'title' | 'status' | 'important' | 'duration_min' | 'scheduled_at'> & Partial<Pick<HomeTaskItem,'schedule_time'|'occurrence_date'>>;
 export type FreeTimeChoice = ({reservedRestMinutes?:number} & (
@@ -77,7 +78,7 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
 
 export const freeTimeStudyKey=(cardId:string,sessionId:string)=>'study:'+JSON.stringify([cardId,sessionId]);
 export type FreeTimeStudyChoice={kind:'study';cardId:string;exam:string;deadline:string;session:StudySession;minutesAvailable:number;reservedRestMinutes?:number;nearDeadline:boolean};
-export type FreeTimeActivityChoice=FreeTimeChoice|FreeTimeStudyChoice|{kind:'study_clock_review';minutesAvailable:0;reservedRestMinutes?:never};
+export type FreeTimeActivityChoice=FreeTimeChoice|FreeTimeStudyChoice|{kind:'study_clock_review';minutesAvailable:0;reservedRestMinutes?:never}|{kind:'focus_in_progress';cardId:string;title:string;minutesAvailable:0;reservedRestMinutes?:never};
 
 /** One advisory activity, not a new appointment or reward. Use the very same
  * rest, fixed task, private reservation and profile-midnight budget for both
@@ -91,6 +92,13 @@ export function chooseFreeTimeActivity<T extends PlannerTask>(
  const day=Number.isFinite(now.getTime())?profileDayKey(now,options.timeZone):null;
  const base=chooseFreeTimeTask(tasks,now,freeUntil,{...options,commitments:[...activeStudyBlocks(cards,now,options.timeZone),...(options.commitments??[])]});
  if(options.rest||!day)return base;
+ // The stored timer is evidence of an active countdown, not proof that the
+ // person is working. Protect that time from *additional* quick suggestions.
+ // Paused, elapsed and explicitly-ended timers do not occupy future time.
+ if(Number.isFinite(freeUntil.getTime())&&freeUntil>now){
+  const running=cards.find(card=>!card.completed&&!card.archived&&isFocusSession(card.focusSession)&&card.focusSession.endAtMs!==null&&focusRemainingMs(card.focusSession,now.getTime())>0);
+  if(running)return {kind:'focus_in_progress',cardId:running.id,title:running.title,minutesAvailable:0};
+ }
  const active=cards.filter(card=>card.kind==='exam'&&!card.completed);
  if(active.some(card=>(card.studyPlan?.sessions??[]).some(session=>session.day===day&&!session.complete&&studySessionClock(session)&&
    (studyClockNeedsReview(session,options.timeZone)||!Number.isSafeInteger(session.minutes)||session.minutes<1||session.minutes>240))))return {kind:'study_clock_review',minutesAvailable:0};

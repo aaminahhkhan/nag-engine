@@ -1,10 +1,11 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import { useState } from 'react';
+import { useEffect,useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { activeStudyBlocks, chooseFreeTimeActivity,remainingReservedRest, previewAgendaDay, previewAgendaWindow, profileDayKey, type AgendaPlanningWindow, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard, type StudySessionRef } from '@foundation/core';
 import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 
 export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow,onOpenStudy,onReviewMissing,canReviewMissing }: {
   blueHourReview?: boolean;
@@ -25,19 +26,26 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
   const [windowEnd,setWindowEnd]=useState(initialWindow?.end??'');
   const [windowReview,setWindowReview]=useState<AgendaPlanningWindow|null>(initialWindow??null);
   const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; restEndsAt:number; skipPreference?:boolean } | null>(null);
+  const [heldForFocus,setHeldForFocus]=useState<Date|null>(null);
   const studyBlocks = [...(dayPlanner ? activeStudyBlocks(dayPlanner.cards, now, dayPlanner.timeZone) : []),...protectedBlocks];
-  const result = choice && (ready||choice.rest) && choice.until.getTime() > now.getTime()
+  const evaluated = choice && (ready||choice.rest) && choice.until.getTime() > now.getTime()
     ? chooseFreeTimeActivity(tasks,dayPlanner?.cards??[],now,choice.until,{rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:remainingReservedRest(choice.restEndsAt,now.getTime()),commitments:protectedBlocks,timeZone:timeZone??dayPlanner?.timeZone??'UTC'})
     : null;
+  // A prior explicit request that hit a running timer must not silently
+  // become a new recommendation when the timer expires or is paused.
+  useEffect(()=>{if(choice&&!choice.rest&&evaluated?.kind==='focus_in_progress')setHeldForFocus(choice.until);},[choice,evaluated?.kind]);
+  const held=!!choice&&!choice.rest&&heldForFocus===choice.until&&evaluated?.kind!=='focus_in_progress';
+  const result=held?null:evaluated;
   const dayRest = extraRest ? Math.max(restPreference, 25) : restPreference;
   const windowResult=ready&&dayOpen&&dayPlanner&&windowReview
     ?previewAgendaWindow(tasks,now,dayPlanner.timeZone,windowReview,dayRest,studyBlocks):null;
   const dayPlan = ready&&dayOpen && dayPlanner && !windowOpen
     ? previewAgendaDay(tasks, now, dayPlanner.timeZone, dayRest, studyBlocks, new Date(now.getTime()+5*60_000).toISOString())
     : (windowResult&&'plan'in windowResult?windowResult.plan:null);
-  let message: string | null = null;
+  let message: string | null = held?'That suggestion stayed on hold while your focus timer was running. Ask again when you’re ready.':null;
   if (result?.kind === 'task') message = `${result.task.title} · about ${result.task.duration_min} min`;
   if (result?.kind === 'study') message = 'One thing that fits your '+choice?.minutes+'-minute window.';
+  if (result?.kind === 'focus_in_progress') message = 'Your focus timer for “'+result.title+'” is still running. I won’t suggest another task until it ends or you pause it.';
   if (result?.kind === 'study_clock_review') message = 'A saved study time needs review. Keep the gap free.';
   if (result?.kind === 'rest') message = 'Take a break. Your tasks will still be here.';
   if (result?.kind === 'rest_buffer') message = 'Your rest preference covers this gap. No work suggested.';
@@ -48,15 +56,20 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
     message=conflict?'Time is set aside for '+conflict.title+'. Keep the gap free.':'Nothing fits around your scheduled tasks. Keep the gap free.';
   }
   if (result?.kind === 'no_fit') message = 'Nothing on today’s list fits. It’s okay to leave the time open.';
-  const pick = (minutes: number, rest = false) => setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes,restEndsAt:now.getTime()+Math.min(minutes,Math.max(0,restPreference))*60_000 });
+  const pick = (minutes: number, rest = false) => {setHeldForFocus(null);setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes,restEndsAt:now.getTime()+Math.min(minutes,Math.max(0,restPreference))*60_000 });};
   return (
     <View style={[styles.card, blueHourReview && review.panel]}>
       {blueHourReview && <Text style={review.eyebrow}>A MOMENT WITH X</Text>}
       <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>What fits right now?</Text>
-      <Text accessibilityLiveRegion="polite" style={[styles.caption, blueHourReview && review.body, !!message && styles.answer]}>
+      {result?.kind==='focus_in_progress'?<View style={styles.focusNotice} testID="free-time-focus-hold">
+        <Text style={styles.focusKicker}>FOCUS TIMER RUNNING</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.focusText}>{message}</Text>
+        <Text style={styles.focusHint}>Rest is still your choice. Choosing it won’t pause or finish the timer.</Text>
+        <Pressable accessibilityRole="button" onPress={()=>pick(15,true)} style={[styles.studySecondaryAction,styles.studyRest,styles.focusRest]}><Text style={styles.studyRestText}>Rest</Text></Pressable>
+      </View>:<Text accessibilityLiveRegion="polite" style={[styles.caption, blueHourReview && review.body, !!message && styles.answer]}>
         {message ?? (!ready?'I can’t check all your commitments yet. You can still choose rest.':'Ask X to find a task or study block that fits, or use the gap to rest. Nothing on your schedule moves.')}
-      </Text>
-      {result?.kind!=='study'&&<View style={styles.options}>
+      </Text>}
+      {result?.kind!=='study'&&result?.kind!=='focus_in_progress'&&<View style={styles.options}>
         {[15, 25, 45].map((minutes) => (
           <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Suggest work for ${minutes} minutes`}
             disabled={!ready} accessibilityState={{disabled:!ready}} onPress={() => pick(minutes)} style={[styles.option, blueHourReview && review.lightButton]}>
@@ -155,6 +168,8 @@ const styles = StyleSheet.create({
   },
   caption: { color: theme.colors.textSecondary, fontSize: theme.typography.size.sm },
   answer: { fontWeight: theme.typography.weight.semibold },
+  focusNotice:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:10,padding:10,gap:7},
+  focusKicker:{color:semantic.care.ink,fontSize:11,fontWeight:'800',letterSpacing:.7},focusText:{color:semantic.care.ink,fontSize:14,lineHeight:20,fontWeight:'700'},focusHint:{color:semantic.care.ink,fontSize:12,lineHeight:17},focusRest:{flexGrow:0,alignSelf:'stretch'},
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
   option: {
     borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.sm,

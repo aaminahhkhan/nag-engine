@@ -210,6 +210,17 @@ class NativePhaseFixture(unittest.TestCase):
             self.assertEqual([c.args for c in sleep.call_args_list].count((.18,)),14)
             self.assertFalse(any(c.args[:2]==('shell','dumpsys') for c in adb.call_args_list))
 
+    def test_credentials_mask_verified_fictional_text_before_submit(self):
+        with patch.object(smoke,"fill") as fill,patch.object(smoke,"button") as button,patch.object(smoke.ui,"editable_input",return_value={"text":"agenda@example.invalid"}),patch.object(smoke.ui,"focus_editable_input"),patch.object(smoke.ui,"ui_tree"),patch.object(smoke.ui,"focused_editable_input",side_effect=[{"text":"mistyped"},{"text":"fixturepass123"},{"text":"•"*14}]),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"):
+            smoke.credentials("agenda@example.invalid","fixturepass123")
+            self.assertEqual([call.args for call in button.call_args_list],[("Show password",),("Hide password",)])
+            self.assertEqual(len([call for call in fill.call_args_list if call.args[0]=="Password"]),2)
+            self.assertEqual([call.args for call in adb.call_args_list],[("shell","input","keyevent","KEYCODE_ENTER"),("shell","input","keyevent","KEYCODE_ENTER")])
+        with patch.object(smoke,"fill"),patch.object(smoke,"button") as button,patch.object(smoke.ui,"editable_input",return_value={"text":"agenda@example.invalid"}),patch.object(smoke.ui,"ui_tree"),patch.object(smoke.ui,"focused_editable_input",return_value={"text":"mistyped"}),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"):
+            with self.assertRaisesRegex(AssertionError,"did not match before masking"):smoke.credentials("agenda@example.invalid","fixturepass123")
+            button.assert_called_with("Hide password",scroll=True)
+            adb.assert_called_once_with("shell","input","keyevent","KEYCODE_ENTER")
+
     def test_explicit_ime_path_does_not_query_or_dismiss_keyboard(self):
         with patch.object(smoke.ui,'focus_editable_input') as focused,patch.object(smoke.ui,'adb',return_value=b'mInputShown=true') as adb,patch.object(smoke.time,'sleep'):
             smoke.fill('Password','ab',dismiss=False,verify_focus=True)

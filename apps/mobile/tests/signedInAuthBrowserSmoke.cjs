@@ -32,7 +32,16 @@ fs.mkdirSync(out,{recursive:true});
   const signOut=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();assert(await password().inputValue()==='','Previous password must not survive sign-out');assert.equal(await b('Sign in').isEnabled(),false)};
   try{
   if(process.env.LIFEQUEST_QA_FIXED_NOW)await page.clock.install({time:new Date(process.env.LIFEQUEST_QA_FIXED_NOW)});await page.goto(site);
-  await credentials('returning@example.invalid','abc');assert.equal(await b('Sign in').isEnabled(),false);await password().press('Enter');await t('Enter a password with at least 6 characters.').waitFor();assert.deepEqual(auth,[],'Invalid keyboard input must not submit');await page.screenshot({path:out+'/short-password-'+width+'.png'});
+  await credentials('returning@example.invalid','abc');
+  // The real credential field is masked by default; explicit Show/Hide
+  // must not change bytes, submit a request, or survive a route change.
+  assert.equal(await password().getAttribute('type'),'password');
+  await b('Show password').tap();assert.notEqual(await password().getAttribute('type'),'password');assert.equal(await password().inputValue(),'abc');
+  await b('Hide password').tap();assert.equal(await password().getAttribute('type'),'password');assert.equal(await password().inputValue(),'abc');assert.deepEqual(auth,[]);
+  await b('Show password').tap();await b('Create an account').tap();assert.equal(await password().getAttribute('type'),'password');assert.equal(await password().inputValue(),'abc');
+  await b('Already registered? Sign in').tap();assert.equal(await password().getAttribute('type'),'password');
+  await b('Show password').tap();await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'});document.dispatchEvent(new Event('visibilitychange'));});await b('Show password').waitFor();assert.equal(await password().getAttribute('type'),'password');await page.evaluate(()=>{delete document.visibilityState;});
+  assert.deepEqual(auth,[]);await b('Show password').tap();assert.equal(await b('Sign in').isEnabled(),false);await password().press('Enter');await t('Enter a password with at least 6 characters.').waitFor();assert.equal(await password().getAttribute('type'),'password');assert.deepEqual(auth,[],'Invalid keyboard input must not submit');await page.screenshot({path:out+'/short-password-'+width+'.png'});
   await credentials('returning@example.invalid','incorrect123');await password().press('Enter');
   await t('Invalid login credentials').waitFor();assert.deepEqual(auth,['token']);await page.screenshot({path:out+'/rejected-'+width+'.png'});await credentials('returning@example.invalid','fixturepass123');await password().press('Enter');
   await t('Returning River').waitFor();await t('River private task').waitFor();await assertCalendar(1);

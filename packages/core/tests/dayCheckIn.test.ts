@@ -66,6 +66,15 @@ describe('leaving-early check-in',()=>{
     expect(planDayCheckIn([task],{...base,checkedInAt:dayTime(23,40),now:dayTime(23,40)}))
       .toMatchObject({kind:'no_window'});
   });
+  it('does not recommend fresh work inside an actual card focus countdown',()=>{
+    const cards=[{id:'focus-card',title:'Course project',kind:'project' as const,dueDate:'',nextStep:'',progress:[],focusSession:{
+      id:'focus-timer',minutes:15,remainingMs:15*60000,endAtMs:dayTime(12,30).getTime()}}];
+    expect(planDayCheckIn([task],{...base,travel:0,rest:0,cards})).toMatchObject({kind:'proposal',choice:{kind:'focus_in_progress',title:'Course project'}});
+    // Advice after the actual countdown is no longer overlapping; no work or
+    // completion was recorded by consulting either time window.
+    expect(planDayCheckIn([task],{...base,travel:0,rest:20,cards})).toMatchObject({kind:'proposal',choice:{kind:'task',task}});
+    expect(cards[0].focusSession.endAtMs).toBe(dayTime(12,30).getTime());expect(cards[0].progress).toEqual([]);
+  });
   it('protects timed study both during rest and at the end of a work window', () => {
     const study = {id:'study:fictional:1',title:'Fictional exam prep',
       starts_at:dayTime(13,20).toISOString(),ends_at:dayTime(13,50).toISOString()};

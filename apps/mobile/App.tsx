@@ -1185,6 +1185,13 @@ function AuthenticatedApp() {
   const ownerRef=useRef<string|null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  // Explicit, momentary visibility only; never persisted or sent as a preference.
+  const [passwordVisible,setPasswordVisible]=useState(false);
+  useEffect(()=>{
+    if(Platform.OS!=='web'||typeof document==='undefined')return;
+    const hide=()=>{if(document.visibilityState!=='visible')setPasswordVisible(false);};
+    document.addEventListener('visibilitychange',hide);return()=>document.removeEventListener('visibilitychange',hide);
+  },[]);
   const authFields=useRef({email:'',password:''});
   const authSubmitLock=useRef(false);
   const passwordInput=useRef<ComponentRef<typeof TextInput>|null>(null);
@@ -1218,6 +1225,7 @@ function AuthenticatedApp() {
         const owner=ownerRef.current;
         if(owner){void logEvent(owner,'app_opened',{resumed:true},'app').catch(()=>{});void flushEventQueue(owner).catch(()=>{});}
       } else if (nextState === 'background' || nextState === 'inactive') {
+        setPasswordVisible(false);
         setAppForeground(false);
         const owner=ownerRef.current;
         if(owner)void logEvent(owner,'app_closed',{},'app').catch(()=>{});
@@ -1256,7 +1264,7 @@ function AuthenticatedApp() {
       if(nextSession&&previous!==nextSession.user.id){
         // The secure input belongs to the signed-out form, not the session.
         // Never restore the previous account password after sign-out.
-        authFields.current.password='';setPassword('');
+        authFields.current.password='';setPassword('');setPasswordVisible(false);
         // Queue auth calls must happen outside the auth callback.
         const owner=nextSession.user.id;
         setTimeout(()=>{
@@ -1302,6 +1310,7 @@ function AuthenticatedApp() {
     // exact event value when supplied, otherwise the latest input callback.
     const exactPassword=submittedPassword??authFields.current.password;
     const exactEmail=authFields.current.email.trim();
+    setPasswordVisible(false);
     if(!exactEmail||exactPassword.length<6){
       setMessage(!exactEmail?'Enter your email.':'Enter a password with at least 6 characters.');
       return;
@@ -1424,7 +1433,7 @@ function AuthenticatedApp() {
               /></View>
 
               <View onLayout={e=>{authFieldY.current.password=e.nativeEvent.layout.y;}}><Text style={styles.label}>Password</Text>
-              <TextInput ref={passwordInput}
+              <View style={styles.authPasswordRow}><TextInput ref={passwordInput}
                 accessibilityLabel="Password"
                 autoCapitalize="none"
                 autoComplete={mode === 'sign-up' ? 'new-password' : 'password'}
@@ -1437,14 +1446,18 @@ function AuthenticatedApp() {
                 onSubmitEditing={event=>void submitAuth(typeof event.nativeEvent.text==='string'?event.nativeEvent.text:undefined)}
                 placeholder="At least 6 characters"
                 placeholderTextColor={theme.colors.textMuted}
-                secureTextEntry
-                style={styles.input}
+                secureTextEntry={!passwordVisible}
+                style={[styles.input,styles.authPasswordInput]}
                 textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
                 // Keep native editing authoritative: React renders must not
                 // replay a stale controlled password into an active IME.
                 defaultValue=""
                 editable={!busy}
-              /></View>
+              /><Pressable accessibilityRole="button" accessibilityLabel={passwordVisible?'Hide password':'Show password'}
+                accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>setPasswordVisible(v=>!v)}
+                style={({pressed})=>[styles.authPasswordToggle,pressed&&styles.pressed]}>
+                <Text style={styles.authPasswordToggleText}>{passwordVisible?'Hide':'Show'}</Text>
+              </Pressable></View></View>
 
               {!!message && (
                 <Text accessibilityLiveRegion="polite" style={styles.message}>
@@ -1471,7 +1484,7 @@ function AuthenticatedApp() {
                 accessibilityRole="button"
                 disabled={busy}
                 onPress={() => {
-                  setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
+                  setPasswordVisible(false);setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
                   setMessage('');
                 }}
                 style={styles.modeButton}
@@ -1481,7 +1494,7 @@ function AuthenticatedApp() {
                 </Text>
               </Pressable>
             </>}
-            <Pressable accessibilityRole="button" disabled={busy} onPress={()=>{passwordInput.current?.clear();authFields.current.password='';setPassword('');void guest.enterGuest();}} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={()=>{setPasswordVisible(false);passwordInput.current?.clear();authFields.current.password='';setPassword('');void guest.enterGuest();}} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
             <Text style={styles.guestNote}>Your offline plan stays on this device until you choose to import it. Local checks don’t earn Coins.</Text>
           </View>
         </ScrollView>
@@ -1549,6 +1562,10 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.base,
     paddingHorizontal: theme.spacing.md,
   },
+  authPasswordRow:{flexDirection:'row',alignItems:'center',gap:7},
+  authPasswordInput:{flex:1,minWidth:0},
+  authPasswordToggle:{...buttonArt.tile,minHeight:48,minWidth:60,paddingHorizontal:10,justifyContent:'center',alignItems:'center'},
+  authPasswordToggleText:{...buttonArt.label,fontSize:13},
   message: {
     color: theme.colors.errorText,
     fontSize: theme.typography.size.md,

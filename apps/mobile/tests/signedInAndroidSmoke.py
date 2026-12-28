@@ -151,7 +151,24 @@ def credentials(email, password):
     # the keyboard. The 6e394da screenshot showed Gboard's Clipboard panel
     # covering Password even though its old accessibility bounds remained.
     ui.adb("shell","input","keyevent","KEYCODE_ENTER")
-    fill("Password", password, clear=True, dismiss=False, verify_focus=True)
+    # The previous care run's backend rejected two altered characters despite
+    # the correct mask length. Use the real user-controlled visibility button,
+    # verify the exact *fictional* value, and mask it again before submitting.
+    # No auth bypass, request interception or secret output.
+    button("Show password",scroll=True)
+    exact=False
+    try:
+        for _ in range(3):
+            fill("Password",password,clear=True,dismiss=False,verify_focus=True)
+            time.sleep(.35)
+            node=ui.focused_editable_input(ui.ui_tree(),"Password")
+            if node is not None and node.get("text")==password:
+                exact=True
+                break
+    finally:
+        button("Hide password",scroll=True)
+    if not exact:raise AssertionError("Synthetic password input did not match before masking")
+    ui.focus_editable_input("Password")
     time.sleep(.35)
     node=ui.focused_editable_input(ui.ui_tree(),"Password")
     if node is None:
@@ -2636,8 +2653,37 @@ def focused_task_plan_advice():
     ui.scroll_find("Task drafts on this device");button("Review and add selected tasks",scroll=True)
     ui.scroll_find("2 recent comparable entries",exact=False);ui.capture("native-plan-advice-parked")
     button("Discard offline drafts",scroll=True);ui.scroll_find("Local draft closed.",exact=False)
-    button("Home");ui.find("0 Coins");sign_out()
+    button("Home");ui.find("0 Coins")
     print("PASS: installed exact comparable skipped record, closed-week heavy advice discard/keep, one daily acknowledgement across cold restart, parked-draft C2 and no Coins.",flush=True)
+    # Actual normal card and Agenda/Chat, not an injected timer. This short
+    # independent engagement scenario reuses the existing fictional owner.
+    button("Cards",scroll=True);button("New card");button("Project",scroll=True)
+    fill_exact("Card name","Focus guard QA");button("Save card",scroll=True)
+    ui.scroll_find("Focus guard QA");ui.study_card_section("Practice")
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+60
+    try:
+        button("Focus for 15 min",scroll=True);ui.scroll_find("Focus session running")
+        button("Home")
+    finally:
+        os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
+    ui.find("0 Coins");button("Agenda");button("Plan or rest");button("Suggest work for 25 minutes",scroll=True)
+    guard="Your focus timer for “Focus guard QA” is still running. I won’t suggest another task until it ends or you pause it."
+    ui.scroll_find("FOCUS TIMER RUNNING");ui.scroll_find(guard);ui.capture("native-quick-work-focus-held")
+    assert not ui.matching_node(ui.ui_tree(),"Suggest work for 25 minutes",exact=True,checkable=False)
+    button("← Home");button("Chat with X",scroll=True);fill_chat_command("What can I do in 25 minutes");button("Send message")
+    ui.scroll_find(guard);ui.capture("native-X-focus-held")
+    button("Home");ui.find("0 Coins")
+    button("Cards",scroll=True);button("Open card: Focus guard QA",scroll=True);ui.study_card_section("Practice")
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+60
+    try:
+        button("Pause focus",scroll=True);ui.scroll_find("Focus session paused")
+        button("Discard session",scroll=True);button("Confirm discard",scroll=True);ui.scroll_find("Focus for 15 min")
+    finally:
+        os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
+    button("Home");button("Agenda");checked("Native paced small",False);button("← Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed running focus holds new quick-work suggestions on Agenda and X; exact timer remains pausable and discardable, task remains unchecked and Coins unchanged.",flush=True)
 
 
 def focused_overdue_checkin():

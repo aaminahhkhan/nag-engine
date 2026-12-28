@@ -91,6 +91,17 @@ describe('one free-time activity across Agenda and study',()=>{
   expect(choose([make('important',10,{important:true})],cards,25)).toMatchObject({kind:'task',task:{id:'important'}});
   expect(choose([make('ordinary',5)],cards,15)).toMatchObject({kind:'study',cardId:'Later',session:{id:'review later'}});
  });
+ it('does not recommend fresh work while an actual saved local focus timer is running',()=>{
+  const card=exam('Active exam','2026-12-09',[study('other study',10)]);
+  const timer={id:'local-focus',minutes:15,remainingMs:15*60000,endAtMs:later(5).getTime(),zone};
+  const tasks=[make('important',5,{important:true})];
+  const running=[{...card,focusSession:timer}];
+  expect(choose(tasks,running,25)).toMatchObject({kind:'focus_in_progress',cardId:card.id,title:card.title,minutesAvailable:0});
+  expect(choose(tasks,running,25,{rest:true})).toMatchObject({kind:'rest'});
+  expect(choose(tasks,[{...card,focusSession:{...timer,endAtMs:null,pausedAtMs:now.getTime()}}],25)).toMatchObject({kind:'task',task:{id:'important'}});
+  expect(choose(tasks,[{...card,focusSession:{...timer,endAtMs:now.getTime()}}],25)).toMatchObject({kind:'task',task:{id:'important'}});
+  expect(choose(tasks,[{...card,focusSession:{...timer,endAtMs:null,earlyEndAtMs:now.getTime(),remainingMs:14*60000}}],25)).toMatchObject({kind:'task',task:{id:'important'}});
+ });
  it('offers a later exam only when no known task fits',()=>{
   const cards=[exam('Later','2026-12-18',[study('quiet study',12)])];
   expect(choose([make('ordinary',5)],cards,25)).toMatchObject({kind:'task'});

@@ -1130,6 +1130,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       say((rest?'After '+rest+' minutes to rest, ':'')+'“'+(choice.session.topic||choice.exam)+'” fits ('+choice.session.minutes+' min). '+(choice.nearDeadline?'That exam is close. ':'')+'It’s a saved study block, not a new appointment. Nothing moved.');
       if(seed&&onFocusStudy&&onVerifyStudyOffer)keepStudyOffer({seed,until,restEnds:current.getTime()+rest*60000,choice});
     }
+    else if(choice.kind==='focus_in_progress')say('Your focus timer for “'+choice.title+'” is still running. I won’t suggest another task until it ends or you pause it.');
     else if(choice.kind==='study_clock_review')say('A saved study time needs review. I won’t fill that gap.');
     else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
     else if(choice.kind==='unknown_commitment')say(choice.reason==='time'?'I can’t confirm the time for “'+choice.task.title+'”. Let’s leave the gap free.':'I don’t know when “'+choice.task.title+'” ends. I won’t squeeze anything else in.');

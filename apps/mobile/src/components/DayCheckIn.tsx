@@ -52,6 +52,9 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks,cards
     }
     const open = show(plan.startsAt)+' to '+show(plan.endsAt);
     const boundary = plan.next ? ' before “'+plan.next.title+'”' : '';
+    if(plan.choice.kind==='focus_in_progress'){
+      onResult(lead+'Your focus timer for “'+plan.choice.title+'” overlaps that time. I won’t add another suggestion. Nothing moved.');return;
+    }
     if(plan.choice.kind==='study_clock_review'){
       onResult(lead+'A saved study time needs review. I’m leaving the time open. Nothing moved.');return;
     }
