@@ -2668,7 +2668,10 @@ def focused_task_plan_advice():
     # Actual normal card and Agenda/Chat, not an injected timer. This short
     # independent engagement scenario reuses the existing fictional owner.
     button("Cards",scroll=True);button("New card");button("Project",scroll=True)
-    fill_exact("Card name","Focus guard QA");button("Save card",scroll=True)
+    fill_exact("Card name","Focus guard QA");button("Today",scroll=True)
+    saved_deadline=datetime.fromisoformat(ui.editable_input("Deadline").get("text")).date()
+    assert saved_deadline==datetime.now(timezone.utc).date(), "Expected the real fictional profile date"
+    button("Save card",scroll=True)
     ui.scroll_find("Focus guard QA");ui.study_card_section("Practice")
     if focus_live_enabled=="1":
         os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+60
@@ -2677,17 +2680,23 @@ def focused_task_plan_advice():
         button("Home")
     finally:
         os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
-    ui.find("0 Coins");button("Agenda");button("Plan or rest");button("Suggest work for 25 minutes",scroll=True)
+    ui.find("0 Coins")
+    deadline_label="Project · Due today" if saved_deadline==datetime.now(timezone.utc).date() else "Project · Date passed"
+    ui.scroll_find(deadline_label);ui.scroll_find("Open saved deadline: Focus guard QA");ui.capture("native-home-deadline-quick-action")
+    button("Agenda");button("Plan or rest");button("Suggest work for 25 minutes",scroll=True)
     guard="Your focus timer for “Focus guard QA” is still running. I won’t suggest another task until it ends or you pause it."
     ui.scroll_find("FOCUS TIMER RUNNING");ui.scroll_find(guard);ui.capture("native-quick-work-focus-held")
     assert not ui.matching_node(ui.ui_tree(),"Suggest work for 25 minutes",exact=True,checkable=False)
     button("← Home");button("Chat with X",scroll=True);fill_chat_command("What can I do in 25 minutes");button("Send message")
-    ui.scroll_find(guard);ui.capture("native-X-focus-held")
+    assert_result_keyboard_closed();ui.scroll_find(guard);ui.capture("native-X-focus-held")
     button("Home");ui.find("0 Coins")
-    button("Cards",scroll=True);button("Open card: Focus guard QA",scroll=True);ui.study_card_section("Practice")
+    # The running countdown is already visible as soon as the exact card
+    # opens. Enable the whitelisted live hierarchy before entering Practice,
+    # not after an idle-only dump has already failed.
     if focus_live_enabled=="1":
-        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+60
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+90
     try:
+        button("Open saved deadline: Focus guard QA",scroll=True);ui.scroll_find("Focus guard QA");ui.study_card_section("Practice")
         button("Pause focus",scroll=True);ui.scroll_find("Focus session paused")
         button("Discard session",scroll=True);button("Confirm discard",scroll=True);ui.scroll_find("Focus for 15 min")
     finally:

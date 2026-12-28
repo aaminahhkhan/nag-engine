@@ -32,7 +32,25 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});const today=c
   await window.getByText('Next saved window',{exact:true}).waitFor();await window.getByText('Rest · 12:30 – 12:50',{exact:true}).waitFor();await priority.waitFor();assert.equal((await stored()).find(c=>c.id===exam.id).studyPlan.sessions[0].complete,true);
   await b("Open today's timeline").tap();await page.getByRole('checkbox',{name:'Undo study: Testing: Home review',exact:true}).tap();await mark.waitFor();await b('← Home').tap();await window.getByText('Study time set aside',{exact:true}).waitFor();assert.equal(await priority.count(),0);
   step='clock enters rest, then clears';await page.clock.fastForward(30*60000);await window.getByText('Time set aside',{exact:true}).waitFor();await window.getByText('Rest · 12:30 – 12:50',{exact:true}).waitFor();assert.equal(await priority.count(),0);await capture('home-current-rest');await page.clock.fastForward(20*60000);await window.waitFor({state:'hidden'});await priority.waitFor();assert.equal((await stored()).find(c=>c.id===exam.id).studyPlan.sessions[0].complete,false);
-  await page.reload();await home.waitFor();await priority.waitFor();assert.equal(await window.count(),0);assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log(w+'px actual Home: current/upcoming authored study and protected rest, profile-zone clock, real timeline, completion/undo, live transitions and cold readback, no task/reward writes PASS');
+  await page.reload();await home.waitFor();await priority.waitFor();assert.equal(await window.count(),0);
+  step='actual saved nearby deadlines with exact Home navigation';await chat();
+  await ask('Add cards: project: Home report due today; exam: Home viva due tomorrow');await heading('Review your new cards').waitFor();await b('Save selected cards').tap();await heading('Review your new cards').waitFor({state:'hidden'});
+  const nearby=await stored();assert.equal(nearby.find(c=>c.title==='Home report').dueDate,today);assert.equal(nearby.find(c=>c.title==='Home viva').dueDate,new Date(Date.parse(today+'T00:00Z')+86400000).toISOString().slice(0,10));
+  await b('Home').tap();const deadline=home.getByTestId('home-card-deadline');await deadline.waitFor();await deadline.getByText('Project · Due today',{exact:true}).waitFor();await deadline.getByText('Home report',{exact:true}).waitFor();assert.match(await deadline.innerText(),/1 other saved date/);
+  const tile=await deadline.boundingBox();assert(tile&&tile.height>=44&&tile.x>=0&&tile.x+tile.width<=w);await deadline.scrollIntoViewIfNeeded();await page.clock.runFor(100);await page.screenshot({path:out+'/home-near-deadline-'+w+'.png'});assert.deepEqual(await stored(),nearby);
+  await b('Open saved deadline: Home report').tap();await heading('Home report').waitFor();assert.equal(await heading('Home viva').count(),0);assert.deepEqual(await stored(),nearby);
+  await page.getByRole('tab',{name:'Card overview',exact:true}).tap();await b('Edit Home report').tap();await f('Deadline').fill('2027-01-10');await b('Save card').tap();await heading('Home report').waitFor();await b('Home').tap();
+  await deadline.getByText('Exam · Tomorrow',{exact:true}).waitFor();await deadline.getByText('Home viva',{exact:true}).waitFor();assert.equal((await stored()).find(c=>c.title==='Home report').dueDate,'2027-01-10');
+  await page.reload();await deadline.getByText('Home viva',{exact:true}).waitFor();
+  if(w===430){
+    step='changed bytes refuse stale Home card shortcut without writing';
+    const raw=await page.evaluate(k=>localStorage.getItem(k),key);
+    await page.evaluate(k=>{const current=JSON.parse(localStorage.getItem(k));current.find(c=>c.title==='Home viva').title='Peer changed exam';localStorage.setItem(k,JSON.stringify(current));},key);
+    await b('Open saved deadline: Home viva').tap();await t('Saved cards changed or could not be checked. Open Cards to review them.').waitFor();assert.equal(await home.isVisible(),true);assert.equal((await stored()).some(c=>c.title==='Peer changed exam'),true);
+    await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key,raw});await page.reload();await deadline.getByText('Home viva',{exact:true}).waitFor();
+  }
+  step='exact Home shortcut current card and no mutation';const finalCards=await stored();await b('Open saved deadline: Home viva').tap();await heading('Home viva').waitFor();assert.deepEqual(await stored(),finalCards);await b('Home').tap();await deadline.getByText('Home viva',{exact:true}).waitFor();
+  assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+  console.log(w+'px actual Home: current/upcoming authored study and protected rest, profile-zone clock, real timeline, completion/undo, nearby card deadline priority, exact stale-safe card navigation and cold readback, no task/reward writes PASS');
  }catch(e){console.error('Failed',step,await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

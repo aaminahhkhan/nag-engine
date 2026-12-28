@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import {
   selectHomeTasks,
-  homePriorityState,homeSchedulePreview,
+  homePriorityState,homeSchedulePreview,formatProjectDate,type HomeDeadlinePreview,
   type NamedStudyBlock,
   equippedPlayerTitle,
   equippedPlayerCharacter,
@@ -47,6 +47,8 @@ type HomeScreenProps = {
   protectedBlocks:NamedStudyBlock[];
   studyBlocks:NamedStudyBlock[];
   protectedReady:boolean;
+  deadline?:HomeDeadlinePreview|null;
+  onOpenDeadline?:(expected:HomeDeadlinePreview)=>Promise<boolean>;
   prayerOccurrences: PrayerOccurrenceItem[];
   prayerTimeZone:string;
   selectedPrayerId?:string;
@@ -132,7 +134,7 @@ const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
 export default function HomeScreen({
   displayName,
   userState,
-  occurrences,protectedBlocks,studyBlocks,protectedReady,
+  occurrences,protectedBlocks,studyBlocks,protectedReady,deadline,onOpenDeadline,
   prayerOccurrences,
   prayerTimeZone,
   selectedPrayerId,
@@ -228,6 +230,16 @@ export default function HomeScreen({
   useEffect(()=>()=>{if(releaseTimer.current!==null)clearTimeout(releaseTimer.current);},[]);
 
 
+  const [deadlineOpening,setDeadlineOpening]=useState(false),[deadlineNotice,setDeadlineNotice]=useState('');
+  const deadlineLock=useRef(false);
+  const openDeadline=async()=>{
+    if(!deadline||!onOpenDeadline||deadlineLock.current||busy)return;
+    const expected=deadline;deadlineLock.current=true;setDeadlineOpening(true);setDeadlineNotice('');
+    try{
+      if(!await onOpenDeadline(expected))setDeadlineNotice('Saved cards changed or could not be checked. Open Cards to review them.');
+    }catch{setDeadlineNotice('Could not open that saved date. Open Cards to review it.');}
+    finally{deadlineLock.current=false;setDeadlineOpening(false);finishDestinations();}
+  };
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const schedule=homeSchedulePreview(studyBlocks,protectedBlocks,now,prayerTimeZone,protectedReady&&!loading&&!error);
   const activeProtected=schedule.kind==='active';
@@ -371,7 +383,7 @@ export default function HomeScreen({
               <View style={[styles.stateBox,styles.quietState,styles.restPanel]}>
                 <View style={styles.restEmblem}><HomeQuestGlyph id="rest"/></View>
                 <View style={styles.restCopy}><Text style={styles.emptyTitle}>No tasks today</Text>
-                <Text style={styles.quietCopy}>{!scheduleKnown?'Schedule not verified. Check Agenda before choosing work.':activeProtected?'Keep this saved window free.':schedule.kind==='upcoming'?'Keep your saved window in mind.':'A little breathing room. Add a task only if you need to.'}</Text></View>
+                <Text style={styles.quietCopy}>{!scheduleKnown?'Schedule not verified. Check Agenda before choosing work.':activeProtected?'Keep this saved window free.':schedule.kind==='upcoming'?'Keep your saved window in mind.':deadline?'Your saved card below has a deadline. No Agenda task is added automatically.':'A little breathing room. Add a task only if you need to.'}</Text></View>
               </View>
             ) : (
               <View style={styles.taskList}>
@@ -446,6 +458,21 @@ export default function HomeScreen({
                 See all in Agenda ({totalCount}) →
               </Text>
             </Pressable>}
+            {!!deadline&&!!onOpenDeadline&&<Pressable testID="home-card-deadline" accessibilityRole="button"
+              accessibilityLabel={'Open saved deadline: '+deadline.title}
+              accessibilityHint={(deadline.kind==='exam'?'Exam':'Project')+' · '+formatProjectDate(deadline.dueDate)}
+              accessibilityState={{disabled:busy||deadlineOpening}} disabled={busy||deadlineOpening} onPress={()=>void openDeadline()}
+              onPressIn={holdDestinations} onPressOut={releaseDestinations} onTouchStart={holdDestinations} onTouchEnd={releaseDestinations} onTouchCancel={finishDestinations}
+              style={({pressed})=>[styles.savedWindow,styles.deadlineWindow,pressed&&buttonArt.pressed]}>
+              <View style={styles.savedEmblem}><HomeQuestGlyph id="cards" size={28}/></View>
+              <View style={styles.savedCopy}>
+                <Text style={styles.deadlineLabel}>{deadline.kind==='exam'?'Exam':'Project'} · {deadline.days===0?'Due today':deadline.days===1?'Tomorrow':deadline.days<0?'Date passed':'In '+deadline.days+' days'}</Text>
+                <Text numberOfLines={2} style={styles.deadlineTitle}>{deadline.title}</Text>
+                <Text style={styles.deadlineDate}>{formatProjectDate(deadline.dueDate)}{deadline.otherCount?' · '+deadline.otherCount+' other saved date'+(deadline.otherCount===1?'':'s'):''}</Text>
+              </View>
+              {deadlineOpening?<ActivityIndicator color={meaning.pending.ink}/>:<Text accessible={false} importantForAccessibility="no" style={styles.savedChevron}>›</Text>}
+            </Pressable>}
+            {!!deadlineNotice&&<Text accessibilityLiveRegion="polite" style={styles.attentionCopy}>{deadlineNotice}</Text>}
           </View>
         {!selectedPrayerId&&prayerStrip}
         </View>
@@ -673,6 +700,7 @@ const styles = StyleSheet.create({
   savedWindow:{minHeight:54,flexDirection:'row',alignItems:'center',gap:7,padding:7,borderWidth:1,borderRadius:9},
   savedActive:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},
   savedUpcoming:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},
+  deadlineWindow:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},deadlineLabel:{fontSize:11,lineHeight:15,fontWeight:'800',color:meaning.pending.ink},deadlineTitle:{fontSize:14,lineHeight:19,fontWeight:'800',color:meaning.pending.ink},deadlineDate:{fontSize:12,lineHeight:17,color:meaning.pending.ink},
   savedEmblem:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:blue.paper},
   savedCopy:{flex:1,minWidth:0,gap:3},savedTitle:{fontSize:14,fontWeight:'800'},savedDetail:{fontSize:13,lineHeight:18},
   savedChevron:{fontSize:24,lineHeight:26,fontWeight:'800',color:blue.secondary},

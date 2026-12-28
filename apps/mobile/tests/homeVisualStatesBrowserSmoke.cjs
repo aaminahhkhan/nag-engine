@@ -55,6 +55,22 @@ fs.mkdirSync(out,{recursive:true});
   if(!baseline){await priority().getByText('Submit assignment',{exact:true}).waitFor();assert.equal(await priority().count(),1);assert.equal(await paper.getByRole('checkbox').count(),5);assert.equal(await priority().getByText('First on your list',{exact:true}).count(),1);}
   await set('empty','No tasks today');await shot('empty');
   if(!baseline){assert.equal(await priority().count(),0);assert.equal(await paper.getByRole('progressbar').count(),0,'No phantom progress on empty day');await paper.getByTestId('quest-glyph-rest').waitFor();const box=await paper.boundingBox();assert(box&&box.height<=215,'Empty Today should not dominate');}
+  // An actual saved, active exam due on the profile day is not an empty
+  // responsibility list even when there are no Agenda tasks.
+  const deadlineKey='@lifequest/project-cards/v1/'+owner,deadlineCard={id:'home-deadline-exam',kind:'exam',title:'Fictional exam today',dueDate:day,nextStep:'Review notes',progress:[]};
+  await page.evaluate(({key,card})=>localStorage.setItem(key,JSON.stringify([card])),{key:deadlineKey,card:deadlineCard});
+  await page.reload();await paper.getByText('No tasks today',{exact:true}).waitFor();await page.clock.runFor(500);
+  if(process.env.LIFEQUEST_HOME_DEADLINE_BASELINE==='1'){
+    await paper.getByText('A little breathing room. Add a task only if you need to.',{exact:true}).waitFor();await shot('empty-with-exam-before');continue;
+  }
+  const deadlineTile=paper.getByTestId('home-card-deadline');await deadlineTile.waitFor();await deadlineTile.getByText('Fictional exam today',{exact:true}).waitFor();
+  assert.equal(await paper.getByText('A little breathing room. Add a task only if you need to.',{exact:true}).count(),0);
+  assert.equal(await paper.getByRole('progressbar').count(),0);assert.equal(await priority().count(),0);
+  await paper.getByText('Your saved card below has a deadline. No Agenda task is added automatically.',{exact:true}).waitFor();
+  await shot('empty-with-exam');
+  await b('Open saved deadline: Fictional exam today').tap();await page.getByRole('heading',{name:'Fictional exam today',exact:true}).waitFor();await b('Home').tap();
+  await deadlineTile.waitFor();assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),deadlineKey),[deadlineCard]);
+  await page.evaluate(k=>localStorage.removeItem(k),deadlineKey);await page.reload();await paper.getByText('A little breathing room. Add a task only if you need to.',{exact:true}).waitFor();assert.equal(await deadlineTile.count(),0);
   await set('done','Finished revision');await shot('done');
   if(!baseline){await paper.getByText('No pending tasks',{exact:true}).waitFor();assert.equal(await priority().count(),0);assert.equal(await paper.getByRole('checkbox',{name:/Finished revision/}).getAttribute('aria-checked'),'true');assert.equal(await paper.getByRole('progressbar').getAttribute('aria-valuenow'),'1');}
   await set('skipped','Skipped older task');const skipped=paper.getByRole('checkbox',{name:/Skipped older task/});await shot('skipped');

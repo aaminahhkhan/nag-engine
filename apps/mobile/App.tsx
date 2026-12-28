@@ -1,3 +1,4 @@
+import {homeDeadlinePreview,sameHomeDeadline,type HomeDeadlinePreview} from '@foundation/core';
 import {type MemoryManagementSeed} from '@foundation/core';
 import MemoryManagementReview from './src/components/MemoryManagementReview';
 import {type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
@@ -423,6 +424,23 @@ function SignedInShell({
   const samePlanSnapshot=(origin:typeof currentPlan.current)=>{
     const fresh=currentPlan.current;
     return origin.owner===fresh.owner&&origin.day===fresh.day&&origin.zone===fresh.zone&&origin.store===fresh.store&&origin.protectedPlan===fresh.protectedPlan&&origin.cards===fresh.cards&&fresh.medicationPlanReady;
+  };
+  // This is a read-only exact-card shortcut, independent of private care
+  // or study scheduling. Never follow a stale selected card after hydration,
+  // a peer edit, profile rollover, or leaving Home while its bytes are checked.
+  const deadlineReady=!!data.profile?.onboarded_at&&!data.loading&&!data.calendarChanging&&!data.agendaUnavailable&&projects.ready&&!projects.saving&&!projects.error&&profileDayKey(new Date(),data.timezone)===data.todayDate;
+  const homeDeadline=homeDeadlinePreview(projects.cards,data.todayDate,deadlineReady);
+  const deadlineRouteEpoch=useRef({route,epoch:0});
+  if(deadlineRouteEpoch.current.route!==route)deadlineRouteEpoch.current={route,epoch:deadlineRouteEpoch.current.epoch+1};
+  const homeDeadlineLive=useRef({owner:session.user.id,day:data.todayDate,zone:data.timezone,cards:projects.cards,preview:homeDeadline,ready:deadlineReady,epoch:deadlineRouteEpoch.current.epoch});
+  homeDeadlineLive.current={owner:session.user.id,day:data.todayDate,zone:data.timezone,cards:projects.cards,preview:homeDeadline,ready:deadlineReady&&!data.busy&&!settingsOpen&&!addModalOpen&&!prayerLocationOpen,epoch:deadlineRouteEpoch.current.epoch};
+  const openHomeDeadline=async(expected:HomeDeadlinePreview)=>{
+    const before=homeDeadlineLive.current;
+    const current=()=>{const now=homeDeadlineLive.current;return routeRef.current==='home'&&now.ready&&now.epoch===before.epoch&&now.owner===before.owner&&now.day===before.day&&now.zone===before.zone&&now.cards===before.cards&&profileDayKey(new Date(),now.zone)===now.day&&sameHomeDeadline(now.preview,expected);};
+    if(!current()||!await projects.verifyCurrent(before.cards)||!current())return false;
+    setTimelineCardId(expected.id);setReturnToTimeline(false);setReturnToStudy(false);setCheckinCardReturn(false);setLaterCardReturn(undefined);
+    setCardDeadlineSeed(undefined);setCardArchiveSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);setFolderReviewRequested(false);
+    return setRoute('cards');
   };
   const verifyPlanSnapshot=async()=>{
     const origin=currentPlan.current;
@@ -969,6 +987,7 @@ function SignedInShell({
           userState={data.userState}
           occurrences={data.occurrences}
           protectedBlocks={protectedBlocks} studyBlocks={activeStudyBlocks(projects.cards,data.now,data.timezone)} protectedReady={protectedReady&&projects.ready&&!projects.saving&&!projects.error&&!data.agendaUnavailable}
+          deadline={homeDeadline} onOpenDeadline={openHomeDeadline}
           prayerOccurrences={data.prayerOccurrences}
           prayerTimeZone={data.timezone}
           selectedPrayerId={selectedPrayerId}
