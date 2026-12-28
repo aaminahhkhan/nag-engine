@@ -1452,13 +1452,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(protectedDate){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded||routineReview||deadlineChoices){say('Finish or close the current review first. Nothing changed.');return;}
-      if(protectedDate==='clarify'){say('Use “Cancel protected window: Tuition | tomorrow” or “Restore protected window: Tuition | 2026-12-24”. I’ll check one saved class or tuition occurrence, not the whole schedule.');return;}
+      if(protectedDate==='clarify'){say('Use “Move protected window: Tuition | tomorrow | 17:00”, “Cancel protected window: Tuition | tomorrow” or “Restore protected window: Tuition | 2026-12-24”. I’ll check just one date, not the whole schedule.');return;}
       if(!protectedReady||busy||agendaLoading||offlineAgenda||!onProtectedDate||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved schedule right now. Nothing changed.');return;}
       const choices=protectedDateChoices(protectedTimes,protectedDate,today,timeZone,Date.now());
       if(!choices.length){say('I couldn’t find a matching future '+(protectedDate.action==='restore'?'cancelled':'active')+' class or tuition occurrence at that date. Check Protected time. Nothing changed.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       say(choices.length>1?'Choose which saved occurrence you mean. I’ll leave the rest of the schedule alone.':'Check that one saved date first. I won’t change the repeating schedule.');
-      onProtectedDate({owner:ownerId,day:today,zone:timeZone,rows:protectedTimes,request:protectedDate},choice=>say((protectedDate.action==='cancel'?'Cancelled ':'Restored ')+choice.source.title+' on '+formatProjectDate(choice.date)+' only. No other plans moved.'));return;
+      onProtectedDate({owner:ownerId,day:today,zone:timeZone,rows:protectedTimes,request:protectedDate},choice=>say(choice.newClock?'Changed '+choice.source.title+' on '+formatProjectDate(choice.date)+' to '+choice.newClock+' only. No other plans moved.':(protectedDate.action==='cancel'?'Cancelled ':'Restored ')+choice.source.title+' on '+formatProjectDate(choice.date)+' only. No other plans moved.'));return;
     }
     const protectedEdit=parseChatProtectedEdit(trimmed);
     if(protectedEdit){
@@ -2532,6 +2532,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
       ...(onProtectedBatch?[{label:'Draft fixed commitments',disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('I have ','Try “I have university from 9 am to 3 pm weekdays; tuition from 3 pm to 7 pm weekdays”. Review each window before saving.')}]:[]),
       ...(onProtectedEdit?[{label:'Edit protected time',disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
+      ...(onProtectedDate?[{label:'Move one class or tuition time',disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('Move protected window: ','Enter the exact name | date | new 24-hour time, e.g. Tuition | tomorrow | 17:00. Restore regular time: Tuition | tomorrow will undo a one-date clock change.')}]:[]),
       ...(onProtectedDate?[{label:'Cancel one class or tuition date',disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('Cancel protected window: ','Enter the exact saved name and date, e.g. Tuition | tomorrow. To restore a cancelled date, use Restore protected window: with the same name and date.')}]:[]),
       {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ','Try “Add tasks: Mark tests tomorrow, important, effort: 4; Read notes for 25 minutes”. You can review each one.')},
       {label:'Draft mixed plans',disabled:!batchReady||!projectsReady||!!mixed,action:()=>fillComposer('Add to my plans: ','Try “Add to my plans: task: Review notes tomorrow; exam: Networks due Friday; project: Portfolio”. Review each group separately.')},

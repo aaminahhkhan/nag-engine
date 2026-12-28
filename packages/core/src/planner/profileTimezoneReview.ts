@@ -4,7 +4,7 @@ import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyRemind
 import {validLifeQuestTimezone} from './onboarding';
 import {validProjectDate,type ProjectCard} from './projects';
 import {normalizeRoutineDays} from './routineDays';
-import {type ProtectedTime,protectedOccurrence,protectedDateCancelled} from './protectedTime';
+import {type ProtectedTime,protectedOccurrence,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates} from './protectedTime';
 import type {MedicationStore} from './medication';
 
 type ZonedOneOff={id:string;taskId:string;title:string;day:string;scheduledAt:string|null;minutes:number|null;plannedClock?:string|null;routineOverride?:boolean};
@@ -152,7 +152,11 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     }
     const dates=entry.days?daysInHorizon.filter(d=>d>=entry.day&&entry.days!.includes(weekday(d))&&!protectedDateCancelled(entry,d)):
       entry.day>=earliest?[entry.day]:[];
-    wallRow('protected',entry.id,entry.title,dates,entry.time,'Protected time remains protected, with the same planned duration.');
+    const regularDates=dates.filter(d=>protectedClockForDate(entry,d)===entry.time);
+    if(regularDates.length||!dates.length)wallRow('protected',entry.id,entry.title,regularDates,entry.time,'Protected time remains protected, with the same planned duration.');
+    const movedDates=rescheduledProtectedDates(entry).filter(r=>r.date>=earliest&&!protectedDateCancelled(entry,r.date)).map(r=>r.date);
+    for(const date of movedDates)
+      wallRow('protected',entry.id+':'+date,entry.title+' · one-date time',[date],protectedClockForDate(entry,date),'The explicitly rescheduled date keeps its own local clock and duration.');
     const current=entry.days?earliest>=entry.day&&entry.days.includes(weekday(earliest))?protectedOccurrence(entry,oldZone,earliest):null:
       entry.day===earliest?protectedOccurrence(entry,oldZone,earliest):null;
     if(current&&Date.parse(current.startsAt)<=checked.getTime()&&Date.parse(current.endsAt)>checked.getTime())

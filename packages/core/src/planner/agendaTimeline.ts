@@ -4,7 +4,7 @@ import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSch
 import {profileDayKey} from '../clock/profileDay';
 import {privateReminderBlock} from './privateReminderPlanning';
 import type {NamedStudyBlock} from './taskMove';
-import {protectedLabels,protectedTimelineOccurrences,type ProtectedTime} from './protectedTime';
+import {protectedLabels,protectedTimelineOccurrences,protectedClockForDate,type ProtectedTime} from './protectedTime';
 import { studySessionClock, studyClockNeedsReview,type StudySessionRef } from './studyWeek';
 
 export type TimelineEntry = {
@@ -88,7 +88,7 @@ export function agendaTimeline(
     const day=localStart<today?today:localStart;
     const endDay=profileDayKey(endsAt,timeZone);
     rows.set('personal:'+entry.id+':'+date,{key:'personal:'+entry.id+':'+date,source:'personal',title:entry.title,
-      detail:'Protected · '+protectedLabels[entry.kind]+(earlyEnd?' · ended early (this date only)':'')+(localStart<today?' (continues today)':'')+(entry.prayerWindow&&entry.prayerWindow.zone!==timeZone?' · original '+entry.prayerWindow.zone:'')+(endDay!==day?' · ends '+endDay:''),
+      detail:'Protected · '+protectedLabels[entry.kind]+(protectedClockForDate(entry,date)!==entry.time?' · time changed for this date':'')+(earlyEnd?' · ended early (this date only)':'')+(localStart<today?' (continues today)':'')+(entry.prayerWindow&&entry.prayerWindow.zone!==timeZone?' · original '+entry.prayerWindow.zone:'')+(endDay!==day?' · ends '+endDay:''),
       day,time:localStart<today?'00:00':at(startsAt),endTime:at(endsAt),duration:earlyEnd?Math.floor(earlyEnd.elapsedMs/60000):entry.minutes,
       status:'pending',protectedId:entry.id});
   }
