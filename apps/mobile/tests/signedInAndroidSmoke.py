@@ -2003,6 +2003,10 @@ def focused_gift_keepsakes():
     # secure sign-in. Separate owner keeps existing fixture tests untouched.
     credentials(GIFT_USER,"fixturepass123");ui.find("Gift Rowan");ui.find("40 Coins")
     button("X's room",scroll=True);ui.find("X’s room")
+    button("Keepsakes");ui.find("Keepsake shelf")
+    button("Inspect First steps");ui.find("First steps");ui.capture("gift-owner-earned-trophy")
+    button("Back to shelf");ui.find("Inspect First steps")
+    button("Back to room");ui.find("X’s room")
     ui.find("Daily gift on the shelf");ui.capture("gift-ready-room-shelf")
     button("Daily gift on the shelf");ui.find("Back to room");ui.find("40 Coins · Lv. 5")
     ui.scroll_find("A photo piece is tucked inside today’s gift.")

@@ -67,6 +67,8 @@ type Props = {
 };
 
 const sceneArt = require('../../assets/x-room-attic.webp');
+const trophyAnchors = [75, 82, 89];
+const trophyColors = ['#dca964','#a7beac','#d59d8d'];
 const roomPanorama = require('../../assets/room-props/x-room-crossing-panorama.webp');
 const xIdle = require('../../assets/room-props/x-attic-idle.png');
 const xWarning = require('../../assets/room-props/x-attic-warning.png');
@@ -526,7 +528,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   // Frame the same room artwork around its actual furniture, not a separate menu backdrop.
   const zoom = closeUp === 'shelf' ? {scale:2.6,left:-152.8,top:-35}
     : {scale:2.25,left:0,top:-97};
-  const shelfColors = ['#dca964','#a7beac','#d59d8d'];
   const keepsakes = achievementDefs.filter(item => state?.claimed.includes(item.id));
   const keepsake = keepsakes.find(item => item.id === keepsakeId);
   const activityKeepsake=activityKeepsakes.find(item=>item.id===keepsakeId);
@@ -555,6 +556,27 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     </Pressable>;
   }
 
+  function roomTrophies(closeView = false) {
+    const scale = closeView ? zoom.scale : 1;
+    const left = closeView ? zoom.left : 0;
+    const top = closeView ? zoom.top : 0;
+    return achievementDefs.map((item,index) => {
+      if (!state?.claimed.includes(item.id)) return null;
+      return <View key={item.id} pointerEvents="box-none"
+        testID={(closeView?'room-shelf-item-':'room-wall-trophy-')+item.id}
+        style={[styles.trophy,{
+          left:`${left + trophyAnchors[index]*scale}%`,top:`${top + 22.4*scale}%`,
+          width:`${4.5*scale}%`,height:`${3.6*scale}%`,
+        }]}>
+        <View pointerEvents="none" style={[styles.trophyFace,{backgroundColor:trophyColors[index]}]}/>
+        <View pointerEvents="none" style={styles.trophyStand}/>
+        {closeView && !inCloseUpDetail && <Pressable accessibilityRole="button"
+          accessibilityLabel={'Inspect '+item.name} style={styles.trophyTarget}
+          onPress={()=>{noteRoomInteraction();setKeepsakeId(item.id);}}/>}
+      </View>;
+    });
+  }
+
   // The desk art is shared with the moving camera; only the tap target is
   // removed while X walks. Hints never change the paper's position.
   const looseDeskPaper=<View pointerEvents="none" testID="room-loose-desk-paper" style={[styles.paperPosition,styles.deskPaperSprite]}/>;
@@ -565,12 +587,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         <View style={styles.giftFlap}/>
         <View style={styles.giftSeal}/>
       </View>}
-      {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
-        <View key={item.id} pointerEvents="none" testID={`room-wall-trophy-${item.id}`}
-          style={[styles.trophy,{left: `${75 + 7 * index}%` }]}>
-          <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
-          <View style={styles.trophyStand} />
-        </View> : null)}
+      {roomTrophies()}
       {ownsJar && shelfJar({position:'absolute',...roomShopDecor.star_jar.position})}
       <RoomShelfKeepsakes items={activityKeepsakes}/>
   </>;
@@ -910,13 +927,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
           <Text accessibilityRole="header" style={styles.name}>{closeUpLabel}</Text>
         </View>
       </View>
-      {closeUp==='shelf' && achievementDefs.map((item,index)=>state?.claimed.includes(item.id) ?
-        <View key={item.id} pointerEvents="none" style={[styles.trophy,{
-          left:`${zoom.left + (69 + 9 * index)*zoom.scale}%`,top:`${zoom.top + 22.4*zoom.scale}%`,
-          width:`${4.5*zoom.scale}%`,height:`${3.6*zoom.scale}%`,
-        }]}>
-          <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]}/><View style={styles.trophyStand}/>
-        </View> : null)}
+      {closeUp==='shelf' && roomTrophies(true)}
       {closeUp==='shelf' && ownsJar && shelfJar({position:'absolute',left:'42%',top:'39%',width:'15.6%',height:'13%'})}
       {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
@@ -945,11 +956,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
               {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}
               {jar.ready && !invitation && <Text style={styles.objectPaperText}>You already folded one together today.</Text>}
             </View>}
-            {keepsakes.map(item => <Pressable key={item.id} testID={'room-keepsake-'+item.id} accessibilityRole="button"
-              onPress={()=>setKeepsakeId(item.id)} style={styles.objectCard}>
-              <Text style={styles.objectTitle}>{item.name}</Text>
-              <Text style={styles.objectPaperText}>Look closer</Text>
-            </Pressable>)}
             {activityKeepsakes.map(item=><Pressable key={item.id} testID={'room-keepsake-'+item.id} accessibilityRole="button"
               accessibilityLabel={'View '+item.title} onPress={()=>setKeepsakeId(item.id)} style={[styles.objectCard,styles.keepsakeRow]}>
               <View style={styles.keepsakeArt}><RoomKeepsakeArt id={item.id}/></View>
@@ -1012,7 +1018,9 @@ const styles=StyleSheet.create({
   hotspot:{position:'absolute',zIndex:2,alignItems:'center',justifyContent:'flex-end',minHeight:44,minWidth:44},
   hotspotPressed:{opacity:0.78,transform:[{scale:0.96}]},
   hotspotText:{color:worldPalette.cream,backgroundColor:'#202e37',paddingHorizontal:6,paddingVertical:2,fontSize:12,fontWeight:'700'},
-  trophy:{position:'absolute',top:'22.4%',width:'4.5%',height:'3.6%',alignItems:'center',justifyContent:'flex-end'},
+  trophy:{position:'absolute',alignItems:'center',justifyContent:'flex-end'},
+  trophyTarget:{position:'absolute',left:'50%',top:'50%',minWidth:44,minHeight:44,
+    transform:[{translateX:-22},{translateY:-22}]},
   trophyFace:{width:'75%',height:'60%',borderLeftWidth:2,borderTopWidth:2,borderColor:'#efdcaa'},
   trophyStand:{width:'95%',height:'16%',backgroundColor:'#af8063'},
   // The sprite shadow is in every frame at the same pixel coordinate. Anchor that
