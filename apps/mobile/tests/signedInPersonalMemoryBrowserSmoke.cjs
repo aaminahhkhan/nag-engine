@@ -20,6 +20,7 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
   await send('Remember for personal: '+phrase);await editor.waitFor();assert.equal(await f('Memory note').inputValue(),phrase);assert.equal(await sw().getAttribute('aria-checked'),'false');
   assert.equal(await editor.getByRole('button',{name:'Personal',exact:true}).getAttribute('aria-pressed'),'true');
   for(const n of ['Study','Routine','Rest','Personal']){const box=await editor.getByRole('button',{name:n,exact:true}).boundingBox();assert(box&&box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=w,n);}
+  for(const n of ['Preference','Commitment','Temporary']){const box=await editor.getByRole('button',{name:n,exact:true}).boundingBox();assert(box&&box.width>=110&&box.height>=44&&box.x>=0&&box.x+box.width<=w,n);}
   assert.equal(await f('Minutes to keep for rest').count(),0);assert.equal((await notes()).length,0);
   await page.screenshot({path:out+'/personal-editor-'+w+'.png',animations:'disabled'});
   await b('Save memory').tap();await lib.waitFor();await records.getByText(phrase,{exact:true}).waitFor();

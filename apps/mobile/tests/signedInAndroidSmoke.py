@@ -3006,8 +3006,10 @@ def focused_memory():
     button("X’s memory");ui.scroll_find("Native puzzle preference");button("Edit memory",scroll=True)
     button("Let X use this in chat",scroll=True);button("Save memory",scroll=True);ui.scroll_find("Can be used in chat")
     button("Chat");fill_chat_command("What do you remember about my interests?",dismiss_fallback=False);button("Send message")
-    ui.scroll_find("From your saved notes: Native puzzle preference");ui.capture("native-personal-memory-recall")
-    button("X’s memory");ui.scroll_find("Native puzzle preference");button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
+    assert_result_keyboard_closed();ui.scroll_find("From your saved notes: Native puzzle preference");ui.capture("native-personal-memory-recall")
+    fill_chat_command("Find my saved notes about puzzle preference",dismiss_fallback=False);button("Send message")
+    assert_result_keyboard_closed();ui.scroll_find("Native puzzle preference");button("Review memory note 1",scroll=True);ui.find("Edit saved note");ui.capture("native-personal-topic-review");button("Cancel",scroll=True)
+    ui.scroll_find("Native puzzle preference");button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
     button("Chat");button("Home");sign_out()
     print("PASS: installed focused device memory from X, draft keep, private save/readback, cold restore, no-op and explicit forget; personal category and consent.",flush=True)
 
@@ -3166,10 +3168,16 @@ def care_phase():
     focused_memory()
     focused_achievements()
     focused_first_plan()
+    print("PASS: care phase, private care, memory, achievements and first plan",flush=True)
+
+
+def reactions_phase():
+    # Independent fictional owners. Preserve timing, receipt and cold-readback
+    # assertions; 52285917634 exhausted care’s 35-minute step during F4.
     focused_timed_completion_checkin()
     focused_quick_completion_checkin()
     focused_calm_return_checkin()
-    print("PASS: care phase, private care, memory, achievements, first plan and timing acknowledgments",flush=True)
+    print("PASS: reactions phase, timing acknowledgments and calm return",flush=True)
 
 
 def restore_study_tray_read_if_transport_lost():
@@ -3467,7 +3475,7 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","learning","domain","domain-outcomes","evidence","care","reminders","planning-review"):
+    if phase not in ("all","account","learning","domain","domain-outcomes","evidence","care","reactions","reminders","planning-review"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -3484,6 +3492,8 @@ def run():
         domain_outcomes_phase()
     if phase in ("all","care"):
         care_phase()
+    if phase in ("all","reactions"):
+        reactions_phase()
     if phase in ("all","reminders"):
         planner_reminders_phase()
     print("PASS: signed-in native QA phase "+phase,flush=True)

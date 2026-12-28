@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [account, learning, domain, domain-outcomes, evidence, care, reminders, planning-review]
+        phase: [account, learning, domain, domain-outcomes, evidence, care, reactions, reminders, planning-review]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -110,6 +110,8 @@ jobs:
         # care and learning journeys (account timed out again at recall in
         # 51912663506). The schedule plus outcomes also exceeded 35 min
         # on 52213516228; separate those independent end-to-end paths.
+        # The care plus live timed reactions exceeded the step limit in
+        # 52285917634; independent reaction owners now have their own phase.
         # Require every phase in parallel. The exact 2177d1b learning
         # run reached the last named-chapter revision PASS at the 35-minute
         # deadline before the final cold logout. Allow that same complete

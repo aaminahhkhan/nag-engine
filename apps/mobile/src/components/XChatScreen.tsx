@@ -1417,6 +1417,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       onDraftMemory(intent.kind==='draft_memory_batch'?{drafts:intent.drafts}:intent.draft);return;
     }
     if(memoryTopic){
+      // Read-only memory results need the full native viewport, not the IME.
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       setMessages(previous=>[...previous,{from:'you',text:'Find a saved memory by topic'}]);
       if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       if(memoryTopic.kind==='clarify'){say('Give me a short topic, like “What do you remember about exam prep?” I’ll only look in the notes you allow me to use.');return;}
@@ -2363,6 +2365,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         sayAction({kind:'choose_free_time'});
       }
     } else if (intent.kind === 'recall_memory') {
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       if (!memoryReady) {say('I can’t open your saved memories right now.');return;}
       const serial=moveSerial.current,identity=memoryIdentity;
       void (async()=>{
