@@ -37,6 +37,36 @@ async function checkRoom(browser, width, height) {
     for (const [a, b] of [[book, paper], [shelf, jar]]) {
       assert(!overlap(await choose(a).boundingBox(), await choose(b).boundingBox()), width + ' ' + a + ' and ' + b + ' overlap');
     }
+    const jarArt = page.getByTestId('room-jar-art');
+    const relativeJar = () => jarArt.evaluate(node => {
+      const {x,y,width,height}=node.getBoundingClientRect();
+      const parent=node.offsetParent.getBoundingClientRect();
+      return [(x-parent.x)/parent.width,(y-parent.y)/parent.height,width/parent.width,height/parent.height];
+    });
+    const originalJar = await relativeJar();
+    const art = await jarArt.boundingBox();
+    assert(art);
+    await page.touchscreen.tap(art.x+art.width/2,art.y+art.height/2);
+    const shelfDialog=page.getByRole('dialog',{name:'Keepsake shelf',exact:true});
+    await shelfDialog.waitFor();
+    await shelfDialog.getByRole('button',{name:'Back to room',exact:true}).tap();
+    await choose(jar).focus();
+    await page.keyboard.press('Enter');
+    await shelfDialog.waitFor();
+    assert.equal(await jarArt.count(),1,'The close-up shows one physical jar');
+    const closeJar=await relativeJar();
+    const expectedJar=originalJar.map((value,index)=>value*2.6+([-1.528,-.35,0,0][index]));
+    for(const [index,value] of closeJar.entries()){
+      assert(Math.abs(value-expectedJar[index])<.005,'Jar geometry must be projected from the original shelf anchor');
+    }
+    await page.keyboard.press('Escape');
+    await shelfDialog.waitFor({state:'hidden'});
+    assert(await choose(jar).evaluate(node=>node===document.activeElement),'The jar that opened the close-up regains focus');
+    await choose(shelf).tap();
+    await shelfDialog.waitFor();
+    await shelfDialog.getByRole('button',{name:'Back to room',exact:true}).tap();
+    assert(await choose(shelf).evaluate(node=>node===document.activeElement),'The general shelf still regains its own focus');
+
     await choose('More room actions').tap();
     const hint = choose('Show labels');
     const box = await hint.boundingBox();
@@ -125,7 +155,7 @@ async function checkResize(browser) {
   const browser = await chromium.launch({ headless: true });
   try {
     await checkResize(browser);
-    for (const [width, height] of [[320, 640], [390, 844]]) await checkRoom(browser, width, height);
+    for (const [width, height] of [[320, 640], [390, 844], [430, 900]]) await checkRoom(browser, width, height);
   } finally {
     await browser.close();
   }

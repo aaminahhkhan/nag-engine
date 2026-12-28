@@ -495,7 +495,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       : aside || shown?.text || roomLiving.error || null);
   const speechSpot = exitLine || sulking ? 'corner' : spot;
 
-  function openDetail(item: NonNullable<Detail>) {
+  const shelfReturn = useRef<'jar'|'shelf'>('shelf');
+  function openDetail(item: NonNullable<Detail>, from: 'jar'|'shelf' = 'shelf') {
+    if (item === 'shelf') shelfReturn.current = from;
     if(item==='desk')setDeskReplaysOpen(false);
     noteRoomInteraction();
     setDrawerReturnFocus('back');setDetail(item);
@@ -556,7 +558,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       style={[styles.control, disabled && styles.disabled]}><Text style={styles.controlText}>{label}</Text></Pressable>;
   }
 
-  function shelfJar(position?:ViewStyle) {
+  function shelfJar(closeView = false) {
+    const anchor = roomShopDecor.star_jar.position;
+    const position: ViewStyle = closeView ? {
+      position:'absolute',
+      left:`${zoom.left + parseFloat(anchor.left)*zoom.scale}%`,
+      top:`${zoom.top + parseFloat(anchor.top)*zoom.scale}%`,
+      width:`${parseFloat(anchor.width)*zoom.scale}%`,
+      height:`${parseFloat(anchor.height)*zoom.scale}%`,
+    } : {position:'absolute',...anchor};
     return <PaperStarJarArt kept={jar.memory.kept} position={position}/>;
   }
 
@@ -600,7 +610,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         <View style={styles.giftSeal}/>
       </View>}
       {roomTrophies()}
-      {ownsJar && shelfJar({position:'absolute',...roomShopDecor.star_jar.position})}
+      {ownsJar && shelfJar()}
       <RoomShelfKeepsakes items={activityKeepsakes}/>
   </>;
 
@@ -698,7 +708,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     const next = previous.crossing ? '[data-testid="room-crossing-open"]'
       : closeUp && previous.closeUp !== closeUp ? '[data-testid="room-closeup-back"]'
       : !closeUp && previous.closeUp
-        ? (previous.closeUp === 'drawer' ? '[aria-label="Drawer"]' : '[aria-label="Keepsakes"]')
+        ? (previous.closeUp === 'drawer' ? '[aria-label="Drawer"]'
+          : shelfReturn.current === 'jar' ? '[data-testid="room-star-jar-opener"]' : '[aria-label="Keepsakes"]')
         : null;
     if (next) chair.querySelector<HTMLElement>(next)?.focus({preventScroll:true});
   }, [crossing, hideWorldControls, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, keepsakeId]);
@@ -738,8 +749,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         style={({pressed})=>[styles.giftHotspot,pressed&&styles.hotspotPressed]}/>}
       {canFoldPlane && !momentPlaying && !planeActive && looseDeskPaper}
       {ownsJar && !detail && !momentPlaying && !leaving && !hasNote && !planeActive && <Pressable
-        accessibilityLabel="Paper star jar on the shelf" accessibilityRole="button"
-        onPress={()=>openDetail('shelf')}
+        testID="room-star-jar-opener" accessibilityLabel="Paper star jar on the shelf" accessibilityRole="button"
+        onPress={()=>openDetail('shelf','jar')}
         style={styles.jarHotspot}>
         {showRoomHints&&<Text style={styles.jarLabel}>Star jar</Text>}
       </Pressable>}
@@ -942,7 +953,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         </View>
       </View>
       {closeUp==='shelf' && roomTrophies(true)}
-      {closeUp==='shelf' && ownsJar && shelfJar({position:'absolute',left:'42%',top:'39%',width:'15.6%',height:'13%'})}
+      {closeUp==='shelf' && ownsJar && shelfJar(true)}
       {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
         onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
