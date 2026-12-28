@@ -894,6 +894,8 @@ def multi_day_study(review_free_study=False):
         fill("Message X","Check my free time tomorrow from 6 am to 8:30 am",clear=True);button("Send message");ui.find("Check open time")
         assert ui.editable_input("Window start").get("text")=="06:00"
         assert ui.editable_input("Window end").get("text")=="08:30"
+        button("Review time overlaps",scroll=True);ui.scroll_find("Saved time overlaps");ui.scroll_find("No known overlaps");ui.capture("native-saved-time-overlaps");button("Back to time review",scroll=True)
+        assert ui.editable_input("Window start").get("text")=="06:00"
         fill("Rest minutes at start","5",clear=True,dismiss=False,verify_focus=True);ui.adb("shell","input","keyevent","KEYCODE_ENTER")
         button("Check unassigned time",scroll=True);ui.scroll_find("Open time in your saved day")
         ui.scroll_find("145 min unassigned");ui.scroll_find("Choose opening 06:05 – 08:30 · 145 min")
@@ -2534,6 +2536,7 @@ def native_deadline_review():
     ui.scroll_find("Cedar date review",exact=False);ui.capture("native-deadline-review-library")
     button("Home");ui.find("Fresh Cedar");button("Chat with X",scroll=True)
     fill_chat_command("Which deadlines are overdue?");button("Send message");ui.scroll_find("Past saved deadlines");ui.scroll_find("Cedar date review")
+    assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None, "Deadline review must release the native composer"
     ui.capture("native-deadline-review-chat")
     button("Open Cedar date review · card 1",scroll=True);ui.scroll_find("1 day past deadline")
     button("Home");ui.find("0 Coins")

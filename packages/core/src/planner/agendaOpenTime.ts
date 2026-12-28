@@ -11,12 +11,15 @@ const minute=60000,spacingMinutes=10;
 export type OpenTimeWindow={start:string;end:string;rest:number};
 export type OpenTimeGap={startAt:string;endAt:string;minutes:number};
 export type AgendaOpenTime={day:string;zone:string;checkedAt:string;window:OpenTimeWindow;gaps:OpenTimeGap[];fixed:LifeSlot[];needsDetails:string[];untimed:number;untimedStudy:number;totalMinutes:number;spacingMinutes:number};
-export type OpenTimeChatRequest={offset:0|1;window?:{start:string;end:string}}|'clarify';
+export type OpenTimeChatRequest={offset:0|1;window?:{start:string;end:string};purpose?:'conflicts'}|'clarify';
 /** Only explicit read-only availability requests, not ordinary planning or
  * statements that the user is currently free. A missing window stays blank. */
 export function parseOpenTimeChat(message:string):OpenTimeChatRequest|null{
  const command='(?:please )?(?:when am i free|(?:check|show(?: me)?) (?:my )?(?:open|free|unassigned) time|find (?:my )?open time)';
  const normalized=message.trim().replace(/\s+/g,' ');
+ const overlaps=/^(?:please )?(?:(?:check|review|show(?: me)?) (?:my )?(?:time overlaps|schedule overlaps|overlapping commitments)|do i have (?:any )?(?:time overlaps|overlapping commitments|schedule conflicts))(?: (today|tomorrow))?[.?!]?$/i.exec(normalized);
+ if(overlaps)return {offset:overlaps[1]?.toLowerCase()==='tomorrow'?1:0,purpose:'conflicts'};
+
  const bare=new RegExp('^'+command+'(?: (today|tomorrow))?[.?!]?$','i').exec(normalized);
  if(bare)return {offset:bare[1]?.toLowerCase()==='tomorrow'?1:0};
  const full=new RegExp('^'+command+'(?: (today|tomorrow))? (?:from|between) ('+CHAT_CLOCK_SOURCE+') (?:to|and) ('+CHAT_CLOCK_SOURCE+')[.?!]?$','i').exec(normalized);

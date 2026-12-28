@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState,type ComponentRef} from 'react';
 import {Keyboard,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {studySlotDay,profileDayKey,formatProjectDate,parseAgendaPlanSnapshot,previewAgendaBatch,sameAgendaBatchRows,
- decodeAgendaScheduleRequest,parseAgendaScheduleResult,agendaSchedulePlans,parseMultiAgendaPlanSnapshot,previewMultiAgendaBatch,previewMixedDay,inspectAgendaOpenTime,selectVerifiedOpenTime,type OpenTimeGap,uniqueWallTimeDate,verifyChatAgendaWindowSeed,type ChatAgendaWindowSeed,type AgendaScheduleRequest,type AgendaDateWindow,type AgendaPlanPreview,type NamedStudyBlock,type ProjectCard,type MixedDayPriority,type MixedDayPreview,type StudySlotWindow,type AgendaOpenTime} from '@foundation/core';
+ decodeAgendaScheduleRequest,parseAgendaScheduleResult,agendaSchedulePlans,parseMultiAgendaPlanSnapshot,previewMultiAgendaBatch,previewMixedDay,inspectAgendaOpenTime,inspectAgendaConflicts,type AgendaConflictReview,selectVerifiedOpenTime,type OpenTimeGap,uniqueWallTimeDate,verifyChatAgendaWindowSeed,type ChatAgendaWindowSeed,type AgendaScheduleRequest,type AgendaDateWindow,type AgendaPlanPreview,type NamedStudyBlock,type ProjectCard,type MixedDayPriority,type MixedDayPreview,type StudySlotWindow,type AgendaOpenTime} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import storage from '../lib/accountStorage';
 import BlueHourHeader from './BlueHourHeader';
@@ -14,7 +14,7 @@ import {visualSemantics as semantic} from '../theme/visualSemantics';
 
 export type SingleDayPlannerSeed={owner:string;today:string;zone:string;day:string;start:string;end:string;rest:number;priority?:MixedDayPriority};
 type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;blocks:NamedStudyBlock[];defaultRest:number;initialOffset?:number;initialSeed?:ChatAgendaWindowSeed;initialSingle?:SingleDayPlannerSeed;initialMixed?:boolean;initialAvailability?:boolean;cards?:ProjectCard[];privateBlocks?:NamedStudyBlock[];mixedWindowReady?:boolean;onKeepMixedWindow?:(seed:SingleDayPlannerSeed,priority:MixedDayPriority)=>Promise<boolean>;onStudyReview?:(seed:SingleDayPlannerSeed,window:StudySlotWindow,returnToTasks:boolean)=>void;
- verify:()=>Promise<boolean>;onSaved:()=>void;onReload:()=>void;onBack:(day?:string,openAgenda?:boolean)=>void;backLabel?:string};
+ verify:()=>Promise<boolean>;onSaved:()=>void;onReload:()=>void;onBack:(day?:string,openAgenda?:boolean)=>void;onOpenConflictDate?:(day:string)=>void;backLabel?:string};
 const retryKey=(owner:string)=>'@lifequest/agenda-schedule-retry/v1/'+owner;
 const errorMessage='Couldn’t confirm the schedule. Check the saved request before trying again.';
 const shortClock=(text:string,zone:string)=>new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(text));
@@ -27,6 +27,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
  const [rest,setRest]=useState(String(Math.min(120,Math.max(0,Math.round(props.defaultRest)||0))));
  const [openingNotice,setOpeningNotice]=useState(''),[selectedOpening,setSelectedOpening]=useState<string|null>(null);
  const [availabilityOnly,setAvailabilityOnly]=useState(!!props.initialAvailability),[openTime,setOpenTime]=useState<{result:AgendaOpenTime;signature:string;cardsSignature:string}|null>(null),[openDetail,setOpenDetail]=useState(false),[gapLimit,setGapLimit]=useState(6);
+ const [conflictReview,setConflictReview]=useState<{result:AgendaConflictReview;signature:string;cardsSignature:string;verifiedAtMs:number}|null>(null);
  const [mixedPriority,setMixedPriority]=useState<MixedDayPriority|null>(props.initialMixed?'study':null);
  const [mixedPlan,setMixedPlan]=useState<MixedDayPreview|null>(null),[nextStudy,setNextStudy]=useState<{seed:SingleDayPlannerSeed;window:StudySlotWindow}|null>(null);
  const [multi,setMulti]=useState(false),[dates,setDates]=useState<number[]>([]),[separate,setSeparate]=useState(false);
@@ -47,14 +48,15 @@ export default function AgendaBatchPlannerScreen(props:Props){
  const firstDay=(req:AgendaScheduleRequest)=>agendaSchedulePlans(req)[0].day;
  const savedNotice=(req:AgendaScheduleRequest)=>rowCount(req)+' task time'+(rowCount(req)===1?'':'s')+' saved together.';
  const selectedDays=preview?.filter(p=>p.plan.rows.some(r=>selected.includes(r.id))).length??0;
- const focusedReview=!!openTime||!!mixedPlan||!!preview?.some(p=>p.plan.rows.length>0);
+ const focusedReview=!!conflictReview||!!openTime||!!mixedPlan||!!preview?.some(p=>p.plan.rows.length>0);
  const openingStart=openTime?uniqueWallTimeDate(openTime.result.day,openTime.result.window.start,props.zone):null;
  const openStale=!!openTime&&(!props.ready||openTime.result.zone!==props.zone||profileDayKey(new Date(openTime.result.checkedAt),props.zone)!==props.today||openTime.signature!==JSON.stringify(props.blocks)||openTime.cardsSignature!==JSON.stringify(props.cards??[])||props.today!==profileDayKey(props.now,props.zone)||!openingStart||openingStart.getTime()<=props.now.getTime()||props.now.getTime()-Date.parse(openTime.result.checkedAt)>5*60000);
+ const conflictStale=!!conflictReview&&(!props.ready||conflictReview.result.zone!==props.zone||profileDayKey(new Date(conflictReview.result.checkedAt),props.zone)!==props.today||props.today!==profileDayKey(props.now,props.zone)||conflictReview.signature!==JSON.stringify(props.blocks)||conflictReview.cardsSignature!==JSON.stringify(props.cards??[])||Date.now()<conflictReview.verifiedAtMs||Date.now()-conflictReview.verifiedAtMs>5*60000);
  const uncertainOpenings=!!openTime?.result.needsDetails.length;
  const chosenOpening=openTime?.result.gaps.find(g=>g.startAt===selectedOpening);
- const clearReview=()=>{setOpenTime(null);setSelectedOpening(null);setOpenDetail(false);setGapLimit(6);setMixedPlan(null);setPreview(null);setSelected([]);setError('');setNotice('');setSeedProblem(false);};
+ const clearReview=()=>{setConflictReview(null);setOpenTime(null);setSelectedOpening(null);setOpenDetail(false);setGapLimit(6);setMixedPlan(null);setPreview(null);setSelected([]);setError('');setNotice('');setSeedProblem(false);};
  const invalidate=useCallback(()=>{
-  ++generation.current;lock.current=false;ref.current.loaded=false;setLoaded(false);setPending(null);setPendingChecked(false);setOpenTime(null);setSelectedOpening(null);setOpenDetail(false);setGapLimit(6);setPreview(null);setMixedPlan(null);setNextStudy(null);setSelected([]);setBusy(false);setDamaged(false);setConfirmDiscard(false);
+  ++generation.current;lock.current=false;ref.current.loaded=false;setLoaded(false);setPending(null);setPendingChecked(false);setConflictReview(null);setOpenTime(null);setSelectedOpening(null);setOpenDetail(false);setGapLimit(6);setPreview(null);setMixedPlan(null);setNextStudy(null);setSelected([]);setBusy(false);setDamaged(false);setConfirmDiscard(false);
   setError('This local schedule review changed in another window. Check the saved request again.');
  },[]);
  const checkOwner=async(owner:string,g:number)=>{
@@ -100,7 +102,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
  },[key,props.owner,invalidate]);
  useEffect(()=>{
   mounted.current=true;++generation.current;lock.current=false;ref.current={bytes:null,request:null,loaded:false,damaged:false};
-  setLoaded(false);setPending(null);setOpenTime(null);setSelectedOpening(null);setOpenDetail(false);setGapLimit(6);setAvailabilityOnly(!!current.current.initialAvailability);setOpeningNotice('');setPreview(null);setMixedPlan(null);setNextStudy(null);setSelected([]);setDamaged(false);setLastSaved(null);
+  setLoaded(false);setPending(null);setConflictReview(null);setOpenTime(null);setSelectedOpening(null);setOpenDetail(false);setGapLimit(6);setAvailabilityOnly(!!current.current.initialAvailability);setOpeningNotice('');setPreview(null);setMixedPlan(null);setNextStudy(null);setSelected([]);setDamaged(false);setLastSaved(null);
   const c=current.current,restValue=String(Math.min(120,Math.max(0,Math.round(c.defaultRest)||0)));
   const seed=profileDayKey(c.now,c.zone)===c.today?verifyChatAgendaWindowSeed(c.initialSeed,c.owner,c.today,c.zone):null;
   const single=c.initialSingle,validSingle=single&&single.owner===c.owner&&single.today===c.today&&single.zone===c.zone&&profileDayKey(c.now,c.zone)===c.today&&Array.from({length:7},(_,n)=>studySlotDay(c.today,n)).includes(single.day);
@@ -119,7 +121,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
   const other=(e:StorageEvent)=>{if(e.key===key||e.key===null)invalidate();};window.addEventListener('storage',other);return()=>window.removeEventListener('storage',other);
  },[key,invalidate]);
  const previousCalendar=useRef(props.today+'/'+props.zone);
- useEffect(()=>{const key=props.today+'/'+props.zone;if(previousCalendar.current!==key){previousCalendar.current=key;setOpenTime(null);setSelectedOpening(null);setOpenDetail(false);setGapLimit(6);setPreview(null);setMixedPlan(null);setNextStudy(null);setSelected([]);setConfirmDiscard(false);setOffset(0);setOpeningNotice('');setDates([]);setDateWindows({});setMulti(false);setSeparate(false);setSeedProblem(true);}},[props.today,props.zone]);
+ useEffect(()=>{const key=props.today+'/'+props.zone;if(previousCalendar.current!==key){previousCalendar.current=key;setConflictReview(null);setOpenTime(null);setSelectedOpening(null);setOpenDetail(false);setGapLimit(6);setPreview(null);setMixedPlan(null);setNextStudy(null);setSelected([]);setConfirmDiscard(false);setOffset(0);setOpeningNotice('');setDates([]);setDateWindows({});setMulti(false);setSeparate(false);setSeedProblem(true);}},[props.today,props.zone]);
  const freshInput=async(target:string,g:number)=>{
   const origin=current.current;
   if(!supabase||!origin.ready||!await origin.verify()||!alive(g))throw Error('Planning data not ready');
@@ -196,6 +198,21 @@ export default function AgendaBatchPlannerScreen(props:Props){
    setOpenTime({result,signature:localSignature,cardsSignature:JSON.stringify(fresh.cards??[])});setSelectedOpening(null);setOpenDetail(false);
    requestAnimationFrame(()=>scroll.current?.scrollTo({y:0,animated:false}));
   }catch{if(alive(g))setError('Couldn’t verify the saved calendar. No open time was inferred. Reload planning data and try again.');}
+  finally{if(alive(g)){lock.current=false;setBusy(false);}}
+ };
+ const inspectConflicts=async()=>{
+  if(lock.current||pending||damaged||!loaded||!props.ready||multi)return;
+  const g=generation.current;lock.current=true;Keyboard.dismiss();setBusy(true);setLastSaved(null);clearReview();
+  try{
+   await readExact(g);
+   const {snapshot,fresh,checkedNow,localSignature}=await freshInput(day,g);
+   if(snapshot.day===snapshot.today&&fresh.cards?.some(c=>c.focusSession?.endAtMs!==null&&(c.focusSession?.endAtMs??0)>checkedNow.getTime())){setError("Finish or pause your open focus session before checking today’s saved times.");return;}
+   const result=inspectAgendaConflicts(snapshot,checkedNow,fresh.blocks);
+   if(!alive(g))return;
+   if('error'in result){setError(result.error);return;}
+   setConflictReview({result,signature:localSignature,cardsSignature:JSON.stringify(fresh.cards??[]),verifiedAtMs:Date.now()});
+   requestAnimationFrame(()=>scroll.current?.scrollTo({y:0,animated:false}));
+  }catch{if(alive(g))setError('Couldn’t verify the saved calendar. No conclusion about overlaps was made. Reload planning data and try again.');}
   finally{if(alive(g)){lock.current=false;setBusy(false);}}
  };
  const useOpening=async(gap:OpenTimeGap)=>{
@@ -307,6 +324,12 @@ export default function AgendaBatchPlannerScreen(props:Props){
   style={({pressed})=>[styles.button,primary?buttons.primary:buttons.tile,(busy||disabled)&&styles.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
  const field=(label:string,value:string,change:(text:string)=>void,placeholder:string,len:number,visibleLabel=label)=><View style={styles.field}><Text style={styles.copy}>{visibleLabel}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={v=>{change(v);setOpeningNotice('');clearReview();}} maxLength={len} placeholder={placeholder} placeholderTextColor="#655875" editable={!busy} style={styles.input}/></View>;
  const timeRange=(a:string,b:string)=>shortClock(a,props.zone)+' – '+shortClock(b,props.zone);
+ const conflictTime=(row:AgendaConflictReview['conflicts'][number]['first'],day:string)=>{
+   const a=profileDayKey(new Date(row.startAt),props.zone),b=profileDayKey(new Date(row.endAt),props.zone);
+   return (a&&a!==day?formatProjectDate(a)+' ': '')+shortClock(row.startAt,props.zone)+' – '+(b&&b!==day?formatProjectDate(b)+' ':'')+shortClock(row.endAt,props.zone);
+ };
+ const conflictSource=(row:AgendaConflictReview['conflicts'][number]['first'])=>row.source==='private'?'Private reminder minute':row.source==='protected'?'Protected time':row.source==='study'?'Study':row.source==='routine'?'Routine':'Task';
+
  const showPlan=(request:AgendaScheduleRequest,open=false)=>agendaSchedulePlans(request).map(p=><View key={p.day} style={styles.group}>
   <Text style={styles.copy}>{formatProjectDate(p.day)} · {request.zone}{open?'. Confirmed by the server for this account.':''}</Text>
   {p.rows.map(r=><Text key={r.id} style={styles.copy}>{r.title} · {r.time} · {r.minutes} min</Text>)}
@@ -316,7 +339,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
  const toggleDate=(n:number)=>{setDates(v=>v.includes(n)?v.filter(x=>x!==n):[...v,n].sort((a,b)=>a-b));if(separate)setDateWindows(v=>v[n]?v:{...v,[n]:{start,end,rest}});clearReview();};
  const updateWindow=(n:number,key:'start'|'end'|'rest',value:string)=>setDateWindows(v=>({...v,[n]:{...(v[n]??{start,end,rest}),[key]:value}}));
  return <View style={styles.root} testID="agenda-batch-planner">
-  <BlueHourHeader title={availabilityOnly||openTime?"Check open time":openingNotice?"Plan this opening":mixedPriority?"Plan your day":"Plan several tasks"} back={{label:props.backLabel??'Agenda',onPress:()=>props.onBack(lastSaved?firstDay(lastSaved):day),disabled:busy}}/>
+  <BlueHourHeader title={conflictReview?"Time overlaps":availabilityOnly||openTime?"Check open time":openingNotice?"Plan this opening":mixedPriority?"Plan your day":"Plan several tasks"} back={{label:props.backLabel??'Agenda',onPress:()=>props.onBack(lastSaved?firstDay(lastSaved):day),disabled:busy}}/>
   <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    {!focusedReview&&!pending&&!lastSaved&&!openingNotice&&<View style={styles.hero}><Text style={styles.eyebrow}>A PLAN WITH X</Text><Text accessibilityRole="header" style={styles.title}>{availabilityOnly?"See the gaps in your saved day.":"A little structure, not a packed day."}</Text>
     <Text style={styles.light}>{availabilityOnly?"Choose the hours you want to check. X will show only time not reserved by saved commitments, with spacing and your rest. Nothing is scheduled.":"Choose a day or several dates and free windows. Existing appointments, private reminders and rest stay where they are. Select the task times you want, then save them together. Nothing is checked off or rewarded."}</Text></View>}
@@ -351,6 +374,10 @@ export default function AgendaBatchPlannerScreen(props:Props){
     <Text style={styles.copy}>{dates.length} dates selected</Text>
     {button(separate?'Use one shared window':'Use different hours by date',()=>{if(!separate)setDateWindows(v=>({...v,...Object.fromEntries(dates.map(n=>[n,v[n]??{start,end,rest}]))}));setSeparate(v=>!v);clearReview();})}</>}
     <Text style={styles.copy}>Profile timezone: {props.zone} · 24-hour clock</Text>
+    {availabilityOnly&&!multi&&!openingNotice&&<View style={styles.overlapEntry}>
+       <Text style={styles.copy}>Check saved times for overlaps without choosing a work window.</Text>
+       {button('Review time overlaps',()=>void inspectConflicts(),!props.ready)}
+    </View>}
     {multi&&separate?dates.map(n=>{const w=dateWindows[n]??{start,end,rest},label=formatProjectDate(studySlotDay(props.today,n)??props.today);return <View key={n} style={styles.group}><Text style={styles.heading}>{label}</Text><View style={styles.row}>{field('Window start for '+label,w.start,v=>updateWindow(n,'start',v),'16:30',5,'From')}{field('Window end for '+label,w.end,v=>updateWindow(n,'end',v),'19:00',5,'Until')}</View>{field('Rest minutes for '+label,w.rest,v=>updateWindow(n,'rest',v),'0',3,'Rest minutes at start')}</View>;}):<>
     <View style={styles.row}>{field('Window start',start,setStart,'16:30',5)}{field('Window end',end,setEnd,'19:00',5)}</View>
     {field('Rest minutes at start',rest,setRest,'0',3)}</>}
@@ -360,6 +387,29 @@ export default function AgendaBatchPlannerScreen(props:Props){
      {!!openingNotice&&button('Leave opening free',()=>{setOpeningNotice('');clearReview();props.onBack(day,false);})}
     </>}
     {!props.ready&&<Text style={styles.copy}>Wait until Agenda and private plans are available. No schedule is sent while they are unverified.</Text>}
+   </View>}
+   {conflictReview&&!pending&&<View style={styles.panel} testID="agenda-conflict-review">
+    <Text accessibilityRole="header" style={styles.heading}>Saved time overlaps</Text>
+    <Text style={styles.copy}>{formatProjectDate(conflictReview.result.day)} · {conflictReview.result.zone} · remaining timed commitments only</Text>
+    {conflictStale?<Text accessibilityRole="alert" style={styles.alert}>Saved data or calendar changed. Check again before relying on these times.</Text>:<>
+     <View style={[styles.availabilitySummary,(conflictReview.result.pairCount>0||conflictReview.result.needsDetails.length>0)&&styles.availabilityUnknown]}>
+      <Text accessibilityRole="header" style={[styles.availabilityCount,(conflictReview.result.pairCount>0||conflictReview.result.needsDetails.length>0)&&styles.availabilityUnknownInk]}>{conflictReview.result.pairCount?conflictReview.result.pairCount+' overlapping '+(conflictReview.result.pairCount===1?'pair':'pairs'):conflictReview.result.needsDetails.length?'Cannot rule out overlaps':'No known overlaps'}</Text>
+      <Text style={styles.copy}>{conflictReview.result.timedCount} timed commitment{conflictReview.result.timedCount===1?'':'s'} checked. Some overlaps may be intentional. Nothing is moved.</Text>
+     </View>
+     {conflictReview.result.conflicts.map(pair=><View key={JSON.stringify([pair.first.id,pair.second.id])} style={styles.conflictPair}>
+      <Text style={styles.conflictClock}>{timeRange(pair.startAt,pair.endAt)}{profileDayKey(new Date(pair.endAt),props.zone)!==conflictReview.result.day?' next day':''} · same time</Text>
+      <Text style={styles.heading}>{pair.first.title}</Text>
+      <Text style={styles.copy}>{conflictSource(pair.first)} · {conflictTime(pair.first,conflictReview.result.day)}</Text>
+      <Text style={styles.heading}>{pair.second.title}</Text>
+      <Text style={styles.copy}>{conflictSource(pair.second)} · {conflictTime(pair.second,conflictReview.result.day)}</Text>
+     </View>)}
+     {conflictReview.result.pairCount>conflictReview.result.conflicts.length&&<Text style={styles.copy}>Showing the first {conflictReview.result.conflicts.length} pairs. Review the full date in Agenda.</Text>}
+     {conflictReview.result.needsDetails.length>0&&<View style={styles.group}><Text accessibilityRole="header" style={styles.heading}>Missing time or length</Text><Text style={styles.copy}>I can’t check these exactly. Other overlaps may exist.</Text>{conflictReview.result.needsDetails.slice(0,10).map(row=><Text key={row.id} style={styles.copy}>{row.title}</Text>)}{conflictReview.result.needsDetails.length>10&&<Text style={styles.copy}>And {conflictReview.result.needsDetails.length-10} more.</Text>}</View>}
+     <Text style={styles.copy}>Date-only and untimed work are not time conflicts. Private reminder minutes are not treatment duration or evidence that you took anything. Checked at {shortClock(conflictReview.result.checkedAt,props.zone)}.</Text>
+     {props.onOpenConflictDate?button('Open saved date in Agenda',()=>props.onOpenConflictDate?.(conflictReview.result.day),!props.ready,true):button('Open Agenda',()=>props.onBack(conflictReview.result.day,true),!props.ready,true)}
+    </>}
+    {button('Check overlaps again',()=>void inspectConflicts(),!props.ready)}
+    {button('Back to time review',clearReview)}
    </View>}
    {openTime&&!pending&&<View style={styles.panel} testID="agenda-open-time">
      <Text accessibilityRole="header" style={styles.heading}>Open time in your saved day</Text>
@@ -405,4 +455,4 @@ export default function AgendaBatchPlannerScreen(props:Props){
   {mixedPlan&&!pending&&<MixedDayReviewActions plan={mixedPlan} selected={selected} busy={busy} ready={props.ready&&props.mixedWindowReady!==false} onSaveTasks={()=>void submit(false)} onStudy={()=>{if(props.onKeepMixedWindow){void keepMixed(true);return;}if(!props.ready||!mixedPlan)return;const p=mixedPlan.task.plan;props.onStudyReview?.({owner:props.owner,today:props.today,zone:props.zone,day:p.day,start:p.start,end:p.end,rest:p.rest},mixedPlan.studyWindow,true);}} onEdit={()=>{if(mixedPlan.priority==='study'&&!mixedPlan.study.length)setMixedPriority(null);clearReview();}} onCancel={()=>{clearReview();setNotice('Nothing changed. Keep your time free.');}}/>}
  </View>;
 }
-const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,padding:14,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12},eyebrow:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:21,lineHeight:27,fontWeight:'800'},light:{color:blue.cream,fontSize:14,lineHeight:20},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:10},heading:{fontSize:16,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},row:{flexDirection:'row',flexWrap:'wrap',gap:8},field:{flex:1,minWidth:86,gap:4},input:{borderRadius:7,borderColor:'#9995b2',borderWidth:1,minHeight:44,paddingHorizontal:8,backgroundColor:'#f7f3ff',color:'#32294A'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:7,justifyContent:'center',alignItems:'center',flexShrink:1},disabled:{opacity:.55},reviewTools:{flexDirection:'row',gap:8,justifyContent:'space-between',flexWrap:'wrap'},summary:{padding:10,gap:5,borderRadius:8,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},summaryText:{fontSize:16,fontWeight:'800',color:semantic.plan.ink},summaryCopy:{fontSize:14,lineHeight:20,color:semantic.plan.ink},task:{padding:10,gap:4,borderRadius:8,borderWidth:2,minHeight:56},taskSelected:{borderColor:semantic.care.ink,backgroundColor:semantic.care.surface},taskSelectedInk:{color:semantic.care.ink},taskUnselected:{borderColor:semantic.muted.border,backgroundColor:semantic.muted.surface},taskUnselectedInk:{color:semantic.muted.ink},group:{gap:8,padding:9,borderWidth:1,borderColor:blue.paperBorder,borderRadius:9},dateTile:{minHeight:48,width:'47%',padding:8,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,flexGrow:1,justifyContent:'center'},dateLabel:{fontSize:14,lineHeight:18,fontWeight:'800',color:blue.ink},dateHint:{fontSize:12,lineHeight:16,color:blue.secondary},selected:{borderColor:'#6B5C95',backgroundColor:'#f1eafc'},alert:{backgroundColor:'#f4dadd',color:'#782d37',padding:10,borderRadius:8,fontSize:14,lineHeight:20},availabilityFooter:{padding:10,gap:8,flexDirection:'row',backgroundColor:blue.night,borderTopWidth:1,borderTopColor:blue.tileBorder},availabilityHalf:{flex:1,minWidth:0},availabilitySummary:{padding:12,borderRadius:9,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,gap:5},availabilityUnknown:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},availabilityUnknownInk:{color:semantic.pending.ink},availabilityCount:{fontSize:21,lineHeight:26,fontWeight:'800',color:semantic.care.ink},openGap:{padding:10,gap:8,minHeight:56,flexDirection:'row',alignItems:'center',borderRadius:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:2},openGapInfo:{flex:1,minWidth:0,gap:4},openGapSelected:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink},openRadio:{fontSize:20,fontWeight:'800',color:semantic.care.ink},notice:{backgroundColor:'#E5E9D4',color:'#34462b',padding:10,borderRadius:8,fontSize:14,lineHeight:20}});
+const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,padding:14,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12},eyebrow:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:21,lineHeight:27,fontWeight:'800'},light:{color:blue.cream,fontSize:14,lineHeight:20},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:10},heading:{fontSize:16,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},row:{flexDirection:'row',flexWrap:'wrap',gap:8},field:{flex:1,minWidth:86,gap:4},input:{borderRadius:7,borderColor:'#9995b2',borderWidth:1,minHeight:44,paddingHorizontal:8,backgroundColor:'#f7f3ff',color:'#32294A'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:7,justifyContent:'center',alignItems:'center',flexShrink:1},disabled:{opacity:.55},reviewTools:{flexDirection:'row',gap:8,justifyContent:'space-between',flexWrap:'wrap'},summary:{padding:10,gap:5,borderRadius:8,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},summaryText:{fontSize:16,fontWeight:'800',color:semantic.plan.ink},summaryCopy:{fontSize:14,lineHeight:20,color:semantic.plan.ink},task:{padding:10,gap:4,borderRadius:8,borderWidth:2,minHeight:56},taskSelected:{borderColor:semantic.care.ink,backgroundColor:semantic.care.surface},taskSelectedInk:{color:semantic.care.ink},taskUnselected:{borderColor:semantic.muted.border,backgroundColor:semantic.muted.surface},taskUnselectedInk:{color:semantic.muted.ink},group:{gap:8,padding:9,borderWidth:1,borderColor:blue.paperBorder,borderRadius:9},dateTile:{minHeight:48,width:'47%',padding:8,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,flexGrow:1,justifyContent:'center'},dateLabel:{fontSize:14,lineHeight:18,fontWeight:'800',color:blue.ink},dateHint:{fontSize:12,lineHeight:16,color:blue.secondary},selected:{borderColor:'#6B5C95',backgroundColor:'#f1eafc'},alert:{backgroundColor:'#f4dadd',color:'#782d37',padding:10,borderRadius:8,fontSize:14,lineHeight:20},availabilityFooter:{padding:10,gap:8,flexDirection:'row',backgroundColor:blue.night,borderTopWidth:1,borderTopColor:blue.tileBorder},availabilityHalf:{flex:1,minWidth:0},availabilitySummary:{padding:12,borderRadius:9,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,gap:5},availabilityUnknown:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},overlapEntry:{gap:5,padding:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:8},conflictPair:{gap:3,padding:10,backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderLeftWidth:4,borderLeftColor:semantic.pending.ink,borderRadius:8},conflictClock:{fontSize:14,lineHeight:19,fontWeight:'800',color:semantic.pending.ink},availabilityUnknownInk:{color:semantic.pending.ink},availabilityCount:{fontSize:21,lineHeight:26,fontWeight:'800',color:semantic.care.ink},openGap:{padding:10,gap:8,minHeight:56,flexDirection:'row',alignItems:'center',borderRadius:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:2},openGapInfo:{flex:1,minWidth:0,gap:4},openGapSelected:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink},openRadio:{fontSize:20,fontWeight:'800',color:semantic.care.ink},notice:{backgroundColor:'#E5E9D4',color:'#34462b',padding:10,borderRadius:8,fontSize:14,lineHeight:20}});

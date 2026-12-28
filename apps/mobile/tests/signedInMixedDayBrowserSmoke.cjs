@@ -79,6 +79,11 @@ fs.mkdirSync(out,{recursive:true});
    await open.getByRole('heading',{name:'Could not confirm open time'}).waitFor();await open.getByText('Birch unknown duration',{exact:true}).waitFor();
    assert.equal(await open.getByText(/min · leave it open/).count(),0);assert.equal(await open.getByRole('radio').count(),0);assert.equal(await b('Review work in selected opening').count(),0);await snap('unknown-duration-open-time');await b('Leave unchanged').tap();await f('Message X').waitFor();
    assert.equal(await read(key),baseline);assert.deepEqual(await Promise.all([read(protectKey),read(medKey)]),privateBefore);assert.equal(writes().length,0);
+   await send('Check time overlaps tomorrow');await f('Window start').waitFor();await b('Next day').tap();await b('Review time overlaps').tap();
+   const uncertain=page.getByTestId('agenda-conflict-review');await uncertain.getByRole('heading',{name:'Cannot rule out overlaps',exact:true}).waitFor();await uncertain.getByText('Birch unknown duration',{exact:true}).waitFor();
+   assert.equal(await uncertain.getByRole('heading',{name:'No known overlaps',exact:true}).count(),0);
+   await uncertain.getByRole('heading',{name:'Saved time overlaps'}).scrollIntoViewIfNeeded();await snap('unknown-duration-overlap');
+   await b('Back to time review').tap();await b('Chat').tap();await f('Message X').waitFor();assert.equal(writes().length,0);
   }
   step='study-first mixed review';await send('Plan my day tomorrow');await page.getByTestId('agenda-batch-planner').waitFor();
   assert.equal(await page.getByRole('radio',{name:'Study first'}).getAttribute('aria-checked'),'true');
@@ -157,6 +162,14 @@ fs.mkdirSync(out,{recursive:true});
    row=await openWindow(date(0));await row.getByRole('button',{name:'Remove saved window',exact:true}).tap();await row.getByRole('button',{name:'Confirm remove window',exact:true}).tap();await row.waitFor({state:'hidden'});assert.deepEqual((await windows()).map(x=>x.day),[later]);assert.equal(writes().length,3);
   }
   await b('← Home').tap();await t('0 Coins').waitFor();
+  step='actual saved timed study overlaps a new private reminder';
+  await chat();await send('Private reminder: Fictional later collision tomorrow at 8:15 am');
+  await f('Medication name').waitFor();await f('Dose as written').fill('sample dose');await f('Dose unit').fill('sample unit');await f('Medication instruction source').fill('Fictional label');await b('Save reminder').tap();await t('Your private reminder is saved on this device. I won’t include its details in chat.').waitFor();
+  await send('Check time overlaps tomorrow');await f('Window start').waitFor();await b('Review time overlaps').tap();const conflict=page.getByTestId('agenda-conflict-review');await conflict.getByRole('heading',{name:'1 overlapping pair',exact:true}).waitFor();
+  await conflict.getByText('08:15 – 08:16 · same time',{exact:true}).waitFor();await conflict.getByText('Whole day exam',{exact:true}).waitFor();await conflict.getByText('Study · 08:10 – 08:55',{exact:true}).waitFor();assert(!(await conflict.innerText()).includes('Fictional later collision'));
+  assert.deepEqual((await exam()).studyPlan.sessions,saved.studyPlan.sessions);
+  await conflict.getByRole('heading',{name:'Saved time overlaps'}).scrollIntoViewIfNeeded();await snap('study-saved-overlap');
+  await b('Back to time review').tap();await b('Chat').tap();await b('Home').tap();await t('0 Coins').waitFor();
   step='account isolation';const retained=await read(windowKey);await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await f('Email').fill('returning@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Returning River').waitFor();await b('Agenda').tap();await t('River private task').waitFor();assert.equal(await page.getByTestId('mixed-planning-windows').count(),0);assert.equal(await read(windowKey),retained);
   if(w===430){
    step='explicit corrupt window recovery';
@@ -166,7 +179,7 @@ fs.mkdirSync(out,{recursive:true});
    await b('Remove unreadable window copy').tap();await b('Keep unreadable copy').tap();assert.equal(await read(badKey),'{unreadable');
    await b('Remove unreadable window copy').tap();await b('Confirm remove unreadable copy').tap();await page.getByTestId('mixed-planning-windows').waitFor({state:'hidden'});assert.equal(await read(badKey),null);assert.equal(await read(windowKey),retained);
   }
-  assert(!rpc.some(x=>/complete_occurrence|uncomplete_occurrence|adjust_trust|award|purchase/.test(x.name)));assert(!rpc.some(x=>JSON.stringify(x.body).includes('Fictional mixed label')));assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+  assert(!rpc.some(x=>/complete_occurrence|uncomplete_occurrence|adjust_trust|award|purchase/.test(x.name)));assert(!rpc.some(x=>JSON.stringify(x.body).includes('Fictional mixed label')||JSON.stringify(x.body).includes('Fictional later collision')));assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log(w+'px real credential mixed-day staged study-first and tasks-first review; saved availability, cold follow-through, exact receipts, peer edit, removal and owner isolation PASS');
  }catch(e){console.error('Failed stage',step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,errors,external}));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e}finally{await ctx.close()}
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

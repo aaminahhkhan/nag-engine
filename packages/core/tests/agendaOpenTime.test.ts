@@ -10,6 +10,9 @@ const snap=(rows:AgendaPlanSource[])=>parseAgendaPlanSnapshot({owner_id:owner,to
 describe('read-only saved-calendar openings',()=>{
  it('understands explicit availability questions without treating vague clocks as actual free time',()=>{
   expect(parseOpenTimeChat('When am I free tomorrow?')).toEqual({offset:1});
+  expect(parseOpenTimeChat('Do I have overlapping commitments tomorrow?')).toEqual({offset:1,purpose:'conflicts'});
+  expect(parseOpenTimeChat('Check time overlaps today')).toEqual({offset:0,purpose:'conflicts'});
+  expect(parseOpenTimeChat('Move my overlapping commitments tomorrow')).toBeNull();
   expect(parseOpenTimeChat('Check my free time tomorrow from 8 am to 5 pm')).toEqual({offset:1,window:{start:'08:00',end:'17:00'}});
   expect(parseOpenTimeChat('Show my open time between 08:00 and 17:00')).toEqual({offset:0,window:{start:'08:00',end:'17:00'}});
   expect(parseOpenTimeChat('When am I free tomorrow from 8 to 5')).toBe('clarify');

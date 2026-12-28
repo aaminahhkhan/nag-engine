@@ -1617,6 +1617,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       if(openTimeRequest==='clarify'){say('Tell me today or tomorrow, and optionally hours like 8 am to 5 pm. I’ll check only time not reserved on your saved calendar.');return;}
       if(!onAvailability||offlineAgenda||agendaLoading||busy||taskError||!protectedReady||!projectsReady||projectsSaving||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved calendar right now. I won’t guess when you’re free.');return;}
+      if(openTimeRequest.purpose==='conflicts'){say('Let’s check the times you actually saved. Some overlaps may be intentional. Choose Review time overlaps; I won’t move anything.');onAvailability(openTimeRequest.offset);return;}
       say('Let’s check the gaps in your saved day. Those aren’t obligations; you can keep the time free.');onAvailability(openTimeRequest.offset,openTimeRequest.window);return;
     }
     const wholeDayRequest=/^(?:please )?plan (?:my day(?: with tasks and study)?|tasks (?:and|\+) study)(?: (today|tomorrow))?[.?!]?$/i.exec(trimmed);
@@ -1750,6 +1751,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('Finish or close the current review first. Nothing changed.');return;
       }
       if(!projectsReady||busy||!ownerId||!validProjectDate(today)||!onVerifyCards){say('I can’t verify your saved cards right now. Open Cards or try again when they load.');return;}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date||brief.range||brief.deadlineReview?briefSnapshot:undefined;
       void onVerifyCards(projects).then(ok=>{
         if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;

@@ -267,7 +267,7 @@ function SignedInShell({
   const [dueRecallSeed,setDueRecallSeed]=useState<RecallNavigationSeed|undefined>();
   useEffect(()=>{if(route!=='cards'){setCardArchiveSeed(undefined);archiveChatReply.current=null;setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);}},[route]);
   const [returnToTimeline,setReturnToTimeline] = useState(false);
-  const [timelineChatFocus,setTimelineChatFocus]=useState<{owner:string;today:string;zone:string;date?:string}>();
+  const [timelineChatFocus,setTimelineChatFocus]=useState<{owner:string;today:string;zone:string;date?:string;back?:'home'|'chat'}>();
   useEffect(()=>{if(!returnToTimeline)setTimelineChatFocus(undefined);},[returnToTimeline]);
   const [returnToProofPromise,setReturnToProofPromise]=useState(false);
   useEffect(()=>{if(route!=='achievements')setReturnToProofPromise(false);},[route]);
@@ -855,6 +855,7 @@ function SignedInShell({
             setStudySlotsDraft({window:{...window,dayOffset:offset as 0|1|2|3|4|5|6},day:data.todayDate,zone:data.timezone,owner:session.user.id});setRoute('agenda');
           }}
           verify={verifyPlanSnapshot} onSaved={()=>void data.refreshData({silent:true})} onReload={()=>{protectedPlan.retry();savedProjects.retryLoad();medications.retry();void data.refreshData({silent:true});}}
+          onOpenConflictDate={date=>{if(data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||profileDayKey(new Date(),data.timezone)!==data.todayDate||!weeklyOverviewContainsDate(data.todayDate,date))return;setTimelineChatFocus({owner:session.user.id,today:data.todayDate,zone:data.timezone,date,back:agendaBatchBack==='chat'?'chat':'home'});setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}}
           backLabel={agendaBatchBack==='chat'?'Chat':'Agenda'} onBack={(day,openAgenda)=>{setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(!!day&&day>data.todayDate);setRoute(openAgenda?'agenda':agendaBatchBack);}}/>
       ) : route==='agenda-later' ? (
         <LaterAgendaScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
@@ -922,7 +923,7 @@ function SignedInShell({
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
-          backLabel={recoveryOrigin==='promises'?'← Promises':recoveryOrigin==='progress'?'← Journal':recoveryOrigin==='chat'||returnToTimeline&&timelineChatFocus?'← Chat':undefined} onBackHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);if(recoveryOrigin==='progress')setProgressReturnDay(initialRecoveryDay??data.todayDate);setRoute(recoveryOrigin??(returnToTimeline&&timelineChatFocus?'chat':'home'));}}
+          backLabel={recoveryOrigin==='promises'?'← Promises':recoveryOrigin==='progress'?'← Journal':recoveryOrigin==='chat'||returnToTimeline&&timelineChatFocus&&timelineChatFocus.back!=='home'?'← Chat':undefined} onBackHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);if(recoveryOrigin==='progress')setProgressReturnDay(initialRecoveryDay??data.todayDate);setRoute(recoveryOrigin??(returnToTimeline&&timelineChatFocus?timelineChatFocus.back??'chat':'home'));}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onStopRoutine={data.stopReviewedRoutine} onRoutineStopActive={setRoutineStopQuiet}
           onDeleteTask={(taskId) => {const task=data.occurrences.find(t=>t.task_id===taskId);if(task?.kind==='routine'||data.routines.some(r=>r.task_id===taskId))return;if(task?.kind==='one_off'&&task.status==='pending')setOneOffEditor({id:task.id,archive:true});else if(task?.kind==='one_off')void data.deleteTask(taskId);}}
