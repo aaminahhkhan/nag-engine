@@ -254,3 +254,5 @@ export * from './planner/protectedDateReview';
 export * from './planner/memoryManagement';
 
 export * from './planner/chatLearningStatus';
+
+export * from './planner/chatChapterUpdate';

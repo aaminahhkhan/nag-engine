@@ -68,10 +68,12 @@ def fill_exact(label, value, attempts=3):
 def fill_chat_command(value, dismiss_fallback=True):
     # Real Android IME changed the exact singular "step" into "steps" in
     # 54b0e85's failed artifact (the app had not received a command). Try a
-    # single verified text injection for ordinary ASCII command words; never
+    # single shell-quoted, verified text injection for ordinary ASCII command words
+    # and exact pipe-delimited names (25f4797 artifact showed IME pluralizing
+    # “learning step” before submission); never
     # submit a mismatched command. Punctuation-heavy authorship retains the
     # existing character-safe path.
-    if all(ch.isascii() and (ch.isalnum() or ch in " :/-?.") for ch in value):
+    if all(ch.isascii() and (ch.isalnum() or ch in " :/-?.|") for ch in value):
         for _ in range(2):
             ui.focus_editable_input("Message X")
             ui.adb("shell","input","keyevent","KEYCODE_MOVE_END")
@@ -589,7 +591,7 @@ def historical_repeating_promise():
     button("View saved results for Willow Isha mark",scroll=True);ui.scroll_find("Reviewed later from 1 saved prayer mark",exact=False)
     ui.capture("older-prayer-promise-restart")
     print("PASS: installed older saved Isha mark review and cold restart without retroactive Trust.",flush=True)
-    older=(datetime.now(timezone.utc).date()-timedelta(days=5)).isoformat()
+    older=(datetime.fromisoformat(source).date()-timedelta(days=1)).isoformat() # same original fictional promise history, even after midnight
     button("Past promises");button("View saved results for Willow quiet promise",scroll=True)
     button("Correct older personal check-in for "+older,scroll=True)
     ui.scroll_find("No Trust, XP, Coins or streak change",exact=False)
@@ -1047,9 +1049,18 @@ def multi_day_study(review_free_study=False):
     # Recall batch is opened from normal X chat and saved into an active
     # project, without inventing an answer or adding any game reward.
     recall="Q: Array? | A: Ordered items"
+    recall_rollover_recovered=False
     def open_recall():
+        nonlocal recall_rollover_recovered
         fill("Message X","Add recall cards to Cedar roadmap: "+recall,clear=True);button("Send message")
-        ui.scroll_find("Recall cards from X")
+        result=ui.wait_scrolled_either(["Recall cards from X","I can’t verify your saved cards or calendar right now. Open Cards or try again when it loads."])
+        if result!="Recall cards from X":
+            assert datetime.now(timezone.utc).date()!=current and not recall_rollover_recovered, "Unexpected refusal without a genuine day rollover"
+            ui.capture("native-recall-midnight-refused")
+            recall_rollover_recovered=True
+            ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+            fill_chat_command("Add recall cards to Cedar roadmap: "+recall);button("Send message")
+            ui.scroll_find("Recall cards from X")
         actual=ui.editable_input("Recall card list").get("text")
         assert actual==recall, f"Recall capture changed authored text: {actual!r} != {recall!r}"
         button("Review recall cards",scroll=True);ui.scroll_find("Answer: Ordered items")
@@ -2206,7 +2217,9 @@ def focused_timed_completion_checkin():
 
 
 def focused_task_plan_advice():
-    credentials("advice@example.invalid","fixturepass123");ui.find("Advice Rowan")
+    initial_day=datetime.now(timezone.utc).date()
+    name="Advice Rowan";report_title="Write report"
+    credentials("advice@example.invalid","fixturepass123");ui.find(name)
     def finish_advice_capacity_only(expected_minutes):
         # A real late-evening run may independently exceed the remaining
         # profile-day minutes. The daily acknowledgement suppresses only
@@ -2214,8 +2227,8 @@ def focused_task_plan_advice():
         # 5342c9a's final artifact showed the real Home with the new
         # Write report row immediately after the 30s deadline. Wait for
         # either exact native outcome, never re-submit the task.
-        outcome=ui.wait_either(["Advice Rowan","Keep and add task"],timeout=90)
-        if outcome=="Advice Rowan":
+        outcome=ui.wait_either([name,"Keep and add task"],timeout=90)
+        if outcome==name:
             ui.find("0 Coins");return
         now=datetime.now(timezone.utc)
         remaining=((now.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1))-now).total_seconds()/60
@@ -2224,16 +2237,28 @@ def focused_task_plan_advice():
         tree=ui.ui_tree()
         assert not any("checked off 7 across the previous seven closed days" in (n.get("text","")+n.get("content-desc","")) for n in tree.iter("node"))
         ui.capture("native-plan-advice-capacity-independent-"+str(expected_minutes))
-        button("Keep and add task",scroll=True);ui.find("Advice Rowan",timeout=90);ui.find("0 Coins")
-    button("Add task");fill_exact("Task title","Write report")
-    fill_exact("Work time in minutes","540");button("Add task",scroll=True)
-    ui.scroll_find("A little much?");ui.scroll_find("marked skipped on",exact=False)
+        button("Keep and add task",scroll=True);ui.find(name,timeout=90);ui.find("0 Coins")
+    def open_long_draft():
+        button("Add task");fill_exact("Task title",report_title)
+        fill_exact("Work time in minutes","540");button("Add task",scroll=True)
+        return ui.wait_scrolled_either(["A little much?","Your calendar changed. Close this editor and review the task again."])
+    result=open_long_draft()
+    if result!="A little much?":
+        # Actual midnight refusal was seen on 1b97d3b. No task has been saved.
+        # Use the independently authored second *fictional* owner's fresh
+        # relative history, not a reset of the prior account or an auto-save.
+        assert datetime.now(timezone.utc).date()!=initial_day,"Calendar refusal without genuine day change"
+        ui.capture("native-advice-midnight-refused");button("Close",scroll=True);ui.find(name);ui.find("0 Coins")
+        sign_out();name="Advice Willow";report_title="Other report"
+        credentials("advice-other@example.invalid","fixturepass123");ui.find(name)
+        assert open_long_draft()=="A little much?","Fresh fictional calendar did not open long-task review"
+    ui.scroll_find("marked skipped on",exact=False)
     ui.capture("native-plan-advice-long-history")
     ui.scroll_find("Keep and add task")
     button("Close",scroll=True)
-    ui.find("Advice Rowan");ui.find("0 Coins")
-    button("Add task");fill_exact("Task title","Write report");fill_exact("Work time in minutes","20")
-    button("Add task",scroll=True);finish_advice_capacity_only(50);ui.scroll_find("Write report")
+    ui.find(name);ui.find("0 Coins")
+    button("Add task");fill_exact("Task title",report_title);fill_exact("Work time in minutes","20")
+    button("Add task",scroll=True);finish_advice_capacity_only(50);ui.scroll_find(report_title)
     button("Chat with X",scroll=True)
     fill_exact("Message X","Add tasks: QA read notes for 25 minutes; QA outline for 25 minutes");button("Send message")
     button("Add 2 selected tasks",scroll=True)
@@ -2248,13 +2273,13 @@ def focused_task_plan_advice():
     ui.scroll_find("checked off 7 across the previous seven closed days",exact=False)
     button("Keep and add selected tasks",scroll=True)
     ui.scroll_find("Saved 2 tasks to your Agenda. No reminders set.")
-    button("Home");ui.launch_clean_qa();ui.find("Advice Rowan")
+    button("Home");ui.launch_clean_qa();ui.find(name)
     button("Add task");fill_exact("Task title","Native paced small");fill_exact("Work time in minutes","15")
     button("Add task",scroll=True)
     finish_advice_capacity_only(115)
     button("Agenda");checked("Native paced small",False);ui.capture("native-plan-advice-paced-cold")
     button("← Home");button("Chat with X",scroll=True)
-    fill_exact("Message X","Add: Write report");button("Send message")
+    fill_exact("Message X","Add: "+report_title);button("Send message")
     fill_exact("Draft task minutes","120");button("Keep draft on device",scroll=True)
     ui.scroll_find("Kept your tasks on this device",exact=False)
     button("Quick actions");button("Tasks");button("Open saved task drafts",scroll=True)
@@ -2382,6 +2407,29 @@ def planning_review_phase(existing=False):
     ui.scroll_find("Drafted outline");ui.capture("native-progress-project-cold-readback")
     button("Home");ui.find("0 Coins")
     print("PASS: installed shared-card progress batch exact authored notes and cold readback, no reward.",flush=True)
+    if not existing:
+        # The already-authored real exam is independent of the card-note
+        # progress. Personal chapter fields do not create study credit.
+        button("Chat with X",scroll=True)
+        fill_chat_command("Add chapters to Cedar review exam: Testing / Coverage / 20 min; Networks / Coverage / 40 min");button("Send message")
+        button("Add 2 selected chapters",scroll=True);ui.scroll_find("Saved 2 chapters",exact=False)
+        fill_chat_command("Set chapter confidence: Needs practice | Coverage");button("Send message")
+        button("Go to chapter update");ui.scroll_find("Update your chapter?")
+        ui.capture("native-chapter-duplicate-review");button("Keep chapter unchanged",scroll=True)
+        for cmd,receipt in (
+            ("Set chapter confidence: Needs practice | Coverage | Cedar review exam | Testing","Confidence: Needs practice"),
+            ("Set chapter method: Active recall | Coverage | Cedar review exam | Testing","Study method: Active recall"),
+            ("Set chapter status: Reviewed | Coverage | Cedar review exam | Testing","Self-reported progress: Reviewed"),
+        ):
+            fill_chat_command(cmd);button("Send message");button("Go to chapter update")
+            ui.scroll_find(receipt);button("Save selected chapter update",scroll=True)
+            ui.scroll_find("Updated “Coverage” in Cedar review exam.",exact=False)
+        ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True);button("Open card: Cedar review exam",scroll=True)
+        ui.study_card_section("Plan");button("Open syllabus",scroll=True)
+        ui.scroll_find("Reviewed · 20 min estimated");ui.scroll_find("Confidence: Needs practice");ui.scroll_find("Study method: Active recall")
+        ui.scroll_find("0 studied · 0 planned",exact=False);ui.capture("native-chapter-cold-readback")
+        button("Home");ui.find("0 Coins")
+        print("PASS: installed explicit chapter confidence, method and status, duplicate cancellation, cold normal syllabus and zero study/reward.",flush=True)
     # A regular saved next step (not a learning-path step) becomes an
     # independent reviewed one-off, without altering the card or progress.
     button("Chat with X",scroll=True)

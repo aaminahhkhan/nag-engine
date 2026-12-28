@@ -3,6 +3,8 @@ import {parseProtectedDateRequest,protectedDateChoices,type ProtectedDateSeed,ty
 import {parseChatStudyStatus,makeStudyStatusReview,verifyStudyStatusReview,type StudyStatusReview,type StudyStatusChoice} from '@foundation/core';
 import ChatStudyStatusReview from './ChatStudyStatusReview';
 import ChatLearningStatusReview from './ChatLearningStatusReview';
+import ChatChapterUpdateReview from './ChatChapterUpdateReview';
+import {parseChatChapterUpdate,makeChapterUpdateReview,verifyChapterUpdateReview,chapterUpdateLabel,chapterUpdateUnchanged,type ChapterUpdateReview,type ChapterUpdateChoice} from '@foundation/core';
 import {parseChatLearningStatus,makeLearningStatusReview,verifyLearningStatusReview,learningStatusBlocker,type LearningStatusReview,type LearningStatusChoice} from '@foundation/core';
 import {parseChatProgressBatch,makeProgressBatchReview,parseCardNotesRecap,recapCardNotes,type ProgressBatchReview,type ProgressBatchRow} from '@foundation/core';
 import ChatProgressBatchReview from './ChatProgressBatchReview';
@@ -133,6 +135,7 @@ type ChatProps = {
   onProtectedBatch?:(drafts:ChatProtectedTimeDraft[])=>void;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[],guard?:()=>boolean,strictNewBatch?:boolean) => Promise<ReviewedCardResult | null>;
+  onCaptureChapterUpdate?:(review:ChapterUpdateReview,choice:ChapterUpdateChoice,guard:()=>boolean)=>Promise<{saved:true}|{error:string}>;
   onCaptureLearningStatus?:(review:LearningStatusReview,choice:LearningStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean}|{error:string}>;
   onCaptureStudyStatus?:(review:StudyStatusReview,choice:StudyStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean;minutes:number}|{error:string}>;
   onCaptureProgressBatch?:(review:ProgressBatchReview,guard:()=>boolean)=>Promise<{count:number}|{error:string}>;
@@ -145,7 +148,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -351,12 +354,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const relativeWorkloadScope=useRef<{owner:string;day:string;zone:string;cards:ProjectCard[];history?:ProjectCard[]}|null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
-  const [studyStatus,setStudyStatus]=useState<({kind:'study';draft:StudyStatusReview}|{kind:'learning';draft:LearningStatusReview})&{selected:number|null}|null>(null);
+  const [studyStatus,setStudyStatus]=useState<({kind:'study';draft:StudyStatusReview}|{kind:'learning';draft:LearningStatusReview}|{kind:'chapter';draft:ChapterUpdateReview})&{selected:number|null}|null>(null);
   const [studyStatusError,setStudyStatusError]=useState('');
   const liveStudyStatus=studyStatus?.draft.owner===ownerId?studyStatus:null;
   const studyStatusScope=useRef({ownerId,today,timeZone,active,projects,ready:projectsReady&&!offlineAgenda&&!agendaLoading&&!taskError});
   studyStatusScope.current={ownerId,today,timeZone,active,projects,ready:projectsReady&&!offlineAgenda&&!agendaLoading&&!taskError};
-  const studyStatusStale=!!liveStudyStatus&&(!studyStatusScope.current.ready||profileDayKey(new Date(),timeZone)!==today||!(liveStudyStatus.kind==='study'?verifyStudyStatusReview(liveStudyStatus.draft,projects,ownerId,today,timeZone):verifyLearningStatusReview(liveStudyStatus.draft,projects,ownerId,today,timeZone)));
+  const studyStatusStale=!!liveStudyStatus&&(!studyStatusScope.current.ready||profileDayKey(new Date(),timeZone)!==today||!(liveStudyStatus.kind==='study'?verifyStudyStatusReview(liveStudyStatus.draft,projects,ownerId,today,timeZone):liveStudyStatus.kind==='learning'?verifyLearningStatusReview(liveStudyStatus.draft,projects,ownerId,today,timeZone):verifyChapterUpdateReview(liveStudyStatus.draft,projects,ownerId,today,timeZone)));
   useEffect(()=>{setStudyStatus(old=>old?.draft.owner===ownerId?old:null);setStudyStatusError('');},[ownerId]);
   async function saveStudyStatus(choice:StudyStatusChoice){
     if(!liveStudyStatus||liveStudyStatus.kind!=='study'||studyStatusStale||!active||!onCaptureStudyStatus||saving||sendLock.current||projectsSaving||busy)return;
@@ -385,6 +388,21 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setStudyStatus(null);setShowCardsLink(true);startFollowing(true);
       say(result.complete?'Checked off “'+choice.step.title+'” in '+choice.title+'. Your learning path is updated.':'Undid “'+choice.step.title+'” in '+choice.title+'. No other step changed.');
     }catch{setStudyStatusError('Could not confirm that learning check. Check Cards before retrying.');}
+    finally{sendLock.current=false;setSaving(false);}
+  }
+  async function saveChapterUpdate(){
+    if(!liveStudyStatus||liveStudyStatus.kind!=='chapter'||liveStudyStatus.selected===null||studyStatusStale||!active||!onCaptureChapterUpdate||saving||sendLock.current||projectsSaving||busy)return;
+    const origin=studyStatusScope.current,draft=liveStudyStatus.draft,choice=draft.choices[liveStudyStatus.selected];
+    if(chapterUpdateUnchanged(choice,draft.request))return;
+    const guard=()=>{const live=studyStatusScope.current;return live.active&&live.ready&&live.ownerId===origin.ownerId&&live.today===origin.today&&live.timeZone===origin.timeZone&&live.projects===origin.projects&&profileDayKey(new Date(),origin.timeZone)===origin.today;};
+    sendLock.current=true;setSaving(true);setStudyStatusError('');
+    try{
+      const result=await onCaptureChapterUpdate(draft,choice,guard);
+      if(studyStatusScope.current.ownerId!==draft.owner)return;
+      if('error'in result){setStudyStatusError(result.error);return;}
+      setStudyStatus(null);setShowCardsLink(true);startFollowing(true);
+      say('Updated “'+choice.chapter.title+'” in '+choice.title+'. '+chapterUpdateLabel(draft.request.change)+'. Your saved study sessions and rewards are unchanged.');
+    }catch{setStudyStatusError('Could not confirm the chapter update. Check Cards before retrying.');}
     finally{sendLock.current=false;setSaving(false);}
   }
   const [progressReview,setProgressReview]=useState<ProgressBatchReview|null>(null);
@@ -817,10 +835,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     composerRef.current?.blur();Keyboard.dismiss();
     const node=webFeed();
     const anchor=taskReviewAnchor.current;
-    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):'[data-testid="mixed-plan-hub"]') as HTMLElement|null|undefined;
+    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):'[data-testid="mixed-plan-hub"]') as HTMLElement|null|undefined;
     if(node&&typeof document!=='undefined'){
       const focused=document.activeElement as HTMLElement|null;
-      if(focused&&(node.contains(focused)||['Go to task review','Go to mixed plan review','Go to progress review','Go to study check'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
+      if(focused&&(node.contains(focused)||['Go to task review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
     }
     const align=()=>{
       if(attempt!==latestScrollAttempt.current||!scrollActive.current||auxiliaryLive.current||taskReviewAnchor.current!==anchor)return;
@@ -1184,7 +1202,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
-    if(liveStudyStatus&&!detectChatSupport(trimmed)){say('Your '+(liveStudyStatus.kind==='study'?'study':'learning')+' check is still open. Confirm or close it first; I’ve kept what you typed.');return;}
+    if(liveStudyStatus&&!detectChatSupport(trimmed)){say('Your '+(liveStudyStatus.kind==='chapter'?'chapter update':liveStudyStatus.kind==='study'?'study check':'learning check')+' is still open. Confirm or close it first; I’ve kept what you typed.');return;}
     if(liveProgress&&!detectChatSupport(trimmed)){say('Your progress review is still open. Finish or discard it first; I’ve kept what you typed.');return;}
     if(mixed&&!detectChatSupport(trimmed)){say('Your mixed plan is still open. Finish or close it first; I’ve kept what you typed.');return;}
 
@@ -1261,6 +1279,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         setShowCardsLink(true);
       }).catch(()=>{if(briefSerial.current===serial&&archiveLive.current.active)say('I couldn’t check your saved notes right now.');});
       return;
+    }
+    const chapterUpdateRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseChatChapterUpdate(trimmed):null;
+    if(chapterUpdateRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(chapterUpdateRequest==='clarify'){say('Use “Set chapter confidence: Needs practice | Subnetting | Networks exam”, “Set chapter status: Reviewed | Subnetting”, or “Set chapter method: Active recall | Subnetting”. Add the exam and subject after | if needed. Nothing changed.');return;}
+      if(!active||!studyStatusScope.current.ready||projectsSaving||busy||!onCaptureChapterUpdate||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved chapters right now. Nothing changed.');return;}
+      const chapterDraft=makeChapterUpdateReview(projects,chapterUpdateRequest,ownerId,today,timeZone);
+      if(!chapterDraft){say('I couldn’t find a matching chapter in an active exam. Check the exact names in Cards. Nothing changed.');setShowCardsLink(true);return;}
+      setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);cancelRestFollow();setBreakMenu(false);setShowCardsLink(false);setStudyStatusError('');
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      setStudyStatus({kind:'chapter',draft:chapterDraft,selected:chapterDraft.choices.length===1?0:null});revealNewTaskReview.current=true;
+      say('Let’s check the chapter you mean. I’ll keep your actual study records as they are.');return;
     }
     const learningStatusRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseChatLearningStatus(trimmed):null;
     if(learningStatusRequest){
@@ -2510,6 +2541,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     ]},
     {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
       {label:'Catch up on study',action:()=>quickSubmit('Help me catch up on study')},
+      ...(onCaptureChapterUpdate?[{label:'Update a chapter',disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Set chapter confidence: ','Try Needs practice, Getting there or Confident, then | Chapter name | Exam name | Subject. You can also set chapter status or method. Use clear to remove confidence or method.')}]:[]),
       ...(onCaptureLearningStatus?[{label:'Record a learning step',disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Mark learning step: ','Enter the exact saved learning step. Add | Project name if needed, or use Undo learning step: followed by its name.')}]:[]),
       ...(onCaptureStudyStatus?[{label:'Record a study check',disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Mark study session: ','Enter the exact saved topic. Add | Exam name | yesterday if needed. To undo a check recorded today, use Undo study session: followed by the topic.')}]:[]),
       ...(onFocusEarn?[{label:'Focus & earn',action:()=>quickSubmit('Open focus & earn')}]:[]),
@@ -2849,7 +2881,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {liveStudyStatus&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;
           if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
-        }}>{liveStudyStatus.kind==='learning'?<ChatLearningStatusReview draft={liveStudyStatus.draft} selected={liveStudyStatus.selected} stale={studyStatusStale} busy={saving||projectsSaving||busy} error={studyStatusError}
+        }}>{liveStudyStatus.kind==='chapter'?<ChatChapterUpdateReview draft={liveStudyStatus.draft} selected={liveStudyStatus.selected} stale={studyStatusStale} busy={saving||projectsSaving||busy} error={studyStatusError}
+          onSelect={index=>{if(!studyStatusStale&&!saving)setStudyStatus({...liveStudyStatus,selected:index});}} onSave={()=>void saveChapterUpdate()}
+          onClose={()=>{if(!saving){setStudyStatus(null);setStudyStatusError('');say('Kept the chapter unchanged.');}}}/>:liveStudyStatus.kind==='learning'?<ChatLearningStatusReview draft={liveStudyStatus.draft} selected={liveStudyStatus.selected} stale={studyStatusStale} busy={saving||projectsSaving||busy} error={studyStatusError}
           onSelect={index=>{if(!studyStatusStale&&!saving)setStudyStatus({...liveStudyStatus,selected:index});}} onSave={()=>void saveLearningStatus()}
           onClose={()=>{if(!saving){setStudyStatus(null);setStudyStatusError('');say('Closed the learning check. Nothing changed.');}}}/>:<ChatStudyStatusReview draft={liveStudyStatus.draft} selected={liveStudyStatus.selected} stale={studyStatusStale} busy={saving||projectsSaving||busy} error={studyStatusError}
           onSelect={index=>{if(!studyStatusStale&&!saving)setStudyStatus({...liveStudyStatus,selected:index});}} onSave={choice=>void saveStudyStatus(choice)}
@@ -2944,7 +2978,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         {/* Keep the feed height fixed when the scroll threshold changes. A
             late scroll event must not move an in-flight review button. */}
-        {!auxiliaryOpen&&(batchRows||mixed||liveProgress||liveStudyStatus)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':liveProgress?'Go to progress review':liveStudyStatus?(liveStudyStatus.kind==='learning'?'Go to learning check':'Go to study check'):'Go to mixed plan review'}
+        {!auxiliaryOpen&&(batchRows||mixed||liveProgress||liveStudyStatus)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':liveProgress?'Go to progress review':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'Go to chapter update':liveStudyStatus.kind==='learning'?'Go to learning check':'Go to study check'):'Go to mixed plan review'}
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={goToTaskReview}><Text numberOfLines={1} style={styles.jumpLabel}>Review</Text></Pressable>:
           !auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}
