@@ -7,7 +7,7 @@ const user=id=>({id,aud:'authenticated',role:'authenticated',email:'progress-qa@
 const session=id=>({access_token:'progress-qa-only',refresh_token:'progress-qa-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
 const study=id=>[{id:'exam-'+id,title:'Exam',kind:'exam',dueDate:'',nextStep:'',progress:[{id:'focus-'+id,date:'2026-12-22',note:'Focus',focusLog:{minutes:25,finishedAtMs:Date.parse('2026-12-22T12:00:00+05:00'),finishedZone:zone,studySessionId:'study-'+id,studyTopic:'Study'}}],
  studyPlan:{targetMinutes:0,sessions:[{id:'study-'+id,day:'2026-12-21',completedOn:'2026-12-22',minutes:id===A?25:80,topic:'Study',complete:true},{id:'not-done',day:today,minutes:120,topic:'Pending',complete:false}]}}];
-const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private text not sent',focusTitle:null,counts:{done:2,pending:1,skipped:0,studyDoneMinutes:25,studyPendingMinutes:0},updatedAt:'2026-12-22T20:00:00Z'}];
+const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A quiet day',focusTitle:null,timeZone:zone,counts:{done:0,pending:0,skipped:0,studyDoneMinutes:0,studyPendingMinutes:0},updatedAt:'2026-12-20T04:00:00Z'},{day:'2026-12-22',stage:'morning',energy:'low',note:'Private morning wording',focusTitle:'One chapter',timeZone:zone,counts:{done:0,pending:1,skipped:0,studyDoneMinutes:0,studyPendingMinutes:25},updatedAt:'2026-12-22T04:00:00Z'},{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private text not sent',focusTitle:null,counts:{done:2,pending:1,skipped:0,studyDoneMinutes:25,studyPendingMinutes:0},updatedAt:'2026-12-22T20:00:00Z'}];
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{for(const [w,h]of[[320,700],[390,844],[430,900]]){
@@ -77,7 +77,7 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    }
    assert.ok(backBox&&refreshBox&&Math.abs(backBox.y-refreshBox.y)<3,'Journal toolbar controls share a row');
    const row=page.getByTestId('progress-day-2026-12-22');
-   if(w===390){await page.getByTestId('progress-panel-overview').getByText(/Couldn’t verify your saved Agenda history/).waitFor();assert.equal(await row.count(),0);await b('Retry history').tap();}
+   if(w===390){await page.getByTestId('progress-panel-overview').getByText(/Couldn’t verify your saved Agenda history/).waitFor();assert.equal(await row.count(),0);assert.equal(await r('Days with records').count(),0);await b('Retry history').tap();}
    await row.waitFor({state:'attached'});assert.equal(await row.isVisible(),false);assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');
    for(const name of ['Overview','Day by day','Coin history']){const rect=await tab(name).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44&&rect.y+rect.height<=h);}
    const overview=page.getByTestId('progress-panel-overview'),summary=page.getByTestId('progress-agenda-summary');
@@ -99,6 +99,28 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    await row.getByText('25 min studied · 25 min finished timer (local)',{exact:true}).waitFor();
    await row.getByText('Energy: steady · saved evening check-in',{exact:true}).waitFor();assert.equal(await t('Private text not sent').count(),0);
    assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),7);
+   await r('Days with records').tap();await page.getByText('2 of 7 dates have saved tasks, study, timers or check-ins.',{exact:true}).waitFor();
+   assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),2);
+   assert.equal(await page.getByTestId('progress-day-2026-12-20').count(),1,'Note-only day with unspecified energy is not filtered out');
+   assert.equal(await t('Private morning wording').count(),0);assert.equal(await t('A quiet day').count(),0);
+   const read=b('Read saved check-ins for 22 Dec 2026');const target=await read.boundingBox();assert(target&&target.height>=44&&target.width>=44);
+   await read.tap();await t('Private morning wording').waitFor();await t('Private text not sent').waitFor();await t('Chosen focus: One chapter').waitFor();
+   await page.getByTestId('journal-reflection-2026-12-22-evening').getByText('Original time zone not recorded',{exact:true}).waitFor();
+   await page.getByTestId('journal-reflection-2026-12-22-morning').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/journal-reflections-'+w+'.png'});
+   await b('Read saved check-ins for 20 Dec 2026').tap();await t('A quiet day').waitFor();assert.equal(await t('Private morning wording').count(),0);
+   await b('Hide saved check-ins for 20 Dec 2026').tap();assert.equal(await t('A quiet day').count(),0);
+   await r('All calendar dates').tap();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),7);
+   if(w===390){
+    await r('Days with records').tap();
+    const privateKey='@lifequest/day-reviews/v1/'+A,original=await page.evaluate(k=>localStorage.getItem(k),privateKey);
+    await page.evaluate(k=>localStorage.setItem(k,'damaged fictional reviews'),privateKey);await b('Refresh').tap();
+    await page.getByText('Showing all dates because saved check-ins could not be opened.',{exact:true}).waitFor();
+    assert.equal(await r('Days with records').isDisabled(),true);assert.equal(await r('All calendar dates').getAttribute('aria-checked'),'true');assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),7);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),privateKey),'damaged fictional reviews');
+    await page.evaluate(({k,v})=>localStorage.setItem(k,v),{k:privateKey,v:original});await b('Refresh').tap();await r('Days with records').waitFor();await r('All calendar dates').tap();await row.waitFor();
+   }
+
+
    await page.clock.runFor(300);await row.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/progress-daily-'+w+'.png'});
    const wallet=page.getByTestId('wallet-history');
    assert.deepEqual(walletReads,[],'Wallet reads are explicit');
@@ -145,7 +167,7 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    await ask('What did I accomplish in the last 14 days?');await r('14 days').waitFor();await page.getByTestId('progress-day-2026-12-10').waitFor({state:'attached'});assert.equal(requests.at(-1).window_days,14);await b('Chat').tap();
    await ask('Open my progress journal');await tab('Overview').waitFor();await choose('Day by day');await row.waitFor();
    owner=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();await tab('Overview').waitFor();assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');assert.equal(await r('7 days').getAttribute('aria-checked'),'true');assert.equal(walletReads.includes(B),false,'New account does not inherit the old explicit Coin history opening');await choose('Day by day');await row.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();
-   await row.getByText('80 min studied · 25 min finished timer (local)',{exact:true}).waitFor();assert.equal(await row.getByText(/Energy:/).count(),0);
+   await row.getByText('80 min studied · 25 min finished timer (local)',{exact:true}).waitFor();assert.equal(await row.getByText(/Energy:/).count(),0);assert.equal(await b('Read saved check-ins for 22 Dec 2026').count(),0);assert.equal(await t('Private morning wording').count(),0);
    await choose('Coin history');assert.equal(await row.isVisible(),false);assert.equal(await r('7 days').count(),0);await wallet.getByTestId('wallet-receipt-b-1').getByText('+2 Coins',{exact:true}).waitFor();
    assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);
    assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);assert.ok(requests.some(v=>v.expected_owner===B));assert.ok(walletReads.includes(B));

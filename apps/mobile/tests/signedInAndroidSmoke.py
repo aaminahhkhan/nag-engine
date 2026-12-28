@@ -2467,7 +2467,8 @@ def planning_review_phase(existing=False):
     # notes on two existing named cards without moving tasks or crediting time.
     button("Chat with X",scroll=True)
     fill_chat_command("Add cards: exam: Cedar review exam; project: Cedar review extra | next: Draft Cedar handoff");button("Send message")
-    ui.scroll_find("Review your new cards");button("Save selected cards",scroll=True)
+    ui.scroll_find("Review your new cards");assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None, "Card review must release the native composer before scrolling"
+    button("Save selected cards",scroll=True)
     ui.scroll_find("Saved 2 new cards.",exact=False)
     fill_chat_command("Log progress: exam Cedar review exam: Revised chapter; project Cedar mixed report: Drafted outline")
     button("Send message");button("Go to progress review")
@@ -2686,7 +2687,12 @@ def private_reminder_chat():
     button("Evening",scroll=True);ui.scroll_find("No saved check-ins match this filter.")
     assert not ui.matching_node(ui.ui_tree(),"Need quiet time",exact=True,checkable=False)
     button("Morning",scroll=True);ui.scroll_find("Need quiet time");ui.capture("focused-checkin-history")
-    button("Close check-in");button("Home");sign_out()
+    button("Close check-in");button("Home")
+    button("Progress journal",scroll=True);button("Day by day");button("Days with records",scroll=True)
+    check_day=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).strftime("%-d %b %Y")
+    absent("Need quiet time");button("Read saved check-ins for "+check_day,scroll=True);ui.scroll_find("Need quiet time")
+    ui.capture("native-journal-private-reflection");button("Hide saved check-ins for "+check_day,scroll=True);absent("Need quiet time")
+    button("Home");sign_out()
     print("PASS: installed private reminder handoff, exact schedule, focused care review/restart and focused private morning review/history; no inferred dose.",flush=True)
 
 

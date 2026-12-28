@@ -2067,6 +2067,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(conflict){say('A card named “'+conflict+'” already exists or appears twice in your list. Open Cards or use distinct names. None were saved.');setShowCardsLink(true);return;}
       relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects,history:historyProjects};
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);setWorkloadError('');
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       setWorkload(cardBatch.rows.map((row,index)=>({...row.item,id:'card-batch-'+index,selected:true,batchCard:true,projectDraft:row.item.kind==='project',
         ...(row.phrase?{relative:{phrase:row.phrase,dateChoices:row.dateChoices,needsTitle:row.needsTitle}}:{})})));
       say('I separated those into '+cardBatch.rows.length+' cards. Check their dates and choose what to keep. Nothing was saved or scheduled.');
@@ -2090,6 +2091,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
       relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects};
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);setWorkloadError('');
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       setWorkload([{...projectCapture.item,id:'project-capture',selected:true,projectDraft:true,
         ...(projectCapture.phrase?{relative:{phrase:projectCapture.phrase,dateChoices:projectCapture.dateChoices,needsTitle:false}}:{})}]);
       say(projectCapture.dateChoices.length?'Which date did you mean? Pick one below or type the exact date. I haven’t saved the project.':
@@ -2191,6 +2193,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
       relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects};
       setWorkloadError('');
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       setWorkload([{...relative.item,title:existing?.title??relative.item.title,id:'relative-exam',selected:true,
         dateTargetId:existing?.id,relative:{phrase:relative.phrase,dateChoices:relative.dateChoices,needsTitle:relative.needsTitle}}]);
       say(relative.dateChoices.length?'Which date did you mean? I’ve put the possible dates below, and you can type your own. Nothing is saved.':
@@ -2207,6 +2210,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         const existing=dateTargetId?projects.find(card=>card.id===dateTargetId):undefined;
         return {...item,title:existing?.title??item.title,id:String(index),selected:true,dateTargetId};
       });
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       setWorkload(rows);
       if (rows.length===1 && rows[0].dateTargetId) {
         say('You already have that exam card. Review the missing date below. I haven’t changed the card.');
