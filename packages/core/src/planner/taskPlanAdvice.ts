@@ -1,19 +1,23 @@
-import {validProjectDate} from './projects';
+import {validProjectDate,type ProjectCard} from './projects';
 import {profileDayKey} from '../clock/profileDay';
 import {uniqueWallTimeDate} from '../notifications/studyReminders';
-import {laterProtectedDay,type ProtectedTime} from './protectedTime';
+import {protectedTimeBlocks,unresolvedProtectedTimes,laterProtectedDay,validProtectedTime,type ProtectedTime} from './protectedTime';
+import {activeStudyBlocks} from './taskMove';
+import {studySessionClock,studyClockNeedsReview} from './studyWeek';
 import type {HomeTaskItem} from '../home/taskOrdering';
 import type {ProgressHistory} from './progressHistory';
 import type {SavedTaskResult} from './chatSavedTaskLookup';
 
 export type PlanAdviceDraft={title:string;day:string;minutes:number|null;kind:'one_off'|'routine'};
 export type PlanAdviceInput=Omit<PlanAdviceDraft,'minutes'>&{duration:string};
+export type PlanCapacity={plannedMinutes:number;availableMinutes:number;reservedMinutes:number;draftMinutes:number;taskMinutes:number;studyMinutes:number;unknownEstimates:number};
+export type PlanCapacitySources={protectedTimes:readonly ProtectedTime[];cards:readonly ProjectCard[];privateReminders:readonly {starts_at:string;ends_at:string}[]};
 export type PlanAdviceNote=
  |{kind:'long';title:string;minutes:number}
- |{kind:'capacity';plannedMinutes:number;availableMinutes:number;sleepMinutes:number}
+ |({kind:'capacity'} & PlanCapacity)
  |{kind:'history';title:string;day:string;minutes:number;consecutiveSkips?:number}
  |{kind:'heavy';planned:number;recentDone:number};
-export type PlanAdviceReport={notes:PlanAdviceNote[];todayRequested:boolean;capacityChecked:boolean;weekChecked:boolean;weekPaced?:boolean;pastChecked:number;pastRequested:number};
+export type PlanAdviceReport={notes:PlanAdviceNote[];todayRequested:boolean;capacityChecked:boolean;capacity?:PlanCapacity;weekChecked:boolean;weekPaced?:boolean;pastChecked:number;pastRequested:number};
 const minute=60_000,dayMs=86_400_000;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*dayMs).toISOString().slice(0,10);
 const normalizedTitle=(s:string)=>s.trim().replace(/\s+/g,' ').toLowerCase();
@@ -32,44 +36,70 @@ export function planAdviceDrafts(rows:readonly PlanAdviceInput[],today:string):P
 export const planAdviceTitleKey=(row:Pick<PlanAdviceDraft,'title'|'kind'>)=>row.kind+':'+normalizedTitle(row.title);
 export const planAdvicePastRange=(today:string)=>({start:shift(today,-30),end:shift(today,-1)});
 
-/** A conservative upper bound, not a guessed waking schedule. Only a saved,
- * verified sleep window removes time from the remaining calendar day. Merge
- * overlapping windows; daylight-saving gaps/ambiguities refuse this estimate. */
-function remainingDay(now:Date,today:string,zone:string,sleep:readonly ProtectedTime[]){
+/** Upper bound from the remaining profile day and actual saved calendar.
+ * Fixed intervals are clipped and unioned, not added to flexible demand (or
+ * counted twice during overlap). A private reminder is one reserved calendar
+ * minute, not a claim about medication duration. No time is inferred for
+ * unchecked work, missing durations, unknown sleep, or unverified records. */
+function remainingDay(now:Date,today:string,zone:string,plan:PlanCapacitySources,tasks:readonly HomeTaskItem[],drafts:readonly PlanAdviceDraft[]):PlanCapacity|null{
  if(profileDayKey(now,zone)!==today)return null;
  const end=uniqueWallTimeDate(shift(today,1),'00:00',zone);
  if(!end||!Number.isFinite(now.getTime())||end.getTime()<=now.getTime())return null;
  const start=now.getTime(),finish=end.getTime();
- const entries=laterProtectedDay(sleep.filter(p=>p.kind==='sleep'),today,zone);
- if(entries.some(p=>!p.startsAt||!p.endsAt))return null;
- const intervals=entries.map(p=>[Math.max(start,Date.parse(p.startsAt!)),Math.min(finish,Date.parse(p.endsAt!))] as const)
-   .filter(([a,b])=>b>a).sort((a,b)=>a[0]-b[0]);
+ if(plan.protectedTimes.some(p=>!validProtectedTime(p))||unresolvedProtectedTimes(plan.protectedTimes,today,zone).length||
+    laterProtectedDay(plan.protectedTimes,today,zone).some(p=>!p.startsAt||!p.endsAt))return null;
+ const active=plan.cards.filter(card=>card.kind==='exam'&&!card.completed&&!card.archived);
+ // Timed sessions, including those remaining in Cards, occupy their actual
+ // saved clock. Untimed sessions count as flexible work only if on Agenda.
+ if(active.some(card=>(card.studyPlan?.sessions??[]).some(session=>!session.complete&&session.day>=shift(today,-2)&&session.day<=today&&
+   !!studySessionClock(session)&&(studyClockNeedsReview(session,zone)||!validMinutes(session.minutes)||session.minutes>240))))return null;
+ const blocks=[...protectedTimeBlocks(plan.protectedTimes,now,zone),...activeStudyBlocks(active,now,zone),...plan.privateReminders];
+ const intervals:[number,number][]=[];
+ function reserve(a:number,b:number){
+  if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)return false;
+  const lo=Math.max(start,a),hi=Math.min(finish,b);if(hi>lo)intervals.push([lo,hi]);
+  return true;
+ }
+ for(const block of blocks)if(!reserve(Date.parse(block.starts_at),Date.parse(block.ends_at)))return null;
+ let draftMinutes=0,taskMinutes=0,studyMinutes=0,unknownEstimates=0;
+ for(const row of drafts){if(validMinutes(row.minutes))draftMinutes+=row.minutes;else unknownEstimates++;}
+ for(const task of tasks){
+  if(task.occurrence_date!==today||task.status!=='pending')continue;
+  if(task.scheduled_at||task.schedule_time){
+   // An unresolved past clock could still occupy this moment. Don't claim
+   // the day is clear just because a saved duration is missing.
+   if(!task.scheduled_at||!validMinutes(task.duration_min))return null;
+   const at=Date.parse(task.scheduled_at);
+   if(!reserve(at,at+task.duration_min*minute))return null;
+  }else if(validMinutes(task.duration_min))taskMinutes+=task.duration_min;
+  else unknownEstimates++;
+ }
+ for(const card of active)for(const session of card.studyPlan?.sessions??[]){
+  if(session.day!==today||session.complete||!session.onAgenda||studySessionClock(session))continue;
+  if(validMinutes(session.minutes)&&session.minutes<=240)studyMinutes+=session.minutes;else unknownEstimates++;
+ }
  let cursor=start,excluded=0;
- for(const [a,b] of intervals){if(b>cursor){excluded+=b-Math.max(a,cursor);cursor=b;}}
- return {availableMinutes:Math.floor((finish-start-excluded)/minute),sleepMinutes:Math.floor(excluded/minute)};
+ for(const [a,b] of intervals.sort((a,b)=>a[0]-b[0])){if(b>cursor){excluded+=b-Math.max(a,cursor);cursor=b;}}
+ const availableMinutes=Math.floor((finish-start-excluded)/minute);
+ return {availableMinutes,reservedMinutes:Math.floor((finish-start)/minute)-availableMinutes,
+   plannedMinutes:draftMinutes+taskMinutes+studyMinutes,draftMinutes,taskMinutes,studyMinutes,unknownEstimates};
 }
 
 /** Advice is a read-only view of an exact draft. Never interpret a pending
  * entry, an explicit carry, a corrected record, or elapsed planned work as
  * proof of failure. No result here writes a task, award, reminder or trust. */
-export function reviewTaskPlan(input:{drafts:readonly PlanAdviceDraft[];today:string;zone:string;now:Date;tasks:readonly HomeTaskItem[];verifiedSleep?:readonly ProtectedTime[];progress?:ProgressHistory|null;past?:ReadonlyMap<string,SavedTaskResult|null>}):PlanAdviceReport{
- const {drafts,today,zone,now,tasks,verifiedSleep,progress,past}=input;
+export function reviewTaskPlan(input:{drafts:readonly PlanAdviceDraft[];today:string;zone:string;now:Date;tasks:readonly HomeTaskItem[];verifiedPlan?:PlanCapacitySources;progress?:ProgressHistory|null;past?:ReadonlyMap<string,SavedTaskResult|null>}):PlanAdviceReport{
+ const {drafts,today,zone,now,tasks,verifiedPlan,progress,past}=input;
  const result:PlanAdviceReport={notes:[],todayRequested:false,capacityChecked:false,weekChecked:false,pastChecked:0,pastRequested:0};
  if(profileDayKey(now,zone)!==today)return result;
  for(const row of drafts)if(validMinutes(row.minutes)&&row.minutes>480)result.notes.push({kind:'long',title:row.title,minutes:row.minutes});
  const todays=drafts.filter(row=>row.day===today);
  result.todayRequested=!!todays.length;
- if(todays.length&&verifiedSleep!==undefined){
-  const bound=remainingDay(now,today,zone,verifiedSleep);
-  if(bound){
-   result.capacityChecked=true;
-   // Count only estimates for new work and pending tasks that haven't
-   // started by the saved clock. An elapsed start may be partly done.
-   const pending=tasks.filter(t=>t.occurrence_date===today&&t.status==='pending'&&
-      ((!t.schedule_time&&!t.scheduled_at)||(!!t.scheduled_at&&Date.parse(t.scheduled_at)>now.getTime())));
-   const newMinutes=todays.reduce((n,r)=>n+(validMinutes(r.minutes)?r.minutes:0),0);
-   const planned=newMinutes+pending.reduce((n,t)=>n+(validMinutes(t.duration_min)?t.duration_min:0),0);
-   if(newMinutes>0&&planned>bound.availableMinutes)result.notes.push({kind:'capacity',plannedMinutes:planned,...bound});
+ if(todays.length&&verifiedPlan){
+  const capacity=remainingDay(now,today,zone,verifiedPlan,tasks,todays);
+  if(capacity){
+   result.capacityChecked=true;result.capacity=capacity;
+   if(capacity.draftMinutes>0&&capacity.plannedMinutes>capacity.availableMinutes)result.notes.push({kind:'capacity',...capacity});
   }
  }
  if(todays.length&&progress?.today===today&&progress.zone===zone){

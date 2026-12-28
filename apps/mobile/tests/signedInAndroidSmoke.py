@@ -1298,7 +1298,7 @@ def multi_day_study(review_free_study=False):
     button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved. Start a practice round whenever you like.")
     ui.scroll_find("1 due · 1 total");ui.scroll_find("Array?")
     button("Chat");button("Home");ui.find("0 Coins")
-    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True);open_recall()
+    restart_online_owner("Fresh Cedar","native-recall-restart-offline-transport");button("Chat with X",scroll=True);open_recall()
     button("Save selected recall cards",scroll=True);ui.scroll_find("A question or card ID is already saved, repeated, or invalid. Edit the list before saving.")
     button("Cancel recall card review",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X recall-card review, cancel, exact save, duplicate refusal after cold restore, no reward.",flush=True)
@@ -2639,6 +2639,10 @@ def focused_task_plan_advice():
         assert open_long_draft()=="A little much?","Fresh fictional calendar did not open long-task review"
     ui.scroll_find("marked skipped on",exact=False)
     ui.capture("native-plan-advice-long-history")
+    # The signed-in review now shows the actual capacity summary even when
+    # the only warning is the long stretch/history. It must not create work.
+    ui.scroll_find("Unreserved");ui.scroll_find("Reserved")
+    ui.scroll_find("9h new +",exact=False);ui.capture("native-plan-advice-whole-day")
     ui.scroll_find("Keep and add task")
     button("Close",scroll=True)
     ui.find(name);ui.find("0 Coins")

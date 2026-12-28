@@ -3,6 +3,7 @@ import {planAdviceDrafts,planAdviceTitleKey,reviewTaskPlan,type PlanAdviceDraft}
 import {progressHistoryDays,type ProgressHistory} from '../src/planner/progressHistory';
 import type {SavedTaskResult,SavedTaskRow} from '../src/planner/chatSavedTaskLookup';
 import type {ProtectedTime} from '../src/planner/protectedTime';
+import type {ProjectCard} from '../src/planner/projects';
 import type {HomeTaskItem} from '../src/home/taskOrdering';
 const today='2026-12-23',zone='UTC',now=new Date(today+'T20:00:00Z');
 const draft:PlanAdviceDraft={title:'Write report',day:today,minutes:540,kind:'one_off'};
@@ -19,10 +20,10 @@ describe('reviewable factual plan advice',()=>{
   expect(planAdviceDrafts([{...draft,duration:''}],today)?.[0].minutes).toBeNull();
  });
  it('warns for one long task, verified overlapping sleep capacity and actual seven closed days',()=>{
-  const output=reviewTaskPlan({drafts:[draft],today,zone,now,tasks:[pending],verifiedSleep:sleep,progress,past:new Map([[planAdviceTitleKey(draft),result([previous])]])});
+  const output=reviewTaskPlan({drafts:[draft],today,zone,now,tasks:[pending],verifiedPlan:{protectedTimes:sleep,cards:[],privateReminders:[]},progress,past:new Map([[planAdviceTitleKey(draft),result([previous])]])});
   expect(output.notes).toEqual([
    {kind:'long',title:draft.title,minutes:540},
-   {kind:'capacity',plannedMinutes:570,availableMinutes:120,sleepMinutes:120},
+   {kind:'capacity',plannedMinutes:570,availableMinutes:120,reservedMinutes:120,draftMinutes:540,taskMinutes:30,studyMinutes:0,unknownEstimates:0},
    {kind:'heavy',planned:4,recentDone:7},
    {kind:'history',title:draft.title,day:previous.day,minutes:90}
   ]);
@@ -33,19 +34,19 @@ describe('reviewable factual plan advice',()=>{
   const incomplete={...progress,days:progress.days.map(d=>d.day==='2026-12-20'?{...d,closed:false}:d)};
   const out=reviewTaskPlan({drafts:[{...draft,minutes:15}],today,zone,now,tasks:[],progress:incomplete});
   expect(out.notes).toEqual([]);expect(out.weekChecked||out.capacityChecked).toBe(false);
-  expect(reviewTaskPlan({drafts:[{...draft,day:'2026-12-24',minutes:500}],today,zone,now,tasks:[],progress,verifiedSleep:sleep}).notes.map(n=>n.kind)).toEqual(['long']);
+  expect(reviewTaskPlan({drafts:[{...draft,day:'2026-12-24',minutes:500}],today,zone,now,tasks:[],progress,verifiedPlan:{protectedTimes:sleep,cards:[],privateReminders:[]}}).notes.map(n=>n.kind)).toEqual(['long']);
   expect(reviewTaskPlan({drafts:[draft],today,zone,now:new Date('2026-12-24T00:00Z'),tasks:[],progress}).notes).toEqual([]);
  });
  it('uses the profile zone and refuses ambiguous sleep clocks rather than guessing a DST day',()=>{
   const day='2026-11-01',zone='America/New_York',now=new Date('2026-11-01T04:00:00Z');
   const proposed={...draft,day,minutes:1440};
   const ambiguous:ProtectedTime={id:'dst',kind:'sleep',title:'Sleep',day,time:'01:30',minutes:480};
-  const checked=reviewTaskPlan({drafts:[proposed],today:day,zone,now,tasks:[],verifiedSleep:[ambiguous]});
+  const checked=reviewTaskPlan({drafts:[proposed],today:day,zone,now,tasks:[],verifiedPlan:{protectedTimes:[ambiguous],cards:[],privateReminders:[]}});
   expect(checked.capacityChecked).toBe(false);
   expect(checked.notes.map(n=>n.kind)).toEqual(['long']);
   const late=new Date('2026-11-02T03:00:00Z'); // 22:00 in the actual profile zone
-  const actual=reviewTaskPlan({drafts:[{...proposed,minutes:180}],today:day,zone,now:late,tasks:[],verifiedSleep:[]});
-  expect(actual.notes).toEqual([{kind:'capacity',plannedMinutes:180,availableMinutes:120,sleepMinutes:0}]);
+  const actual=reviewTaskPlan({drafts:[{...proposed,minutes:180}],today:day,zone,now:late,tasks:[],verifiedPlan:{protectedTimes:[],cards:[],privateReminders:[]}});
+  expect(actual.notes).toEqual([{kind:'capacity',plannedMinutes:180,availableMinutes:120,reservedMinutes:0,draftMinutes:180,taskMinutes:0,studyMinutes:0,unknownEstimates:0}]);
  });
  it('treats a closed week with zero checked entries as no usable comparison baseline',()=>{
   const zero={...progress,days:progress.days.map(r=>({...r,done:0}))};
@@ -69,10 +70,48 @@ describe('reviewable factual plan advice',()=>{
    {...previous,status:'pending' as const},
   ]){
    const out=reviewTaskPlan({drafts:[{...draft,minutes:90}],today,zone,now,
-    tasks:[{...pending,duration_min:500,schedule_time:'18:00',scheduled_at:today+'T18:00:00Z'}],verifiedSleep:sleep,
+    tasks:[{...pending,duration_min:90,schedule_time:'18:00',scheduled_at:today+'T18:00:00Z'}],verifiedPlan:{protectedTimes:sleep,cards:[],privateReminders:[]},
     past:new Map([[planAdviceTitleKey(draft),result([{...previous,day:'2026-12-21'},latest])]])});
    expect(out.notes).toEqual([]);
   }
   expect(reviewTaskPlan({drafts:[{...draft,minutes:90}],today,zone,now,tasks:[],past:new Map([[planAdviceTitleKey(draft),{outcome:'too_many',rows:[]}]])}).pastChecked).toBe(0);
+ });
+});
+
+describe('whole-life capacity from verified calendar, not just sleep',()=>{
+ const daytime=new Date(today+'T14:00:00Z');
+ const block=(id:string,time:string,minutes:number,kind:ProtectedTime['kind']='class'):ProtectedTime=>({id,title:id,kind,day:today,time,minutes});
+ const fixed=(id:string,time:string,minutes:number|null):HomeTaskItem=>({...pending,id,task_id:id,title:id,schedule_time:time,scheduled_at:today+'T'+time+':00Z',duration_min:minutes});
+ const exam:ProjectCard={id:'exam',title:'Exam',kind:'exam',dueDate:'2026-12-25',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
+  {id:'timed',day:today,topic:'Timed study',minutes:90,plannedTime:'18:30',onAgenda:true,complete:false},
+  {id:'open',day:today,topic:'Open study',minutes:30,onAgenda:true,complete:false},
+  {id:'unlinked',day:today,topic:'Card only',minutes:500,onAgenda:false,complete:false},
+  {id:'done',day:today,topic:'Already checked',minutes:50,onAgenda:true,complete:true}
+ ]}};
+ const protectedTimes=[block('Class','13:00',180),block('Meal','15:30',60,'meal'),block('Sleep','22:00',480,'sleep')];
+ const privateReminders=[{starts_at:today+'T20:00:00Z',ends_at:today+'T20:01:00Z'}];
+ const tasks=[pending,fixed('Overlapping appointment','16:00',90),fixed('Later','21:00',30),fixed('Already elapsed','11:00',120),{...pending,id:'unknown',duration_min:null}];
+ const plan={protectedTimes,cards:[exam],privateReminders};
+ it('unions partial ongoing class, meal, fixed task, study, reminder and sleep; counts unscheduled work separately',()=>{
+  // 14:00–17:30 union = 210, 18:30–20:00 = 90, private minute 1,
+  // 21:00–21:30 = 30, 22:00–midnight = 120. 600 - 451 = 149.
+  const output=reviewTaskPlan({drafts:[{...draft,minutes:100}],today,zone,now:daytime,tasks,verifiedPlan:plan});
+  expect(output.capacity).toEqual({plannedMinutes:160,availableMinutes:149,reservedMinutes:451,draftMinutes:100,taskMinutes:30,studyMinutes:30,unknownEstimates:1});
+  expect(output.notes).toContainEqual({kind:'capacity',...output.capacity});
+ });
+ it('does not warn when estimates fit, count archived/completed cards or double count reserved overlap',()=>{
+  const output=reviewTaskPlan({drafts:[{...draft,minutes:80}],today,zone,now:daytime,tasks,verifiedPlan:{...plan,cards:[exam,{...exam,id:'completed',completed:true}]}});
+  expect(output.capacity).toMatchObject({plannedMinutes:140,availableMinutes:149,studyMinutes:30});
+  expect(output.notes.some(n=>n.kind==='capacity')).toBe(false);
+ });
+ it('protects the remaining part of a started appointment, not its original full estimate',()=>{
+  const output=reviewTaskPlan({drafts:[{...draft,minutes:40}],today,zone,now:daytime,tasks:[fixed('Ongoing','13:00',90)],verifiedPlan:{protectedTimes:[],cards:[],privateReminders:[]}});
+  expect(output.capacity).toMatchObject({plannedMinutes:40,reservedMinutes:30,availableMinutes:570,taskMinutes:0});
+ });
+ it('refuses unresolved fixed clocks and missing fixed durations, not guessing a clear day',()=>{
+  for(const broken of [fixed('Unknown duration','17:00',null),{...fixed('Broken clock','17:00',30),scheduled_at:null}]){
+   const output=reviewTaskPlan({drafts:[draft],today,zone,now:daytime,tasks:[broken],verifiedPlan:plan});
+   expect(output.capacityChecked).toBe(false);expect(output.notes.some(n=>n.kind==='capacity')).toBe(false);
+  }
  });
 });

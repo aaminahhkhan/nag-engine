@@ -778,7 +778,7 @@ function SignedInShell({
       </View>
       {route === 'chat' || appLocked ? null : route==='offline-plan'||data.agendaUnavailable&&(route==='home'||route==='agenda')?(
         <OfflineAgendaScreen owner={session.user.id} online={draftOnline} refreshing={data.loading||data.busy}
-          adviceContext={{tasks:data.agendaUnavailable?[]:data.occurrences,protectedTimes:protectedPlan.rows,ready:windowReady&&!data.busy,verify:verifyPlanSnapshot}}
+          adviceContext={{tasks:data.agendaUnavailable?[]:data.occurrences,protectedTimes:protectedPlan.rows,cards:projects.cards,privateReminders,ready:windowReady&&!data.busy,verify:verifyPlanSnapshot}}
           snapshot={data.lastConfirmedAgenda} today={draftDay} zone={draftZone} drafts={offlineDrafts} statusIntent={offlineStatus} moveIntent={offlineMoves} explicit={route==='offline-plan'}
           onHome={()=>setRoute('home')} onOpen={()=>setRoute('offline-plan')} onRetry={()=>void data.refreshData()}
           onChat={()=>setRoute('chat')} onCards={()=>setRoute('cards')} onAgenda={()=>setRoute('agenda')} onSignOut={onLocalSignOut}
@@ -1080,7 +1080,7 @@ function SignedInShell({
         task={editedTask}
         remindersEnabled={data.profile.nags_enabled}
         owner={session.user.id}
-        adviceContext={{tasks:data.agendaUnavailable?[]:data.occurrences,protectedTimes:protectedPlan.rows,ready:windowReady&&!data.busy,verify:verifyPlanSnapshot}}
+        adviceContext={{tasks:data.agendaUnavailable?[]:data.occurrences,protectedTimes:protectedPlan.rows,cards:projects.cards,privateReminders,ready:windowReady&&!data.busy,verify:verifyPlanSnapshot}}
         onReviewedSubmit={data.submitReviewedTaskCreation}
         onPrepareSeries={data.reviewRoutineProjection}
         onConflictMessage={data.reviewedTaskConflictMessage}
