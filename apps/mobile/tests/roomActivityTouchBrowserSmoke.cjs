@@ -539,6 +539,45 @@ async function checkPlaneApproach(browser,width,height,reduceMotion) {
   }
 }
 
+async function watchPlaneLift(page) {
+  await page.evaluate(()=>{
+    const room=document.querySelector('[data-testid="room-plane-dialog"]');
+    const samples=[];
+    const center=node=>{
+      const scene=room.getBoundingClientRect();
+      const rect=node.getBoundingClientRect();
+      return {x:(rect.x+rect.width/2-scene.x)/scene.width,y:(rect.y+rect.height/2-scene.y)/scene.height};
+    };
+    const start=center(room.querySelector('[data-testid="plane-waits-on-floor"]'));
+    window.planeLiftTrace={start,samples,hand:null};
+    const observer=new MutationObserver(()=>{
+      const hand=room.querySelector('[data-testid="plane-in-carrying-hand"]');
+      if(!hand)return;
+      window.planeLiftTrace.hand=center(hand);
+      observer.disconnect();
+    });
+    observer.observe(room,{childList:true,subtree:true});
+    const frame=()=>{
+      const paper=room.querySelector('[data-testid="plane-being-lifted"]');
+      if(paper)samples.push(center(paper));
+      if(!window.planeLiftTrace.hand)requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+async function assertPlaneLift(page) {
+  await page.waitForFunction(()=>window.planeLiftTrace.hand!==null);
+  const {start,samples,hand}=await page.evaluate(()=>window.planeLiftTrace);
+  assert(samples.length>=4,'Actual rendered frames show the plane being lifted');
+  assert(Math.hypot(samples[0].x-start.x,samples[0].y-start.y)<.015,
+    'The lift begins where the plane landed');
+  assert(samples.some(p=>p.y<start.y-.025&&p.y>hand.y+.025),
+    'The plane visibly rises between the surface and X’s hand');
+  assert(Math.hypot(samples.at(-1).x-hand.x,samples.at(-1).y-hand.y)<.015,
+    'The lifted plane joins the carried plane without a jump');
+}
+
 async function checkPlaneTableShot(browser,width,height,reduceMotion) {
   const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,
     reducedMotion:reduceMotion?'reduce':'no-preference'});
@@ -611,7 +650,9 @@ async function checkPlaneTableShot(browser,width,height,reduceMotion) {
     });
     assert.ok(Math.abs(tabletop.x-320/390)<.002&&Math.abs(tabletop.y-371/520)<.002&&tabletop.w>=44&&tabletop.h>=44,
       'The 44px pickup is on the exposed tabletop before the clay pot: '+JSON.stringify(tabletop));
+    if(!reduceMotion)await watchPlaneLift(page);
     await tablePickup.tap();
+    if(!reduceMotion)await assertPlaneLift(page);
     await held.waitFor();
     assert.equal(await expression.count(),0,'The landing expression clears when the plane is back in his hand');
     await button('Aim: Side table').tap();
@@ -792,6 +833,7 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
         Math.abs(actor.y+actor.height-(room.y+room.height*.694))<1,
       'X stays at the desk before pickup, even while the layout callback is delayed');
     }
+    if(!reduceMotion)await watchPlaneLift(page);
     await page.touchscreen.tap(target.x,target.y);
     const groundPlane=page.getByTestId('plane-waits-on-floor');
     if(!reduceMotion){
@@ -822,6 +864,7 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
     }
     if(rotate) await page.evaluate(()=>window.releasePlaneLayout());
     if(!reduceMotion){
+      await assertPlaneLift(page);
       await page.getByTestId('x-carries-plane-back').waitFor();
       assert.equal(await groundPlane.count(),0,'X lifts the airplane before carrying it back');
     }
