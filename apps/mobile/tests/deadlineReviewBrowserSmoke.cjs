@@ -47,7 +47,7 @@ const original={id:'exam',title:'Sample deadline exam',kind:'exam',dueDate:'2026
  const stored=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key))[0],key);
  const open=async()=>{await openProjectCard(page,original.title);await b('Edit '+original.title).tap();await f('Deadline').fill('2026-12-26');};
  const setDates=async()=>{await f('New date for Arrays on 2026-12-29').fill('2026-12-24');await b('Use exam date for Queues').tap();};
- const review=async()=>{await setDates();await b('Review exam and study moves').tap();await t('Review exam and study changes').waitFor();};
+ const review=async()=>{await setDates();await b('Review exam and study moves').tap();await t('Review exam and study changes').waitFor();assert.equal(await f('Deadline').count(),0);assert.equal(await f('New date for Arrays on 2026-12-29').count(),0);};
  await open();await b('Review exam and study moves').tap();await t('Choose a new date for every listed session, and only those sessions.').waitFor();
  await f('New date for Arrays on 2026-12-29').fill('2026-12-27');await b('Use exam date for Queues').tap();await b('Review exam and study moves').tap();await t('Choose today or a future date on or before the exam for every session.').waitFor();
  await review();assert.deepEqual(await stored(),original);await b('Back to date choices').tap();assert.equal(await f('New date for Arrays on 2026-12-29').inputValue(),'2026-12-24');
@@ -59,8 +59,15 @@ const original={id:'exam',title:'Sample deadline exam',kind:'exam',dueDate:'2026
    await page.reload();await t('Next: Peer edit').waitFor();await open();await review();
  }
  if(w===430){
-   await page.clock.fastForward(16*60*60*1000);await b('Confirm exam and study moves').tap();await t('The profile calendar changed. Review the deadline again.').waitFor();assert.deepEqual(await stored(),original);
-   await b('Review exam and study moves').tap();await t('Review exam and study changes').waitFor();
+   await page.clock.fastForward(16*60*60*1000);
+   await t('The profile day or time zone changed. Cancel this draft and start again.').waitFor();
+   await t('This review is no longer current. Cancel below and reopen the card. Nothing was saved.').waitFor();
+   assert.equal(await b('Confirm exam and study moves').isEnabled(),false);
+   assert.equal(await f('New date for Arrays on 2026-12-29').count(),0);
+   assert.equal(await b('Back to date choices').isEnabled(),false);
+   assert.deepEqual(await stored(),original);
+   await page.screenshot({path:out+'/exam-moves-stale-midnight-'+w+'.png'});
+   await b('Cancel').tap();await open();await review();assert.deepEqual(await stored(),original);
    if(!signed){await b('Switch fictional study owner').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();assert.equal(await b('Confirm exam and study moves').count(),0);
    await b('Switch fictional study owner').tap();await t(original.title).waitFor();await open();await review();}
  }
