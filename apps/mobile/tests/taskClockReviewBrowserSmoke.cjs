@@ -54,6 +54,18 @@ fs.mkdirSync(out,{recursive:true});
    await btn('Agenda').tap();
    await page.getByRole('checkbox',{name:/Early reading.*Time needs review/}).waitFor();
    await page.screenshot({path:out+'/'+width+'-clock-agenda.png'});
+   // The quick planner and day review must distinguish a clock-only
+   // blocker from a missing estimate and open the exact routine repair.
+   await btn('Plan or rest').tap();await btn('Suggest work for 25 minutes').tap();
+   await page.getByText(/I don’t know when Early reading is scheduled/).waitFor();
+   await btn('Review saved time for Early reading').tap();await page.getByRole('dialog',{name:'Review routine time'}).waitFor();
+   await btn('Cancel review').tap();assert.deepEqual(writes,[]);
+   await btn('Clear suggestion').tap();await btn('Plan the rest of today').tap();
+   const plan=page.getByTestId('agenda-day-preview');
+   await plan.getByText('Saved time needs review',{exact:true}).waitFor();assert.equal(await plan.getByText('No estimated minutes',{exact:true}).count(),0);
+   await plan.getByRole('button',{name:'Review missing details for Early reading',exact:true}).tap();
+   await page.getByRole('dialog',{name:'Review routine time'}).waitFor();await btn('Cancel review').tap();assert.deepEqual(writes,[]);
+   await btn('Back to tasks').tap();
    await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
    await page.getByRole('button',{name:/Open Early reading.*Time needs review; no alarm/}).waitFor();
    assert.equal(await page.getByText('Review',{exact:true}).count(),1);

@@ -284,7 +284,7 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertEqual(top_level_calls("care_phase")[:-1],[
             "private_reminder_chat","focused_memory","focused_achievements","focused_first_plan","focused_timed_completion_checkin","focused_quick_completion_checkin","focused_calm_return_checkin"])
         calls=top_level_calls("account_phase")
-        for required in ["profile_settings_peer","offline_agenda","quick_chat_tools"]:
+        for required in ["native_agenda_estimate_repair","profile_settings_peer","offline_agenda","quick_chat_tools"]:
             self.assertEqual(calls.count(required),1,required)
         self.assertNotIn("multi_day_study",calls)
         self.assertEqual(top_level_calls("learning_phase").count("multi_day_study"),1)

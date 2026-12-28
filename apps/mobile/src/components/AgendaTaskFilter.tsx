@@ -4,19 +4,27 @@ import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
-import type {AgendaTaskView} from '@foundation/core';
+import type {AgendaTaskView,AgendaWorkFilter} from '@foundation/core';
 
-export default function AgendaTaskFilter({view,query,searchOpen,total,pending,done,skipped,shown,onView,onQuery,onSearch,onReset}:{
- view:AgendaTaskView;query:string;searchOpen:boolean;total:number;pending:number;done:number;skipped:number;shown:number;
- onView:(view:AgendaTaskView)=>void;onQuery:(query:string)=>void;onSearch:()=>void;onReset:()=>void;
+export default function AgendaTaskFilter({view,work,query,searchOpen,total,pending,done,skipped,shown,onView,onWork,onQuery,onSearch,onReset}:{
+ view:AgendaTaskView;work:AgendaWorkFilter;query:string;searchOpen:boolean;total:number;pending:number;done:number;skipped:number;shown:number;
+ onView:(view:AgendaTaskView)=>void;onWork:(filter:AgendaWorkFilter)=>void;onQuery:(query:string)=>void;onSearch:()=>void;onReset:()=>void;
 }){
  const styles=usePaletteStyles(base),art=usePaletteStyles(buttons);
  const options:{id:AgendaTaskView;label:string;count:number}[]=[{id:'all',label:'All',count:total},{id:'pending',label:'Open',count:pending},{id:'done',label:'Done',count:done},...(skipped||view==='skipped'?[{id:'skipped' as const,label:'Skipped',count:skipped}]:[])];
  const [expanded,setExpanded]=useState(false);
- const filtered=view!=='all'||!!query.trim();
+ const [workOpen,setWorkOpen]=useState(false);
+ const workOptions:{id:AgendaWorkFilter;label:string;detail:string}[]=[
+  {id:'any',label:'Any task',detail:'No work filter'},
+  {id:'important',label:'Important',detail:'Flagged by you'},
+  {id:'light',label:'Light effort',detail:'Effort 1–2'},
+  {id:'short',label:'25 min or less',detail:'Saved estimates'},
+  {id:'needs-details',label:'Needs details',detail:'Open tasks · time or estimate'},
+ ];
+ const filtered=view!=='all'||work!=='any'||!!query.trim();
  return <View testID="agenda-task-filter" style={styles.panel}>
   <View style={styles.summary}>
-   <Text style={styles.copy}>{filtered?'Filtered tasks':`All ${total} tasks`}</Text>
+   <Text style={styles.copy}>{work!=='any'?workOptions.find(option=>option.id===work)?.label:filtered?'Filtered tasks':`All ${total} tasks`}</Text>
    <Pressable accessibilityRole="button" accessibilityLabel="Filter & find" accessibilityState={{expanded}}
     onPress={()=>setExpanded(value=>!value)} style={({pressed})=>[styles.disclosure,pressed&&art.pressed]}>
     <Text style={styles.disclosureLabel}>{expanded?'Hide filters ↑':'Filter & find ↓'}</Text>
@@ -37,6 +45,18 @@ export default function AgendaTaskFilter({view,query,searchOpen,total,pending,do
   </View>
   {searchOpen&&<TextInput accessibilityLabel="Search today's tasks" value={query} onChangeText={onQuery} placeholder="Find a task by name" placeholderTextColor={blue.secondary} style={styles.input}
    maxLength={120} returnKeyType="search" autoCorrect={false}/>}
+  <Pressable accessibilityRole="button" accessibilityLabel="Filter by effort and time" accessibilityState={{expanded:workOpen}}
+   onPress={()=>setWorkOpen(v=>!v)} style={[styles.workDisclosure,workOpen&&art.selected]}>
+   <Text style={styles.label}>{workOpen?'Hide effort & time ↑':'Effort & time ↓'}</Text>
+  </Pressable>
+  {workOpen&&<View accessibilityRole="radiogroup" accessibilityLabel="Task effort and time filter" style={styles.workGrid}>
+    {workOptions.map(option=>{
+     const checked=work===option.id,tone=option.id==='important'?meaning.pending:option.id==='light'?meaning.care:option.id==='short'?meaning.plan:option.id==='needs-details'?meaning.deadline:meaning.muted;
+     return <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={'Filter '+option.label.toLowerCase()} accessibilityState={{checked}} aria-checked={checked}
+      onPress={()=>onWork(option.id)} style={[styles.workTile,{backgroundColor:tone.surface,borderColor:tone.border},checked&&styles.workChosen]}>
+      <Text style={[styles.workTitle,{color:tone.ink}]}>{checked?'✓ ':''}{option.label}</Text><Text style={[styles.workDetail,{color:tone.ink}]}>{option.detail}</Text>
+     </Pressable>;})}
+   </View>}
   </>}
   {filtered&&<View style={styles.summary}>
     <Text accessibilityLiveRegion="polite" style={styles.copy}>Showing {shown} of {total} tasks</Text>
@@ -45,7 +65,10 @@ export default function AgendaTaskFilter({view,query,searchOpen,total,pending,do
  </View>;
 }
 const base=StyleSheet.create({
- panel:{gap:6},disclosure:{minHeight:44,minWidth:44,justifyContent:'center',paddingHorizontal:7},disclosureLabel:{fontSize:13,fontWeight:'700',color:blue.cream},row:{flexDirection:'row',flexWrap:'wrap',gap:4},
+ panel:{gap:6},workDisclosure:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:12},
+ workGrid:{flexDirection:'row',flexWrap:'wrap',gap:6},workTile:{flexBasis:'47%',flexGrow:1,minHeight:54,borderWidth:1,borderBottomWidth:3,borderRadius:5,padding:8,justifyContent:'center'},
+ workChosen:{borderColor:blue.gold,borderWidth:2,borderBottomWidth:3},workTitle:{fontSize:13,fontWeight:'800'},workDetail:{fontSize:12,lineHeight:16,marginTop:2},
+ disclosure:{minHeight:44,minWidth:44,justifyContent:'center',paddingHorizontal:7},disclosureLabel:{fontSize:13,fontWeight:'700',color:blue.cream},row:{flexDirection:'row',flexWrap:'wrap',gap:4},
  status:{...buttons.tile,flex:1,flexBasis:0,minWidth:48,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:2},
  find:{...buttons.tile,minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:8},
  label:{...buttons.label,fontSize:12,textAlign:'center'},

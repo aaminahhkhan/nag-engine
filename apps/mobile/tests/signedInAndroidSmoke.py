@@ -1902,6 +1902,42 @@ def fresh_cedar():
     ui.scroll_find("No tasks today");ui.capture("home-compact-empty")
 
 
+def native_agenda_estimate_repair():
+    # One real saved pending task with no estimate. The planner links to its
+    # exact existing reviewed editor, never supplies a time or completes it.
+    button("Agenda");checked("River private task",False)
+    button("Plan or rest",scroll=True);button("Suggest work for 25 minutes",scroll=True)
+    button("Review tasks needing details",scroll=True);ui.scroll_find("Needs details");checked("River private task",False)
+    ui.capture("native-agenda-needs-details-filter");button("Clear task filters",scroll=True)
+    button("Plan or rest",scroll=True);button("Plan the rest of today",scroll=True)
+    ui.scroll_find("No estimated minutes")
+    ui.scroll_find("Review missing details for River private task")
+    ui.capture("native-agenda-missing-estimate")
+    button("Review missing details for River private task",scroll=True)
+    assert ui.editable_input("Task title").get("text")=="River private task"
+    assert ui.editable_input("Work time in minutes").get("text") in ("","Optional")
+    fill("Work time in minutes","18",clear=True,verify_focus=True)
+    button("Close");ui.scroll_find("No estimated minutes")
+    button("Review missing details for River private task",scroll=True)
+    assert ui.editable_input("Work time in minutes").get("text") in ("","Optional")
+    fill("Work time in minutes","18",clear=True,verify_focus=True)
+    assert ui.editable_input("Work time in minutes").get("text")=="18"
+    button("Save reviewed changes",scroll=True)
+    ui.scroll_find("· Suggestion",exact=False)
+    ui.capture("native-agenda-repaired-estimate")
+    button("Back to tasks",scroll=True);checked("River private task",False)
+    button("← Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Returning River")
+    button("Agenda");checked("River private task",False)
+    # Exact persisted length is visible on reopening the same canonical row.
+    button("Actions for River private task",scroll=True)
+    button("Edit River private task",scroll=True)
+    assert ui.editable_input("Work time in minutes").get("text")=="18"
+    assert ui.editable_input("Schedule time").get("text") in ("","HH:MM or leave blank")
+    button("Close");button("← Home");ui.find("0 Coins")
+    print("PASS: real native planner repair, cancel, exact estimate and cold non-rewarding readback.",flush=True)
+
+
 def account_phase():
     credentials("returning@example.invalid", "incorrect123")
     ui.find("Invalid login credentials")
@@ -1924,6 +1960,7 @@ def account_phase():
     ui.launch_clean_qa()
     ui.find("Returning River")
     ui.find("River private task", exact=False)
+    native_agenda_estimate_repair()
     profile_settings_peer()
     sign_out()
     fresh_cedar()

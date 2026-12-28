@@ -1,6 +1,7 @@
 import {profileDayKey} from '../clock/profileDay';
 import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyReminders';
 import type { HomeTaskItem } from '../home/taskOrdering';
+import {taskMissingPlanDetails} from './agendaTaskFilter';
 import { proposeLifeDay, type LifeItem, type LifeSlot } from './lifeDay';
 
 import type { NamedStudyBlock } from './taskMove';
@@ -34,7 +35,7 @@ export function previewAgendaDay(
     ? Math.min(restMinutes, 120, Math.max(0, Math.floor((end - restStart) / MINUTE))) : 0;
   let limit = end;
   const items: LifeItem[] = [];
-  const unknown: { id: string; title: string; scheduled: boolean }[] = [];
+  const unknown: { id: string; title: string; scheduled: boolean; missingDuration:boolean; missingClock:boolean }[] = [];
 
   const today=profileDayKey(now,timeZone);
   for (const task of tasks) {
@@ -43,8 +44,9 @@ export function previewAgendaDay(
     const scheduled = Boolean(task.scheduled_at || task.schedule_time);
     if (at >= end) continue;
     const duration = task.duration_min ?? 0;
-    if (!(Number.isFinite(duration) && duration > 0) || (scheduled && !Number.isFinite(at))) {
-      unknown.push({ id: task.id, title: task.title, scheduled });
+    const missing=taskMissingPlanDetails(task);
+    if (missing.duration || missing.clock) {
+      unknown.push({ id: task.id, title: task.title, scheduled, missingDuration:missing.duration, missingClock:missing.clock });
       // A commitment with an unknown end may still be happening. Don't suggest
       // work after it just because the planner has no estimate for it.
       if (scheduled) limit = Math.min(limit, Number.isFinite(at) ? Math.max(start, at) : start);

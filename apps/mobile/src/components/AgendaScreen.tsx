@@ -32,7 +32,7 @@ import StudySlotPlanner from './StudySlotPlanner';
 import AgendaTimeline from './AgendaTimeline';
 import AgendaTaskFilter from './AgendaTaskFilter';
 import FocusedSectionTabs from './FocusedSectionTabs';
-import {filterAgendaTasks,type AgendaTaskView} from '@foundation/core';
+import {filterAgendaTasks,taskMissingPlanDetails,type AgendaTaskView,type AgendaWorkFilter} from '@foundation/core';
 import PreviousDayRecovery from './PreviousDayRecovery';
 import BlueHourHeader from './BlueHourHeader';
 import TaskPlannedBadge from './TaskPlannedBadge';
@@ -145,8 +145,8 @@ export default function AgendaScreen({
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
   const resolvePlanClock=useMemo(()=>scopedUniqueWallTimeResolver(),[occurrences,upcomingOccurrences,timeZone]);
-  const [taskView,setTaskView]=useState<AgendaTaskView>('all'),[taskQuery,setTaskQuery]=useState(''),[taskSearchOpen,setTaskSearchOpen]=useState(false);
-  const resetTaskFilters=()=>{setTaskView('all');setTaskQuery('');setTaskSearchOpen(false);setTaskActionsId(null);};
+  const [taskView,setTaskView]=useState<AgendaTaskView>('all'),[taskQuery,setTaskQuery]=useState(''),[taskSearchOpen,setTaskSearchOpen]=useState(false),[taskWorkFilter,setTaskWorkFilter]=useState<AgendaWorkFilter>('any');
+  const resetTaskFilters=()=>{setTaskView('all');setTaskWorkFilter('any');setTaskQuery('');setTaskSearchOpen(false);setTaskActionsId(null);};
   useEffect(()=>{resetTaskFilters();},[todayDate,timeZone]);
   const focusedAlert=blueHourReview&&section==='Today'?reminderFocus:undefined;
   useEffect(()=>{
@@ -156,8 +156,8 @@ export default function AgendaScreen({
     // completion implementation. Put this one occurrence first and alone.
     list.current?.scrollTo({y:0,animated:false});
   },[reminderFocus?.key]);
-  const displayedTasks=focusedAlert?sortedTasks.filter(task=>task.id===focusedAlert.taskId):blueHourReview?filterAgendaTasks(sortedTasks,taskView,taskQuery):sortedTasks;
-  const filtering=taskView!=='all'||!!taskQuery.trim();
+  const displayedTasks=focusedAlert?sortedTasks.filter(task=>task.id===focusedAlert.taskId):blueHourReview?filterAgendaTasks(sortedTasks,taskView,taskQuery,taskWorkFilter):sortedTasks;
+  const filtering=taskView!=='all'||taskWorkFilter!=='any'||!!taskQuery.trim();
 
   const studyClockIssues=projects.ready?unresolvedStudySessions(projects.cards,todayDate,timeZone):[];
 
@@ -235,6 +235,17 @@ export default function AgendaScreen({
 
   const freeTimeCard = <FreeTimeCard initialWindow={incomingWindow} blueHourReview={blueHourReview} tasks={sortedTasks} now={now} restPreference={restPreference} timeZone={timeZone} ready={projects.ready&&!projects.saving&&protectedReady&&!loading&&!busy&&!error&&!projects.error} protectedBlocks={protectedBlocks} onProtectedTime={onProtectedTime?()=>onProtectedTime():undefined}
             dayPlanner={projects.ready ? { timeZone, cards: projects.cards } : undefined}
+            onReviewMissing={id=>{
+              if(loading||busy||error)return;
+              if(!id){resetTaskFilters();setTaskView('pending');setTaskWorkFilter('needs-details');setPlannerOpen(false);setIncomingWindow(undefined);return;}
+              const task=sortedTasks.find(row=>row.id===id&&row.occurrence_date===todayDate&&row.status==='pending');
+              if(!task||isTaskLocked(task.task_id))return;
+              const missing=taskMissingPlanDetails(task);
+              if(!missing.clock&&!missing.duration)return;
+              if(missing.clock&&task.kind==='routine')onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});
+              else onEditTask(task);
+            }}
+            canReviewMissing={id=>!loading&&!busy&&!error&&sortedTasks.some(row=>row.id===id&&row.occurrence_date===todayDate&&row.status==='pending'&&!isTaskLocked(row.task_id))}
             onOpenStudy={ref=>{setSelectedStudy(ref);setSection('Study');setPlannerOpen(false);setIncomingWindow(undefined);}}
             onReviewSuggestion={suggestion=>{
               setMoveNotice('');
@@ -476,9 +487,10 @@ export default function AgendaScreen({
             <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Loading today’s tasks…</Text>
           </View> : showToday && !showingPlan && !loading && <>
             {!focusedAlert&&blueHourReview&&(sortedTasks.length>=2||filtering||taskSearchOpen)&&<AgendaTaskFilter
-              view={taskView} query={taskQuery} searchOpen={taskSearchOpen} total={sortedTasks.length} pending={pendingCount} done={completedCount}
+              view={taskView} work={taskWorkFilter} query={taskQuery} searchOpen={taskSearchOpen} total={sortedTasks.length} pending={pendingCount} done={completedCount}
               skipped={sortedTasks.length-trackCount} shown={displayedTasks.length}
               onView={value=>{setTaskView(value);setTaskActionsId(null);}}
+              onWork={value=>{setTaskWorkFilter(value);setTaskActionsId(null);}}
               onQuery={value=>{setTaskQuery(value);setTaskActionsId(null);}}
               onSearch={()=>{setTaskSearchOpen(value=>!value);if(taskSearchOpen)setTaskQuery('');setTaskActionsId(null);}}
               onReset={resetTaskFilters}/>}
@@ -493,7 +505,7 @@ export default function AgendaScreen({
             </View>)}
             {!focusedAlert&&blueHourReview&&filtering&&!displayedTasks.length&&<View style={review.panel}>
               <Text accessibilityRole="header" style={review.heading}>No matching tasks</Text>
-              <Text style={review.body}>{taskView==='pending'&&!taskQuery.trim()?'Nothing open in this view. Switch to Done if you need to undo a check.':'Try another status or task name. Your saved list is still there.'}</Text>
+              <Text style={review.body}>{taskView==='pending'&&taskWorkFilter==='any'&&!taskQuery.trim()?'Nothing open in this view. Switch to Done if you need to undo a check.':'Try another status, work filter or task name. Your saved list is still there.'}</Text>
             </View>}
             {displayedTasks.map((task) => {
               const locked = isTaskLocked(task.task_id);

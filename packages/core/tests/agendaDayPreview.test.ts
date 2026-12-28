@@ -32,7 +32,18 @@ describe('read-only Agenda day preview', () => {
     const plan = previewAgendaDay([task('Class', null, '16:30'), task('Quiz', 20), task('Notes', 35), task('Draft', null)], start, pk);
     expect(plan.slots.map(x => x.title)).toEqual(['Quiz']);
     expect(plan.unscheduled.map(x => x.title)).toEqual(['Notes']);
-    expect(plan.needsDetails).toEqual([{id:'Class', title:'Class', scheduled:true},{id:'Draft', title:'Draft', scheduled:false}]);
+    expect(plan.needsDetails).toEqual([{id:'Class', title:'Class', scheduled:true,missingDuration:true,missingClock:false},{id:'Draft', title:'Draft', scheduled:false,missingDuration:true,missingClock:false}]);
+  });
+  it('distinguishes a missing estimate, unresolved clock, and both, without guessing work',()=>{
+    const time=task('Clock only',25,undefined,{schedule_time:'17:00'});
+    const both=task('Both',null,undefined,{schedule_time:'18:00'});
+    const plan=previewAgendaDay([time,both,task('No estimate',null),task('Valid',10)],start,pk);
+    expect(plan.slots).toEqual([]);
+    expect(plan.needsDetails).toEqual([
+      {id:'Clock only',title:'Clock only',scheduled:true,missingClock:true,missingDuration:false},
+      {id:'Both',title:'Both',scheduled:true,missingClock:true,missingDuration:true},
+      {id:'No estimate',title:'No estimate',scheduled:false,missingClock:false,missingDuration:true}
+    ]);
   });
   it('knows when midnight is in the profile time zone, and ignores completed work', () => {
     const plan = previewAgendaDay([task('No room', 65), task('Done', 5, undefined, {status:'done'})], new Date(at('23:00')), pk);

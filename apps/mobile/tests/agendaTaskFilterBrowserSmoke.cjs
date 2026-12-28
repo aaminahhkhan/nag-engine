@@ -12,7 +12,7 @@ const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-ref
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
   const page=await ctx.newPage(),mutations=[],errors=[];
   let currentDay=day,empty=false;
-  const tasks=[{id:'a',title:'Grade 10 Physics test',effort:3,important:true},{id:'b',title:'Read software notes',effort:1,important:false},{id:'c',title:'Grade 10 answer key',effort:2,important:true},{id:'d',title:'Old skipped task',effort:1,important:true},{id:'e',title:'Prepare tuition notes',effort:2,important:false}].map(r=>({...r,kind:'one_off',schedule_time:null,duration_min:20}));
+  const tasks=[{id:'a',title:'Grade 10 Physics test',effort:3,important:true},{id:'b',title:'Read software notes',effort:1,important:false},{id:'c',title:'Grade 10 answer key',effort:2,important:true},{id:'d',title:'Old skipped task',effort:1,important:true},{id:'e',title:'Prepare tuition notes',effort:2,important:false}].map(r=>({...r,kind:'one_off',schedule_time:null,duration_min:r.id==='b'?null:r.id==='a'?35:20}));
   const status={a:'pending',b:'pending',c:'done',d:'skipped',e:'pending'};
   try{
    page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(day+'T10:00:00+05:00')});
@@ -53,6 +53,17 @@ const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-ref
    const controls=await Promise.all(['Show all tasks','Show open tasks','Show done tasks','Show skipped tasks'].map(name=>r(name).boundingBox()));controls.push(await b('Find tasks').boundingBox());
    assert(controls.every(x=>x&&x.height>=44&&x.width>=44),'All task controls have usable tap targets');assert(Math.max(...controls.map(x=>x.y))-Math.min(...controls.map(x=>x.y))<=1,'Status and Find stay on one row even with skipped history at narrow widths');
    assert.equal(await task('Old skipped task').isEnabled(),false);
+   await b('Filter by effort and time').tap();
+   await r('Filter important').tap();await t('Showing 3 of 5 tasks').waitFor();assert.equal(await task('Read software notes').count(),0);
+   await r('Show open tasks').tap();await t('Showing 1 of 5 tasks').waitFor();assert.equal(await task('Grade 10 Physics test').count(),1);
+   await r('Filter light effort').tap();await t('Showing 2 of 5 tasks').waitFor();assert.equal(await task('Read software notes').count(),1);
+   await r('Filter 25 min or less').tap();await t('Showing 1 of 5 tasks').waitFor();assert.equal(await task('Prepare tuition notes').count(),1);assert.equal(await task('Read software notes').count(),0);
+   await r('Filter needs details').tap();await t('Showing 1 of 5 tasks').waitFor();assert.equal(await task('Read software notes').count(),1);assert.equal(await task('Old skipped task').count(),0);
+   const works=await Promise.all(['Filter any task','Filter important','Filter light effort','Filter 25 min or less','Filter needs details'].map(name=>r(name).boundingBox()));
+   assert(works.every(x=>x&&x.height>=44&&x.width>=44));assert(!await filter.evaluate(node=>node.scrollWidth>node.clientWidth));
+   await r('Filter needs details').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/agenda-work-filters-'+w+'.png'});
+   await b('Clear task filters').tap();await b('Filter by effort and time').tap();await t('All 5 tasks').waitFor();assert.deepEqual(mutations,[]);
+
    await task('Grade 10 Physics test').waitFor();assert.equal(await r('Show all tasks').getAttribute('aria-checked'),'true');
    await r('Show open tasks').tap();await t('Showing 3 of 5 tasks').waitFor();assert.equal(await task('Grade 10 answer key').count(),0);
    await b('Find tasks').tap();await query.fill('GRADE  10');await t('Showing 1 of 5 tasks').waitFor();assert.equal(await task('Read software notes').count(),0);assert.equal(await task('Grade 10 Physics test').count(),1);

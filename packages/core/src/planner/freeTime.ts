@@ -1,4 +1,5 @@
 import type { HomeTaskItem } from '../home/taskOrdering';
+import {taskMissingPlanDetails} from './agendaTaskFilter';
 import {profileDayKey} from '../clock/profileDay';
 import {nextLocalDayBoundary} from './agendaDayPreview';
 import {activeStudyBlocks} from './taskMove';
@@ -33,7 +34,7 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
   const pending = tasks.filter(task=>task.status==='pending'&&(!today||!task.occurrence_date||task.occurrence_date===today));
   const fixed=pending.filter(task=>!!(task.scheduled_at||task.schedule_time));
   const unknownTime=fixed.find(task=>!Number.isFinite(startOf(task)));
-  const unknownEnd=fixed.find(task=>startOf(task)<=current&&(!Number.isFinite(task.duration_min)||task.duration_min!<=0));
+  const unknownEnd=fixed.find(task=>startOf(task)<=current&&taskMissingPlanDetails(task).duration);
   const blocks = (options.commitments ?? []).flatMap(({starts_at, ends_at}) => {
     const start = Date.parse(starts_at), finish = Date.parse(ends_at);
     return Number.isFinite(start) && Number.isFinite(finish) && finish > start ? [{start,finish}] : [];
@@ -59,7 +60,7 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
 
   const candidates = pending.filter(task=>!task.scheduled_at&&!task.schedule_time&&!options.excludedIds?.has(task.id));
   const hasDuration = (task: PlannerTask) =>
-    Number.isFinite(task.duration_min) && (task.duration_min ?? 0) > 0;
+    !taskMissingPlanDetails(task).duration;
   // A short buffer keeps the suggestion from consuming the entire gap.
   const sorted = candidates
     .filter((task) => hasDuration(task) && task.duration_min! + 2 <= minutesAvailable)

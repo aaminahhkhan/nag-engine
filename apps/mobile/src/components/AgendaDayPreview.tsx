@@ -2,14 +2,16 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { reviewAgendaSlot, type AgendaSuggestion, type HomeTaskItem, type previewAgendaDay } from '@foundation/core';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
+import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
-export default function AgendaDayPreview({ blueHourReview = false, plan, timeZone, tasks, onReview, windowLabel }: {
+export default function AgendaDayPreview({ blueHourReview = false, plan, timeZone, tasks, onReview, windowLabel, onReviewMissing, canReviewMissing }: {
   blueHourReview?: boolean;
   plan: ReturnType<typeof previewAgendaDay>;
   timeZone: string;
   tasks: HomeTaskItem[];
   onReview?: (suggestion: AgendaSuggestion)=>void;
-  windowLabel?:string;
+  windowLabel?:string;onReviewMissing?:(id:string)=>void;canReviewMissing?:(id:string)=>boolean;
 }) {
   const clock = new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' });
   const time = (iso: string) => clock.format(new Date(iso));
@@ -45,10 +47,14 @@ export default function AgendaDayPreview({ blueHourReview = false, plan, timeZon
         {plan.unscheduled.map(task => <Text key={task.id} style={[styles.body, blueHourReview && review.body]}>{task.title}</Text>)}
       </View>}
       {!!plan.needsDetails.length && <View style={styles.group}>
-        <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Needs an estimate</Text>
-        {plan.needsDetails.map(task => <Text key={task.id} style={[styles.body, blueHourReview && review.body]}>{task.title}</Text>)}
+        <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>{plan.needsDetails.some(task=>task.missingClock)?'Needs a time or estimate':'Needs an estimate'}</Text>
+        {plan.needsDetails.map(task => <View key={task.id} style={[styles.row,blueHourReview&&styles.missingRow]}>
+         <Text style={[styles.heading,blueHourReview&&styles.missingInk]}>{task.title}</Text>
+         <Text style={[styles.body,blueHourReview&&styles.missingInk]}>{task.missingClock?(task.missingDuration?'Time and estimate needed':'Saved time needs review'):'No estimated minutes'}</Text>
+         {!!onReviewMissing&&canReviewMissing?.(task.id)&&<Pressable accessibilityRole="button" accessibilityLabel={'Review missing details for '+task.title} onPress={()=>onReviewMissing(task.id)} style={[styles.review,blueHourReview&&styles.missingAction]}><Text style={[styles.reviewText,blueHourReview&&buttons.label]}>Review task</Text></Pressable>}
+        </View>)}
         {plan.needsDetails.some(task => task.scheduled) &&
-          <Text style={[styles.body, blueHourReview && review.body]}>X won’t suggest work after a scheduled task until it knows when that task ends.</Text>}
+          <Text style={[styles.body, blueHourReview && review.body]}>X won’t suggest work after an uncertain scheduled commitment until its time and length are known.</Text>}
       </View>}
     </View>
   );
@@ -61,5 +67,8 @@ const styles = StyleSheet.create({
   group: { gap: theme.spacing.xxs, paddingTop: theme.spacing.xs },
   review: { minHeight:44, justifyContent:'center', alignSelf:'flex-start' },
   reviewText: { color:theme.colors.primary, fontWeight:theme.typography.weight.semibold },
+  missingRow:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border,borderWidth:1,borderRadius:7,padding:10,gap:4},
+  missingInk:{color:meaning.pending.ink},
+  missingAction:{...buttons.primary,minWidth:44,paddingHorizontal:10,marginTop:2},
   row: { gap: 2, paddingVertical: theme.spacing.xxs },
 });

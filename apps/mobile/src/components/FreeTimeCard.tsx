@@ -6,13 +6,14 @@ import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow,onOpenStudy }: {
+export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow,onOpenStudy,onReviewMissing,canReviewMissing }: {
   blueHourReview?: boolean;
   tasks: HomeTaskItem[]; now: Date; restPreference?: number;
   onReviewSuggestion?: (suggestion:AgendaSuggestion)=>void;
   ready?:boolean;timeZone?:string;protectedBlocks?:NamedStudyBlock[];onProtectedTime?:()=>void;
   dayPlanner?: { timeZone: string; cards: ProjectCard[] };
   initialWindow?:AgendaPlanningWindow;onOpenStudy?:(ref:StudySessionRef)=>void;
+  onReviewMissing?:(id?:string)=>void;canReviewMissing?:(id:string)=>boolean;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -86,6 +87,8 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
               <Text style={[styles.optionText, blueHourReview && review.actionText]}>Skip rest this time</Text>
             </Pressable>
           </>}
+          {result?.kind==='missing_duration'&&onReviewMissing&&<Pressable accessibilityRole="button" onPress={()=>onReviewMissing()} style={[styles.option,blueHourReview&&review.lightButton]}><Text style={[styles.optionText,blueHourReview&&review.actionText]}>Review tasks needing details</Text></Pressable>}
+          {result?.kind==='unknown_commitment'&&onReviewMissing&&canReviewMissing?.(result.task.id)&&<Pressable accessibilityRole="button" accessibilityLabel={'Review '+(result.reason==='time'?'saved time':'estimate')+' for '+result.task.title} onPress={()=>onReviewMissing(result.task.id)} style={[styles.option,blueHourReview&&review.lightButton]}><Text style={[styles.optionText,blueHourReview&&review.actionText]}>Review {result.reason==='time'?'saved time':'estimate'}</Text></Pressable>}
           {(result?.kind==='no_fit' || result?.kind==='next_commitment' || result?.kind==='missing_duration'||result?.kind==='unknown_commitment'||result?.kind==='study_clock_review') &&
             <View style={styles.options}>
               <Pressable accessibilityRole="button" onPress={()=>pick(choice?.minutes??15,true)}
@@ -135,7 +138,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
           accessibilityState={{selected:extraRest}} onPress={() => setExtraRest(!extraRest)} style={[styles.clear, blueHourReview && review.lightLink]}>
           <Text style={[styles.optionText, blueHourReview && review.actionText]}>{extraRest ? 'Remove the extra rest from this preview' : (windowOpen?'Keep the first 25 min of this window free':'Keep the next 25 min free')}</Text>
         </Pressable>}
-        <AgendaDayPreview blueHourReview={blueHourReview} plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} windowLabel={windowOpen&&windowReview?windowReview.start+' – '+windowReview.end:undefined} />
+        <AgendaDayPreview blueHourReview={blueHourReview} plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} onReviewMissing={onReviewMissing} canReviewMissing={canReviewMissing} windowLabel={windowOpen&&windowReview?windowReview.start+' – '+windowReview.end:undefined} />
       </>}
     </View>
   );
