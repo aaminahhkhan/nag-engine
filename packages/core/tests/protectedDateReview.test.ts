@@ -40,7 +40,8 @@ describe('explicit one-date class/tuition exception',()=>{
   expect(protectedDateChoices(rows,{...request,date:day},day,zone,now)).toEqual([]);
   expect(protectedDateChoices(rows,{...request,date:'2026-12-26'},day,zone,now)).toEqual([]);
   expect(protectedDateChoices([{...university,days:undefined}],request,day,zone,now)).toEqual([]);
-  expect(protectedDateChoices([{...university,kind:'rest'}],request,day,zone,now)).toEqual([]);
+  expect(protectedDateChoices([{...university,kind:'rest'}],request,day,zone,now)).toHaveLength(1);
+  expect(protectedDateChoices([{...university,kind:'prayer'}],request,day,zone,now)).toEqual([]);
   const original=protectedDateChoices(rows,request,day,zone,now)[0];
   for(const [o,d,z] of [['other',day,zone],[owner,date,zone],[owner,day,'Asia/Karachi']])expect(applyProtectedDateReview(rows,seed,original,o,d,z,now)).toBeNull();
   expect(applyProtectedDateReview([...rows],seed,original,owner,day,zone,now)).toBeNull();

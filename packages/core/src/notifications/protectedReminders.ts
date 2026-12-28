@@ -1,6 +1,6 @@
 import {profileDayKey} from '../clock/profileDay';
 import {validProjectDate} from '../planner/projects';
-import {validProtectedTime,type ProtectedTime} from '../planner/protectedTime';
+import {validProtectedTime,protectedDateCancelled,protectedClockForDate,type ProtectedTime} from '../planner/protectedTime';
 import {uniqueWallTimeDate,validReminderTime} from './studyReminders';
 
 export type ProtectedReminderTarget={owner:string;windowId:string;day:string;clock:string;zone:string;atMs:number};
@@ -8,7 +8,7 @@ export type ProtectedReminderItem={id:string;at:Date;target:ProtectedReminderTar
 const DAY=86400000,MAX_PROTECTED_ALERTS=14;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00Z')+n*DAY).toISOString().slice(0,10);
 function occurs(row:ProtectedTime,day:string){
- return row.days?day>=row.day&&row.days.includes(new Date(day+'T00:00Z').getUTCDay()||7):day===row.day;
+ return row.days?day>=row.day&&row.days.includes(new Date(day+'T00:00Z').getUTCDay()||7)&&!protectedDateCancelled(row,day):day===row.day;
 }
 const minutes=(clock:string)=>Number(clock.slice(0,2))*60+Number(clock.slice(3,5));
 function quiet(clock:string,start?:string|null,end?:string|null){
@@ -27,12 +27,12 @@ export function computeProtectedReminderPlan(rows:readonly ProtectedTime[],owner
   if(!eligible(row))continue;
   for(let offset=0;offset<7;offset++){
    const day=shift(today,offset);if(!occurs(row,day))continue;
-   const at=uniqueWallTimeDate(day,row.time,settings.timeZone);
+   const clock=protectedClockForDate(row,day),at=uniqueWallTimeDate(day,clock,settings.timeZone);
    if(!at){unresolvedCount++;continue;}
    if(at<=now)continue;
-   if(quiet(row.time,settings.quietStart,settings.quietEnd)){quietCount++;continue;}
-   const target={owner,windowId:row.id,day,clock:row.time,zone:settings.timeZone,atMs:at.getTime()};
-   items.push({id:'lq-protected:'+JSON.stringify([owner,row.id,day,row.time,settings.timeZone,target.atMs]),at,target});
+   if(quiet(clock,settings.quietStart,settings.quietEnd)){quietCount++;continue;}
+   const target={owner,windowId:row.id,day,clock,zone:settings.timeZone,atMs:at.getTime()};
+   items.push({id:'lq-protected:'+JSON.stringify([owner,row.id,day,clock,settings.timeZone,target.atMs]),at,target});
   }
  }
  items.sort((a,b)=>a.at.getTime()-b.at.getTime()||a.id.localeCompare(b.id));
@@ -51,7 +51,7 @@ export function resolveProtectedReminder(rows:readonly ProtectedTime[],target:Pr
  if(target.owner!==owner||target.zone!==zone||!Number.isFinite(now.getTime())||target.atMs>now.getTime()+60000||now.getTime()-target.atMs>DAY||
     !parseProtectedReminderTarget({...target,kind:'protected-reminder'}))return null;
  const row=rows.find(r=>r.id===target.windowId);
- return row&&eligible(row)&&row.time===target.clock&&occurs(row,target.day)?row:null;
+ return row&&eligible(row)&&occurs(row,target.day)&&protectedClockForDate(row,target.day)===target.clock?row:null;
 }
 export function diffProtectedReminders(existing:readonly string[],desired:readonly ProtectedReminderItem[]){
  const pending=new Set(existing.filter(id=>id.startsWith('lq-protected:'))),wanted=new Set(desired.map(i=>i.id));

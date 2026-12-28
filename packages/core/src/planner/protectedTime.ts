@@ -12,7 +12,9 @@ export type ProtectedKind=typeof protectedKinds[number];
 export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break',class:'Class / university',work:'Work / tuition',travel:'Travel',prayer:'Prayer break'};
 /** `day` is the start date, and optional ISO weekdays repeat from that date. */
 export type ProtectedEarlyEnd={date:string;kind:'class'|'work';clock:string;plannedMinutes:number;elapsedMs:number;zone:string};
-export type ProtectedDateCancellation={date:string;kind:'class'|'work';fromDay:string;clock:string;minutes:number;days:number[]};
+export type DateAdjustableProtectedKind=Exclude<ProtectedKind,'prayer'>;
+export const isDateAdjustableProtectedKind=(kind:unknown):kind is DateAdjustableProtectedKind=>typeof kind==='string'&&kind!=='prayer'&&protectedKinds.includes(kind as ProtectedKind);
+export type ProtectedDateCancellation={date:string;kind:DateAdjustableProtectedKind;fromDay:string;clock:string;minutes:number;days:number[]};
 export type ProtectedDateReschedule=ProtectedDateCancellation&{newClock:string};
 export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean;prayerWindow?:PrayerBreakWindow;earlyEnds?:ProtectedEarlyEnd[];cancelledDates?:ProtectedDateCancellation[];rescheduledDates?:ProtectedDateReschedule[]};
 export type ProtectedOccurrence={entry:ProtectedTime;date:string;startsAt:string;endsAt:string;earlyEnd?:ProtectedEarlyEnd};
@@ -32,14 +34,14 @@ function validDateCancellation(value:unknown):value is ProtectedDateCancellation
  const c=value as ProtectedDateCancellation;
  const days=Array.isArray(c.days)?normalizeRoutineDays(c.days):null;
  return typeof c.date==='string'&&validProjectDate(c.date)&&typeof c.fromDay==='string'&&validProjectDate(c.fromDay)&&
-  c.date>=c.fromDay&&(c.kind==='class'||c.kind==='work')&&typeof c.clock==='string'&&validReminderTime(c.clock)&&
+  c.date>=c.fromDay&&isDateAdjustableProtectedKind(c.kind)&&typeof c.clock==='string'&&validReminderTime(c.clock)&&
   Number.isInteger(c.minutes)&&c.minutes>=1&&c.minutes<=1440&&!!days&&days.length===c.days.length&&days.includes(weekDay(c.date));
 }
 /** A cancellation belongs to one date of the original recurring schedule.
  * A changed clock/duration/start/day pattern cannot inherit that exception. */
 function matchingCancellation(row:ProtectedTime,c:ProtectedDateCancellation):boolean{
  const days=row.days;
- return isClassOrWork(row.kind)&&!!days?.length&&c.kind===row.kind&&c.fromDay===row.day&&c.clock===row.time&&c.minutes===row.minutes&&
+ return isDateAdjustableProtectedKind(row.kind)&&!!days?.length&&c.kind===row.kind&&c.fromDay===row.day&&c.clock===row.time&&c.minutes===row.minutes&&
    c.days.length===days.length&&c.days.every(d=>days.includes(d))&&c.date>=row.day&&days.includes(weekDay(c.date));
 }
 export function cancelledProtectedDates(row:ProtectedTime):ProtectedDateCancellation[]{

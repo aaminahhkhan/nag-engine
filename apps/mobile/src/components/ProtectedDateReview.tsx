@@ -43,7 +43,7 @@ export default function ProtectedDateReview({seed,plan,owner,today,zone,ready,fr
   <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    <View style={styles.hero}><Text style={styles.eyebrow}>ONE OCCURRENCE · {zone} · THIS DEVICE</Text><Text accessibilityRole="header" style={styles.heading}>{finished?(clockChange?'Time updated':restore?'Date restored':'Date cancelled'):(move?'Change just this time?':reset?'Restore the regular time?':restore?'Restore this occurrence?':'Free this date?')}</Text>
      <Text style={styles.copy}>{finished?finished.source.title+' · '+formatProjectDate(finished.date):seed.request.title}</Text>
-     <Text style={styles.copy}>{finished?(clockChange?'This occurrence now reserves '+formatWindow(finished.newStart!,finished.newEnd!)+'. The repeating schedule and every other plan stay unchanged.':restore?'This time is protected again. Check for any overlap with plans you added while it was free.':'This date no longer reserves time. Other recurring dates stay as they were.'):clockChange?'Change just this occurrence. Duration and other dates stay the same. Other plans do not move.':restore?'Put the saved time back on just this date. Other plans may overlap; nothing moves automatically.':'Already know this class or tuition session is cancelled? Free just this date without deleting your weekly schedule.'}</Text>
+     <Text style={styles.copy}>{finished?(clockChange?'This occurrence now reserves '+formatWindow(finished.newStart!,finished.newEnd!)+'. The repeating schedule and every other plan stay unchanged.':restore?'This time is protected again. Check for any overlap with plans you added while it was free.':'This date no longer reserves time. Other recurring dates stay as they were.'):clockChange?'Only this date moves. Duration and other plans stay unchanged.':restore?'Put the saved time back on just this date. Other plans may overlap; nothing moves automatically.':'Free just this planned window without deleting your repeating schedule. This does not record a missed meal, water or sleep.'}</Text>
    </View>
    {!finished&&stale&&<View style={styles.paper}><Text accessibilityRole="alert" style={styles.warning}>Your saved schedule or profile date changed. Return and open a fresh review.</Text></View>}
    {!finished&&!stale&&<>
@@ -51,11 +51,12 @@ export default function ProtectedDateReview({seed,plan,owner,today,zone,ready,fr
     {!!reviewed&&<View style={styles.paper}><Text accessibilityRole="header" style={styles.heading}>{formatProjectDate(reviewed)}</Text>
      {!options.length?<Text style={styles.warning}>No matching future {restore?'cancelled':'active'} occurrence was found before its start. Check the date, recurring weekdays and unique future time. Nothing changed.</Text>:
        <><Text style={styles.copy}>{options.length>1?'Choose the exact saved occurrence.':'Check the exact saved occurrence.'}</Text>{options.map(o=><Pressable key={o.source.id} accessibilityRole="radio" accessibilityLabel={o.source.title+' · '+clock(o.start)+' · '+o.source.minutes+' min'} aria-checked={choice?.source.id===o.source.id} accessibilityState={{checked:choice?.source.id===o.source.id,disabled:pending}} disabled={pending} onPress={()=>setSelected(o.source.id)} style={[styles.option,choice?.source.id===o.source.id&&styles.selected]}>
-        <Text style={styles.optionTitle}>{choice?.source.id===o.source.id?'✓ ':''}{o.source.title}</Text><Text style={styles.copy}>{formatWindow(o.start,o.end)} · {o.source.minutes} min</Text><Text style={styles.copy}>{restore?'Previously cancelled':'Repeating commitment'} · only {formatProjectDate(o.date)}</Text>
+        <Text style={styles.optionTitle}>{choice?.source.id===o.source.id?'✓ ':''}{o.source.title}</Text><Text style={styles.copy}>{formatWindow(o.start,o.end)} · {o.source.minutes} min</Text><Text style={styles.copy}>{restore?'Previously cancelled':'Repeating window'} · this date only</Text>
        </Pressable>)}</>}
-       {choice?.newStart&&choice.newEnd&&<View style={styles.target}><Text style={styles.eyebrow}>NEW TIME · SAME DATE</Text><Text style={styles.optionTitle}>{formatWindow(choice.newStart,choice.newEnd)}</Text><Text style={styles.copy}>{choice.source.minutes} min protected · other dates unchanged</Text></View>}
+       {choice?.newStart&&choice.newEnd&&<View style={styles.target}><Text style={styles.eyebrow}>NEW TIME · SAME DATE</Text><Text style={styles.optionTitle}>{formatWindow(choice.newStart,choice.newEnd)}</Text><Text style={styles.copy}>{choice.source.minutes} min · same duration</Text></View>}
+       {choice?.source.reminderEnabled&&(choice.source.kind==='meal'||choice.source.kind==='hydration')&&<Text style={styles.alertNote}>{restore?'This date’s saved alert can return.':clockChange?'Only this date’s alert follows the new time.':'Only this date’s planned alert is removed.'} Quiet hours and permissions apply.</Text>}
        {clashes.length>0&&<Text style={styles.warning}>Overlaps {clashes.map(r=>r.title).join(', ')}. Your other saved windows will not move.</Text>}
-       {choice?.newStart&&<Text style={styles.copy}>Check Agenda for overlapping tasks or study. This is a fixed commitment, not an availability claim.</Text>}
+       {choice?.newStart&&<Text style={styles.copy}>Check Agenda for task or study overlaps.</Text>}
     </View>}
     {!!error&&<Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
    </>}
@@ -65,14 +66,15 @@ export default function ProtectedDateReview({seed,plan,owner,today,zone,ready,fr
 }
 const base=StyleSheet.create({
  root:{flex:1,backgroundColor:blue.night},scroll:{flex:1},content:{padding:12,gap:12,paddingBottom:16},
- hero:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:12,padding:14,gap:8},
+ hero:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:12,padding:12,gap:5},
  eyebrow:{fontSize:11,fontWeight:'800',letterSpacing:1,color:semantic.plan.ink},heading:{fontSize:21,lineHeight:26,fontWeight:'800',color:blue.ink},
- paper:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},copy:{fontSize:14,lineHeight:20,color:blue.ink},
+ paper:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:6},copy:{fontSize:14,lineHeight:19,color:blue.ink},
  label:{fontSize:14,fontWeight:'700',color:blue.ink},warning:{backgroundColor:semantic.pending.surface,color:semantic.pending.ink,fontSize:14,lineHeight:20,padding:9,borderRadius:7},
  input:{minHeight:44,color:blue.ink,backgroundColor:'#fffaf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:7,padding:10},
  option:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderWidth:1,borderRadius:8,padding:10,minHeight:44,gap:5},
  target:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border,borderWidth:1,borderRadius:8,padding:10,gap:4},
  selected:{backgroundColor:semantic.done.surface,borderColor:semantic.done.ink,borderWidth:2,padding:9},optionTitle:{fontSize:16,fontWeight:'800',color:blue.ink},
+ alertNote:{backgroundColor:semantic.care.surface,color:semantic.care.ink,fontSize:13,lineHeight:18,padding:8,borderRadius:7},
  dock:{paddingHorizontal:12,paddingVertical:10,gap:7,borderTopWidth:1,borderTopColor:blue.tileBorder,backgroundColor:blue.night},
  action:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:8},disabled:{opacity:.5}
 });

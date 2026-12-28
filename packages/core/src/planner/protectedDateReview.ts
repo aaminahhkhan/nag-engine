@@ -2,7 +2,7 @@ import {validProjectDate} from './projects';
 import {profileDayKey} from '../clock/profileDay';
 import {validLifeQuestTimezone} from './onboarding';
 import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyReminders';
-import {validProtectedTime,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates,applyReviewedProtectedTime,type ProtectedTime,type ProtectedDateCancellation,type ProtectedDateReschedule} from './protectedTime';
+import {isDateAdjustableProtectedKind,validProtectedTime,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates,applyReviewedProtectedTime,type ProtectedTime,type ProtectedDateCancellation,type ProtectedDateReschedule} from './protectedTime';
 
 export type ProtectedDateAction='cancel'|'restore'|'move'|'restore-time';
 export type ProtectedDateRequest={title:string;date:string;action:ProtectedDateAction;rowId?:string;clock?:string};
@@ -33,7 +33,7 @@ export function protectedDateChoices(rows:readonly ProtectedTime[],request:Prote
  const day=new Date(request.date+'T00:00:00Z').getUTCDay()||7;
  const counts=new Map<string,number>();for(const row of rows)counts.set(row.id,(counts.get(row.id)??0)+1);
  return rows.flatMap(row=>{
-  if(counts.get(row.id)!==1||!validProtectedTime(row)||!row.days?.includes(day)||row.day>request.date||(row.kind!=='class'&&row.kind!=='work')||
+  if(counts.get(row.id)!==1||!validProtectedTime(row)||!row.days?.includes(day)||row.day>request.date||!isDateAdjustableProtectedKind(row.kind)||
     norm(row.title)!==norm(request.title)||request.rowId&&row.id!==request.rowId||row.earlyEnds?.some(e=>e.date===request.date))return [];
   const cancelled=protectedDateCancelled(row,request.date);
   if(cancelled!==(request.action==='restore'))return [];
@@ -56,7 +56,7 @@ export function protectedDateChoices(rows:readonly ProtectedTime[],request:Prote
 export function applyProtectedDateReview(rows:ProtectedTime[],seed:ProtectedDateSeed,choice:ProtectedDateChoice,owner:string,day:string,zone:string,now:number):ProtectedTime[]|null{
  if(seed.owner!==owner||seed.day!==day||seed.zone!==zone||seed.rows!==rows)return null;
  const exact=protectedDateChoices(rows,seed.request,day,zone,now).find(c=>JSON.stringify(c)===JSON.stringify(choice));
- if(!exact||exact.source.kind!=='class'&&exact.source.kind!=='work'||!exact.source.days)return null;
+ if(!exact||!isDateAdjustableProtectedKind(exact.source.kind)||!exact.source.days)return null;
  const signature:ProtectedDateCancellation={date:exact.date,kind:exact.source.kind,fromDay:exact.source.day,clock:exact.source.time,minutes:exact.source.minutes,days:[...exact.source.days]};
  if(seed.request.action==='move'||seed.request.action==='restore-time'){
   const {rescheduledDates,...regular}=exact.source;
