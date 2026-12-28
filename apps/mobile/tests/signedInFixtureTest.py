@@ -639,6 +639,34 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(claim,other,{"p_request":r})[0],403)
         self.assertEqual(a["state"]["coins"],0)
 
+    def test_untimed_practice_routine_retains_start_days_and_receipt(self):
+        at=fixture.datetime(2026,12,23,11,0,tzinfo=fixture.timezone.utc)
+        with patch.object(fixture,"now",return_value=at):
+            token,owner=self.login(fixture.EXISTING)
+            other,_=self.login(fixture.AGENDA_USER)
+            path="/rest/v1/rpc/save_reviewed_task_creation"
+            request={"expected_owner":owner,"expected_zone":"UTC","expected_today":"2026-12-23","p_request_id":str(uuid.uuid4()),
+                "p_review":{"title":"Practice Kotlin","kind":"routine","effort":2,"important":False,"duration":20,"clock":None,"days":[1,5],"target_day":"2026-12-24"}}
+            for invalid in ([1,1],[],[0],[True],["5"]):
+                rejected={**request,"p_request_id":str(uuid.uuid4()),"p_review":{**request["p_review"],"days":invalid}}
+                self.assertEqual(self.call(path,token,rejected)[0],400)
+            self.assertEqual(self.call(path,other,request)[0],403)
+            first=self.call(path,token,request);self.assertEqual(first[0],200);self.assertEqual(first[1]["outcome"],"saved")
+            self.assertIsNone(first[1]["occurrence_id"]);self.assertEqual(first,self.call(path,token,request))
+            self.assertEqual(self.call(path,token,{**request,"p_review":{**request["p_review"],"duration":30}})[0],400)
+            a=fixture.ACCOUNTS[fixture.EXISTING];tid=first[1]["task_id"]
+            self.assertEqual(a["tasks"][tid]["routine_start_date"],"2026-12-24")
+            self.assertEqual(a["tasks"][tid]["recurrence"],{"days":[1,5]})
+            self.assertEqual(a["tasks"][tid]["duration_min"],20)
+            self.assertIsNone(a["tasks"][tid]["schedule_time"])
+            self.assertEqual(len([t for t in a["tasks"].values() if t["title"]=="Practice Kotlin"]),1)
+            self.assertFalse(any(o["task_id"]==tid for o in a["occurrences"].values()))
+            base={"expected_owner":owner,"expected_zone":"UTC","expected_today":"2026-12-23"}
+            self.call("/rest/v1/rpc/prepare_routine_week",token,{**base,"p_date":"2026-12-23"})
+            rows=[o for o in a["occurrences"].values() if o["task_id"]==tid]
+            self.assertEqual(sorted(o["occurrence_date"] for o in rows),["2026-12-25","2026-12-28"])
+            self.assertTrue(all(o["status"]=="pending" and o["scheduled_at"] is None and o["xp_awarded"]==o["coins_awarded"]==0 for o in rows))
+
     def test_learning_task_day_and_exact_duplicate_receipt(self):
         at=fixture.datetime(2026,12,23,11,0,tzinfo=fixture.timezone.utc)
         with patch.object(fixture,"now",return_value=at):

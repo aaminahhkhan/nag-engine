@@ -72,6 +72,20 @@ try {
  assert.equal(await val("select count(*)::int from task_occurrences where task_id=$1 and occurrence_date=$2::date",[futureRoutineResult.task_id,today]),0);
  await val("select ensure_occurrences($1::date)",[tomorrow]);
  assert.equal(await val("select scheduled_at from task_occurrences where task_id=$1 and occurrence_date=$2::date",[futureRoutineResult.task_id,tomorrow]).then(v=>v.toISOString()),tomorrow+'T09:30:00.000Z');
+ // Natural practice uses the existing ordinary untimed routine authority.
+ const practice={title:'Practice Kotlin',kind:'routine',effort:2,important:false,duration:20,clock:null,days:[weekday],target_day:tomorrow};
+ const practiceSaved=await save(id(81),practice);
+ assert.equal(practiceSaved.outcome,'saved');assert.equal(practiceSaved.occurrence_id,null);assert.deepEqual(await save(id(81),practice),practiceSaved);
+ await assert.rejects(save(id(81),{...practice,duration:25}),/request_identity_changed/);
+ assert.deepEqual((await db.query("select routine_start_date::text,recurrence,duration_min,schedule_time from tasks where id=$1",[practiceSaved.task_id])).rows[0],{routine_start_date:tomorrow,recurrence:{days:[weekday]},duration_min:20,schedule_time:null});
+ assert.equal(await val("select count(*)::int from task_occurrences where task_id=$1",[practiceSaved.task_id]),0);
+ await val("select ensure_occurrences($1::date)",[today]);
+ assert.equal(await val("select count(*)::int from task_occurrences where task_id=$1",[practiceSaved.task_id]),0);
+ await val("select ensure_occurrences($1::date)",[tomorrow]);
+ assert.deepEqual((await db.query("select occurrence_date::text,status,scheduled_at,planned_clock,xp_awarded,coins_awarded from task_occurrences where task_id=$1",[practiceSaved.task_id])).rows,[{occurrence_date:tomorrow,status:'pending',scheduled_at:null,planned_clock:null,xp_awarded:0,coins_awarded:0}]);
+ await actor(B);await assert.rejects(save(id(81),practice),/account_changed/);assert.equal(await val("select count(*)::int from tasks where id=$1",[practiceSaved.task_id]),0);await actor(A);
+ assert.deepEqual(await val("select jsonb_build_object('xp',xp_total,'coins',coins,'trust',trust) from user_state where user_id=auth.uid()"),wallet);
+ console.log('PASS explicit future untimed practice, exact receipt, pending selected weekday and owner isolation');
  assert.deepEqual(await save(id(1)),first);
  // Explicit timed manual creation: the first attempt records a non-mutating
  // conflict receipt; a new acknowledged request may keep that exact time.

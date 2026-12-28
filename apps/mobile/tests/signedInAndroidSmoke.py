@@ -778,6 +778,15 @@ def quick_chat_tools():
         assert node.get("text")==value,f"Natural clock review {label}: {node.get('text')!r}"
     ui.capture("chat-natural-time-reviewed")
     button("Close");ui.find("Message X")
+    fill_chat_command("Practice Native Kotlin 20 minutes a day");button("Send message")
+    ui.find("Make time to learn")
+    assert ui.editable_input("Task title").get("text")=="Practice Native Kotlin"
+    assert ui.editable_input("Work time in minutes").get("text")=="20"
+    for day in ("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"):
+        ui.scroll_find(day);assert ui.find(day,checkable=True).get("checked")=="true"
+    time_field=ui.editable_input("Schedule time")
+    assert time_field.get("text","") in ("","No fixed time")
+    ui.capture("native-practice-routine");button("Close");ui.find("Message X")
     fill("Message X","Remind me about Cedar native tea",clear=True);button("Send message")
     ui.scroll_find("When should I remind you about that?",exact=False)
     fill("Message X","tomorrow at 3 pm",clear=True);button("Send message")
@@ -2913,6 +2922,18 @@ def private_reminder_chat():
     print("PASS: installed private reminder handoff, exact schedule, focused care review/restart and focused private morning review/history; no inferred dose.",flush=True)
 
 
+def visible_memory_consent():
+    # 862bcab actual XML exposed only 13px of the switch above the sticky
+    # footer. Scroll the real viewport before enforcing the same 44px rule.
+    for down in (True,False):
+        for _ in range(6):
+            tree=ui.ui_tree()
+            node=ui.matching_node(tree,"Let X use this in chat",exact=True,checkable=True,min_height=44)
+            if node is not None:return node
+            if not ui.swipe_agenda_list(tree,down=down):break
+    raise AssertionError("Consent row must be a real large switch")
+
+
 def focused_memory():
     # Normal installed X chat handoff; no cloud opt-in or real data.
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Chat with X",scroll=True)
@@ -2937,12 +2958,11 @@ def focused_memory():
     ui.scroll_find(note);button("Edit memory",scroll=True);assert ui.editable_input("Memory note").get("text")==note
     button("Save memory",scroll=True);ui.scroll_find("No changes to save.")
     button("Edit memory",scroll=True)
-    ui.scroll_find("Let X use this in chat")
-    consent=ui.find("Let X use this in chat",checkable=True)
+    consent=visible_memory_consent()
     assert consent.get("checked")=="false" and consent.get("clickable")=="true"
     bounds=ui.visible_bounds(consent);assert bounds and bounds[3]-bounds[1]>=44,"Consent row must be a real large switch"
-    button("Let X use this in chat",scroll=True)
-    assert ui.find("Let X use this in chat",checkable=True).get("checked")=="true"
+    ui.touch(consent)
+    assert visible_memory_consent().get("checked")=="true"
     button("Save memory",scroll=True);ui.scroll_find("Can be used in chat")
     button("Chat");fill("Message X","What do you remember about native memory QA?",clear=True);button("Send message");ui.scroll_find(note)
     button("Review memory note 1",scroll=True);ui.find("Edit saved note");assert ui.editable_input("Memory note").get("text")==note;ui.capture("memory-topic-exact-review")

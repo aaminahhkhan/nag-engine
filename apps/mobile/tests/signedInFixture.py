@@ -1792,7 +1792,7 @@ class Handler(BaseHTTPRequestHandler):
                 a["creation_receipts"][request_id]={"payload":b,"result":result}
                 return self.respond(result)
             if (not isinstance(row,dict) or set(row)-{"target_day","conflict_policy","distinct_title"}!={"title","kind","effort","important","duration","clock","days"}
-                or row["kind"]!="one_off" or row["days"] is not None
+                or row["kind"] not in ("one_off","routine") or row["kind"]=="one_off" and row["days"] is not None
                 or not isinstance(row["title"],str) or not 1<=len(row["title"].strip())<=120
                 or type(row["effort"]) is not int or not 1<=row["effort"]<=5 or type(row["important"]) is not bool
                 or row["duration"] is not None and (type(row["duration"]) is not int or not 1<=row["duration"]<=1440)):
@@ -1803,6 +1803,20 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,TypeError):return self.reject("Invalid date")
             current=calendar_date.fromisoformat(date)
             if not current<=target<=current+timedelta(days=365):return self.respond(outcome("date_unavailable"))
+            if row["kind"]=="routine":
+                days=row["days"]
+                if (not isinstance(days,list) or not 1<=len(days)<=7 or any(type(d) is not int or not 1<=d<=7 for d in days) or len(set(days))!=len(days)):
+                    return self.reject("Invalid fixture routine weekdays")
+                # This credential fixture models untimed creation and its
+                # real start date; timed series retain the canonical SQL
+                # and synthetic browser tests, not an invented overlap result.
+                if row["clock"] is not None:return self.reject("Timed new routine not modeled by this fixture")
+                tid=str(uuid.uuid4())
+                a["tasks"][tid]={"id":tid,"title":row["title"].strip(),"kind":"routine","effort":row["effort"],"important":row["important"],
+                    "duration_min":row["duration"],"schedule_time":None,"recurrence":{"days":days},"routine_start_date":target.isoformat(),"offline_revision":str(uuid.uuid4())}
+                result={**outcome("saved"),"task_id":tid,"occurrence_id":None,"review":{"zone":b["expected_zone"],"today":date,"task":row}}
+                a["creation_receipts"][request_id]={"payload":copy.deepcopy(b),"result":result}
+                return self.respond(result)
             if learning and target.isoformat() in a["closures"]:return self.respond(outcome("day_closed"))
             if learning and learning_day_counts(a,target,row["title"])["outcome"]=="duplicate":
                 result={**outcome("duplicate"),"review":{"zone":b["expected_zone"],"today":date,"task":row}}

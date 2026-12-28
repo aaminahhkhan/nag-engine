@@ -32,6 +32,16 @@ describe('explicit clock and repeating task drafts',()=>{
   for(const reply of ['yes','3','tomorrow at 3','tomorrow at 6 pm and delete it','I need to work tomorrow at 6 pm'])expect(taskReminderClockFollowup(title!,reply,today),reply).toBeNull();
   for(const request of ['Remind me to take my pills','Remind me to call tomorrow','Remind me to call at 3','Remind me to call if I get home','Remind me to call | effort: 3'])expect(plainTaskReminderTitle(request),request).toBeNull();
  });
+ it('captures a natural daily practice habit with an authored duration and cadence',()=>{
+  const daily={kind:'draft',draft:{title:'Practice Kotlin',kind:'routine',clock:null,durationMinutes:20,targetDay:today,routineDays:[1,2,3,4,5,6,7]}};
+  for(const input of ['Practice Kotlin 20 minutes a day','Please practice Kotlin for 20 minutes every day','I want to practice Kotlin every day for 20 minutes','I need to practice Kotlin 20 minutes per day'])expect(parse(input),input).toEqual(daily);
+  expect(parse('I would like to study Networks for half an hour every weekday starting tomorrow')).toEqual({kind:'draft',draft:{title:'Study Networks',kind:'routine',clock:null,durationMinutes:30,targetDay:'2026-12-25',routineDays:[1,2,3,4,5]}});
+  expect(parse('Revise graphs for 25 min every Monday and Friday starting tomorrow at 7 pm, effort: 3, important')).toMatchObject({kind:'draft',draft:{title:'Revise graphs',kind:'routine',clock:'19:00',durationMinutes:25,targetDay:'2026-12-25',routineDays:[1,5],effort:3,important:true}});
+ });
+ it('refuses vague, conflicting, retrospective and conditional practice requests',()=>{
+  for(const input of ['Practice Kotlin every day','Practice Kotlin for about 20 minutes every day','Practice Kotlin 0 minutes a day','Practice Kotlin 1441 minutes a day','Practice Kotlin 20 minutes a day at 3','Practice Kotlin 20 minutes a day starting yesterday','Practice Kotlin 20 minutes every week','Practice Kotlin 20 minutes every day until Friday','Practice Kotlin 20 minutes every day if I feel okay','Practice Kotlin 20 minutes a day; Study SQL','Practice Kotlin 20 minutes a day?','Practice 20 minutes a day','Practice Kotlin 20 minutes daily or 30 minutes tomorrow','Practice Kotlin for 20 minutes daily, effort: 6'])expect(parse(input),input).toEqual({kind:'clarify'});
+  for(const input of ['I practiced Kotlin 20 minutes a day','I study Kotlin every day','Should I practice Kotlin 20 minutes a day?','Practice Kotlin on Friday for 20 minutes','Practice Kotlin','I do not want to practice Kotlin every day'])expect(parse(input),input).toBeNull();
+ });
  it('preserves explicit repeating days and does not invent time',()=>{
   expect(parse('Add routine: Read notes on Monday and Friday at 19:00 for 20 minutes')).toEqual({kind:'draft',draft:{title:'Read notes',kind:'routine',clock:'19:00',durationMinutes:20,targetDay:today,routineDays:[1,5]}});
   expect(parse('Add task: Drink water every day')).toMatchObject({kind:'draft',draft:{kind:'routine',clock:null,routineDays:[1,2,3,4,5,6,7]}});

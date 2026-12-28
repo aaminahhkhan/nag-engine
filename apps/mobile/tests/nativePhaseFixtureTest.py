@@ -259,6 +259,17 @@ class NativePhaseFixture(unittest.TestCase):
             with self.assertRaises(ValueError):smoke.run()
             setup.assert_not_called()
 
+    def test_memory_consent_requires_full_touch_target(self):
+        # Real 862bcab clipping against the fixed footer, not an undersized
+        # switch. Verify read-only scrolling and preserve the 44px assertion.
+        clipped=ET.fromstring('<hierarchy><node content-desc="Let X use this in chat" checkable="true" checked="false" bounds="[22,538][298,551]"/></hierarchy>')
+        visible=ET.fromstring('<hierarchy><node content-desc="Let X use this in chat" checkable="true" checked="false" bounds="[22,435][298,518]"/></hierarchy>')
+        with patch.object(smoke.ui,"ui_tree",side_effect=[clipped,visible]),patch.object(smoke.ui,"swipe_agenda_list",return_value=True) as swipe:
+            self.assertEqual(smoke.visible_memory_consent().get("bounds"),"[22,435][298,518]")
+            swipe.assert_called_once_with(clipped,down=True)
+        with patch.object(smoke.ui,"ui_tree",return_value=clipped),patch.object(smoke.ui,"swipe_agenda_list",return_value=False):
+            with self.assertRaisesRegex(AssertionError,"real large switch"):smoke.visible_memory_consent()
+
     def test_hosted_matrix_runs_every_independent_partition(self):
         workflow=(Path(smoke.__file__).resolve().parents[3]/".github/workflows/signed-in-android.yml").read_text()
         match=re.search(r"^\s+phase: \[([^\]]+)\]$",workflow,re.M)

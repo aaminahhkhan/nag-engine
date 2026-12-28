@@ -2,10 +2,10 @@ import {isPrivateReminderText} from './chatPrivateReminder';
 import {isProtectedReminderText} from './chatProtectedTime';
 import {parseChatTaskMetadata,type ChatTaskMetadata} from './chatTaskMetadata';
 import {validReviewedTaskDate} from './reviewedTaskCreation';
-import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_REPEAT_SOURCE,normalizeChatClock,resolveChatTaskDay,splitChatDuration,containsUnresolvedChatSchedule,containsChatTimingCue,normalizeChatRepeatDays} from './chatTimeWords';
+import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_REPEAT_SOURCE,CHAT_DURATION_SOURCE,normalizeChatClock,resolveChatTaskDay,splitChatDuration,containsUnresolvedChatSchedule,containsChatTimingCue,normalizeChatRepeatDays} from './chatTimeWords';
 import type {CardNextTaskSeed} from './cardNextTask';
 import type {LearningScheduleSeed} from './learningSchedule';
-export type ChatTaskCreationDraft=ChatTaskMetadata & {title:string;kind:'one_off'|'routine';clock:string|null;durationMinutes:number|null;targetDay:string;routineDays:number[]|null;reminderRequested?:true;learningSource?:LearningScheduleSeed;cardNextSource?:CardNextTaskSeed};
+export type ChatTaskCreationDraft=ChatTaskMetadata & {title:string;kind:'one_off'|'routine';clock:string|null;durationMinutes:number|null;targetDay:string;routineDays:number[]|null;reminderRequested?:true;practiceRoutine?:true;learningSource?:LearningScheduleSeed;cardNextSource?:CardNextTaskSeed};
 export const isTaskReminderRequest=(message:string)=>/^(?:please )?remind me (?:to|about)\b/i.test(message.trim())&&!isPrivateReminderText(message)&&!isProtectedReminderText(message);
 export type ChatTaskCreationRequest={kind:'draft';draft:ChatTaskCreationDraft}|{kind:'clarify'};
 
@@ -15,10 +15,37 @@ const clockSuffix=new RegExp('\\s+at\\s+('+CHAT_CLOCK_SOURCE+')(?=$|\\s+(?:start
 const startSuffix=new RegExp('\\s+starting ('+CHAT_DAY_SOURCE+')$','i');
 const dateSuffix=new RegExp('^(.+?)\\s+('+CHAT_DAY_SOURCE+')$','i');
 const repeatSuffix=new RegExp('^(.+?)\\s+('+CHAT_REPEAT_SOURCE+')$','i');
+// A natural recurring study/practice request is still an ordinary Agenda
+// routine, not proof of studying or a new learning card. Recognize only
+// prospective learning verbs with an explicit cadence and exact duration.
+// The existing canonical routine parser validates the resulting clauses.
+const practicePrefix=/^(?:please )?(?:(?:i (?:want|need|have) to|i would like to|i'd like to) )?(practice|practise|study|revise)\s+(.+)$/i;
+const practiceCadence=/\b(?:a day|per day|every|daily|weekdays?|weekends?|weekly|monthly)\b/i;
+const practiceBareDuration=new RegExp('\\s+(?:for\\s+)?('+CHAT_DURATION_SOURCE+')(?=\\s+(?:a day|per day|'+CHAT_REPEAT_SOURCE+'|starting |at )|$)','i');
+export function naturalPracticeRoutine(message:string,today:string):ChatTaskCreationRequest|null{
+ const raw=message.trim().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.!?]+$/,'');
+ const request=practicePrefix.exec(raw);
+ if(!request||!practiceCadence.test(request[2]))return null;
+ if(/[;?\r\n]/.test(message)||/\b(?:if|unless|depending on|or|and then|until|except|instead of|about|around|roughly|at least|up to)\b/i.test(request[2]))return {kind:'clarify'};
+ const attrs=parseChatTaskMetadata(request[2]);
+ if(!attrs)return {kind:'clarify'};
+ // Convert "20 minutes a day" and "20 minutes every weekday" to the
+ // existing duration grammar without carrying schedule text into the title.
+ let body=attrs.body.replace(/\b(?:a day|per day)\b/i,'every day');
+ const duration=practiceBareDuration.exec(body);
+ if(!duration)return {kind:'clarify'};
+ body=body.slice(0,duration.index)+' for '+duration[1]+body.slice(duration.index+duration[0].length);
+ const title=request[1].charAt(0).toUpperCase()+request[1].slice(1).toLowerCase();
+ const result=parseTimedChatCreation('Add routine: '+title+' '+body,today);
+ if(result?.kind!=='draft'||result.draft.kind!=='routine'||result.draft.durationMinutes===null||result.draft.title===title)return {kind:'clarify'};
+ return {kind:'draft',draft:{...result.draft,...attrs.metadata}};
+}
+
 /** Only explicit supported commands open an editor. Never turn ambiguous
  * timed/recurring language into an unscheduled title or infer dates/AM/PM. */
 export function parseTimedChatCreation(message:string,today:string):ChatTaskCreationRequest|null{
  if(!validReviewedTaskDate(today,today))return null;
+ const practice=naturalPracticeRoutine(message,today);if(practice)return practice;
  const reminder=isTaskReminderRequest(message);
  if(reminder&&/[;\r\n]/.test(message))return {kind:'clarify'};
  const normalized=message.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'');

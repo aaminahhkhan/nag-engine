@@ -62,7 +62,7 @@ import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,lat
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
-import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
+import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
@@ -2177,22 +2177,23 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         'Here’s a project card to review. You can change the name, deadline or next step. I haven’t added any tasks or reminders.');
       return;
     }
-    const timedCreation=parseTimedChatCreation(trimmed,today)??followupReminder;
+    const practiceCreation=naturalPracticeRoutine(trimmed,today);
+    const timedCreation=practiceCreation??parseTimedChatCreation(trimmed,today)??followupReminder;
     if(timedCreation){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving||((followupReminder||isTaskReminderRequest(trimmed))&&learningDraftLive.current.blocked)){say('Let’s finish the review that is already open. No task was added.');return;}
+      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving||((practiceCreation||followupReminder||isTaskReminderRequest(trimmed))&&learningDraftLive.current.blocked)){say('Let’s finish the review that is already open. No task was added.');return;}
       if(timedCreation.kind==='clarify'){
         const reminderTitle=plainTaskReminderTitle(trimmed);
         if(reminderTitle&&active&&ownerId&&timedDraftReady()&&profileDayKey(new Date(),timeZone)===today){
           reminderContext.current={title:reminderTitle,owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()};
           say('When should I remind you about that? You can say “tomorrow at 6 pm”. I’ll open a review, not save it yet.');return;
         }
-        say(isTaskReminderRequest(trimmed)?'When should I remind you? Say “Remind me to submit the report tomorrow at 6 pm” or “Remind me to review notes every Monday at 7 pm”. Give an exact clock with AM or PM. Nothing was added.':'Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. You can also say “, important, effort: 4” (1–5). Nothing was added.');return;
+        say(practiceCreation?'How often and for how long? Try “Practice Kotlin 20 minutes a day” or “Study Networks for 30 minutes every weekday starting tomorrow”. If you want a clock, give AM/PM. Nothing was added.':isTaskReminderRequest(trimmed)?'When should I remind you? Say “Remind me to submit the report tomorrow at 6 pm” or “Remind me to review notes every Monday at 7 pm”. Give an exact clock with AM or PM. Nothing was added.':'Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. You can also say “, important, effort: 4” (1–5). Nothing was added.');return;
       }
       if(!timedDraftReady()||!onTaskCreationDraft){say('I can’t check your saved calendar right now. Nothing was scheduled. Try again when Agenda is ready.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
-      say(timedCreation.draft.reminderRequested?'I can put that on your Agenda with a start reminder. Check the date and clock first. Phone alerts still follow your settings and permission; nothing is saved yet.':'Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
-      onTaskCreationDraft(timedCreation.draft,saved=>{
+      say(practiceCreation?'Here’s a repeating practice routine for '+routineDaysLabel(timedCreation.draft.routineDays??[])+' with '+timedCreation.draft.durationMinutes+' minutes each time. '+(timedCreation.draft.clock?'Check the time you gave me.':'I left the clock blank so you can choose when it fits.')+' It won’t mark any learning step complete. Review it before saving.':timedCreation.draft.reminderRequested?'I can put that on your Agenda with a start reminder. Check the date and clock first. Phone alerts still follow your settings and permission; nothing is saved yet.':'Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
+      onTaskCreationDraft(practiceCreation?{...timedCreation.draft,practiceRoutine:true}:timedCreation.draft,saved=>{
         startFollowing(true);
         const task=saved.task,day=task.target_day??saved.day;
         const receipt=task.kind==='routine'
@@ -2665,6 +2666,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Review due recall',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
       {label:'Recall this week',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise this week?')},
       ...(onStudySlots?[{label:'Plan chapter revision',disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda||!protectedReady||!!taskError,action:()=>fillComposer('Plan revision for ','Include the saved exam, chapter, day and free hours. Example: Plan revision for Networks exam chapter Subnetting tomorrow from 14:00 to 16:00 for 25 minutes.')}]:[]),
+      ...(onTaskCreationDraft?[{label:'Make a practice routine',disabled:!timedDraftReady(),action:()=>fillComposer('Practice ','Try “Practice Kotlin 20 minutes a day” or “Study Networks for half an hour every weekday starting tomorrow”. Nothing is saved until you review.')}]:[]),
       {label:'Draft next learning task',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!!taskError||!batchReady,action:()=>quickSubmit('Draft my next learning task')},
       ...(onRevisionBatch?[{label:'Draft recall cards',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add recall cards to ','Try “Add recall cards to Software testing: Q: What is regression? | A: Rechecking existing behavior”. You can edit the list before saving.')}]:[]),
       ...(onLearningRoadmap?[{label:'Draft learning roadmap',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add learning steps to ','Try “Add learning steps to Kotlin course: Lesson: Collections; Practice: Build a list”. Nothing is saved until you review.')}]:[]),
