@@ -35,7 +35,7 @@ export default function LaterProtectedTime({source,owner,day,today,zone,revision
   {!verified?<><Text accessibilityLiveRegion="polite" style={s.copy}>{!available||failed?'Protected time could not be verified. This is not an empty result.':'Checking protected time…'}</Text>
   {(!available||failed)&&source?.owner===owner&&<Pressable accessibilityRole="button" onPress={source.retry} style={[s.reload,buttons.tile]}><Text style={buttons.label}>Reload protected time</Text></Pressable>}</>:<>
    {!rows.length?<Text style={s.copy}>No saved personal windows for this date.</Text>:rows.slice(0,limit).map(row=><View key={row.id} style={[s.row,!row.startsAt&&s.warning]}>
-    <Text style={[s.kicker,!row.startsAt&&s.warningInk]}>{protectedLabels[row.kind]}{row.recurring?' · Repeating plan':''}</Text>
+    <Text style={[s.kicker,!row.startsAt&&s.warningInk]}>{protectedLabels[row.kind]}{row.recurring?' · Repeating plan':''}{row.originalZone&&row.originalZone!==zone?' · original '+row.originalZone:''}</Text>
     <Text style={[s.rowTitle,!row.startsAt&&s.warningInk]}>{row.title}</Text>
     <Text style={[s.kicker,!row.startsAt&&s.warningInk]}>{row.startsAt&&row.endsAt?(row.continues?'Continues from '+formatProjectDate(row.date)+' · ': '')+(row.continues?'00:00':clock(row.startsAt))+'–'+clock(row.endsAt)+(row.endsLater?' · next day':''):'Clock needs review on '+formatProjectDate(row.date)+' · no time assumed'}</Text>
    </View>)}

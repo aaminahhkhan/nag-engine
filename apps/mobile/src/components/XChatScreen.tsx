@@ -1875,7 +1875,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         if(!onProtectedBatch||offlineAgenda||agendaLoading||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your calendar for that review. Nothing was added.');return;}
         say('Those are '+personal.drafts.length+' windows to protect, not tasks. Choose which ones to keep. Nothing is saved yet.');onProtectedBatch(personal.drafts);return;
       }
-      say('I put that into a personal-time draft, not a task. Review the time, duration and alert choice before saving.');
+      say(personal.draft.kind==='exam'?'I’ll reserve the actual exam hours, not change your exam card. Check the date, time and duration before saving.':'I put that into a personal-time draft, not a task. Review the time, duration and alert choice before saving.');
       onProtectedDraft(personal.draft);return;
     }
     const syllabusQuery=syllabusStatusQuery(trimmed);

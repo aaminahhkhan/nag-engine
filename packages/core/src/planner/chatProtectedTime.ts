@@ -15,7 +15,7 @@ const aliases:Record<string,[ProtectedKind,string]> = {
  'meal break':['meal','Meal break'],'eat lunch':['meal','Lunch'],'eat dinner':['meal','Dinner'],'eat breakfast':['meal','Breakfast'],
  water:['hydration','Water break'],'water break':['hydration','Water break'],'drink water':['hydration','Water break'],
  rest:['rest','Rest'],'rest break':['rest','Rest'],sleep:['sleep','Sleep'],appointment:['appointment','Appointment'],
- class:['class','Class'],classes:['class','Classes'],university:['class','University'],uni:['class','University'],school:['class','School'],work:['work','Work'],tuition:['work','Tuition'],travel:['travel','Travel'],commute:['travel','Commute'],
+ class:['class','Class'],classes:['class','Classes'],university:['class','University'],uni:['class','University'],school:['class','School'],work:['work','Work'],tuition:['work','Tuition'],travel:['travel','Travel'],commute:['travel','Commute'], 'exam sitting':['exam','Exam sitting'],
 };
 const esc=(s:string)=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const names=Object.keys(aliases).sort((a,b)=>b.length-a.length).map(esc).join('|');
@@ -67,10 +67,12 @@ function captureSingle(message:string,today:string,zone:string,allowBare=false):
   return {kind:'clarify'};
  }
  if(!explicit&&(!time||!minutes||(!hasDay&&!days)))return {kind:'clarify'};
+ // Do not reinterpret date-only exam-card requests or guess the exam date.
+ if(kind==='exam'&&(!hasDay||days!==undefined||reminder))return {kind:'clarify'};
  // A typed range means the stated wall-clock end, not a guessed duration
  // across a DST transition. Refuse a missing/repeated first occurrence.
  if(rangeEnd){
-  const occurrence=protectedOccurrence({id:'preview',kind,title,day,time,minutes:Number(minutes),days},zone);
+  const occurrence=protectedOccurrence({id:'preview',kind,title,day,time,minutes:Number(minutes),days,...(kind==='exam'?{examZone:zone}:{})},zone);
   const end=occurrence&&uniqueWallTimeDate(occurrence.date,rangeEnd,zone);
   if(!end||end.toISOString()!==occurrence!.endsAt)return {kind:'clarify'};
  }
@@ -129,5 +131,6 @@ export function matchingProtectedEditWindows(rows:readonly ProtectedTime[],title
 export function protectedEditSelection(seed:ChatProtectedEditSeed,row:ProtectedTime,owner:string,today:string,zone:string):ProtectedTime|null{
  if(seed.owner!==owner||seed.reviewedDay!==today||seed.zone!==zone)return null;
  const exact=matchingProtectedEditWindows(seed.rows,seed.request.title)?.find(x=>x.id===row.id&&JSON.stringify(x)===JSON.stringify(row));
+ if(exact?.kind==='exam'&&(seed.request.proposal.days!==undefined||(seed.request.proposal.time!==undefined&&exact.examZone!==zone)))return null;
  return exact??null;
 }

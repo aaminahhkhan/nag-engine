@@ -13,10 +13,10 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics as semantics} from '../theme/visualSemantics';
 
 const kindTone=(kind:ProtectedKind)=>kind==='prayer'?semantics.prayer:
- kind==='class'||kind==='work'||kind==='travel'||kind==='appointment'?semantics.plan:semantics.care;
+ kind==='class'||kind==='work'||kind==='travel'||kind==='appointment'||kind==='exam'?semantics.plan:semantics.care;
 const kindGroups=[
  {label:'Care & rest',kinds:protectedKinds.filter(k=>['meal','rest','sleep','hydration'].includes(k))},
- {label:'Fixed commitments',kinds:protectedKinds.filter(k=>['appointment','class','work','travel'].includes(k))},
+ {label:'Fixed commitments',kinds:protectedKinds.filter(k=>['appointment','class','work','travel','exam'].includes(k))},
 ];
 
 export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialId,owner,notificationTarget,alertStatus='',profileReady=true,dateReady=true,chatDraft,chatEdit,onEditSaved,firstPlan=false}:{
@@ -61,7 +61,7 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
    if(firstPlan&&(!profileReady||!dateReady||!plan.ready)){setError('Your profile or saved schedule is unavailable. Reopen this window after it loads.');return;}
    if(chatEdit&&(!editing||!editVerified||!isChatEditCurrent()||!owner||!protectedEditSelection(chatEdit,editing,owner,today,timeZone))){setError('This saved window or calendar changed. Return to chat and ask again.');return;}
    if(chatDraft&&(chatDraft.zone!==timeZone||chatDraft.reviewedDay!==today||profileDayKey(new Date(),timeZone)!==today)){setError('Your profile date or timezone changed. Return to chat and open a fresh review.');return;}
-   const entry:ProtectedTime={id:editing?.id??Crypto.randomUUID(),kind,title:title.trim()||protectedLabels[kind],day:day.trim(),time:time.trim(),minutes:Number(minutes),...((kind==='meal'||kind==='hydration')&&reminderEnabled?{reminderEnabled:true}:{}),...(days!==undefined?{days:[...days].sort((a,b)=>a-b)}:{}),...(editing?.earlyEnds?{earlyEnds:editing.earlyEnds}:{}),...(editing?.cancelledDates?{cancelledDates:editing.cancelledDates}:{}),...(editing?.rescheduledDates?{rescheduledDates:editing.rescheduledDates}:{})};
+   const entry:ProtectedTime={id:editing?.id??Crypto.randomUUID(),kind,title:title.trim()||protectedLabels[kind],day:day.trim(),time:time.trim(),minutes:Number(minutes),...(kind==='exam'?{examZone:editing?.examZone??timeZone}:{}),...((kind==='meal'||kind==='hydration')&&reminderEnabled?{reminderEnabled:true}:{}),...(days!==undefined?{days:[...days].sort((a,b)=>a-b)}:{}),...(editing?.earlyEnds?{earlyEnds:editing.earlyEnds}:{}),...(editing?.cancelledDates?{cancelledDates:editing.cancelledDates}:{}),...(editing?.rescheduledDates?{rescheduledDates:editing.rescheduledDates}:{})};
    if(days!==undefined&&!days.length){setError('Choose at least one weekday, or choose One time.');return;}
    if(!/^\d+$/.test(minutes.trim())||!validProtectedTime(entry)){setError('Enter a valid date, 24-hour time and duration from 1 to 1440 minutes.');return;}
    if(!protectedOccurrence(entry,timeZone)){setError('That clock time is missing or repeated in your time zone. Choose an unambiguous time.');return;}
@@ -77,7 +77,7 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
     const next=applyReviewedProtectedTime(rows,editing,entry);if(!next)return rows;changed=true;return next;
    },exactScope);
    if(!ok&&!exactScope()){setError(chatDraft?'Your profile date or timezone changed. Return to chat and open a fresh review.':'Your profile date or timezone changed. Reopen the window before saving.');return;}
-   if(ok&&!changed){setError('This saved window changed. Cancel, then reopen it before editing.');return;}
+   if(ok&&!changed){setError(kind==='exam'?'That exam sitting is already saved, or its reviewed window changed. Check saved windows before trying again.':'This saved window changed. Cancel, then reopen it before editing.');return;}
    if(ok){setOpen(false);setEditing(null);setError('');setLeaveReview(false);if(chatEdit&&mounted.current){onEditSaved?.(entry.title);onBack();}else setNotice('Saved “'+entry.title+'”. X will keep that time free.');}
    }finally{saveLock.current=false;setPermissionPending(false);}
  };
@@ -95,9 +95,10 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
  };
  const format=(date:Date)=>new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
  const unresolved=new Set(unresolvedProtectedTimes(plan.rows,today,timeZone).map(row=>row.id));
- const display=(row:ProtectedTime)=>{const occurrence=protectedOccurrence(row,timeZone);if(!occurrence)return 'Time needs review';const ends=new Date(occurrence.endsAt);return row.days?row.time+' · '+row.minutes+' min':format(new Date(occurrence.startsAt))+' – '+format(ends)+' · '+(occurrence.earlyEnd?Math.floor(occurrence.earlyEnd.elapsedMs/60000):row.minutes)+' min';};
+ const display=(row:ProtectedTime)=>{const occurrence=protectedOccurrence(row,timeZone);if(!occurrence)return 'Time needs review';const ends=new Date(occurrence.endsAt);return row.days?row.time+' · '+row.minutes+' min':format(new Date(occurrence.startsAt))+' – '+format(ends)+' · '+(occurrence.earlyEnd?Math.floor(occurrence.earlyEnd.elapsedMs/60000):row.minutes)+' min'+(row.examZone&&row.examZone!==timeZone?' · original '+row.examZone:'');};
  const action=(label:string,onPress:()=>void,primary=false,disabled=false,flex=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,flex&&styles.dockButton,disabled&&styles.disabled,pressed&&buttons.pressed]} onPress={onPress}><Text style={primary?buttons.label:styles.actionLabel}>{label}</Text></Pressable>;
  const editorVisible=open&&plan.ready&&isChatEditCurrent();
+ const focusedExam=(chatDraft?.kind==='exam'&&kind==='exam')||editing?.kind==='exam';
  const cancelEditor=()=>{setOpen(false);setError('');setLeaveReview(false);if(chatEdit)onBack();};
  const back=()=>{if(editorVisible){setLeaveReview(true);return;}onBack();};
  // The optional setup returns to the same first-plan draft, including after a cold launch.
@@ -132,27 +133,28 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
        <View style={[styles.editorHeading,{backgroundColor:tone.surface,borderColor:tone.border}]}>
          <Text style={[styles.sectionKicker,{color:tone.ink}]}>{protectedLabels[kind].toUpperCase()}</Text>
          <Text accessibilityRole="header" style={[styles.heading,{color:tone.ink}]}>{editing?'Edit window':chatDraft?'Review personal time':'New window'}</Text>
-         <Text style={[styles.hint,{color:tone.ink}]}>Set a time X should leave alone · {timeZone}</Text>
+         <Text style={[styles.hint,{color:tone.ink}]}>Set a time X should leave alone · {kind==='exam'?editing?.examZone??timeZone:timeZone}</Text>
+         {!!chatDraft&&<Text style={[styles.hint,{color:tone.ink}]}>Nothing saved yet. {kind==='exam'?'Review the exact exam date and time.':'Review the date, time, duration and optional phone alert.'}</Text>}
        </View>
        {acceptedAlert&&editing?.id===acceptedAlert.windowId&&<View style={[styles.reviewSummary,styles.alertReview]} testID="protected-alert-context">
          <Text style={styles.reviewProposal}>From your reminder · {formatProjectDate(acceptedAlert.day)} · {acceptedAlert.clock}</Text>
          <Text style={styles.hint}>{editing.days?'This alert was for that date only. The fields below edit the regular repeating window.':'This is the saved window.'} No meal or water intake was recorded.</Text>
        </View>}
        {!!chatEdit&&editing&&<View style={styles.reviewSummary}><Text style={styles.hint}>Saved · {editing.title} · {editing.day} · {editing.time} · {editing.minutes} min{editing.days?' · '+routineDaysLabel(editing.days):''}</Text><Text style={styles.reviewProposal}>Review · {day} · {time||'Choose time'} · {minutes||'Choose duration'} min{days?' · '+routineDaysLabel(days):''}</Text><Text style={styles.hint}>Nothing changes until you save. Times use {timeZone}.</Text></View>}
-       {!!chatDraft&&<Text style={styles.hint}>Nothing is saved yet. Review the date, time, duration and optional phone alert.</Text>}
        <View style={styles.section} testID="protected-kind-options">
-       {kindGroups.map(group=><View key={group.label} style={styles.choiceGroup}><Text style={styles.sectionKicker}>{group.label}</Text><View style={styles.options}>{group.kinds.map(value=><Pressable key={value} accessibilityRole="radio" accessibilityLabel={protectedLabels[value]} aria-checked={kind===value} accessibilityState={{checked:kind===value}} onPress={()=>{setKind(value);if(value!=='meal'&&value!=='hydration')setReminderEnabled(false);setError('');}} style={radioStyle(kind===value,kindTone(value))}><Text style={radioLabel(kind===value,kindTone(value))}>{kind===value?"✓ ":""}{protectedLabels[value]}</Text></Pressable>)}</View></View>)}
+       {!focusedExam&&kindGroups.map(group=><View key={group.label} style={styles.choiceGroup}><Text style={styles.sectionKicker}>{group.label}</Text><View style={styles.options}>{group.kinds.map(value=>{const lockedType=!!editing&&editing.kind!==value&&(editing.kind==='exam'||value==='exam');return <Pressable key={value} accessibilityRole="radio" accessibilityLabel={protectedLabels[value]} aria-checked={kind===value} accessibilityState={{checked:kind===value,disabled:lockedType}} disabled={lockedType} onPress={()=>{setKind(value);if(value==='exam')setDays(undefined);if(value!=='meal'&&value!=='hydration')setReminderEnabled(false);setError('');}} style={[...radioStyle(kind===value,kindTone(value)),lockedType&&styles.disabled]}><Text style={radioLabel(kind===value,kindTone(value))}>{kind===value?"✓ ":""}{protectedLabels[value]}</Text></Pressable>;})}</View></View>)}
        <Text style={styles.fieldLabel}>Name (optional)</Text><TextInput accessibilityLabel="Window name" style={styles.input} value={title} maxLength={80} onChangeText={value=>{setTitle(value);setError('');}} placeholder={protectedLabels[kind]}/>
        </View>
        <View style={styles.section} testID="protected-clock-options">
        <Text style={styles.sectionKicker}>Schedule</Text>
-       <Text style={styles.fieldLabel}>Repeat</Text>
+       {kind==='exam'?<View style={styles.reviewSummary}><Text style={styles.reviewProposal}>One fixed exam sitting</Text><Text style={styles.hint}>Fixed to {editing?.examZone??timeZone}, even if your profile zone changes. No card, task, reminder or result is created or changed.</Text></View>:<><Text style={styles.fieldLabel}>Repeat</Text>
        <View style={styles.options}>
         {([{label:'One time',value:undefined,checked:days===undefined},{label:'Every day',value:[...ISO_WEEKDAYS],checked:days?.length===7},
           {label:'Weekdays',value:[1,2,3,4,5],checked:days?.join(',')==='1,2,3,4,5'},{label:'Weekends',value:[6,7],checked:days?.join(',')==='6,7'},{label:'Custom days',value:[],checked:days!==undefined&&days.length!==7&&days.join(',')!=='1,2,3,4,5'&&days.join(',')!=='6,7'}]).map(item=>
            <Pressable key={item.label} accessibilityRole="radio" accessibilityLabel={item.label} aria-checked={!!item.checked} accessibilityState={{checked:!!item.checked}} style={radioStyle(!!item.checked,semantics.prayer)} onPress={()=>{setDays(item.value);setError('');}}><Text style={radioLabel(!!item.checked,semantics.prayer)}>{item.checked?"✓ ":""}{item.label}</Text></Pressable>)}
        </View>
        {days!==undefined&&<View style={styles.options}>{ISO_WEEKDAYS.map(value=><Pressable key={value} accessibilityRole="checkbox" accessibilityLabel={'Repeat '+WEEKDAY_LABELS[value-1]} aria-checked={days.includes(value)} accessibilityState={{checked:days.includes(value)}} onPress={()=>setDays(current=>current?.includes(value)?current.filter(day=>day!==value):[...(current??[]),value].sort((a,b)=>a-b))} style={[...radioStyle(days.includes(value),semantics.prayer),styles.weekday]}><Text style={radioLabel(days.includes(value),semantics.prayer)}>{WEEKDAY_LABELS[value-1]}</Text></Pressable>)}</View>}
+       </>}
        <Text style={styles.fieldLabel}>{days?'Starts on':'Date'} (YYYY-MM-DD)</Text><TextInput accessibilityLabel="Window date" style={styles.input} value={day} maxLength={10} onChangeText={value=>{setDay(value);setError('');}}/>
        <View style={styles.options}><View style={styles.field}><Text style={styles.fieldLabel}>Start (HH:MM)</Text><TextInput accessibilityLabel="Window start" style={styles.input} value={time} maxLength={5} onChangeText={value=>{setTime(value);setError('');}} placeholder="15:00"/></View><View style={styles.field}><Text style={styles.fieldLabel}>Minutes</Text><TextInput accessibilityLabel="Window minutes" style={styles.input} value={minutes} maxLength={4} keyboardType="number-pad" onChangeText={value=>{setMinutes(value);setError('');}} placeholder="30"/></View></View>
        </View>

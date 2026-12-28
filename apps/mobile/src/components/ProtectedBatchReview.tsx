@@ -73,11 +73,12 @@ export default function ProtectedBatchReview({seed,owner,today,zone,plan,ready,o
       {field('Name '+(i+1),d.title,v=>update(item.id,{title:v}),80)}
       {field('Start date '+(i+1),d.day,v=>update(item.id,{day:v}),10)}
       <View style={s.fields}>{field('Start time '+(i+1),d.time,v=>update(item.id,{time:v}),5)}{field('Minutes '+(i+1),d.minutes,v=>update(item.id,{minutes:v}),4,true)}</View>
-      <Text style={s.fieldLabel}>Repeat</Text><View style={s.options}>{[{label:'One time',days:undefined},{label:'Weekdays',days:[1,2,3,4,5]},{label:'Every day',days:[...ISO_WEEKDAYS]},{label:'Custom',days:[]}].map(choice=>{
+      {d.kind==='exam'?<Text style={s.small}>One fixed exam sitting · no recurring time or card change</Text>:<><Text style={s.fieldLabel}>Repeat</Text><View style={s.options}>{[{label:'One time',days:undefined},{label:'Weekdays',days:[1,2,3,4,5]},{label:'Every day',days:[...ISO_WEEKDAYS]},{label:'Custom',days:[]}].map(choice=>{
        const active=choice.label==='Custom'?d.days!==undefined&&d.days.join(',')!=='1,2,3,4,5'&&d.days.length!==7:JSON.stringify(d.days)===JSON.stringify(choice.days);
        return <Pressable key={choice.label} accessibilityRole="radio" accessibilityLabel={choice.label+' window '+(i+1)} accessibilityState={{checked:active}} aria-checked={active} disabled={busy} onPress={()=>update(item.id,{days:choice.days})} style={[s.choice,active&&s.chosen]}><Text style={s.choiceText}>{active?'✓ ':''}{choice.label}</Text></Pressable>;
       })}</View>
       {d.days!==undefined&&<View style={s.options}>{ISO_WEEKDAYS.map(day=><Pressable key={day} accessibilityRole="checkbox" accessibilityLabel={WEEKDAY_LABELS[day-1]+' window '+(i+1)} accessibilityState={{checked:d.days!.includes(day)}} aria-checked={d.days!.includes(day)} disabled={busy} onPress={()=>update(item.id,{days:d.days!.includes(day)?d.days!.filter(x=>x!==day):[...d.days!,day].sort((a,b)=>a-b)})} style={[s.choice,d.days!.includes(day)&&s.chosen]}><Text style={s.choiceText}>{WEEKDAY_LABELS[day-1].slice(0,3)}</Text></Pressable>)}</View>}
+     </>}
      </View>}
     </View>;
    })}

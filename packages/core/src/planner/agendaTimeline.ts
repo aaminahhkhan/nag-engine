@@ -102,7 +102,7 @@ export function agendaTimeline(
     const day=localStart<today?today:localStart;
     const endDay=profileDayKey(endsAt,timeZone);
     rows.set('personal:'+entry.id+':'+date,{key:'personal:'+entry.id+':'+date,source:'personal',title:entry.title,
-      detail:'Protected · '+protectedLabels[entry.kind]+(protectedClockForDate(entry,date)!==entry.time?' · time changed for this date':'')+(earlyEnd?' · ended early (this date only)':'')+(localStart<today?' (continues today)':'')+(entry.prayerWindow&&entry.prayerWindow.zone!==timeZone?' · original '+entry.prayerWindow.zone:'')+(endDay!==day?' · ends '+endDay:''),
+      detail:'Protected · '+protectedLabels[entry.kind]+(protectedClockForDate(entry,date)!==entry.time?' · time changed for this date':'')+(earlyEnd?' · ended early (this date only)':'')+(localStart<today?' (continues today)':'')+((entry.prayerWindow?.zone??entry.examZone)&&((entry.prayerWindow?.zone??entry.examZone)!==timeZone)?' · original '+(entry.prayerWindow?.zone??entry.examZone):'')+(endDay!==day?' · ends '+endDay:''),
       day,time:localStart<today?'00:00':at(startsAt),endTime:at(endsAt),duration:earlyEnd?Math.floor(earlyEnd.elapsedMs/60000):entry.minutes,
       status:'pending',protectedId:entry.id});
   }

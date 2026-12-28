@@ -288,7 +288,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
 }
 // Mount the private log only after deliberate disclosure. Returning from the
 // log remounts this reader; the unsaved review itself stays open in Chat.
-const personalKinds:ProtectedKind[]=['prayer','meal','hydration','class','work','travel','rest','sleep','appointment'];
+const personalKinds:ProtectedKind[]=['prayer','meal','hydration','class','work','travel','rest','sleep','appointment','exam'];
 function PersonalDayContext({ownerId,day,zone,prayerSummary,protectedTimes,protectedReady,onTimeline,onCare}:{
   ownerId:string;day:string;zone:string;prayerSummary?:string;protectedTimes:ProtectedTime[];protectedReady:boolean;onTimeline?:()=>void;onCare?:()=>boolean;
 }){

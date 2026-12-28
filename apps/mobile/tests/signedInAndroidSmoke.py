@@ -553,6 +553,19 @@ def reviewed_agenda_schedule():
     button("Remove Tuition",scroll=True);button("Confirm remove window",scroll=True)
     button("Agenda");button("← Chat");ui.scroll_find("Your plan for "+exception_tomorrow_label);button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed recurring tuition one-date cancellation, live Agenda omission, reviewed restoration and cleanup.",flush=True)
+    # A fixed exam sitting is authored separately from a card's date; no
+    # recurring task, reminder or completion can be created here.
+    fill_chat_command("Protect time for exam sitting tomorrow from 1 pm to 3 pm",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("One fixed exam sitting");assert ui.editable_input("Window date").get("text")== (datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    assert ui.editable_input("Window start").get("text")=="13:00" and ui.editable_input("Window minutes").get("text")=="120"
+    ui.capture("native-exam-sitting-review");button("Save window")
+    ui.scroll_find("Saved “Exam sitting”. X will keep that time free.",exact=False);ui.capture("native-exam-sitting-saved")
+    button("Chat");ui.find("Message X");fill_chat_command("What do I have tomorrow?",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("13:00 · Exam sitting");ui.capture("native-exam-sitting-agenda")
+    button("Open Agenda timeline",scroll=True);button("Manage protected time",scroll=True)
+    button("Remove Exam sitting",scroll=True);button("Confirm remove window",scroll=True)
+    button("Agenda");button("← Chat");button("Close day overview",scroll=True);ui.find("Message X")
+    print("PASS: installed exact exam sitting review, one date, Agenda readback and reviewed removal.",flush=True)
     today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
     first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
     fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")
@@ -1977,7 +1990,7 @@ def account_phase():
     ui.find("Returning River")
     ui.find("River private task", exact=False)
     ui.capture("returning-first-sign-in")
-    button("Chat with X",scroll=True);fill("Message X","Wrap up my day",clear=True);button("Send message")
+    button("Chat with X",scroll=True);fill_chat_command("Wrap up my day",dismiss_fallback=False);button("Send message")
     ui.find("Evening wrap-up")
     button("Open tomorrow’s saved Agenda",scroll=True)
     tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")

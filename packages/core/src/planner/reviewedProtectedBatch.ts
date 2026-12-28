@@ -1,5 +1,5 @@
 import type {ChatProtectedTimeDraft} from './chatProtectedTime';
-import {protectedOccurrence,validProtectedTime,type ProtectedTime} from './protectedTime';
+import {protectedOccurrence,validProtectedTime,sameExamSitting,type ProtectedTime} from './protectedTime';
 import {validReviewedTaskDate} from './reviewedTaskCreation';
 import {validLifeQuestTimezone} from './onboarding';
 
@@ -9,7 +9,8 @@ export type ProtectedBatchPreview={entries:ProtectedTime[]}|{error:string};
 const weekday=(day:string)=>new Date(day+'T00:00:00Z').getUTCDay()||7;
 const applies=(series:ProtectedTime,day:string)=>series.days===undefined?series.day===day:day>=series.day&&series.days.includes(weekday(day));
 const sameSlot=(a:ProtectedTime,b:ProtectedTime)=>{
- if(a.kind!==b.kind||a.title.toLowerCase().replace(/\s+/g,' ')!==b.title.toLowerCase().replace(/\s+/g,' ')||a.time!==b.time||a.minutes!==b.minutes)return false;
+ if(a.kind==='exam'||b.kind==='exam')return sameExamSitting(a,b);
+ if(a.kind!==b.kind||a.title.toLowerCase().replace(/\s+/g,' ')!==b.title.toLowerCase().replace(/\s+/g,' ')||a.time!==b.time||a.minutes!==b.minutes||a.examZone!==b.examZone)return false;
  if(!a.days)return applies(b,a.day);
  if(!b.days)return applies(a,b.day);
  return a.days.some(day=>b.days!.includes(day));
@@ -26,7 +27,7 @@ export function reviewProtectedBatch(items:readonly ProtectedBatchItem[],origina
  if(original.length+chosen.length>500)return {error:'Your protected-window list is full.'};
  const entries:ProtectedTime[]=[];
  for(const {id,draft} of chosen){
-  const row:ProtectedTime={id,kind:draft.kind,title:draft.title.trim(),day:draft.day.trim(),time:draft.time.trim(),minutes:Number(draft.minutes),...(draft.days?{days:[...draft.days].sort((a,b)=>a-b)}:{})};
+  const row:ProtectedTime={id,kind:draft.kind,title:draft.title.trim(),day:draft.day.trim(),time:draft.time.trim(),minutes:Number(draft.minutes),...(draft.kind==='exam'?{examZone:zone}:{}),...(draft.days?{days:[...draft.days].sort((a,b)=>a-b)}:{})};
   if(draft.reviewedDay!==today||draft.zone!==zone||draft.kind==='prayer'||draft.reminderEnabled||
     !/^\d+$/.test(draft.minutes.trim())||!validReviewedTaskDate(row.day,today)||!validProtectedTime(row)||!protectedOccurrence(row,zone))
    return {error:'Check '+(row.title||'the selected window')+': choose an exact future or current date, valid time, duration and repeat days.'};

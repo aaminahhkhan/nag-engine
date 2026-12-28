@@ -7,16 +7,16 @@ import {validPrayerBreakWindow,type PrayerBreakWindow} from './prayerPlanning';
 import {PRAYER_LABELS} from '../prayers/prayerSchedule';
 import type {NamedStudyBlock} from './taskMove';
 
-export const protectedKinds=['meal','rest','sleep','appointment','hydration','class','work','travel','prayer'] as const;
+export const protectedKinds=['meal','rest','sleep','appointment','hydration','class','work','travel','prayer','exam'] as const;
 export type ProtectedKind=typeof protectedKinds[number];
-export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break',class:'Class / university',work:'Work / tuition',travel:'Travel',prayer:'Prayer break'};
+export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break',class:'Class / university',work:'Work / tuition',travel:'Travel',prayer:'Prayer break',exam:'Exam sitting'};
 /** `day` is the start date, and optional ISO weekdays repeat from that date. */
 export type ProtectedEarlyEnd={date:string;kind:'class'|'work';clock:string;plannedMinutes:number;elapsedMs:number;zone:string};
-export type DateAdjustableProtectedKind=Exclude<ProtectedKind,'prayer'>;
-export const isDateAdjustableProtectedKind=(kind:unknown):kind is DateAdjustableProtectedKind=>typeof kind==='string'&&kind!=='prayer'&&protectedKinds.includes(kind as ProtectedKind);
+export type DateAdjustableProtectedKind=Exclude<ProtectedKind,'prayer'|'exam'>;
+export const isDateAdjustableProtectedKind=(kind:unknown):kind is DateAdjustableProtectedKind=>typeof kind==='string'&&kind!=='prayer'&&kind!=='exam'&&protectedKinds.includes(kind as ProtectedKind);
 export type ProtectedDateCancellation={date:string;kind:DateAdjustableProtectedKind;fromDay:string;clock:string;minutes:number;days:number[]};
 export type ProtectedDateReschedule=ProtectedDateCancellation&{newClock:string};
-export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean;prayerWindow?:PrayerBreakWindow;earlyEnds?:ProtectedEarlyEnd[];cancelledDates?:ProtectedDateCancellation[];rescheduledDates?:ProtectedDateReschedule[]};
+export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean;examZone?:string;prayerWindow?:PrayerBreakWindow;earlyEnds?:ProtectedEarlyEnd[];cancelledDates?:ProtectedDateCancellation[];rescheduledDates?:ProtectedDateReschedule[]};
 export type ProtectedOccurrence={entry:ProtectedTime;date:string;startsAt:string;endsAt:string;earlyEnd?:ProtectedEarlyEnd};
 const DAY=86400000;
 const dayShift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*DAY).toISOString().slice(0,10);
@@ -71,6 +71,11 @@ export function validProtectedTime(value:unknown):value is ProtectedTime{
   const at=uniqueWallTimeDate(row.day,row.time,prayer.zone);
   if(!at||!Number.isInteger(row.minutes)||at.getTime()<Date.parse(prayer.startsAt)||at.getTime()+row.minutes*60000>Date.parse(prayer.endsAt))return false;
  }else if(prayer!==undefined)return false;
+ // An exam sitting is one explicitly authored fixed occurrence. It cannot
+ // inherit recurrence, early-release/cancellation history, or care alarms.
+ if(row.kind==='exam'){
+  if(typeof row.examZone!=='string'||!validLifeQuestTimezone(row.examZone)||row.days!==undefined||row.earlyEnds!==undefined||row.cancelledDates!==undefined||row.rescheduledDates!==undefined||row.reminderEnabled!==undefined)return false;
+ }else if(row.examZone!==undefined)return false;
  return typeof row.id==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(row.id)&&protectedKinds.includes(row.kind)
   &&(row.cancelledDates===undefined||row.kind!=='prayer'&&Array.isArray(row.cancelledDates)&&row.cancelledDates.length<=366&&row.cancelledDates.every(validDateCancellation)&&new Set(row.cancelledDates.map(c=>c.date)).size===row.cancelledDates.length)
   &&(row.rescheduledDates===undefined||row.kind!=='prayer'&&Array.isArray(row.rescheduledDates)&&row.rescheduledDates.length<=366&&row.rescheduledDates.every(validDateReschedule)&&new Set(row.rescheduledDates.map(r=>r.date)).size===row.rescheduledDates.length)
@@ -99,7 +104,7 @@ export function protectedOccurrence(entry:ProtectedTime,timeZone:string,date?:st
  const occurrenceDay=date??(entry.days?Array.from({length:7},(_,i)=>dayShift(entry.day,i)).find(day=>entry.days!.includes(weekDay(day))):entry.day);
  if(!occurrenceDay||date!==undefined&&protectedDateCancelled(entry,occurrenceDay))return null;
  const clock=date===undefined?entry.time:protectedClockForDate(entry,occurrenceDay);
- const start=resolve(occurrenceDay,clock,entry.prayerWindow?.zone??timeZone);
+ const start=resolve(occurrenceDay,clock,entry.prayerWindow?.zone??entry.examZone??timeZone);
  if(!start)return null;
  const earlyEnd=isClassOrWork(entry.kind)?entry.earlyEnds?.find(e=>e.date===occurrenceDay&&e.kind===entry.kind&&e.clock===clock&&e.plannedMinutes===entry.minutes):undefined;
  return {entry,date:occurrenceDay,startsAt:start.toISOString(),endsAt:new Date(start.getTime()+(earlyEnd?.elapsedMs??entry.minutes*60000)).toISOString(),...(earlyEnd?{earlyEnd}:{})};
@@ -132,11 +137,24 @@ export function protectedTimelineOccurrences(entries:readonly ProtectedTime[],to
  }));
 }
 
+/** Distinct zone labels can describe the same actual sitting after travel.
+ * Compare the authored name and absolute interval, never the wall-time label. */
+export function sameExamSitting(a:ProtectedTime,b:ProtectedTime):boolean{
+ if(a.kind!=='exam'||b.kind!=='exam'||!validProtectedTime(a)||!validProtectedTime(b)||a.title.toLowerCase().replace(/\s+/g,' ')!==b.title.toLowerCase().replace(/\s+/g,' '))return false;
+ const first=protectedOccurrence(a,a.examZone!),second=protectedOccurrence(b,b.examZone!);
+ return !!first&&!!second&&first.startsAt===second.startsAt&&first.endsAt===second.endsAt;
+}
+
 /** Exact reviewed edits/removals. A new snapshot must never silently replace a
  * window modified since its editor or removal review opened. */
 export function applyReviewedProtectedTime(rows:ProtectedTime[],reviewed:ProtectedTime|null,replacement:ProtectedTime|null):ProtectedTime[]|null{
  if(replacement&&!validProtectedTime(replacement))return null;
  if(replacement?.prayerWindow&&rows.some(row=>row.id!==replacement.id&&row.prayerWindow?.id===replacement.prayerWindow?.id))return null;
+ // Keep exam sittings factual and prevent exact duplicate blocks from the
+ // ordinary editor as well as the existing batch reviewer.
+ if(replacement?.kind==='exam'&&rows.some(row=>row.id!==replacement.id&&sameExamSitting(row,replacement)))return null;
+ if(reviewed?.kind==='exam'&&replacement?.kind==='exam'&&reviewed.examZone!==replacement.examZone)return null;
+ if(reviewed&&replacement&&reviewed.kind!==replacement.kind&&(reviewed.kind==='exam'||replacement.kind==='exam'))return null;
  if(reviewed===null){
   if(!replacement||rows.some(row=>row.id===replacement.id)||rows.length>=500)return null;
   return [...rows,replacement];
@@ -192,12 +210,19 @@ export function restoreReviewedEarlyEnd(rows:ProtectedTime[],source:ProtectedTim
  * It projects the selected day plus possible continuing windows (up to two
  * prior date labels because a 24-hour duration can cross a DST transition);
  * it never creates occurrences, alarms, prayer windows, or rewards. */
-export type LaterProtectedDayRow={id:string;title:string;kind:ProtectedKind;date:string;recurring:boolean;startsAt:string|null;endsAt:string|null;continues:boolean;endsLater:boolean};
+export type LaterProtectedDayRow={id:string;title:string;kind:ProtectedKind;date:string;recurring:boolean;startsAt:string|null;endsAt:string|null;continues:boolean;endsLater:boolean;originalZone?:string};
 export function laterProtectedDay(entries:readonly ProtectedTime[],day:string,zone:string,resolve:UniqueWallTimeResolver=uniqueWallTimeDate):LaterProtectedDayRow[]{
  if(!validProjectDate(day)||!validLifeQuestTimezone(zone))return [];
  const prior=dayShift(day,-1),earlier=dayShift(day,-2);
  return entries.flatMap<LaterProtectedDayRow>(entry=>{
   if(entry.kind==='prayer'||!validProtectedTime(entry))return [];
+  if(entry.kind==='exam'){
+   const date=entry.day,occ=protectedOccurrence(entry,zone,date,resolve);
+   if(!occ)return date>=earlier&&date<=dayShift(day,2)?[{id:entry.id+':'+date,title:entry.title,kind:entry.kind,date,recurring:false,startsAt:null,endsAt:null,continues:false,endsLater:false,originalZone:entry.examZone}]:[];
+   const first=profileDayKey(occ.startsAt,zone),last=profileDayKey(new Date(Date.parse(occ.endsAt)-1),zone);
+   if(!first||!last||first>day||last<day)return [];
+   return [{id:entry.id+':'+date,title:entry.title,kind:entry.kind,date:first,recurring:false,startsAt:occ.startsAt,endsAt:occ.endsAt,continues:first<day,endsLater:(profileDayKey(occ.endsAt,zone)??last)>day,originalZone:entry.examZone}];
+  }
   return [earlier,prior,day].flatMap<LaterProtectedDayRow>(date=>{
    if((entry.days?date<entry.day||!entry.days.includes(weekDay(date)):date!==entry.day)||protectedDateCancelled(entry,date))return [];
    const occ=protectedOccurrence(entry,zone,date,resolve);
