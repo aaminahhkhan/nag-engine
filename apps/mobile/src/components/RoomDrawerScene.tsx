@@ -4,8 +4,8 @@ import {pixelRendering} from '../theme/pixelArt';
 const openDrawer = require('../../assets/room-drawer-open.png');
 const foldedNote = require('../../assets/room-drawer-note.png');
 
-export default function RoomDrawerScene({note,onOpen,hasPhotos=false,onPhotos,onLetters}: {
-  note?:string; onOpen?:()=>void; hasPhotos?:boolean; onPhotos?:()=>void; onLetters?:()=>void;
+export default function RoomDrawerScene({note,onOpen,hasPhotos=false,photoLabel="Inspect X’s photo packet",onPhotos,onLetters}: {
+  note?:string; onOpen?:()=>void; hasPhotos?:boolean; photoLabel?:string; onPhotos?:()=>void; onLetters?:()=>void;
 }) {
   const envelope=<View pointerEvents="none" testID="room-drawer-letter-art" style={styles.envelope}>
     <View style={styles.flap}/><View style={styles.seal}/>
@@ -18,9 +18,9 @@ export default function RoomDrawerScene({note,onOpen,hasPhotos=false,onPhotos,on
         accessibilityRole="button" accessibilityLabel={`Inspect note in the drawer: ${note}`}
         onPress={onOpen} style={styles.note}/>}
     </>}
-    {hasPhotos&&(onPhotos?<Pressable testID="room-drawer-photo-packet" accessibilityRole="button" accessibilityLabel="Inspect X’s photo packet"
+    {hasPhotos&&(onPhotos?<Pressable testID="room-drawer-photo-packet" accessibilityRole="button" accessibilityLabel={photoLabel}
       onPress={onPhotos} style={styles.photoTouch}>
-      <View pointerEvents="none" style={styles.photoStack}><View style={styles.photoFace}/></View>
+      <View pointerEvents="none" testID="room-drawer-photo-packet-art" style={styles.photoStack}><View style={styles.photoFace}/></View>
     </Pressable>:<View pointerEvents="none" style={styles.photoTouch}>
       <View style={styles.photoStack}><View style={styles.photoFace}/></View>
     </View>)}

@@ -36,8 +36,8 @@ function Photo({id,thumbnail=false}:{id:RoomPhotoId;thumbnail?:boolean}){
     </View>
   </View>;
 }
-export default function RoomPhotoAlbum({photos,onBack,selected,onSelect}:{photos:ReturnType<typeof useRoomPhotos>;
-  onBack:()=>void;selected:RoomPhotoId|null;onSelect:(id:RoomPhotoId|null)=>void;
+export default function RoomPhotoAlbum({photos,onBack,backLabel='Back to drawer',selected,onSelect}:{photos:ReturnType<typeof useRoomPhotos>;
+  onBack:()=>void;backLabel?:string;selected:RoomPhotoId|null;onSelect:(id:RoomPhotoId|null)=>void;
 }){
   const [first,setFirst]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -87,7 +87,7 @@ export default function RoomPhotoAlbum({photos,onBack,selected,onSelect}:{photos
         </View>)}
       </>}
       {!!error&&<Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
-      {control('Back to drawer',onBack,busy,'room-album-back')}
+      {control(backLabel,onBack,busy,'room-album-back')}
     </>}
   </View>;
 }

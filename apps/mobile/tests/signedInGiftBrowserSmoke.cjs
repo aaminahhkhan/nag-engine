@@ -43,6 +43,44 @@ fs.mkdirSync(out,{recursive:true});
    await b('Back to room').waitFor();
    assert.equal(claims.length,0,'Discovering the envelope only opens the review');
   };
+  const inspectGiftPacket=async pieces=>{
+   await b('Drawer').tap();
+   const drawer=page.getByRole('dialog',{name:'The drawer'});
+   const packet=b('Inspect gift keepsakes in the drawer');
+   await packet.waitFor();
+   const art=await drawer.getByTestId('room-drawer-photo-packet-art').boundingBox();
+   const hit=await packet.boundingBox();
+   assert(art&&hit&&hit.width>=44&&hit.height>=44);
+   const center={x:art.x+art.width/2,y:art.y+art.height/2};
+   assert(await packet.evaluate((node,{x,y})=>node.contains(document.elementFromPoint(x,y)),center));
+   await page.touchscreen.tap(center.x,center.y);
+   const contents=drawer.getByTestId('room-gift-keepsakes');
+   await contents.waitFor();
+   const choose=b('Gift pieces and pages');
+   const choice=await choose.isVisible();
+   assert.equal(choice,width===430,'The packet asks which collection only when both are available');
+   if(choice){
+    await b('X’s photo album').tap();
+    await page.getByRole('heading',{name:'X’s photo album',exact:true}).waitFor();
+    await t('Caught napping').waitFor();
+    await b('Back to packet').tap();
+    await choose.tap();
+   }
+   await contents.getByText(pieces+'/3 pieces',{exact:true}).waitFor();
+   await contents.getByText('1/5 pages',{exact:true}).waitFor();
+   assert.equal(await contents.getByTestId('gift-photo-revealed-'+pieces).count(),0);
+   assert.equal(await b('Inspect the future-letter envelope').count(),0);
+   assert.equal(await contents.getByRole('button',{name:/Read page/}).count(),1);
+   await b('Read page 1: A small thing').tap();
+   await contents.getByTestId('gift-note-open').getByText('A small thing',{exact:true}).waitFor();
+   await page.screenshot({path:out+'/gift-in-drawer-'+width+'.png'});
+   await b('Return to pages').tap();
+   if(choice)await b('Back to packet').tap();
+   await b('Back to drawer').tap();
+   assert.equal(await packet.evaluate(node=>node===document.activeElement),true,'The drawer packet regains focus');
+   await drawer.getByRole('button',{name:'Back to room',exact:true}).tap();
+   assert.equal(rewardWrites.length,pieces-1,'Reading gift keepsakes does not write rewards');
+  };
   const inspectTrophy=async()=>{
    const original=await page.getByTestId('room-wall-trophy-first_steps').evaluate(node=>{
     const box=node.getBoundingClientRect(), frame=node.offsetParent.getBoundingClientRect();
@@ -80,14 +118,25 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(rewardWrites.length,0,'Inspecting an owned trophy never writes rewards');
   };
   try{
-   await page.goto(site);await login('gift@example.invalid');await t('Gift Rowan').waitFor();await t('40 Coins').waitFor();
-   await room();await page.getByTestId('room-wall-trophy-first_steps').waitFor();await inspectTrophy();await discover();await b('Back to room').tap();await roomGift.waitFor();
+   await page.goto(site);
+   const auth=page.waitForResponse(res=>res.url().includes('/auth/v1/token')&&res.ok());
+   await login('gift@example.invalid');
+   const {user:{id:owner}}=await (await auth).json();
+   await t('Gift Rowan').waitFor();await t('40 Coins').waitFor();
+   if(width===430){
+    // Give this case one previously earned device photo so the packet
+    // offers both the account gift collection and the existing Room album.
+    await page.evaluate(owner=>localStorage.setItem('@lifequest/room-photos/v1/'+owner,
+     JSON.stringify({earned:['nap'],viewed:['nap']})),owner);
+   }
+   await room();await page.getByTestId('room-wall-trophy-first_steps').waitFor();await inspectTrophy();await inspectGiftPacket(1);await discover();await b('Back to room').tap();await roomGift.waitFor();
    await page.screenshot({path:out+'/gift-shelf-'+width+'.png'});
    await discover();await t('40 Coins · Lv. 5').waitFor();
    await keepsakes(1);assert.equal(claims.length,0);await back();await b('Open gift · 15 Coins').tap();await t('Today’s gift is collected.').waitFor();await t('55 Coins · Lv. 5').waitFor();await keepsakes(2);await page.screenshot({path:out+'/gift-keepsakes-earned.png'});await back();assert.equal(await b('Open gift · 15 Coins').count(),0);assert.equal(claims.length,1);
    await b('Back to room').tap();
    await page.getByRole('heading',{name:'X’s room',exact:true}).waitFor();
    assert.equal(await page.getByTestId('room-gift-envelope').count(),0,'A confirmed claim removes the shelf envelope');
+   await inspectGiftPacket(2);
    await b('‹ Home').tap();await post();
    await page.reload();await t('55 Coins · Lv. 5').waitFor();await keepsakes(2);await back();assert.equal(await b('Open gift · 15 Coins').count(),0);await b('Home').tap();await logout();
    await login('returning@example.invalid');await t('Returning River').waitFor();await t('0 Coins').waitFor();await post();await keepsakes(0);await back();await t('0 Coins · Lv. 1').waitFor();assert.equal(claims.length,1);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);

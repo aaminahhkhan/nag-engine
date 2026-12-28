@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomQuietActivity, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, describeDailyGift, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomQuietActivity, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomIdleWalk from './RoomIdleWalk';
 import RoomStarMoment from './RoomStarMoment';
@@ -38,6 +38,8 @@ import {useRoomQuietHabit} from './useRoomQuietHabit';
 import FoldedRoomNote from './FoldedRoomNote';
 import RoomDrawerScene from './RoomDrawerScene';
 import RoomPhotoAlbum from './RoomPhotoAlbum';
+import GiftPhotoFragments from './GiftPhotoFragments';
+import GiftNoteArchive from './GiftNoteArchive';
 import {useRoomPhotos} from '../lib/useRoomPhotos';
 import { worldPalette } from '../theme/worldPalette';
 
@@ -125,6 +127,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const activityOwner=noteKey.split('/')[0];
   const photos=useRoomPhotos(activityOwner,state?.level??null,trust);
   const [photoAlbumOpen,setPhotoAlbumOpen]=useState(false);
+  const [drawerPacket,setDrawerPacket]=useState<'choice'|'gift'|null>(null);
+  const giftCollection=state ? describeDailyGift(state) : null;
+  const giftPieces=giftCollection?.photoPieces??0;
+  const giftPages=giftCollection?.notePages??0;
+  const hasGiftKeepsakes=giftPieces>0 || giftPages>0;
+  const hasRoomPhotos=photos.album.earned.length>0;
   const [selectedPhoto,setSelectedPhoto]=useState<Parameters<typeof RoomPhotoAlbum>[0]['selected']>(null);
   const [activityShelf,setActivityShelf]=useState<{owner:string;items:readonly Keepsake[];error:boolean}|null>(null);
   const [activityShelfRetry,setActivityShelfRetry]=useState(0);
@@ -493,6 +501,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     setDrawerReturnFocus('back');setDetail(item);
     setDrawerPage(null);
     setPhotoAlbumOpen(false);
+    setDrawerPacket(null);
     setSelectedPhoto(null);
     setKeepsakeId(null);
     clear();
@@ -502,17 +511,20 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
 
   const closeUp = detail === 'drawer' || detail === 'shelf' ? detail : null;
   const closeUpLabel = closeUp === 'drawer' ? 'The drawer' : 'Keepsake shelf';
-  const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen : !!keepsakeId;
+  const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen || !!drawerPacket : !!keepsakeId;
   function closeFurniture() {
     setDrawerReturnFocus('back');setDetail(null);
     setDrawerPage(null);
     setPhotoAlbumOpen(false);
+    setDrawerPacket(null);
     setSelectedPhoto(null);
     setKeepsakeId(null);
   }
   function dismissFurnitureLayer() {
     if (selectedPhoto) setSelectedPhoto(null);
     else if (photoAlbumOpen) setPhotoAlbumOpen(false);
+    else if (drawerPacket==='gift') setDrawerPacket(hasRoomPhotos?'choice':null);
+    else if (drawerPacket) setDrawerPacket(null);
     else if (drawerPage) setDrawerPage(null);
     else if (keepsakeId) setKeepsakeId(null);
     else closeFurniture();
@@ -649,10 +661,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || lettersOpen || showPlane || playingHideSeek || activityModalOpen;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
-  const previousSurface = useRef({crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId});
+  const previousSurface = useRef({crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, keepsakeId});
   useLayoutEffect(() => {
     const previous = previousSurface.current;
-    previousSurface.current = {crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId};
+    previousSurface.current = {crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, keepsakeId};
     if (Platform.OS !== 'web') return;
     // Keep the chair painted while crossing art loads, but never let the
     // retained layer receive keyboard focus through aria-hidden.
@@ -667,7 +679,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         target = selectedPhoto ? find('room-photo-return') : find('room-album-photo-'+previous.selectedPhoto);
       } else if (photoAlbumOpen !== previous.photoAlbumOpen) {
         target = photoAlbumOpen ? find('room-album-back')
-          : find('room-drawer-photo-packet') ?? find('room-photo-unlocks');
+          : find('room-drawer-visit-album') ?? find('room-drawer-photo-packet') ?? find('room-photo-unlocks');
+      } else if (drawerPacket !== previous.drawerPacket) {
+        target = find('room-gift-packet-back') ?? find('room-drawer-photo-packet');
       } else if (drawerPage !== previous.drawerPage) {
         target = drawerPage ? find('room-open-folded-note') ?? find('room-drawer-return') : find('room-drawer-note-opener');
       } else if (drawerPage && drawerRead && !previous.drawerRead) {
@@ -687,7 +701,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         ? (previous.closeUp === 'drawer' ? '[aria-label="Drawer"]' : '[aria-label="Keepsakes"]')
         : null;
     if (next) chair.querySelector<HTMLElement>(next)?.focus({preventScroll:true});
-  }, [crossing, hideWorldControls, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId]);
+  }, [crossing, hideWorldControls, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, keepsakeId]);
   return <View style={styles.root} onLayout={({nativeEvent: {layout: {width, height}}}) =>
     setIdleRoomSize(previous => previous.width === width && previous.height === height ? previous : {width, height})}>
     <View ref={chairSceneRef} style={StyleSheet.absoluteFill} pointerEvents={crossing?'none':'auto'}
@@ -932,9 +946,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
         onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
-        hasPhotos={photos.album.earned.length>0} onPhotos={inCloseUpDetail?undefined:()=>setPhotoAlbumOpen(true)}
+        hasPhotos={hasRoomPhotos || hasGiftKeepsakes}
+        photoLabel={hasGiftKeepsakes?'Inspect gift keepsakes in the drawer':undefined}
+        onPhotos={inCloseUpDetail?undefined:()=>{
+          if (hasGiftKeepsakes) setDrawerPacket(hasRoomPhotos?'choice':'gift');
+          else setPhotoAlbumOpen(true);
+        }}
         onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setDrawerReturnFocus('envelope');setLettersOpen(true);}}/>}
-      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !photos.album.earned.length) &&
+      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !!drawerPacket || !hasRoomPhotos) &&
       <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
@@ -969,7 +988,19 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
               <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
           </>
         ) : photoAlbumOpen ? <RoomPhotoAlbum photos={photos} selected={selectedPhoto} onSelect={setSelectedPhoto}
-          onBack={dismissFurnitureLayer}/>
+          onBack={dismissFurnitureLayer} backLabel={drawerPacket==='choice'?'Back to packet':undefined}/>
+          : drawerPacket ? <View style={styles.giftPacketContents} testID="room-gift-keepsakes">
+            {control(drawerPacket==='gift'&&hasRoomPhotos?'Back to packet':'Back to drawer',
+              dismissFurnitureLayer,false,undefined,'room-gift-packet-back')}
+            {drawerPacket==='choice' ? <>
+              {control('Gift pieces and pages',()=>setDrawerPacket('gift'))}
+              {control('X’s photo album',()=>setPhotoAlbumOpen(true),false,undefined,'room-drawer-visit-album')}
+            </> : <>
+              {giftPieces>0 && <GiftPhotoFragments pieces={giftPieces} nextBonus={!!giftCollection?.photoBonus}/>}
+              {giftPages>0 && <GiftNoteArchive pages={giftPages} nextBonus={!!giftCollection?.noteBonus}/>}
+              {!hasGiftKeepsakes&&<Text style={styles.objectText}>No collected gift keepsakes are available.</Text>}
+            </>}
+          </View>
           : drawerEntry ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{drawerEntry.title}</Text>
             {!!notebookError && <Text style={styles.objectPaperText} accessibilityLiveRegion="polite">{notebookError}</Text>}
@@ -1110,6 +1141,7 @@ const styles=StyleSheet.create({
   zoomDetails:{position:'absolute',bottom:0,left:0,right:0,maxHeight:'45%',backgroundColor:'#211b19ed',
     borderTopWidth:1,borderColor:'#91775a'},
   zoomContent:{padding:12,gap:8},
+  giftPacketContents:{gap:10},
   keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},
   keepsakeArt:{width:33,height:33},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},
