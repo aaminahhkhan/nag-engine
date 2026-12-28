@@ -63,12 +63,30 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await b('Draft timed task').waitFor();assert.equal(await tab('Tasks').getAttribute('aria-selected'),'true');assert.notEqual((await paint(tab('Tasks'))).bg,(await paint(tab('Today'))).bg);assert(ratio(await paint(tab('Tasks')))>=4.5);
    await b('Draft timed task').scrollIntoViewIfNeeded();assert((await visible(b('Draft timed task'))).height>=44);
    await page.screenshot({path:out+'/chat-tools-tasks-'+w+'.png'});
+   const search=tray.getByRole('textbox',{name:'Search X actions',exact:true}),results=tray.getByTestId('chat-action-results');
+   assert((await search.boundingBox()).height>=44);
+   const beforeMessages=await page.getByTestId('chat-message-you').count();
+   await search.fill('medicine');await results.waitFor();await results.getByText('2 matches',{exact:true}).waitFor();
+   await results.getByRole('button',{name:'Private reminders',exact:true}).waitFor();await results.getByRole('button',{name:'Add private reminder',exact:true}).waitFor();
+   assert.equal(await results.getByRole('button',{name:'Draft a task',exact:true}).count(),0);
+   assert.equal(await input.inputValue(),'Unsent idea');assert.equal(await thread.isVisible(),false);
+   await search.press('Enter');assert.equal(await page.getByTestId('chat-message-you').count(),beforeMessages);assert.deepEqual(writes,[]);
+   await page.screenshot({path:out+'/chat-actions-medicine-'+w+'.png'});
+   await search.fill('exam date');await results.getByRole('button',{name:'Change exam date',exact:true}).waitFor();
+   await page.screenshot({path:out+'/chat-actions-exam-'+w+'.png'});
+   await search.fill('no-matching-private-query');await results.getByText('No matching action',{exact:true}).waitFor();
+   assert.equal(await results.getByRole('button').count(),0);assert.equal(await input.inputValue(),'Unsent idea');
+   await search.fill('study');const more=results.getByRole('button',{name:/Show more actions/});await more.waitFor();
+   const count0=await results.getByRole('button').count();await more.tap();assert((await results.getByRole('button').count())>count0);
+   await b('Clear action search').tap();await results.waitFor({state:'hidden'});assert.equal(await tab('Tasks').getAttribute('aria-selected'),'true');
+   assert.equal(await search.inputValue(),'');assert.deepEqual(aiCalls,[]);assert.deepEqual(writes,[]);
+   await search.fill('exam date');await results.waitFor();
    await page.keyboard.press('Escape');await tray.waitFor({state:'hidden'});
    assert.equal(await input.inputValue(),'Unsent idea');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Quick actions');
-   await open('Tasks');await b('Draft a task').tap();await tray.waitFor({state:'hidden'});
+   await open('Tasks');assert.equal(await search.inputValue(),'');await search.fill('draft a task');await results.getByRole('button',{name:'Draft a task',exact:true}).tap();await tray.waitFor({state:'hidden'});
    const replace=page.getByTestId('chat-template-review');await replace.waitFor();assert.equal(await input.inputValue(),'Unsent idea');
    await b('Keep writing').tap();await replace.waitFor({state:'hidden'});assert.equal(await input.inputValue(),'Unsent idea');
-   await open('Tasks');await b('Draft a task').tap();await replace.waitFor();await b('Use template').tap();
+   await open('Study');await search.fill('draft a task');await results.getByRole('button',{name:'Draft a task',exact:true}).tap();await replace.waitFor();await b('Use template').tap();
    assert.equal(await input.inputValue(),'Add: ');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Message X');assert.deepEqual(writes,[]);
    await send('Hey X');await page.getByText(/Hey\.|Oh, hi\.|Hi\./).first().waitFor();
    const human=page.getByTestId('chat-message-you').last(),x=page.getByTestId('chat-message-x').last();
@@ -175,7 +193,7 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:out+'/chat-conversation-'+w+'.png'});
    assert.deepEqual(writes,[]);assert.deepEqual(aiCalls,[]);assert.deepEqual(errors,[]);
-   console.log(w+'px compact chat, keyboard categories/Escape/focus, draft/no auto-send, real review/game/memory/AI, history scroll and latest PASS');
+   console.log(w+'px compact chat, cross-category local action search, keyboard categories/Escape/focus, draft/no auto-send, real review/game/memory/AI, history scroll and latest PASS');
   }catch(e){await ctx.pages()[0]?.screenshot({path:out+'/chat-tools-failure-'+w+'.png'}).catch(()=>{});throw e;}
   finally{await ctx.close();}
  }}finally{await browser.close();}

@@ -799,6 +799,16 @@ def quick_chat_tools():
     button("Quick actions");ui.find("Quick actions")
     button("Tasks");ui.scroll_find("Draft a task")
     ui.capture("chat-quick-tools-tasks")
+    # Search is a separate local field: use an ordinary synonym across
+    # categories, verify the exact results, then select the real task template.
+    fill("Search X actions","medicine",clear=True,dismiss=False,verify_focus=True)
+    assert ui.editable_input("Search X actions").get("text")=="medicine"
+    ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+    ui.scroll_find("2 matches");ui.scroll_find("Private reminders");ui.scroll_find("Add private reminder")
+    ui.capture("native-X-action-search-medicine")
+    fill("Search X actions","draft a task",clear=True,dismiss=False,verify_focus=True)
+    assert ui.editable_input("Search X actions").get("text")=="draft a task"
+    ui.adb("shell","input","keyevent","KEYCODE_ENTER")
     button("Draft a task",scroll=True)
     field=ui.study_find("Message X",actionable=False)
     assert field.get("text","").rstrip()=="Add:", "Selecting a task template must only fill the composer"

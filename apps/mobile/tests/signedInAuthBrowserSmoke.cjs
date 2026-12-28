@@ -45,6 +45,21 @@ fs.mkdirSync(out,{recursive:true});
   await credentials('returning@example.invalid','incorrect123');await password().press('Enter');
   await t('Invalid login credentials').waitFor();assert.deepEqual(auth,['token']);await page.screenshot({path:out+'/rejected-'+width+'.png'});await credentials('returning@example.invalid','fixturepass123');await password().press('Enter');
   await t('Returning River').waitFor();await t('River private task').waitFor();await assertCalendar(1);
+  // Actual signed-in discoverability, using the normal Home → Chat path.
+  const queryWrites=[];page.on('request',req=>{if(/\/rpc\/(create_task|save_reviewed_task|create_chat_task|complete_occurrence|uncomplete_occurrence|purchase|award|adjust_trust)/.test(req.url()))queryWrites.push(req.url());});
+  await b('Chat with X').tap();const composer=page.getByRole('textbox',{name:'Message X',exact:true});await composer.waitFor();
+  await composer.fill('Keep my unsent thought');await b('Quick actions').tap();
+  const search=page.getByRole('textbox',{name:'Search X actions',exact:true}),results=page.getByTestId('chat-action-results');
+  await search.fill('meds');await results.getByText('2 matches',{exact:true}).waitFor();
+  await results.getByRole('button',{name:'Private reminders',exact:true}).waitFor();await results.getByRole('button',{name:'Add private reminder',exact:true}).waitFor();
+  await search.fill('ollama');await results.getByText('No matching action',{exact:true}).waitFor();
+  assert.equal(await results.getByRole('button').count(),0);
+  await search.fill('exam date');await results.getByRole('button',{name:'Change exam date',exact:true}).waitFor();
+  assert.equal(await composer.inputValue(),'Keep my unsent thought');
+  await search.fill('draft a task');await results.getByRole('button',{name:'Draft a task',exact:true}).tap();
+  await page.getByTestId('chat-template-review').waitFor();await b('Keep writing').tap();assert.equal(await composer.inputValue(),'Keep my unsent thought');
+  await b('Quick actions').tap();assert.equal(await search.inputValue(),'');await b('Close quick actions').tap();assert.deepEqual(queryWrites,[]);
+  await b('Home').tap();await t('Returning River').waitFor();
   await page.reload();await t('Returning River').waitFor();await t('River private task').waitFor();
   // Actual credential-authenticated Settings route, not a seeded session.
   await b('Settings').tap();await b('Reminder settings').tap();
