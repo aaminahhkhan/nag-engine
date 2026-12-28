@@ -257,3 +257,4 @@ export * from './planner/memoryManagement';
 export * from './planner/chatLearningStatus';
 
 export * from './planner/chatChapterUpdate';
+export * from './notifications/deviceAlertCategories';

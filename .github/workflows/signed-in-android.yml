@@ -80,7 +80,7 @@ jobs:
   android-phase:
     needs: android-build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.phase == 'learning' && 55 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -110,8 +110,11 @@ jobs:
         # care and learning journeys (account timed out again at recall in
         # 51912663506). The schedule plus outcomes also exceeded 35 min
         # on 52213516228; separate those independent end-to-end paths.
-        # Require every phase in parallel.
-        timeout-minutes: 35
+        # Require every phase in parallel. The exact 2177d1b learning
+        # run reached the last named-chapter revision PASS at the 35-minute
+        # deadline before the final cold logout. Allow that same complete
+        # dependent journey 10 more minutes; no skipped scenarios/assertions.
+        timeout-minutes: ${{ matrix.phase == 'learning' && 45 || 35 }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36

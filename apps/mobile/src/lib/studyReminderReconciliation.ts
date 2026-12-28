@@ -3,7 +3,7 @@ import {syncStudyReminders} from './notifications';
 
 export type StudyAlertStatus={tone:'info'|'warning';text:string}|null;
 type Snapshot={
- owner:string;cards:ProjectCard[];sourceReady:boolean;calendarReady:boolean;enabled:boolean;
+ owner:string;cards:ProjectCard[];sourceReady:boolean;calendarReady:boolean;enabled:boolean;categoryEnabled?:boolean;
  timeZone:string;quietStart?:string|null;quietEnd?:string|null;companion?:PlayerCompanionId|null;
  verify:(cards:ProjectCard[])=>Promise<boolean>;
 };
@@ -22,12 +22,13 @@ export async function reconcileCheckedStudyAlerts(snapshot:Snapshot,now:Date,isC
   return result==='error'?{tone:'warning',text:'Could not pause old study alerts. Reopen LifeQuest to retry.'}:
    {tone:'warning',text:'Study phone alerts paused until your saved plan and calendar are verified.'};
  }
- const plan=computeStudyReminderPlan(snapshot.cards,snapshot.owner,now,snapshot);
+ const enabled=snapshot.enabled&&snapshot.categoryEnabled!==false;
+ const plan=computeStudyReminderPlan(snapshot.cards,snapshot.owner,now,{...snapshot,enabled});
  const result=await syncStudyReminders(plan.items,isCurrent);
  if(!isCurrent())return null;
  if(result==='error')return {tone:'warning',text:'Could not update study phone alerts. Your plan is saved. Reopen LifeQuest to retry.'};
  if(result==='permission')return {tone:'warning',text:'Study times are saved. Allow LifeQuest notifications in phone settings to receive alerts.'};
- if(!snapshot.enabled&&hasSavedStudyAlerts(snapshot.cards,now,snapshot.timeZone))return {tone:'info',text:'Study alert preferences are saved. X reminders are off in Settings.'};
+ if(!enabled&&hasSavedStudyAlerts(snapshot.cards,now,snapshot.timeZone))return {tone:'info',text:snapshot.categoryEnabled===false?'Study phone alerts are paused on this device.':'Study alert preferences are saved. X reminders are off in Settings.'};
  if(plan.quietCount>0)return {tone:'warning',text:'A study reminder falls in quiet hours. Choose a different time for an alert.'};
  return null;
 }

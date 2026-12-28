@@ -1,7 +1,7 @@
 import {readAlarmTiming,type AlarmTiming} from '../../modules/reminder-access';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  computeAllNotificationSchedules,
+  computeAllNotificationSchedules,type DeviceAlertCategory,
   parseTaskReminderTarget,parsePlannerReminderTarget,plannerReminderResponse,plannerReminderFresh,type PlannerReminderTarget,
   computeMedicationNotificationSchedules,
   diffMedicationNotificationSchedules,
@@ -216,6 +216,16 @@ export function cancelTaskReminders(taskId: string, occurrenceId?: string) {
 
 export function clearTaskReminders(isCurrent:()=>boolean=()=>true) {
   return reconcileTaskReminders([], isCurrent);
+}
+
+/** Apply one exact device category without ever modifying the account's X
+ * preference, other categories, or a pending medication snooze. */
+export function syncTaskPhoneAlertCategory(
+ tasks:Array<TaskContext&{archived_at?:string|null}>,state:UserState,selection:boolean|null,
+ now:Date=new Date(),isCurrent:()=>boolean=()=>true,
+){
+ if(selection===null)return Promise.resolve('ok' as const);
+ return selection?syncAllTaskReminders(tasks,state,now,isCurrent):clearTaskReminders(isCurrent);
 }
 
 export function syncAllTaskReminders(
@@ -486,6 +496,15 @@ export function scheduleMedicationSnooze(target:MedicationSlotTarget,now:Date=ne
     },MEDICATION_CHANNEL_ID);
     return 'ok' as const;
   }).catch(()=>'error' as const);
+}
+
+/** Explicit mute waits for its own existing OS reconciliation queue. A failure
+ * does not undo the saved preference or masquerade as successful delivery
+ * control. No medication, visible tray content, or account records are touched. */
+export async function confirmPausedPhoneCategories(categories:readonly DeviceAlertCategory[],isCurrent:()=>boolean){
+ if(Platform.OS==='web')return true;
+ const outcomes=await Promise.allSettled(categories.map(category=>category==='task'?clearTaskReminders(isCurrent):category==='study'?syncStudyReminders([],isCurrent):syncProtectedReminders([],isCurrent)));
+ return isCurrent()&&outcomes.every(r=>r.status==='fulfilled'&&r.value==='ok');
 }
 
 /** Clear queued and visible app notifications only when no new signed-in

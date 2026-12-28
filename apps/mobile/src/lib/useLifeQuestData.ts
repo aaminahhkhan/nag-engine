@@ -56,7 +56,8 @@ import { logEvent } from './events';
 import {fetchAccountEventHistory} from './eventHistory';
 import {confirmToggleLock,recoverToggleLocks,type ToggleLockResult} from './toggleLockRecovery';
 import {confirmShutdown,recoverShutdown} from './shutdownRecovery';
-import { cancelTaskReminders, clearTaskReminders, isAppForeground, syncAllTaskReminders, requestNotificationPermissions } from './notifications';
+import {accountStateForTaskPhoneAlerts} from '@foundation/core';
+import { cancelTaskReminders, clearTaskReminders, isAppForeground, syncTaskPhoneAlertCategory, requestNotificationPermissions } from './notifications';
 
 export type GenderOption = 'male' | 'female' | 'unset';
 
@@ -232,7 +233,7 @@ function toTaskContexts(items: HomeTaskItem[]): TaskContext[] {
 
 const isProtectedCareRule=(rule:string)=>rule===OVERDUE_RULE||isCareCheckInRule(rule)||isLateCompletionRule(rule)||isTimedCompletionRule(rule)||rule===CALM_RETURN_RULE;
 type RhythmProtection={rows:ProtectedTime[];ready:boolean;verifyCurrent:(rows:ProtectedTime[])=>Promise<boolean>};
-export function useLifeQuestData(session: Session, currentScreen: string, nagsSuspended=false,rhythmProtection?:RhythmProtection) {
+export function useLifeQuestData(session: Session, currentScreen: string, nagsSuspended=false,rhythmProtection?:RhythmProtection,taskPhoneAlert:boolean|null=true) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [userState, setUserState] = useState<UserStateData | null>(null);
   const [occurrences, setOccurrences] = useState<HomeTaskItem[]>([]);
@@ -290,6 +291,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const activeRuleIdRef = useRef<string | null>(null);
   const activeNagRef=useRef<{nag:Nag;screen:string}|null>(null);
   const refreshDataRef = useRef<((options?: { silent?: boolean }) => Promise<void>) | null>(null);
+  const latestTaskPhoneAlert=useRef(taskPhoneAlert);latestTaskPhoneAlert.current=taskPhoneAlert;
   const initialOpenLoggedRef = useRef(false);
   const refreshVersion = useRef(0);
   const refreshOwnerMounted = useRef(false);
@@ -1070,12 +1072,13 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }
         // Sync native reminders (no-op on web)
         try {
-          if (completeAgenda) {
-            const reminderResult = await syncAllTaskReminders(
+          const category=latestTaskPhoneAlert.current;
+          if (completeAgenda&&category!==null) {
+            const categoryCurrent=()=>isCurrent()&&latestTaskPhoneAlert.current===category;
+            const reminderResult = await syncTaskPhoneAlertCategory(
               toTaskContexts(mergedRows),
               {...toEngineState(nextProfile, nextState),user_id:session.user.id},
-              new Date(),
-              isCurrent,
+              category,new Date(),categoryCurrent,
             );
             if (reminderResult === 'permission' && isCurrent()) {
               setError('Tasks are saved. To get phone reminders, allow LifeQuest notifications in your phone settings.');
@@ -1176,6 +1179,16 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   useEffect(() => {
     void refreshData();
   }, [refreshData]);
+  const previousTaskPhoneAlert=useRef(taskPhoneAlert);
+  useEffect(()=>{
+    const previous=previousTaskPhoneAlert.current;previousTaskPhoneAlert.current=taskPhoneAlert;
+    if(Platform.OS==='web'||taskPhoneAlert===null||previous===taskPhoneAlert)return;
+    const current=()=>refreshOwnerMounted.current&&latestTaskPhoneAlert.current===taskPhoneAlert;
+    if(!taskPhoneAlert){
+      // Pausing is effective even if the network or Agenda is unavailable.
+      void clearTaskReminders(current).catch(()=>{if(current())setError('Could not pause old task alerts. Refresh to retry.');});
+    }else void refreshDataRef.current?.({silent:true});
+  },[taskPhoneAlert]);
 
   useEffect(()=>{
     if(nagHistoryStatus!=='partial'&&nagHistoryStatus!=='error')return;
@@ -2556,7 +2569,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     editTask,
     moveTask,
     upcomingOccurrences,
-    taskReminderReviewSource:profile&&!agendaUnavailable&&!loading&&!busy&&!calendarChanging&&taskSnapshotReadyRef.current&&loadedAgendaDateRef.current===localDateForTimezone(profile.timezone,nowTick)&&localDateForTimezone(profile.timezone,new Date())===localDateForTimezone(profile.timezone,nowTick)&&!devClockOffsetMinutes?{tasks:toTaskContexts([...occurrences,...upcomingOccurrences]),state:{...toEngineState(profile,userState),user_id:session.user.id}}:undefined,
+    taskReminderReviewSource:profile&&!agendaUnavailable&&!loading&&!busy&&!calendarChanging&&taskSnapshotReadyRef.current&&loadedAgendaDateRef.current===localDateForTimezone(profile.timezone,nowTick)&&localDateForTimezone(profile.timezone,new Date())===localDateForTimezone(profile.timezone,nowTick)&&!devClockOffsetMinutes?{tasks:toTaskContexts([...occurrences,...upcomingOccurrences]),state:accountStateForTaskPhoneAlerts({...toEngineState(profile,userState),user_id:session.user.id},taskPhoneAlert),deviceAlert:taskPhoneAlert}:undefined,
     routines,
     deleteTask,stopReviewedRoutine,
     createPromise,

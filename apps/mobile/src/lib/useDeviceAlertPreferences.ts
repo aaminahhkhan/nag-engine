@@ -1,0 +1,54 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {Platform} from 'react-native';
+import {decodeDeviceAlertPreferences,encodeDeviceAlertPreferences,pausedDeviceAlertPreferences,deviceAlertCategories,type DeviceAlertPreferences,type DeviceAlertCategory} from '@foundation/core';
+import storage from './accountStorage';
+import {confirmPausedPhoneCategories} from './notifications';
+
+type Opened={key:string;raw:string|null;preferences:DeviceAlertPreferences|null};
+/** Keep device-specific preferences guarded by the same account storage queue
+ * as all private planner data. Absence preserves existing behavior; malformed
+ * bytes never silently turn on alarms or get overwritten. */
+export function useDeviceAlertPreferences(owner:string){
+ const key='@lifequest/device-alert-categories/v1/'+owner;
+ const [opened,setOpened]=useState<Opened|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0),[saving,setSaving]=useState(false),[failed,setFailed]=useState(false);
+ const token=useRef(0),locked=useRef(false);
+ const current=opened?.key===key?opened:null;
+ useEffect(()=>{
+  const id=++token.current;setOpened(null);setError('');setFailed(false);locked.current=false;setSaving(false);
+  void storage.getItem(key).then(raw=>{
+   if(id!==token.current)return;
+   try{setOpened({key,raw,preferences:decodeDeviceAlertPreferences(raw)});}
+   catch{setOpened({key,raw,preferences:null});setError('Saved alert categories could not be read. Choose Reset to all paused or check again.');}
+  }).catch(()=>{if(id===token.current){setFailed(true);setError('Could not read alert categories. Check again.');}});
+  return()=>{++token.current};
+ },[key,retry]);
+ useEffect(()=>{
+  if(Platform.OS!=='web'||typeof window==='undefined')return;
+  const changed=(e:StorageEvent)=>{if(e.key===key||e.key===null){++token.current;setOpened(null);setRetry(v=>v+1);}};
+  window.addEventListener('storage',changed);return()=>window.removeEventListener('storage',changed);
+ },[key]);
+ const save=useCallback(async (category:DeviceAlertCategory|null)=>{
+  if(!current||locked.current||category!==null&&!current.preferences||category===null&&current.preferences)return false;
+  const next=category===null?pausedDeviceAlertPreferences:{...current.preferences!,[category]:!current.preferences![category]};
+  const id=token.current;locked.current=true;setSaving(true);setError('');
+  try{
+   const bytes=encodeDeviceAlertPreferences(next),guard=()=>id===token.current;
+   const commit=()=>storage.compareAndSetItem(key,current.raw,bytes,guard);
+   const ok=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,commit):await commit();
+   if(!guard())return false;
+   if(!ok){setOpened(null);setFailed(true);setError('These settings changed. Check again before editing.');return false;}
+   setOpened({key,raw:bytes,preferences:next});
+   const paused=category===null?deviceAlertCategories:next[category]===false?[category]:[];
+   if(paused.length&&!await confirmPausedPhoneCategories(paused,guard)){
+    if(guard())setError('Pause saved, but old phone alerts could not be checked. Check again to retry.');
+   }
+   return guard();
+  }catch{if(id===token.current)setError('Could not save that change. Your previous settings are kept.');return false;}
+  finally{if(id===token.current){locked.current=false;setSaving(false);}}
+ },[key,current]);
+ return {preferences:current?.preferences??null,ready:!!current?.preferences,canReset:!!current&&!current.preferences,saving,error,
+   // Null while opening; false for unreadable settings. No new reminders are
+   // armed before the current owner's settings have been checked.
+   effective:current?current.preferences??pausedDeviceAlertPreferences:failed?pausedDeviceAlertPreferences:null,
+   save,reload:()=>setRetry(v=>v+1)};
+}

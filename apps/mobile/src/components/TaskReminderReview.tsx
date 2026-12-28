@@ -6,7 +6,7 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import QuestArtBadge from './QuestArtBadge';
 
-type Props={source?:{tasks:readonly TaskContext[];state:UserState};now:Date;zone:string;onSettings:()=>void};
+type Props={source?:{tasks:readonly TaskContext[];state:UserState;deviceAlert?:boolean|null};now:Date;zone:string;onSettings:()=>void};
 const PAGE=4;
 export default function TaskReminderReview({source,now,zone,onSettings}:Props){
  const [expanded,setExpanded]=useState(false),[limit,setLimit]=useState(PAGE);
@@ -19,7 +19,7 @@ export default function TaskReminderReview({source,now,zone,onSettings}:Props){
   <Pressable accessibilityRole="button" accessibilityLabel={expanded?'Hide task reminder review':'Review task reminders'} accessibilityState={{expanded}}
     onPress={()=>{setExpanded(v=>!v);setLimit(PAGE);}} style={styles.headingRow}>
    <QuestArtBadge id="agenda" tone={meaning.plan} compact inset/>
-   <View style={styles.grow}><Text style={styles.heading}>Task reminders</Text><Text style={styles.copy}>{!source?'Plan not available yet':source.state.nags_enabled===false?'X reminders off · review planned times':'See start times and check-ins'}</Text></View>
+   <View style={styles.grow}><Text style={styles.heading}>Task reminders</Text><Text style={styles.copy}>{!source?'Plan not available yet':source.deviceAlert===null?'Checking device alert categories':source.deviceAlert===false?'Task phone alerts paused on this device':source.state.nags_enabled===false?'X reminders off · review planned times':'See start times and check-ins'}</Text></View>
    <Text accessible={false} style={styles.heading}>{expanded?'−':'+'}</Text>
   </Pressable>
   {expanded&&<View style={styles.details}>
@@ -29,7 +29,7 @@ export default function TaskReminderReview({source,now,zone,onSettings}:Props){
     {!rows.length&&<Text style={styles.copy}>No remaining timed task reminders in this window. Untimed and completed tasks do not have upcoming alarms.</Text>}
     {rows.slice(0,limit).map(row=><View key={row.occurrenceId} style={styles.row} testID={'task-reminder-review-'+row.occurrenceId}>
       <Text style={styles.title}>{row.title}</Text><Text style={styles.copy}>{formatProjectDate(row.day)}</Text>
-      {row.needsClock?<Text style={styles.warning}>Time needs review · no alert</Text>:row.beats.map(beat=><View key={beat.beat} style={styles.beat}><Text style={styles.copy}>{beat.beat===1?'Start':'Check-in'} · {date(beat.at)} · {clock(beat.at)}</Text><Text style={beat.status==='planned'?styles.allowed:styles.warning}>{beat.status==='planned'?'Planned':beat.status==='quiet'?'Quiet hours':'Reminders off'}</Text></View>)}
+      {row.needsClock?<Text style={styles.warning}>Time needs review · no alert</Text>:row.beats.map(beat=><View key={beat.beat} style={styles.beat}><Text style={styles.copy}>{beat.beat===1?'Start':'Check-in'} · {date(beat.at)} · {clock(beat.at)}</Text><Text style={beat.status==='planned'?styles.allowed:styles.warning}>{beat.status==='planned'?'Planned':beat.status==='quiet'?'Quiet hours':(source.deviceAlert===false?'Device category paused':source.deviceAlert===null?'Category not verified':'Reminders off')}</Text></View>)}
     </View>)}
     {rows.length>limit&&<Pressable accessibilityRole="button" onPress={()=>setLimit(v=>v+PAGE)} style={styles.secondary}><Text style={styles.heading}>Show more ({rows.length-limit})</Text></Pressable>}
    </>}

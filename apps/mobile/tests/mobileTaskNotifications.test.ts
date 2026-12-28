@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {computeProtectedReminderPlan,applyProjectArchiveChange,type ProjectCard,type UserState} from '@foundation/core';
-import { clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
+import {computeProtectedReminderPlan,deviceAlertEnabled,applyProjectArchiveChange,type ProjectCard,type UserState} from '@foundation/core';
+import { confirmPausedPhoneCategories, clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
+  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncTaskPhoneAlertCategory, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
 
 import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/studyReminderReconciliation';
 
@@ -423,6 +423,39 @@ it('schedules only explicit protected meal/water alerts, replaces owner queue an
  expect([...phone.records.keys()]).toEqual(['lq-study:keep']);
 });
 function assertProtected(value:boolean){expect(value).toBe(true);}
+
+it('pauses and resumes each device category without touching the other alarms or medication snooze',async()=>{
+ const card:ProjectCard={id:'exam',title:'Private exam',kind:'exam',dueDate:'2026-12-10',nextStep:'',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'session',day:'2026-12-09',minutes:25,topic:'private topic',complete:false,plannedTime:'20:00',reminderTime:'20:00'}]}};
+ const row={id:'water',kind:'hydration' as const,title:'Private hydration note',day:'2026-12-08',time:'17:15',minutes:5,reminderEnabled:true};
+ const owners='owner-a',snapshot={owner:owners,cards:[card],sourceReady:true,calendarReady:true,enabled:true,timeZone:'Asia/Karachi',verify:vi.fn(async()=>true)};
+ const care=(chosen:boolean)=>syncProtectedReminders(computeProtectedReminderPlan([row],owners,now,{enabled:deviceAlertEnabled({task:true,study:true,care:chosen},'care',true),timeZone:'Asia/Karachi'}).items);
+ await scheduleMedicationSnooze({reminderId:'fictional',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
+ await syncTaskPhoneAlertCategory([task],state,true,now);await reconcileCheckedStudyAlerts(snapshot,now,()=>true);await care(true);
+ const before=[...phone.records.keys()].sort();
+ const study=before.find(k=>k.startsWith('lq-study:'))!,protectedId=before.find(k=>k.startsWith('lq-protected:'))!;
+ expect(before).toHaveLength(4);expect(study).toBeTruthy();expect(protectedId).toBeTruthy();
+ await syncTaskPhoneAlertCategory([task],state,null,now);expect([...phone.records.keys()].sort()).toEqual(before);
+ await syncTaskPhoneAlertCategory([task],state,false,now);expect([...phone.records.keys()].sort()).toEqual(before.filter(k=>k!==id));
+ // Resume relies on global X still being on and current canonical time.
+ await syncTaskPhoneAlertCategory([task],{...state,nags_enabled:false},true,now);expect(phone.records.has(id)).toBe(false);
+ await syncTaskPhoneAlertCategory([task],state,true,now);expect([...phone.records.keys()].sort()).toEqual(before);
+ const paused=await reconcileCheckedStudyAlerts({...snapshot,categoryEnabled:false},now,()=>true);
+ expect(paused?.text).toContain('paused on this device');expect([...phone.records.keys()].sort()).toEqual(before.filter(k=>k!==study));
+ await reconcileCheckedStudyAlerts({...snapshot,categoryEnabled:true},now,()=>true);expect([...phone.records.keys()].sort()).toEqual(before);
+ await care(false);expect([...phone.records.keys()].sort()).toEqual(before.filter(k=>k!==protectedId));
+ await care(true);expect([...phone.records.keys()].sort()).toEqual(before);
+ // Explicit settings pause awaits physical queue reconciliation. A failed
+ // cancellation keeps the other alarms and reports that reconciliation failed.
+ phone.cancel.mockRejectedValueOnce(Error('Fictional OS refused cancellation'));
+ expect(await confirmPausedPhoneCategories(['task'],()=>true)).toBe(false);
+ expect([...phone.records.keys()].sort()).toEqual(before);
+ expect(await confirmPausedPhoneCategories(['task'],()=>true)).toBe(true);
+ expect([...phone.records.keys()].sort()).toEqual(before.filter(k=>k!==id));
+ expect(await confirmPausedPhoneCategories(['study','care'],()=>true)).toBe(true);
+ expect([...phone.records.keys()]).toEqual(before.filter(k=>k.startsWith('lq-med-snooze:')));
+ expect(phone.request).not.toHaveBeenCalled();expect(phone.dismiss).not.toHaveBeenCalled();
+});
+
 
 describe('owner-bound task and study tray navigation adapter',()=>{
  const owner='tray-fixture-owner';

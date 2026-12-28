@@ -53,7 +53,7 @@ type AgendaScreenProps = {
   protectedTimes?:ProtectedTime[];protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;
   privateReminders?:NamedStudyBlock[];privateReminderIssue?:boolean;verifyPrivatePlan?:()=>Promise<boolean>;onPrivateReminders?:(fromTimeline:boolean)=>void;onProtectedTime?:(id?:string,fromTimeline?:boolean)=>void;
   upcomingOccurrences: HomeTaskItem[];
-  reminderReviewSource?:{tasks:readonly TaskContext[];state:UserState};
+  reminderReviewSource?:{tasks:readonly TaskContext[];state:UserState;deviceAlert?:boolean|null};
   onReminderSettings?:()=>void;
   routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];

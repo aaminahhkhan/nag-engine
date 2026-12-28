@@ -3097,6 +3097,37 @@ def planner_reminders_phase():
         epoch=int(ui.adb("shell","date","+%s").decode().strip())
         return datetime.fromtimestamp(((epoch+seconds+59)//60)*60,timezone.utc)
 
+    # Exact real Android pending alarm identities, by app package and authored
+    # instant. The category preference alone is never proof of cancellation.
+    def pending_at(alarm_dump,at):
+        pattern=r"RTC_WAKEUP[^\n]*origWhen "+str(int(at.timestamp()*1000))+r"\b[^\n]*"+re.escape(ui.PACKAGE)+r"\}"
+        return bool(re.search(pattern,alarm_dump))
+    def wait_categories_alarms(expected,stage):
+        until=time.monotonic()+35
+        while time.monotonic()<until:
+            dump=ui.adb("shell","dumpsys","alarm").decode(errors="replace")
+            if all(pending_at(dump,at)==present for at,present in expected):
+                (ui.OUTPUT/("device-category-"+stage+".txt")).write_text(dump)
+                return
+            time.sleep(.4)
+        (ui.OUTPUT/("device-category-"+stage+"-failed.txt")).write_text(dump)
+        raise AssertionError("Exact device-category alarm state not observed: "+stage)
+    def open_categories():
+        button("Settings");button("Phone alert categories",scroll=True)
+    def exact_category_switch(label):
+        for down in (False,True):
+            for _ in range(10):
+                tree=ui.ui_tree()
+                node=ui.matching_node(tree,label,exact=True,checkable=True,min_height=28)
+                if node is not None:
+                    if node.get("enabled")=="true":return node
+                if not ui.swipe_agenda_list(tree,down=down):break
+        raise AssertionError("Could not expose actual alert category switch: "+label)
+    def flip_category(label,before,after_count):
+        switch=exact_category_switch(label);assert switch.get("checked")==before
+        ui.touch(switch)
+        ui.wait_scrolled_either([str(after_count)+" of 3 selected on this device"],min_height=15)
+        assert exact_category_switch(label).get("checked")!=before
     def wait_and_tap(label,name,at,cold=False):
         alarm_before=ui.adb("shell","dumpsys","alarm").decode(errors="replace")
         (ui.OUTPUT/(name+"-alarm-before.txt")).write_text(alarm_before)
@@ -3137,7 +3168,7 @@ def planner_reminders_phase():
     # notification is deterministic. The original untimed River task is a
     # separate row and must never be selected from the tray.
     button("Add task");fill_exact("Task title","River tray review")
-    at=future_clock()
+    at=future_clock(240)
     if at.date()!=datetime.now(timezone.utc).date():
         fill("Task date",at.date().isoformat(),clear=True,verify_focus=True)
     fill("Schedule time",at.strftime("%H:%M"),clear=True,verify_focus=True)
@@ -3153,6 +3184,18 @@ def planner_reminders_phase():
     assert row["status"]=="pending" and datetime.fromisoformat(row["scheduled_at"])==at and row["planned_clock"][:5]==at.strftime("%H:%M"),"The canonical task clock did not match the scheduled control"
     ui.capture("task-tray-saved-clock")
     button("← Home");ui.find("0 Coins")
+    wait_categories_alarms([(at,True)],"task-before")
+    open_categories();flip_category("Task phone alerts","true",2)
+    ui.capture("native-device-task-category-paused")
+    button("Close settings");wait_categories_alarms([(at,False)],"task-paused")
+    # The same exact canonical task remains pending. Resume within its
+    # original time window, and require the real OS delivery below.
+    ui.launch_clean_qa();ui.find("Returning River");open_categories()
+    assert exact_category_switch("Task phone alerts").get("checked")=="false"
+    assert exact_category_switch("Study phone alerts").get("checked")=="true"
+    flip_category("Task phone alerts","false",3);button("Close settings")
+    wait_categories_alarms([(at,True)],"task-resumed")
+    assert datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc)<at,"Original task time elapsed before alert category was restored"
     # The gentle source bank is deterministic, using a fictional title.
     wait_and_tap("River tray review is up. Want to start with one small bit?","task-tray",at)
     ui.find("River tray review");ui.find("Pending")
@@ -3192,9 +3235,6 @@ def planner_reminders_phase():
     # browser mock. Distinct future instants identify the two study alarms.
     # Archiving one card must remove ONLY its pending alarm and restoring
     # must not register it again.
-    def pending_at(alarm_dump,at):
-        pattern=r"RTC_WAKEUP[^\n]*origWhen "+str(int(at.timestamp()*1000))+r"\b[^\n]*"+re.escape(ui.PACKAGE)+r"\}"
-        return bool(re.search(pattern,alarm_dump))
     def wait_alarm_pair(want_paused,stage):
         until=time.monotonic()+35
         while time.monotonic()<until:
@@ -3220,6 +3260,26 @@ def planner_reminders_phase():
     assert other_at!=paused_at
     future_session("River independent topic",other_at)
     button("Home");wait_alarm_pair(True,"before")
+    # A separate care window with its own exact instant proves the device
+    # choices cannot cancel another category's future OS alarms.
+    button("Agenda");button("Timeline");button("Manage protected time",scroll=True)
+    button("Add window");button("Water break",scroll=True);fill("Window name","River category water",clear=True)
+    care_at=future_clock(2400)
+    assert care_at not in (paused_at,other_at)
+    if care_at.date()!=datetime.now(timezone.utc).date():fill("Window date",care_at.date().isoformat(),clear=True,verify_focus=True)
+    fill("Window start",care_at.strftime("%H:%M"),clear=True);fill("Window minutes","5",clear=True)
+    button("Remind me when this window starts",scroll=True);button("Save window")
+    ui.scroll_find("River category water");button("Agenda");button("← Home")
+    wait_categories_alarms([(paused_at,True),(other_at,True),(care_at,True)],"study-care-before")
+    open_categories();flip_category("Study phone alerts","true",2);button("Close settings")
+    wait_categories_alarms([(paused_at,False),(other_at,False),(care_at,True)],"study-paused")
+    open_categories();flip_category("Meal & water phone alerts","true",1);button("Close settings")
+    wait_categories_alarms([(paused_at,False),(other_at,False),(care_at,False)],"care-paused")
+    open_categories();flip_category("Study phone alerts","false",2);button("Close settings")
+    wait_categories_alarms([(paused_at,True),(other_at,True),(care_at,False)],"study-resumed")
+    open_categories();flip_category("Meal & water phone alerts","false",3);ui.capture("native-device-categories-resumed");button("Close settings")
+    wait_categories_alarms([(paused_at,True),(other_at,True),(care_at,True)],"care-resumed")
+    print("PASS: exact task, study and meal/water alert categories cancel only their own future Android alarms and restore current authored times.",flush=True)
     button("Cards",scroll=True);button("Open card: River tray exam",scroll=True);ui.study_card_section("Overview")
     button("Archive card",scroll=True);button("Archive this card",scroll=True);ui.scroll_find("Card archived. Your original records are retained.")
     wait_alarm_pair(False,"archived")

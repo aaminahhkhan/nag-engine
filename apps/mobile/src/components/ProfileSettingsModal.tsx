@@ -20,6 +20,8 @@ import {
   View,
 } from 'react-native';
 import PhoneAlertStatus from './PhoneAlertStatus';
+import DeviceAlertCategories from './DeviceAlertCategories';
+import type {useDeviceAlertPreferences} from '../lib/useDeviceAlertPreferences';
 import type { GenderOption, ProfileData, ProfileSettingsBaseline } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import LocalAISettings from './LocalAISettings';
@@ -44,6 +46,7 @@ export type ProfileSettingsInput = {
 type ProfileSettingsModalProps = {
   profile: ProfileData;
   localAI?:ReturnType<typeof useLocalAISettings>;
+  deviceAlerts?:ReturnType<typeof useDeviceAlertPreferences>;
   prayersEnabled: boolean;
   busy: boolean;
   error: string | null;
@@ -61,12 +64,12 @@ type ProfileSettingsModalProps = {
 const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } : {};
 
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
-type SettingsSection='profile'|'calendar'|'reminders'|'checkins'|'localAI';
-const settingsGlyphs:Record<SettingsSection,HomeQuestGlyphId>={profile:'cards',calendar:'agenda',reminders:'chat',checkins:'rest',localAI:'help'};
+type SettingsSection='profile'|'calendar'|'reminders'|'categories'|'checkins'|'localAI';
+const settingsGlyphs:Record<SettingsSection,HomeQuestGlyphId>={profile:'cards',calendar:'agenda',reminders:'chat',categories:'rest',checkins:'rest',localAI:'help'};
 type LeaveSettings='close'|'privacy'|'timezone'|'signOut'|'dev';
 
 export default function ProfileSettingsModal({
-  profile,localAI,
+  profile,localAI,deviceAlerts,
   prayersEnabled,
   busy,
   error,
@@ -122,6 +125,8 @@ export default function ProfileSettingsModal({
   const remindersDirty=nagsEnabled!==opened.nags_enabled||intensity!==opened.intensity||quietStart.trim()!==clockPart(opened.quiet_hours_start)||quietEnd.trim()!==clockPart(opened.quiet_hours_end);
   const checkinsDirty=morningTime.trim()!==clockPart(opened.morning_review_time)||eveningTime.trim()!==clockPart(opened.evening_review_time);
   const anyDirty=profileDirty||calendarDirty||remindersDirty||checkinsDirty;
+  const categoryDone=openSection==='categories'&&!anyDirty;
+  const categorySaving=categoryDone&&!!deviceAlerts?.saving;
   const summaryClock=(value:string)=>value.trim()?(HHMM_REGEX.test(value.trim())?value.trim():'needs review'):'off';
   const quietDirty=quietStart.trim()!==clockPart(opened.quiet_hours_start)||quietEnd.trim()!==clockPart(opened.quiet_hours_end);
   const quiet=reviewQuietHours(quietStart,quietEnd);
@@ -130,7 +135,7 @@ export default function ProfileSettingsModal({
   const clearQuiet=()=>{setQuietStart('');setQuietEnd('');setLocalError(null);};
   const section=(id:SettingsSection,title:string,name:string,summary:string,dirty:boolean,children:ReactNode)=>{
     const expanded=openSection===id;
-    const tone=id==='calendar'?semantic.prayer:id==='reminders'?semantic.plan:id==='checkins'?semantic.care:id==='localAI'?semantic.muted:null;
+    const tone=id==='calendar'?semantic.prayer:id==='reminders'?semantic.plan:id==='checkins'||id==='categories'?semantic.care:id==='localAI'?semantic.muted:null;
     return <View key={id} testID={'settings-section-'+id} style={styles.group} onLayout={e=>{
       offsets.current[id]=e.nativeEvent.layout.y;
       if(expanded&&pendingScroll.current===id)requestAnimationFrame(()=>{
@@ -415,6 +420,8 @@ export default function ProfileSettingsModal({
             </View>
 
             </>)}
+            {deviceAlerts&&section('categories','Phone alert categories','Phone alert categories',deviceAlerts.preferences?Object.values(deviceAlerts.preferences).filter(Boolean).length+' selected · this device':deviceAlerts.error?'Selections not verified':'Checking device…',false,
+              openSection==='categories'&&visible?<DeviceAlertCategories settings={deviceAlerts} savedGlobal={profile.nags_enabled??true} busy={busy}/>:null)}
             {section('checkins','Daily check-ins','Daily check-in settings','Morning '+summaryClock(morningTime)+' · Evening '+summaryClock(eveningTime),checkinsDirty,<>
             <View style={styles.field}>
               <Text style={styles.label}>Morning check-in time</Text>
@@ -460,15 +467,15 @@ export default function ProfileSettingsModal({
           </ScrollView>
           {!leaveReview&&<Pressable
             accessibilityRole="button"
-            accessibilityLabel={busy ? "Saving changes" : "Save changes"}
-            disabled={busy}
-            onPress={() => void handleSave()}
+            accessibilityLabel={categorySaving?"Saving category":busy?"Saving changes":categoryDone?"Done":"Save changes"}
+            disabled={busy||categorySaving}
+            onPress={() => categoryDone?requestClose():void handleSave()}
             style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
           >
-            {busy ? (
+            {busy||categorySaving ? (
               <ActivityIndicator color={theme.colors.textInverse} size="small" />
             ) : (
-              <Text style={styles.saveBtnText}>Save changes</Text>
+              <Text style={styles.saveBtnText}>{categoryDone?"Done":"Save changes"}</Text>
             )}
           </Pressable>}
 

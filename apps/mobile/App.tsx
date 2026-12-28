@@ -96,6 +96,7 @@ import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
 import ProtectedBatchReview from './src/components/ProtectedBatchReview';
 import {useProtectedReminders} from './src/lib/useProtectedReminders';
+import {useDeviceAlertPreferences} from './src/lib/useDeviceAlertPreferences';
 import PrayerBreakReview from './src/components/PrayerBreakReview';
 import {capturePrayerBreak,prayerProgressLabel,parseStudySlotSnapshot,samePrayerBreakWindow,type PrayerBreakDraft,type PrayerOccurrenceItem} from '@foundation/core';
 import OfflineAgendaScreen from './src/components/OfflineAgendaScreen';
@@ -307,7 +308,8 @@ function SignedInShell({
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
   const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
-  const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent});
+  const deviceAlerts=useDeviceAlertPreferences(session.user.id);
+  const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent},deviceAlerts.effective?.task??null);
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
   const savedWindows=useMixedPlanningWindows(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
@@ -336,7 +338,7 @@ function SignedInShell({
   const appLocked = cooldownActive && (route==='room'||route==='chat');
   const savedProjects = useProjectCards(session.user.id, data.timezone);
   const localAI=useLocalAISettings(session.user.id);
-  const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.calendarChanging?null:data.profile,{companion:equippedPlayerCompanion(data.userState?.equipped_companion,data.userState?.title_level_reached)?.id??null,ready:!!data.userState});
+  const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.calendarChanging?null:data.profile,{companion:equippedPlayerCompanion(data.userState?.equipped_companion,data.userState?.title_level_reached)?.id??null,ready:!!data.userState},deviceAlerts.effective?.study??null);
   const projects = { ...savedProjects, reminderStatus };
   // A notification is a navigation request, not evidence that a task was
   // done. Load the authoritative source before even showing its title.
@@ -408,7 +410,7 @@ function SignedInShell({
   const memory = usePlannerMemory(session.user.id,data.todayDate,data.timezone);
   const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile, data.profile?.legacy_medication_zone??data.profile?.timezone??data.timezone);
   const starter=useStarterPlan(session.user.id);
-  const protectedAlertStatus=useProtectedReminders(session.user.id,protectedPlan,data.calendarChanging?null:data.profile);
+  const protectedAlertStatus=useProtectedReminders(session.user.id,protectedPlan,data.calendarChanging?null:data.profile,deviceAlerts.effective?.care??null);
   const medicationPlan=useMemo(()=>privateReminderPlanning(medications.store,data.todayDate,data.timezone),[medications.store,data.todayDate,data.timezone]);
   const medicationPlanReady=medications.ready&&!medications.error&&!medications.saving&&!medicationPlan.needsReview;
   const privateReminders=medications.ready&&!medications.error&&!medications.saving?medicationPlan.points:EMPTY_PRIVATE_REMINDERS;
@@ -1142,6 +1144,7 @@ function SignedInShell({
         profile={data.profile}
         initialSection={reminderSettingsEntry?'reminders':'profile'}
         localAI={localAI}
+        deviceAlerts={deviceAlerts}
         visible={!prayerLocationOpen}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
