@@ -50,7 +50,22 @@ try{
  await brief.getByRole('button',{name:'Open Cedar editor portfolio · card 1',exact:true}).tap();await detail.getByTestId('card-important').waitFor();
  await page.reload();await lib.waitFor();await lib.getByRole('radio',{name:'Important cards'}).tap();await b('Open card: Cedar editor portfolio').tap();await detail.getByTestId('card-important').waitFor();
  await b('Edit Cedar editor portfolio').tap();assert.equal(await importance().getAttribute('aria-checked'),'true');await importance().tap();await b('Cancel').tap();await detail.getByTestId('card-important').waitFor();assert.equal((await cards()).find(c=>c.title==='Cedar editor portfolio').important,true);
- await b('Edit Cedar editor portfolio').tap();await importance().tap();await b('Save card').tap();await detail.getByTestId('card-important').waitFor({state:'hidden'});assert.equal((await cards()).find(c=>c.title==='Cedar editor portfolio').important,false);
+ await b('Edit Cedar editor portfolio').tap();await importance().tap();assert.equal(await importance().getAttribute('aria-checked'),'false');
+ // The detail badge is hidden as soon as the editor opens, not when saving finishes.
+ // Deliberately hold the exact shared document lock to reproduce a genuinely slow save.
+ const beforeClear=await cards(),lockingPeer=await ctx.newPage();await lockingPeer.goto(url);
+ try {
+   await lockingPeer.evaluate(k=>new Promise((resolve,reject)=>{
+     navigator.locks.request('lifequest:'+k,()=>new Promise(release=>{window.releaseCardLock=release;resolve();})).catch(reject);
+   }),key);
+   await b('Save card').tap();await b('Saving…').waitFor();assert.equal(await b('Saving…').isEnabled(),false);assert.equal(await b('Cancel').isEnabled(),false);
+   assert.deepEqual(await cards(),beforeClear);
+   await lockingPeer.evaluate(()=>window.releaseCardLock());
+   await page.getByTestId('ordinary-card-editor').waitFor({state:'detached'});
+   await detail.getByRole('heading',{name:'Cedar editor portfolio',exact:true}).waitFor();
+   assert.equal(await detail.getByTestId('card-important').count(),0);
+   assert.deepEqual(await cards(),beforeClear.map(c=>c.title==='Cedar editor portfolio'?{...c,important:false}:c));
+ } finally { await lockingPeer.close(); }
  await b('Show all cards').tap();await t('No active cards marked important.').waitFor();await lib.getByRole('radio',{name:'Current cards'}).tap();await b('Open card: Cedar editor portfolio').tap();
 
  if(w===430&&clock.getUTCHours()===23){
