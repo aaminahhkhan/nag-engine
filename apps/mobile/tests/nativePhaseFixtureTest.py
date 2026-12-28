@@ -117,6 +117,19 @@ class NativePhaseFixture(unittest.TestCase):
             repair.assert_called_once();button.assert_called_once_with("Refresh")
             find.assert_called_once_with("Agenda Birch",timeout=90)
 
+    def test_exam_restart_refreshes_only_verified_missing_fixture_listener(self):
+        with patch.object(smoke.ui,"launch_clean_qa"),patch.object(smoke.ui,"wait_either",return_value="Fresh Cedar"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.restart_online_owner("Fresh Cedar","native-exam-deadline-restart-offline-transport")
+            repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"launch_clean_qa"),patch.object(smoke.ui,"wait_either",return_value="Agenda unavailable"),patch.object(smoke.ui,"capture") as capture,patch.object(smoke,"restore_missing_fixture_reverse",side_effect=AssertionError("Reverse still exists")) as repair,patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"Reverse still exists"):smoke.restart_online_owner("Fresh Cedar","native-exam-deadline-restart-offline-transport")
+            repair.assert_called_once();button.assert_not_called()
+            capture.assert_called_once_with("native-exam-deadline-restart-offline-transport")
+        with patch.object(smoke.ui,"launch_clean_qa"),patch.object(smoke.ui,"wait_either",return_value="Agenda unavailable"),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button,patch.object(smoke.ui,"find") as find:
+            smoke.restart_online_owner("Fresh Cedar","native-exam-deadline-restart-offline-transport")
+            repair.assert_called_once();button.assert_called_once_with("Refresh")
+            find.assert_called_once_with("Fresh Cedar",timeout=90)
+
     def test_text_picker_navigates_physical_storage_not_virtual_downloads(self):
         labels=["qa-oversized-source.txt","qa-oversized-source"]
         show,root,download,folder,file=object(),object(),object(),object(),object()

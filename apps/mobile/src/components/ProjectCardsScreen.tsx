@@ -36,6 +36,15 @@ import FolderEvidenceReview from './FolderEvidenceReview';
 import FocusedSectionTabs from './FocusedSectionTabs';
 
 type CardSection='overview'|'plan'|'practice'|'records';
+type OrdinaryCardReview={owner:string;day:string;zone:string;original:ProjectCard|null};
+type CardEditing={id:string|null;form:ProjectInput;ordinary?:OrdinaryCardReview};
+const changedCardDraft='This card changed while you were editing. Your draft is still here; cancel and reopen the saved card before editing it again.';
+const changedCardCalendar='The profile day or time zone changed. Cancel this draft and start again.';
+function ordinaryCardMatches(review:OrdinaryCardReview,cards:readonly ProjectCard[]):boolean{
+  if(!review.original)return true;
+  const matches=cards.filter(card=>card.id===review.original!.id);
+  return matches.length===1&&JSON.stringify(matches[0])===JSON.stringify(review.original);
+}
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
 
 function Action({ label, onPress, primary, disabled, danger=false, secondary=false }: {
@@ -110,12 +119,20 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
 
   const [revealLearningPath,setRevealLearningPath]=useState<string|null>(null);
   const [chatDeadline,setChatDeadline]=useState<ChatCardEditSeed|undefined>(()=>initialForm?initialEditSeed:undefined);
-  const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(()=>
+  const [editing, setEditing] = useState<CardEditing | null>(()=>
     initialForm&&initialEditSeed?{id:initialEditSeed.original.id,form:initialForm}:null);
   const deadlineKind=chatDeadline?.original.kind??'exam';
   const nextStepOnly=!!chatDeadline&&'nextStep'in chatDeadline;
   const projectDateOnly=!!chatDeadline&&!nextStepOnly&&deadlineKind==='project';
   const chatDeadlineStale=!!chatDeadline&&(!ready||!verifyChatCardReviewSeed(chatDeadline,projects.ownerId,today,projects.timeZone,cards));
+  const ordinaryReview=editing?.ordinary;
+  const ordinaryCalendarCurrent=(review:OrdinaryCardReview)=>focusScope.current.profileReady&&
+    focusScope.current.owner===review.owner&&focusScope.current.today===review.day&&focusScope.current.zone===review.zone&&
+    profileDayKey(new Date(),review.zone)===review.day;
+  const ordinaryCalendarStale=!!ordinaryReview&&!ordinaryCalendarCurrent(ordinaryReview);
+  const ordinaryCardStale=!!ordinaryReview&&ready&&!ordinaryCardMatches(ordinaryReview,cards);
+  const ordinaryStale=ordinaryCalendarStale||ordinaryCardStale;
+  const openOrdinaryReview=(original:ProjectCard|null):OrdinaryCardReview=>({owner:projects.ownerId,day:today,zone:projects.timeZone,original});
   const sameChatCalendar=(seed:ChatCardReviewSeed)=>focusScope.current.owner===seed.owner&&focusScope.current.today===seed.day&&
     focusScope.current.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day;
 
@@ -143,7 +160,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
 
   async function saveCard() {
     if (!editing) return;
-    const seed=chatDeadline;
+    const seed=chatDeadline,ordinary=editing.ordinary;
+    if(ordinary&&(!ordinaryCalendarCurrent(ordinary)||!ordinaryCardMatches(ordinary,cards))){
+      setValidation(!ordinaryCalendarCurrent(ordinary)?changedCardCalendar:changedCardDraft);return;
+    }
     if(seed&&(chatDeadlineStale||!sameChatCalendar(seed)||editing.id!==seed.original.id)){
       setValidation('The saved '+deadlineKind+' or profile calendar changed. Open a fresh review. Nothing was saved.');return;
     }
@@ -167,6 +187,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     }
     let blocker = '';
     const ok = await write(existing => {
+      if(ordinary&&!ordinaryCardMatches(ordinary,existing)){blocker=changedCardDraft;return existing;}
       if (!editing.id) return [...existing, { ...value, id, progress: [] }];
       const latest = existing.find(card => card.id === id);
       if (!latest) { blocker = 'This card is no longer available.'; return existing; }
@@ -176,7 +197,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       blocker = checkProjectEdit(latest, value) ?? '';
       if (blocker) return existing;
       return existing.map(card => card.id === id ? { ...card, ...value } : card);
-    },()=>!seed||sameChatCalendar(seed));
+    },()=>ordinary?ordinaryCalendarCurrent(ordinary):!seed||sameChatCalendar(seed));
     if (blocker) { setValidation(blocker); return; }
     if (ok) { setFocusCard(id);setDetailSection('overview');setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }
   }
@@ -185,7 +206,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     const plan=deadlineReview,seed=chatDeadline;
     if(!plan)return;
     if(seed&&(chatDeadlineStale||!sameChatCalendar(seed))){setDeadlineReview(null);setValidation('The saved '+deadlineKind+' or profile calendar changed. Open a fresh review. Nothing was saved.');return;}
-    const guard=()=>focusScope.current.owner===plan.owner&&focusScope.current.today===plan.day&&
+    const guard=()=> (!editing?.ordinary||ordinaryCalendarCurrent(editing.ordinary))&&focusScope.current.owner===plan.owner&&focusScope.current.today===plan.day&&
       focusScope.current.zone===plan.zone&&profileDayKey(new Date(),plan.zone)===plan.day&&(!seed||sameChatCalendar(seed));
     if(!guard()){setDeadlineReview(null);setValidation('The profile calendar changed. Review the deadline again.');return;}
     let blocker='';
@@ -332,7 +353,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     const run=leave.run;setLeave(null);setEditing(null);setProgress(null);setChatDeadline(undefined);setChatRoadmap(undefined);setRevisionEditor(null);setArchiveReview(null);setValidation('');clearMoves();setDraftReset(n=>n+1);setChildDrafts(new Set());run();
   };
   const openLibrary=()=>{setArchiveReview(null);setDetailSection('overview');setFocusCard(undefined);setProgressNotice('');setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
-  const beginNew=()=>{setArchiveReview(null);setCalendarOpen(false);setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank}});setProgress(null);setValidation('');};
+  const beginNew=()=>{setArchiveReview(null);setCalendarOpen(false);setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank},ordinary:openOrdinaryReview(null)});setProgress(null);setValidation('');};
   const openArchiveReview=(original:ProjectCard,action:'archive'|'restore')=>askLeave(action==='archive'?'archive this card':'restore this card',()=>{setValidation('');setArchiveReview({original,action,owner:projects.ownerId,day:today,zone:projects.timeZone});});
   const archiveGuard=(review:NonNullable<typeof archiveReview>)=>focusScope.current.owner===review.owner&&focusScope.current.today===review.day&&focusScope.current.zone===review.zone&&focusScope.current.profileReady&&profileDayKey(new Date(),review.zone)===review.day;
   const archiveStale=!!archiveReview&&(!archiveGuard(archiveReview)||!ready||!projects.allCards.some(c=>c.id===archiveReview.original.id&&JSON.stringify(c)===JSON.stringify(archiveReview.original)));
@@ -413,10 +434,33 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           onClose={()=>{setChatRoadmap(undefined);setRoadmapNotice('Roadmap closed. Nothing was saved.');}}
           onSave={async review=>{const result=await saveLearningRoadmap(review);if(result.ok){setFocusCard(review.original.id);setDetailSection('plan');setRevealLearningPath(review.original.id);setChatRoadmap(undefined);setRoadmapNotice('Learning roadmap saved. No tasks or rewards were added.');}return result;}}/>
       </View>}
-      {editing && <View style={styles.card} testID={nextStepOnly?'card-next-step-review':projectDateOnly?'project-date-review':undefined}>
+      {editing && <View style={styles.card} testID={nextStepOnly?'card-next-step-review':projectDateOnly?'project-date-review':ordinaryReview?'ordinary-card-editor':undefined}>
         <Text accessibilityRole="header" style={styles.heading}>{nextStepOnly?'Review next step from Chat':chatDeadline?'Review '+deadlineKind+' date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
         {chatDeadline&&<Text style={styles.muted}>Current date: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. {nextStepOnly?'Only the next step can change.':projectDateOnly?'Only the project date can change.':'Only the exam date and reviewed study moves can change.'}</Text>}
         {chatDeadlineStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved {deadlineKind} or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
+        {ordinaryReview?<View style={styles.ordinaryFields}>
+          <View style={[styles.editorIdentity,editing.form.kind==='exam'?styles.examHero:styles.projectHero]}>
+            <View style={styles.detailHeadingRow}><QuestArtBadge id={editing.form.kind==='exam'?'cards':'plan'} tone={editing.form.kind==='exam'?semantic.plan:semantic.care}/><View style={styles.detailHeadingCopy}><Text style={styles.label}>{editing.form.kind==='exam'?'EXAM':'PROJECT'}</Text><Text style={styles.copy}>{editing.form.kind==='exam'?'Prepare for an exam':'Work toward a goal'}</Text></View></View>
+            <View style={styles.editorTypeRow}>
+              {(['exam','project'] as const).map(kind=><Pressable key={kind} accessibilityRole="button" accessibilityLabel={kind==='exam'?'Exam':'Project'} aria-pressed={editing.form.kind===kind} accessibilityState={{selected:editing.form.kind===kind,disabled:saving||ordinaryStale}} disabled={saving||ordinaryStale}
+                onPress={()=>updateForm({kind})} style={[styles.action,styles.editorType,editing.form.kind===kind?styles.primary:styles.secondaryAction,saving||ordinaryStale?styles.disabled:undefined]}><Text style={editing.form.kind===kind?styles.primaryText:styles.secondaryText}>{kind==='exam'?'Exam':'Project'}</Text></Pressable>)}
+            </View>
+            <Text style={styles.label}>Name</Text>
+            <TextInput accessibilityLabel="Card name" value={editing.form.title} onChangeText={title=>updateForm({title})} placeholder={editing.form.kind==='exam'?'e.g. Networks exam':'e.g. Portfolio website'} placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={100} editable={!saving&&!ordinaryStale}/>
+          </View>
+          <View style={[styles.editorSection,styles.editorDate]}><Text style={styles.editorDateLabel}>Deadline (optional)</Text>
+            <TextInput accessibilityLabel="Deadline" value={editing.form.dueDate} onChangeText={dueDate=>updateForm({dueDate})} placeholder="YYYY-MM-DD" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={10} editable={!saving&&!ordinaryStale}/>
+            {validProjectDate(today)&&<View style={styles.editorTypeRow}>
+              {([{label:'Today',value:today},{label:'Tomorrow',value:new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)},{label:'Clear date',value:''}]).map(choice=><Pressable key={choice.label} accessibilityRole="button" accessibilityLabel={choice.label} disabled={saving||ordinaryStale||!profileReady} accessibilityState={{disabled:saving||ordinaryStale||!profileReady}} onPress={()=>updateForm({dueDate:choice.value})} style={[styles.action,styles.editorDateAction,styles.secondaryAction,saving||ordinaryStale?styles.disabled:undefined]}><Text style={styles.secondaryText}>{choice.label}</Text></Pressable>)}
+            </View>}
+            <Text style={styles.muted}>{validProjectDate(editing.form.dueDate)?formatProjectDate(editing.form.dueDate):editing.form.dueDate?'Use a real date.':'Leave blank for an open-ended goal.'}</Text>
+          </View>
+          <View style={[styles.editorSection,styles.editorNext]}><Text style={styles.editorNextLabel}>Next step (optional)</Text>
+            <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep=>updateForm({nextStep})} placeholder={editing.form.kind==='exam'?'e.g. Review subnetting':'e.g. Sketch the first screen'} placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving&&!ordinaryStale}/>
+            <Text style={styles.muted}>One small step. This does not create an Agenda task.</Text>
+          </View>
+          {ordinaryStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>{ordinaryCalendarStale?changedCardCalendar:changedCardDraft}</Text>}
+        </View>:<>
         {(projectDateOnly||nextStepOnly)?<View style={styles.field}><Text style={styles.label}>{deadlineKind==='project'?'Project':'Exam'}</Text><Text style={styles.copy}>{editing.form.title}</Text>{nextStepOnly?<Text style={styles.muted}>Current next step: {chatDeadline.original.nextStep||'Not set'}</Text>:!!editing.form.nextStep&&<Text style={styles.muted}>Next: {editing.form.nextStep}</Text>}</View>:<>
         <Text style={styles.label}>Card type: {editing.form.kind === 'exam' ? 'Exam' : 'Project'}</Text>
         <View style={styles.row}>
@@ -432,6 +476,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         {!projectDateOnly&&<><Text style={styles.label}>{nextStepOnly?'New next step':'Next step (optional)'}</Text>
         <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep => updateForm({nextStep})}
           placeholder="e.g. Practice recursion questions" placeholderTextColor={theme.colors.textMuted} style={[styles.input,nextStepOnly&&styles.multiline]} multiline={nextStepOnly} maxLength={200} editable={!saving&&(!chatDeadline||nextStepOnly)} /></>}
+        </>}
         {!!conflicts.length && <View style={styles.field}>
           <Text style={styles.label}>Study sessions after the new deadline</Text>
           <Text style={styles.muted}>Choose a new date for each unfinished session. Review them together with the exam date before anything changes.</Text>
@@ -457,12 +502,12 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             <Text style={styles.muted}>{session.reminderTime?'Old reminder and time removed.':session.plannedTime?'Old planned time removed.':'No time or reminder added.'}</Text>
           </View>)}
           <Text style={styles.muted}>Completed study and other sessions stay unchanged. These moves and the exam date save together.</Text>
-          <Action label="Confirm exam and study moves" primary disabled={saving||!ready||chatDeadlineStale} onPress={()=>void confirmDeadline()}/>
+          <Action label="Confirm exam and study moves" primary disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={()=>void confirmDeadline()}/>
           <Action label="Back to date choices" disabled={saving} onPress={()=>setDeadlineReview(null)}/>
         </View>}
         {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
-        <View style={styles.row}>
-          {!deadlineReview&&<Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary disabled={saving||!ready||chatDeadlineStale} onPress={() => void saveCard()} />}
+        <View style={ordinaryReview?styles.editorFooter:styles.row}>
+          {!deadlineReview&&<Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={() => void saveCard()} />}
           <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />
         </View>
       </View>}
@@ -502,7 +547,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           </>}
         </View>
         {detailSection==='overview'&&<View style={styles.row}>
-          <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep}});setProgress(null);setValidation('');})} />
+          <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep},ordinary:openOrdinaryReview(card)});setProgress(null);setValidation('');})} />
           <Action label="Log progress" primary disabled={saving} onPress={()=>beginProgress(card)} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving||childDrafts.size>0} onPress={() => {
             if (!card.completed && card.focusSession) {
@@ -692,6 +737,16 @@ const styles = StyleSheet.create({
   multiline:{minHeight:74,paddingTop:8},
   row:{flexDirection:'row',flexWrap:'wrap',gap:5},recallNav:{flexDirection:'row',gap:7},recallNavCell:{flex:1,minWidth:0},
   field:{gap:6},
+  ordinaryFields:{gap:10},editorIdentity:{borderRadius:10,borderWidth:1,padding:10,gap:7},
+  editorSection:{borderRadius:10,borderWidth:1,padding:10,gap:6},
+  editorDate:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
+  editorNext:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},
+  editorDateLabel:{fontSize:14,fontWeight:'800',color:semantic.pending.ink},
+  editorNextLabel:{fontSize:14,fontWeight:'800',color:semantic.care.ink},
+  editorTypeRow:{flexDirection:'row',gap:6},editorType:{flex:1,minWidth:0,alignItems:'center'},
+  editorDateAction:{flex:1,minWidth:0,paddingHorizontal:4,alignItems:'center'},
+  editorFooter:{flexDirection:'row',gap:8,flexWrap:'wrap',paddingTop:3},
+
   action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:9 },
   actionText:{ ...buttonArt.label },
   primary:{ ...buttonArt.primary },

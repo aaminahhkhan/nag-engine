@@ -883,7 +883,10 @@ def multi_day_study(review_free_study=False):
     current=datetime.now(timezone.utc).date()
     dates=[(current+timedelta(days=i)).isoformat() for i in (1,2)]
     button("Agenda");button("Study");button("Open project cards",scroll=True)
-    button("New card");button("Exam",scroll=True);fill("Card name","Cedar study week",clear=True);button("Save card",scroll=True)
+    button("New card");ui.find("Card name");ui.find("Deadline");button("Tomorrow",scroll=True)
+    assert ui.editable_input("Deadline").get("text")==dates[0]
+    ui.capture("native-ordinary-card-editor");button("Clear date",scroll=True)
+    button("Exam",scroll=True);fill("Card name","Cedar study week",clear=True);button("Save card",scroll=True)
     ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
     button("Study tomorrow",scroll=True);fill("Study topic","Cedar arrays",clear=True);button("Show in Agenda",scroll=True);button("Add study session",scroll=True)
     button("Add another session",scroll=True);fill("Study day",dates[1],clear=True);fill("Study topic","Cedar graphs",clear=True)
@@ -977,7 +980,7 @@ def multi_day_study(review_free_study=False):
     button("Confirm exam and study moves",scroll=True)
     date_label=datetime.fromisoformat(dates[0]).strftime("%-d %b %Y")
     ui.scroll_find("Deadline: "+date_label)
-    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    restart_online_owner("Fresh Cedar","native-exam-deadline-restart-offline-transport");button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("Open card: Cedar study week",scroll=True);ui.scroll_find("Deadline: "+date_label);ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
     ui.scroll_find("Study time: 06:00 · No alert")
     button("Edit study session Cedar graphs",scroll=True)
@@ -2750,18 +2753,22 @@ def planning_review_phase(existing=False):
     sign_out()
 
 
-def restart_online_care():
-    # 8a14176's actual native artifact showed the correct offline read-only
-    # Agenda after transport loss removed adb reverse. Preserve that evidence,
-    # restore only the confirmed missing fixture listener, and use the normal
-    # explicit read-only Refresh. Do not retry any medication/care write.
+def restart_online_owner(owner,offline_capture):
+    # 8a14176 and 6d50018 actually entered the correct offline read-only
+    # Agenda after adb transport loss removed the fixture reverse mapping.
+    # Preserve that evidence, restore only the confirmed missing fixture
+    # listener and use normal read-only Refresh. Never resubmit a write.
     ui.launch_clean_qa()
-    outcome=ui.wait_either(["Agenda Birch","Agenda unavailable"])
-    if outcome=="Agenda Birch":return
-    ui.capture("private-care-restart-offline-transport")
+    outcome=ui.wait_either([owner,"Agenda unavailable"])
+    if outcome==owner:return
+    ui.capture(offline_capture)
     restore_missing_fixture_reverse()
     button("Refresh")
-    ui.find("Agenda Birch",timeout=90)
+    ui.find(owner,timeout=90)
+
+
+def restart_online_care():
+    restart_online_owner("Agenda Birch","private-care-restart-offline-transport")
 
 
 def private_reminder_chat():
