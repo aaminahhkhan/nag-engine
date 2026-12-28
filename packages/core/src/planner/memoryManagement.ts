@@ -1,17 +1,17 @@
 import {validProjectDate} from './projects';
 import {validLifeQuestTimezone} from './onboarding';
-import {isMemoryManagementText,type MemoryEntry,type MemoryScope} from './memory';
+import {isMemoryManagementText,isMemoryScope,type MemoryEntry,type MemoryScope} from './memory';
 import {sameMemoryNote} from './memorySyncPolicy';
 export type MemoryManagementRequest={action:'forget'|'pause';text:string;scope?:MemoryScope};
 export type MemoryManagementIntent={kind:'review';request:MemoryManagementRequest}|{kind:'clarify'};
 export type MemoryManagementSeed={owner:string;day:string;zone:string;request:MemoryManagementRequest;snapshot:string;choices:MemoryEntry[]};
 const norm=(s:string)=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('en-US');
-const scopeAllowed=(v:unknown):v is MemoryScope=>['study','routine','rest'].includes(v as MemoryScope);
+const scopeAllowed=isMemoryScope;
 /** Commands are deliberately explicit, including malformed prefixes so
  * typed private note text cannot enter regular chat or a local model. */
 export function parseMemoryManagement(text:string):MemoryManagementIntent|null{
  if(!isMemoryManagementText(text))return null;
- const match=/^(?:please\s+)?(forget\s+(?:memory|saved note)|pause\s+memory(?:\s+in\s+chat)?|stop\s+using\s+memory)(?:\s+for\s+(study|routine|rest))?\s*:\s*([\s\S]+)$/i.exec(text.trim());
+ const match=/^(?:please\s+)?(forget\s+(?:memory|saved note)|pause\s+memory(?:\s+in\s+chat)?|stop\s+using\s+memory)(?:\s+for\s+(study|routine|rest|personal))?\s*:\s*([\s\S]+)$/i.exec(text.trim());
  if(!match)return {kind:'clarify'};
  const value=match[3].trim(),scope=match[2]?.toLowerCase();
  if(!value||value.length>180||scope!==undefined&&!scopeAllowed(scope))return {kind:'clarify'};

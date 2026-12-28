@@ -217,6 +217,7 @@ jobs:
             LIFEQUEST_AUTH_WIDTH="$width" NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInAuthBrowserSmoke.cjs
             LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/memory-consent NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInMemoryConsentBrowserSmoke.cjs
             LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/memory-management NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInMemoryManagementBrowserSmoke.cjs
+            LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/personal-memory NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInPersonalMemoryBrowserSmoke.cjs
             LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/chat-history-search NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInChatHistoryBrowserSmoke.cjs
             if [ "$width" = 390 ]; then
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/routine-stop NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInRoutineStopBrowserSmoke.cjs

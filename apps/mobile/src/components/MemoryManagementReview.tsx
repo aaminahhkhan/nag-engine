@@ -9,7 +9,7 @@ import {blueHourButtons} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import BlueHourHeader from './BlueHourHeader';
 
-const categories={study:'Study',routine:'Routine',rest:'Rest'} as const;
+const categories={study:'Study',routine:'Routine',rest:'Rest',personal:'Personal'} as const;
 const statuses={chat:'Chat on',private:'Chat off',expired:'Expired',unavailable:'Date needs review'} as const;
 export default function MemoryManagementReview({seed,memory,owner,day,zone,onBack,onSaved,registerLeave}:{seed:MemoryManagementSeed;memory:ReturnType<typeof usePlannerMemory>;owner:string;day:string;zone:string;onBack:()=>void;onSaved:()=>void;registerLeave?:(guard:MemoryLeaveGuard|null)=>void}){
  const s=usePaletteStyles(base),art=usePaletteStyles(blueHourButtons);

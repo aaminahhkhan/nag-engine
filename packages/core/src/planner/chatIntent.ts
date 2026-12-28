@@ -138,8 +138,8 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if(/^(?:please )?(?:check (?:my )?project files|review (?:my )?folder evidence|check (?:my )?work in a folder|review project files)[.!?]?$/i.test(message))return {kind:'file_folder_review'};
   const fileClue = /^(?:show (?:me )?(?:the )?)?file clue for\s+(.+?)\??$/i.exec(message);
   if (fileClue && fileClue[1].trim()) return {kind:'file_clue', project:fileClue[1].trim()};
-  const recall = /^what do you remember about (?:my )?(study|routine|rest)[.?!]?$/i.exec(message);
-  if (recall) return { kind: 'recall_memory', scope: recall[1].toLowerCase() as MemoryScope };
+  const recall = /^what do you remember about (?:my )?(study|routine|rest|personal(?: preferences| context)?|interests)[.?!]?$/i.exec(message);
+  if (recall) {const kind=recall[1].toLowerCase();return {kind:'recall_memory',scope:kind.startsWith('personal')||kind==='interests'?'personal':kind as MemoryScope};}
   if (/^(?:study progress|(?:show|tell) me (?:about )?my study progress|how much (?:did i study|have i studied)(?: this week)?)[.?!]?$/i.test(message)) {
     return { kind: 'study_progress' };
   }

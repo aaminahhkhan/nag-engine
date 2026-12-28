@@ -1,4 +1,4 @@
-import { validateMemoryEntry, type MemoryEntry } from './memory';
+import { isMemoryScope, validateMemoryEntry, type MemoryEntry } from './memory';
 import { validProjectDate } from './projects';
 
 // Isolated policy model. No client/network integration and no storage side effects.
@@ -61,7 +61,7 @@ export function applyMemorySync(
   for (const note of command.selectedNotes) {
     if (!note || typeof note.id !== 'string' || !/^[a-zA-Z0-9_-]{1,96}$/.test(note.id) || ids.has(note.id) ||
         typeof note.text !== 'string' || typeof note.useInChat !== 'boolean' ||
-        !['study', 'routine', 'rest'].includes(note.scope) || !['preference', 'commitment', 'temporary'].includes(note.kind) ||
+        !isMemoryScope(note.scope) || !['preference', 'commitment', 'temporary'].includes(note.kind) ||
         typeof note.updatedAt !== 'string' || !Number.isFinite(Date.parse(note.updatedAt)) ||
         !currentNote(note, today) || validateMemoryEntry(note, today)) {
       return { error: 'invalid_selection' };
@@ -88,7 +88,7 @@ export function parseMemorySyncView(value:unknown,today:string):MemorySyncView|n
     if(!raw||typeof raw!=='object')return null;
     const n=raw as MemoryEntry;
     if(typeof n.id!=='string'||!/^[a-zA-Z0-9_-]{1,96}$/.test(n.id)||ids.has(n.id)||
-      typeof n.text!=='string'||!['study','routine','rest'].includes(n.scope)||
+      typeof n.text!=='string'||!isMemoryScope(n.scope)||
       !['preference','commitment','temporary'].includes(n.kind)||typeof n.useInChat!=='boolean'||
       typeof n.updatedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(n.updatedAt)||
       !Number.isFinite(Date.parse(n.updatedAt))||(n.expiresOn!==null&&typeof n.expiresOn!=='string'))return null;

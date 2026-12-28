@@ -20,6 +20,7 @@ try {
   await db.query('insert into auth.users values ($1), ($2)', [A,B]);
   await db.query('insert into public.profiles values ($1,$2),($3,$4)',[A,'Asia/Karachi',B,'America/Los_Angeles']);
   await db.exec(await readFile(new URL('../../migrations/20261223065424_private_memory_sync.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../../migrations/20261228112154_personal_memory_scope.sql',import.meta.url),'utf8'));
   let currentOwner=A;
   const identify = async (owner) => {
     currentOwner=owner||A;
@@ -80,6 +81,17 @@ try {
   assert.deepEqual(await write('enable',7), { revision:8, enabled:true });
   await assert.rejects(() => write('replace',4,[marker]), /stale_review/);
   assert.deepEqual(await read(), { revision:8, enabled:true, notes:[] });
+  const personal={...marker,id:'personal-note',scope:'personal',text:'Enjoy quiet puzzle games',kind:'preference'};
+  await assert.rejects(()=>write('replace',8,[{...personal,plannerRestMinutes:15}]),/invalid_selection/);
+  await assert.rejects(()=>write('replace',8,[{...personal,scope:'unknown'}]),/invalid_selection/);
+  assert.deepEqual(await read(),{revision:8,enabled:true,notes:[]});
+  assert.deepEqual(await write('replace',8,[personal]),{revision:9,enabled:true});
+  assert.deepEqual(await read(),{revision:9,enabled:true,notes:[personal]});
+  await identify(B);assert.deepEqual(await read(),{revision:1,enabled:false,notes:[]});
+  await assert.rejects(()=>read(A),/account_changed/);
+  await identify(A);
+  assert.deepEqual(await write('disable'),{revision:10,enabled:false});
+  assert.deepEqual(await read(),{revision:10,enabled:false,notes:[]});
   await db.exec('reset role');
   await db.query('delete from auth.users where id = $1', [A]);
   assert.equal((await db.query('select count(*)::int as n from lifequest_private.memory_sync where owner_id = $1',[A])).rows[0].n,0);

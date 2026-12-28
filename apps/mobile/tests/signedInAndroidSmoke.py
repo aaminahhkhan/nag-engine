@@ -2900,6 +2900,7 @@ def focused_memory():
     ui.scroll_find(note);button("Edit memory",scroll=True);assert ui.editable_input("Memory note").get("text")==note
     button("Save memory",scroll=True);ui.scroll_find("No changes to save.")
     button("Edit memory",scroll=True)
+    ui.scroll_find("Let X use this in chat")
     consent=ui.find("Let X use this in chat",checkable=True)
     assert consent.get("checked")=="false" and consent.get("clickable")=="true"
     bounds=ui.visible_bounds(consent);assert bounds and bounds[3]-bounds[1]>=44,"Consent row must be a real large switch"
@@ -2954,8 +2955,24 @@ def focused_memory():
     button("Confirm forget selected note");ui.scroll_find("Device note forgotten");ui.capture("native-memory-exact-forgotten")
     button("Return to X");button("X’s memory");ui.scroll_find("Native batch practice");ui.scroll_find("Not used in chat");absent("Native batch quiet")
     button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
+    # Personal context has its own category and no default chat permission.
+    button("Chat")
+    fill_chat_command("Remember for personal: Native puzzle preference",dismiss_fallback=False);button("Send message")
+    ui.find("New memory");assert ui.editable_input("Memory note").get("text")=="Native puzzle preference"
+    ui.scroll_find("Interests, preferences and personal context.",exact=False)
+    ui.scroll_find("Let X use this in chat")
+    assert ui.find("Let X use this in chat",checkable=True).get("checked")=="false"
+    ui.capture("native-personal-memory-editor")
+    button("Save memory",scroll=True);ui.scroll_find("Personal · Preference");ui.scroll_find("Native puzzle preference")
+    button("Chat");fill_chat_command("What do you remember about my interests?",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("No current notes are enabled for chat in that selection.")
+    button("X’s memory");ui.scroll_find("Native puzzle preference");button("Edit memory",scroll=True)
+    button("Let X use this in chat",scroll=True);button("Save memory",scroll=True);ui.scroll_find("Can be used in chat")
+    button("Chat");fill_chat_command("What do you remember about my interests?",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("From your saved notes: Native puzzle preference");ui.capture("native-personal-memory-recall")
+    button("X’s memory");ui.scroll_find("Native puzzle preference");button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
     button("Chat");button("Home");sign_out()
-    print("PASS: installed focused device memory from X, draft keep, private save/readback, cold restore, no-op and explicit forget.",flush=True)
+    print("PASS: installed focused device memory from X, draft keep, private save/readback, cold restore, no-op and explicit forget; personal category and consent.",flush=True)
 
 
 def focused_achievements():

@@ -277,6 +277,10 @@ async function check(browser,width,height){
      await page.evaluate(()=>window.__releaseMemoryLock());
      await page.getByText('Your profile day or timezone changed. Review your note again. Nothing was saved.',{exact:true}).waitFor();
      assert.equal(await snapshot(),before);assert.equal(await noteField.inputValue(),'Only for this profile day');
+     await page.getByText('Your profile day or time zone changed. Cancel and reopen this note review. Nothing was saved.',{exact:true}).waitFor();
+     assert.equal(await button('Save memory').isEnabled(),false);assert.equal(await snapshot(),before);
+     await button('Cancel').tap();await button('Discard draft and continue').tap();assert.equal(await snapshot(),before);
+     await button('Add memory').tap();await noteField.fill('Only for this profile day');await button('Temporary').tap();await expiry.fill('2026-12-23');
      await button('Save memory').tap();await page.getByText(/Temporary notes need an expiry date/).waitFor();assert.equal(await snapshot(),before);
      await expiry.fill('2026-12-24');await button('Save memory').tap();await noteCard('Only for this profile day').waitFor();
      assert.equal((await local()).filter(n=>n.text==='Only for this profile day').length,1);

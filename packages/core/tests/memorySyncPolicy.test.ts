@@ -61,3 +61,13 @@ describe('explicit cross-device memory sync policy', () => {
       .toEqual({error:'invalid_selection'});
   });
 });
+
+
+it('shares selected personal context only within the same opt-in and validation boundary',()=>{
+ const personal:MemoryEntry={...note,scope:'personal',text:'I enjoy a quiet desk',kind:'preference'};
+ const result=applyMemorySync(enabled(),alice,today,{kind:'replace',reviewedRevision:1,selectedNotes:[personal]});
+ if('error' in result) throw Error(result.error);
+ expect(readMemorySync(result.state,alice,today)?.notes).toEqual([personal]);
+ expect(readMemorySync(result.state,bob,today)).toBeNull();
+ expect(applyMemorySync(enabled(),alice,today,{kind:'replace',reviewedRevision:1,selectedNotes:[{...personal,plannerRestMinutes:20}]})).toEqual({error:'invalid_selection'});
+});

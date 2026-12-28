@@ -1409,7 +1409,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setMessages(previous=>[...previous,{from:'you',text:intent.kind==='draft_memory_batch'?'Review several memories':'Review a memory'}]);
       if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing was saved.');return;}
       if(intent.kind!=='draft_memory'&&intent.kind!=='draft_memory_batch'){
-        say('Tell me what to remember, like “Remember for study: I prefer practice questions.” For several, try “Remember these: study: I prefer examples; rest: I like quiet evenings.” Nothing was saved.');return;
+        say('Tell me what to remember, like “Remember for personal: I like cozy games.” For several, try “Remember these: study: I prefer examples; rest: I like quiet evenings.” Nothing was saved.');return;
       }
       if(!memoryReady){say('I can’t open your saved notes right now. Nothing was saved.');return;}
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
@@ -2777,7 +2777,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
               <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{const d=message.learningDay!;if(d.owner!==ownerId||d.day!==today||d.zone!==timeZone||profileDayKey(new Date(),timeZone)!==today)return;if(weeklyOverviewContainsDate(today,d.targetDay))onWeeklyTimeline?.(d.targetDay);else onLaterAgenda?.(d.targetDay,true);}}><Text style={styles.linkText}>Open {formatProjectDate(message.learningDay.targetDay)}</Text></Pressable>}
             {message.topicRecall&&message.recall?.length&&message.recall.every(currentRecall)?<View testID="x-topic-memory-results" style={styles.topicMemoryResults}>
               {message.recall.map((note,i)=><View key={note.id} style={styles.topicMemoryRow}>
-                <Text style={styles.topicMemoryKicker}>{note.scope==='study'?'Study':note.scope==='routine'?'Routine':'Rest'} · {note.kind==='temporary'?'Temporary':note.kind==='commitment'?'Commitment':'Preference'}</Text>
+                <Text style={styles.topicMemoryKicker}>{note.scope==='study'?'Study':note.scope==='routine'?'Routine':note.scope==='rest'?'Rest':'Personal'} · {note.kind==='temporary'?'Temporary':note.kind==='commitment'?'Commitment':'Preference'}</Text>
                 <Text selectable style={styles.topicMemoryText}>{note.text}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={'Review memory note '+(i+1)} onPress={()=>void reviewRecalledNote(note)} style={styles.topicMemoryLink}><Text style={styles.topicMemoryLinkText}>Review saved note →</Text></Pressable>
               </View>)}

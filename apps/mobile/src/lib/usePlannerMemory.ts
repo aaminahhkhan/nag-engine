@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from './accountStorage';
-import { importManagedMemory, reconcileManagedMemory, retainManagedMemory, validateMemoryEntry, type MemoryEntry, type MemorySyncView } from '@foundation/core';
+import { isMemoryScope, importManagedMemory, reconcileManagedMemory, retainManagedMemory, validateMemoryEntry, type MemoryEntry, type MemorySyncView } from '@foundation/core';
 import { readCloudMemory } from './memoryCloud';
 
 type StoredMemory={version:2;entries:MemoryEntry[];managedIds:string[]};
@@ -12,7 +12,7 @@ function decode(raw:string|null):StoredMemory{
   if(!saved||saved.version!==2||!Array.isArray(saved.entries)||!Array.isArray(saved.managedIds)||
     saved.entries.some(v=>!v||typeof v.id!=='string'||!v.id||typeof v.text!=='string'||
       typeof v.updatedAt!=='string'||!Number.isFinite(Date.parse(v.updatedAt))||typeof v.useInChat!=='boolean'||
-      !['study','routine','rest'].includes(v.scope)||!['preference','commitment','temporary'].includes(v.kind)||
+      !isMemoryScope(v.scope)||!['preference','commitment','temporary'].includes(v.kind)||
       (v.kind==='temporary'?typeof v.expiresOn!=='string':v.expiresOn!==null)||
       // Expired notes remain valid history. A malformed note must never silently
       // become chat context or a rest rule; refuse the blob without replacing it.

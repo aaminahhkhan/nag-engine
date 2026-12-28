@@ -1,6 +1,8 @@
 import { validProjectDate } from './projects';
 
-export type MemoryScope = 'study' | 'routine' | 'rest';
+export const MEMORY_SCOPES = ['study','routine','rest','personal'] as const;
+export type MemoryScope = typeof MEMORY_SCOPES[number];
+export function isMemoryScope(value:unknown):value is MemoryScope {return MEMORY_SCOPES.some(scope=>scope===value);}
 export type MemoryDraft = { text:string; scope:MemoryScope };
 export type MemoryCaptureReview=MemoryDraft|{drafts:MemoryDraft[]};
 export const MAX_MEMORY_BATCH=8;
@@ -17,6 +19,7 @@ export interface MemoryEntry {
 }
 
 export function validateMemoryEntry(entry: MemoryEntry, today: string): string | null {
+  if (!isMemoryScope(entry.scope)) return 'Choose a valid memory category.';
   if (!entry.text.trim() || entry.text.trim().length > 180) return 'Enter a note of up to 180 characters.';
   if (entry.kind === 'temporary' && (!entry.expiresOn || !validProjectDate(entry.expiresOn) || entry.expiresOn < today)) {
     return 'Temporary notes need an expiry date of today or later (YYYY-MM-DD).';
@@ -32,7 +35,7 @@ export function validateMemoryEntry(entry: MemoryEntry, today: string): string |
  * unverified date cannot make a temporary note current. */
 export type MemoryNoteStatus = 'chat'|'private'|'expired'|'unavailable';
 export function memoryNoteStatus(entry:MemoryEntry,today:string):MemoryNoteStatus {
-  if (!validProjectDate(today)) return 'unavailable';
+  if (!validProjectDate(today)||!isMemoryScope(entry.scope)) return 'unavailable';
   if (entry.kind==='temporary') {
     if (!entry.expiresOn || !validProjectDate(entry.expiresOn)) return 'unavailable';
     if (entry.expiresOn<today) return 'expired';
@@ -45,7 +48,7 @@ export function selectMemory(entries: readonly MemoryEntry[], scope: MemoryScope
 }
 
 export function draftMemoryFromChat(message: string): MemoryDraft | null {
-  const match=/^(?:please\s+)?remember(?: for (study|routine|rest)\s*:\s*| that\s+|\s*:\s*)(.+)$/i.exec(message.trim());
+  const match=/^(?:please\s+)?remember(?: for (study|routine|rest|personal)\s*:\s*| that\s+|\s*:\s*)(.+)$/i.exec(message.trim());
   if(!match) return null;
   return {scope:(match[1]?.toLowerCase() ?? 'routine') as MemoryScope,text:match[2].trim()};
 }
@@ -72,7 +75,7 @@ export function draftMemoryBatchFromChat(message:string):{drafts:MemoryDraft[]}|
   const parts=(grouped?clean.slice(grouped[0].length):clean).split(/[;\n]/).map(part=>part.trim());
   if(parts.length<2||parts.length>MAX_MEMORY_BATCH||parts.some(part=>!part))return {clarify:true};
   const drafts=parts.map(part=>{
-    if(grouped){const match=/^(study|routine|rest)\s*:\s*(.+)$/i.exec(part);
+    if(grouped){const match=/^(study|routine|rest|personal)\s*:\s*(.+)$/i.exec(part);
       return match?{scope:match[1].toLowerCase() as MemoryScope,text:match[2].trim()}:null;}
     return draftMemoryFromChat(part);
   });
@@ -89,7 +92,7 @@ export function saveMemoryBatch(entries:MemoryEntry[],inputs:readonly MemoryEntr
   if(new Set(inputs.map(note=>note.id)).size!==inputs.length)return {error:'These draft identities overlap. Start a fresh review.'};
   let next=entries,saved=0,duplicates=0;
   for(const input of inputs){
-    if(!input.id||entries.some(note=>note.id===input.id)||!['study','routine','rest'].includes(input.scope)||
+    if(!input.id||entries.some(note=>note.id===input.id)||!isMemoryScope(input.scope)||
       input.kind!=='preference'||input.expiresOn!==null||input.plannerRestMinutes!==undefined||
       typeof input.useInChat!=='boolean'||!Number.isFinite(Date.parse(input.updatedAt)))return {error:'A draft is no longer valid. Review the notes again.'};
     const error=validateMemoryEntry(input,today);if(error)return {error};
@@ -139,7 +142,7 @@ export function parseMemoryTopicIntent(message:string):MemoryTopicIntent|null{
  const match=/^(?:what do you remember about|find (?:my |the )?saved (?:notes|memories) (?:about|on))\s+(.+)$/i.exec(clean);
  if(!match)return null;
  const query=match[1].replace(/^(?:my|the)\s+/i,'').trim();
- if(/^what do you remember/i.test(clean)&&/^(?:me|study|routine|rest)$/i.test(query))return null;
+ if(/^what do you remember/i.test(clean)&&/^(?:me|study|routine|rest|personal(?: preferences| context)?|interests)$/i.test(query))return null;
  const terms=topicWords(query);
  if(query.length>80||!terms.length||terms.length>8||!/^[\p{L}\p{N}\s'’\-]+$/u.test(query))return {kind:'clarify'};
  return {kind:'topic',query};

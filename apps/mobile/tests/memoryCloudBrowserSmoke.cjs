@@ -9,7 +9,8 @@ const sessionFor=user=>({access_token:'offline-qa-test-only',refresh_token:'offl
 const authKey='sb-lifequest-demo-auth-token';
 const deviceKey=owner=>'@lifequest/planner-memory/v1/'+owner;
 const first={id:'same',text:'Keep my evenings free',scope:'rest',kind:'preference',updatedAt:'2026-12-22T00:00:00.000Z',expiresOn:null,useInChat:false,plannerRestMinutes:20};
-const privateNote={...first,id:'private',text:'Device-only preference'};
+const {plannerRestMinutes:ignoredMinutes,...personalBase}=first;
+const privateNote={...personalBase,id:'private',text:'Device-only preference',scope:'personal'};
 const remoteEdit={...first,text:'Keep mornings free',updatedAt:'2026-12-23T03:00:00.000Z'};
 const remoteNew={...first,id:'shared-study',text:'Review arrays with X',scope:'study',useInChat:true,plannerRestMinutes:undefined};
 async function check(browser,width,height){
@@ -150,6 +151,7 @@ async function check(browser,width,height){
    await button('Manage cloud copies').tap();
    await panel.getByText(privateNote.text,{exact:true}).locator('..').getByRole('button',{name:'Share device note',exact:true}).tap();
    await button('Review cloud changes').tap();await button('Confirm cloud changes').tap();await cloudStatus(1).waitFor();
+   assert.deepEqual(states.get(A).notes,[privateNote],'Explicit personal copy must retain exact consent and scope');
    await button('Disable and erase cloud memory').tap();
    await button('Confirm erase cloud notes').tap();
    await panel.getByText('Sync off · no cloud notes',{exact:true}).waitFor();

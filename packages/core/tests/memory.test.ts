@@ -152,3 +152,27 @@ describe('reviewed multi-note memory capture',()=>{
   expect(JSON.stringify(existing)).toBe(clone);
  });
 });
+
+
+describe('explicit personal memory',()=>{
+ const today='2026-12-08';
+ it('captures, scopes and recalls personal context without turning it into a planner rule',()=>{
+  const note:MemoryEntry={...base,id:'personal',scope:'personal',text:'I enjoy cozy puzzle games'};
+  expect(interpretPlannerMessage('Remember for personal: I enjoy cozy puzzle games')).toEqual({kind:'draft_memory',draft:{scope:'personal',text:note.text}});
+  expect(interpretPlannerMessage('What do you remember about my personal?')).toEqual({kind:'recall_memory',scope:'personal'});
+  expect(parseMemoryTopicIntent('What do you remember about personal?')).toBeNull();
+  expect(interpretPlannerMessage('What do you remember about my interests?')).toEqual({kind:'recall_memory',scope:'personal'});
+  expect(parseMemoryTopicIntent('What do you remember about my personal preferences?')).toBeNull();
+  expect(selectMemory([base,note],'personal',today)).toEqual([note]);
+  expect(selectMemory([base,{...note,useInChat:false}],'personal',today)).toEqual([]);
+  expect(selectTopicMemory([note],'cozy puzzle',today).notes).toEqual([note]);
+  expect(plannerRestPreference([note],today)).toBe(0);
+  expect(validateMemoryEntry({...note,plannerRestMinutes:20},today)).toMatch(/rest preference/);
+ });
+ it('supports grouped capture with separate consent and expiry',()=>{
+  const note:MemoryEntry={...base,id:'p1',scope:'personal',text:'My favourite genre is mystery',useInChat:false};
+  expect(interpretPlannerMessage('Remember these: personal: My favourite genre is mystery; study: Practice problems')).toEqual({kind:'draft_memory_batch',drafts:[{scope:'personal',text:note.text},{scope:'study',text:'Practice problems'}]});
+  expect(saveMemoryBatch([], [note,base],today)).toMatchObject({saved:2,duplicates:0});
+  expect(selectMemory([{...note,useInChat:true,kind:'temporary',expiresOn:'2026-12-07'}],'personal',today)).toEqual([]);
+ });
+});
