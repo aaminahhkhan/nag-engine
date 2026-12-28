@@ -40,6 +40,36 @@ describe('reviewed timezone impact without mutation',()=>{
   expect(impact.rows.find(r=>r.id==='faith')).toMatchObject({oldClock:'2027-03-11 · 16:00',targetClock:'2027-03-11 · 06:00',effect:'clock-display'});
   expect(impact.rows.find(r=>r.id==='faith')?.detail).toContain('original Asia/Karachi');
  });
+ it('reviews pinned exam sittings using original instant and both endpoints, without applying a wall-clock shift',()=>{
+  const exam={id:'sitting',kind:'exam' as const,title:'Networks exam',day:'2027-03-12',time:'01:00',minutes:120,examZone:'Asia/Karachi'};
+  const input={...base,protectedTimes:[exam]};
+  const original=structuredClone(input);
+  const impact=buildProfileTimezoneImpact(cloud,input);
+  expect(impact.rows.find(r=>r.id==='sitting')).toMatchObject({oldClock:'2027-03-12 · 01:00 – 2027-03-12 · 03:00',targetClock:'2027-03-11 · 15:00 – 2027-03-11 · 17:00',effect:'move-day'});
+  expect(impact.rows.find(r=>r.id==='sitting')?.detail).toContain('original Asia/Karachi zone for 120 min');
+  expect(input).toEqual(original);
+  const quiet={...cloud,pending:[],routines:[],pendingCount:0,routineCount:0};
+  const active={...exam,day:'2027-03-10',time:'20:00'}; // 15:00 UTC – 17:00 UTC; active at the review instant
+  const activeImpact=buildProfileTimezoneImpact(quiet,{...base,protectedTimes:[active]});
+  expect(activeImpact.localApplyAllowed).toBe(false);expect(activeImpact.warnings.join(' ')).toContain('A protected exam sitting is active now.');
+  const finished={...active,time:'18:00'};
+  expect(buildProfileTimezoneImpact(quiet,{...base,protectedTimes:[finished]}).rows).toEqual([]);
+  const malformed={...exam,examZone:'Not/AZone'};
+  const bad=buildProfileTimezoneImpact(quiet,{...base,protectedTimes:[malformed]});
+  expect(bad.localApplyAllowed).toBe(false);expect(bad.rows.find(r=>r.id==='sitting')?.effect).toBe('needs-review');
+ });
+ it('blocks only newly introduced known clashes with anchored exam sittings, including exact untimed-duration starts',()=>{
+  const review={...cloud,profileZone:'UTC',targetZone:'Asia/Karachi',checkedAt:'2027-03-10T10:00:00Z',pending:[],routines:[],pendingCount:0,routineCount:0,prayersEnabled:false,prayerLocationConfigured:false,savedPrayerCount:0};
+  const exam={id:'exam-clock',kind:'exam' as const,title:'Networks',day:'2027-03-11',time:'13:00',minutes:120,examZone:'UTC'};
+  const later={id:'protected-rest',kind:'rest' as const,title:'Rest',day:'2027-03-11',time:'18:00',minutes:30};
+  const input={...base,protectedTimes:[exam,later]};
+  const result=buildProfileTimezoneImpact(review,input);expect(result.localApplyAllowed).toBe(false);
+  expect(result.warnings.join(' ')).toContain('“Rest” on 2027-03-11 would newly overlap fixed exam “Networks”');
+  const prior={...later,time:'13:30'};expect(buildProfileTimezoneImpact(review,{...base,protectedTimes:[exam,prior]}).localApplyAllowed).toBe(true);
+  const routine={id:'routine',title:'Practice',clock:'18:00',minutes:null,days:[4],createdAt:'2027-03-01T00:00:00Z'};
+  expect(buildProfileTimezoneImpact({...review,routines:[routine],routineCount:1},{...base,protectedTimes:[exam]}).warnings.join(' ')).toContain('“Practice” on 2027-03-11 would newly overlap');
+  expect(buildProfileTimezoneImpact({...review,routines:[{...routine,clock:'20:00'}],routineCount:1},{...base,protectedTimes:[exam]}).localApplyAllowed).toBe(true);
+ });
  it('blocks calendar jumps and incomplete scope, without changing source objects',()=>{
   const changed={...cloud,checkedAt:'2027-03-10T00:30:00Z',targetDay:'2027-03-09',complete:false};
   const snapshot=structuredClone(changed);

@@ -9,7 +9,9 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';const out=proc
  let profile={display_name:'Nora',gender:'unset',timezone:'UTC',legacy_medication_zone:null,onboarded_at:'2027-03-01T00:00:00Z',prayer_location:{enabled:false},intensity:2,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
  let reviews=0,applies=0;
  await page.clock.install({time:new Date('2027-03-10T10:00:00Z')});
- await page.addInitScript(s=>{if(location.hostname==='127.0.0.1')localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},session);
+ const protectedKey='@lifequest/protected-time/v1/'+user.id,examRow={id:'exam-sitting',kind:'exam',title:'Networks exam sitting',day:'2027-03-11',time:'20:30',minutes:90,examZone:'UTC'};
+ const protectedRaw=JSON.stringify({version:1,entries:[examRow]}),initialRaw=width===430?JSON.stringify({version:1,entries:[examRow,{id:'rest-clash',kind:'rest',title:'Rest after class',day:'2027-03-12',time:'01:30',minutes:30}]}):protectedRaw;
+ await page.addInitScript(({s,protectedKey,initialRaw})=>{if(location.hostname==='127.0.0.1'){localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));if(!localStorage.getItem(protectedKey))localStorage.setItem(protectedKey,initialRaw);}}, {s:session,protectedKey,initialRaw});
  await ctx.route('https://lifequest-demo.invalid/**',async route=>{
   const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
   if(method==='OPTIONS')return route.fulfill({status:200,headers});
@@ -39,9 +41,27 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';const out=proc
  await page.goto(site);await btn('Settings').tap();await openSettingsSection(page,'calendar');await btn('Review timezone change').tap();
  await btn('Select time zone Asia/Karachi').tap();await btn('Review timezone impact').tap();
  await page.getByText('Not safe to change yet',{exact:true}).waitFor();
+ const exam=page.getByTestId('timezone-impact-protected-exam-sitting');
+ await exam.getByText('Before: 2027-03-11 · 20:30 – 2027-03-11 · 22:00',{exact:true}).waitFor();
+ await exam.getByText('Proposed: 2027-03-12 · 01:30 – 2027-03-12 · 03:00',{exact:true}).waitFor();
+ await exam.getByText(/original UTC zone for 90 min/).waitFor();
+ assert.equal(await page.evaluate(k=>localStorage.getItem(k),protectedKey),initialRaw);
  assert.equal(await btn('Save reviewed timezone').isEnabled(),false);assert.equal(applies,0);
  await btn('Review timezone impact').tap();const confirmation=page.getByRole('checkbox',{name:'Confirm reviewed timezone change'});
  await confirmation.waitFor();assert.equal(await btn('Save reviewed timezone').isEnabled(),false);
+ if(width===430){
+  // The server allowed the second comparison; the local exact conflict must
+  // independently block the save, without touching the pinned exam or rest.
+  const warning=page.getByText(/“Rest after class” on 2027-03-12 would newly overlap fixed exam “Networks exam sitting”/);
+  await warning.waitFor();assert.equal(await confirmation.isEnabled(),false);assert.equal(applies,0);assert.equal(await page.evaluate(k=>localStorage.getItem(k),protectedKey),initialRaw);
+  await warning.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/'+width+'-exam-overlap-blocked.png'});
+  await btn('Settings').tap();await btn('Close settings').tap();await btn('Agenda').tap();await btn('Plan or rest').tap();await btn('Manage protected time').tap();
+  await btn('Remove Rest after class').tap();await btn('Confirm remove window').tap();
+  await page.waitForFunction(({key,expected})=>localStorage.getItem(key)===expected,{key:protectedKey,expected:protectedRaw});
+  await btn('Agenda').tap();await btn('← Home').tap();
+  await btn('Settings').tap();await openSettingsSection(page,'calendar');await btn('Review timezone change').tap();await btn('Select time zone Asia/Karachi').tap();await btn('Review timezone impact').tap();
+  await confirmation.waitFor();assert.equal(await confirmation.isEnabled(),true);assert.equal(applies,0);assert.equal(await page.evaluate(k=>localStorage.getItem(k),protectedKey),protectedRaw);
+ }
  await confirmation.tap();await btn('Save reviewed timezone').scrollIntoViewIfNeeded();
  await page.screenshot({path:out+'/'+width+'-timezone-apply-confirm.png'});
  await btn('Save reviewed timezone').tap();await page.getByText(/Could not confirm the save/).waitFor();
@@ -51,6 +71,18 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';const out=proc
  await page.screenshot({path:out+'/'+width+'-timezone-applied.png'});
  await btn('Settings').tap();await openSettingsSection(page,'calendar');await page.getByText(/Saved time zone: Asia\/Karachi/).waitFor();
  await page.getByText(/The calendar clock changed. Review your location/).waitFor();
+ assert.equal(await page.evaluate(k=>localStorage.getItem(k),protectedKey),protectedRaw);
+ await btn('Close settings').tap();await page.goto(site+'#/chat');await page.reload();
+ const composer=page.getByRole('textbox',{name:'Message X',exact:true});await composer.waitFor();
+ await btn('Quick actions').tap();const check=btn('Check open time');await check.waitFor();
+ await page.waitForFunction(()=>{const e=document.querySelector('[aria-label="Check open time"]');return e&&e.getAttribute('aria-disabled')!=='true'&&!e.disabled;});await btn('Close quick actions').tap();
+ const send=async value=>{await composer.fill(value);await btn('Send message').tap();};
+ await send('What do I have on 2027-03-12?');const overview=page.getByTestId('dated-life-overview');
+ await overview.getByText('01:30 · Networks exam sitting',{exact:true}).waitFor();
+ await overview.getByText(/Protected · Exam sitting.*original UTC/).waitFor();
+ await page.screenshot({path:out+'/'+width+'-pinned-exam-after-apply.png'});
+ assert.equal(await page.evaluate(k=>localStorage.getItem(k),protectedKey),protectedRaw);
+ await btn('Close day overview').tap();await send('What do I have on 2027-03-11?');await overview.waitFor();assert.equal(await overview.getByText(/Networks exam sitting/).count(),0);
  assert.deepEqual(errors,[]);
  console.log(width+'px: blocked review, explicit confirmation, uncertain exact-ID retry, saved profile and prayer review warning passed');
  }finally{await ctx.close();}

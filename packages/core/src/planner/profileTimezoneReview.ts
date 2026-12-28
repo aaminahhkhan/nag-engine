@@ -4,7 +4,7 @@ import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyRemind
 import {validLifeQuestTimezone} from './onboarding';
 import {validProjectDate,type ProjectCard} from './projects';
 import {normalizeRoutineDays} from './routineDays';
-import {type ProtectedTime,protectedOccurrence,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates} from './protectedTime';
+import {type ProtectedTime,validProtectedTime,protectedOccurrence,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates} from './protectedTime';
 import type {MedicationStore} from './medication';
 
 type ZonedOneOff={id:string;taskId:string;title:string;day:string;scheduledAt:string|null;minutes:number|null;plannedClock?:string|null;routineOverride?:boolean};
@@ -54,7 +54,7 @@ export function decodeCloudTimezoneReview(value:unknown,owner:string,oldZone:str
 
 export type TimezoneImpact={id:string;kind:'one-off'|'routine'|'study'|'protected';title:string;
   oldClock:string;targetClock:string;effect:'same'|'move-day'|'clock-display'|'move-instant'|'needs-review'|'date-only';
-  detail?:string};
+  detail?:string;pinnedKind?:'exam'|'prayer'};
 export type ProfileTimezoneImpact={
   oldZone:string;targetZone:string;oldNow:string;newNow:string;oldDay:string;targetDay:string;
   rows:TimezoneImpact[];warnings:string[];medicationZones:{zone:string;count:number}[];
@@ -73,7 +73,7 @@ const minuteClock=(value:string|null)=>value===null?null:/^\d{2}:\d{2}(?::00(?:\
 
 /** Preview explicitly different semantics: dated one-offs preserve their
  * actual instants, routine/study/protected wall clocks follow the proposed
- * zone, pinned medication is never shifted. No storage or server writes. */
+ * zone; pinned exam sittings, prayer breaks and medication are never shifted. No storage or server writes. */
 export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
   projects:readonly ProjectCard[];protectedTimes:readonly ProtectedTime[];medication:MedicationStore;
   ready:boolean;
@@ -82,6 +82,8 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
   const warnings:string[]=[];
   let safeLocal=local.ready;
   const rows:TimezoneImpact[]=[];
+  const pinnedExams:{id:string;title:string;start:number;end:number}[]=[];
+  const wallSlots:{id:string;title:string;date:string;old:number;next:number;minutes:number|null}[]=[];
   const earliest=[snapshot.oldDay,snapshot.targetDay].sort()[0];
   if(snapshot.oldDay!==snapshot.targetDay)warnings.push('The current date differs between these zones. A calendar change needs a safe day-boundary review; do not silently close or reopen a day.');
   if(!snapshot.complete)warnings.push('More than 500 pending tasks or routines exist. This review is incomplete; no safe mass change can be inferred.');
@@ -105,13 +107,15 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
       detail:item.routineOverride&&oldDay!==newDay?'This individual routine time would cross into another date. Review that entry before changing zones.':malformed?'Saved date and instant already disagree. Review this task instead of shifting it.':past?'Already due or past. Do not silently reassign this occurrence.':'The exact scheduled instant stays fixed; its displayed local time/date may change.'});
   }
   const daysInHorizon=Array.from({length:14},(_,i)=>shiftDay(earliest,i));
-  const wallRow=(kind:'routine'|'study'|'protected',id:string,title:string,dates:string[],clock:string,detail:string)=>{
+  const wallRow=(kind:'routine'|'study'|'protected',id:string,title:string,dates:string[],clock:string,detail:string,minutes:number|null)=>{
     if(!dates.length)return;
     const comparisons=dates.map(date=>({date,old:uniqueWallTimeDate(date,clock,oldZone),next:uniqueWallTimeDate(date,clock,newZone)}));
     const blocked=comparisons.find(item=>!item.old||!item.next);
     const representative=blocked??comparisons[0];
     const differing=comparisons.some(item=>item.old?.getTime()!==item.next?.getTime());
     const past=comparisons.some(item=>!!item.old&&!!item.next&&item.old>checked&&item.next<=checked);
+    for(const item of comparisons)if(item.old&&item.next&&item.old.getTime()!==item.next.getTime())
+      wallSlots.push({id,title,date:item.date,old:item.old.getTime(),next:item.next.getTime(),minutes:minutes!==null&&Number.isSafeInteger(minutes)&&minutes>0?minutes:null});
     rows.push({id,kind,title,oldClock:onDate(representative.date,clock),targetClock:onDate(representative.date,clock),
       effect:blocked||past?'needs-review':differing?'move-instant':'same',
       detail:blocked?'Missing or repeated local clock on '+blocked.date+'. Choose a real local time.':past?'A previously upcoming slot would already be past in the target zone. Review it first.':
@@ -125,7 +129,7 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     const startDay=routine.startDay??profileDayKey(routine.createdAt,oldZone)??earliest;
     const dates=daysInHorizon.filter(d=>d>=startDay&&days.includes(weekday(d))&&!snapshot.pending.some(item=>item.routineOverride&&item.taskId===routine.id&&item.day===d));
     if(!clock){rows.push({id:routine.id,kind:'routine',title:routine.title,oldClock:'Repeating · no time',targetClock:'Repeating · no time',effect:'date-only'});continue;}
-    wallRow('routine',routine.id,routine.title,dates,clock,'Routine keeps its local schedule and repeat days.');
+    wallRow('routine',routine.id,routine.title,dates,clock,'Routine keeps its local schedule and repeat days.',routine.minutes);
   }
   for(const card of local.projects){
     if(card.completed)continue;
@@ -134,29 +138,37 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
       if(item.complete||!clock||item.day<earliest)continue;
       const at=uniqueWallTimeDate(item.day,clock,oldZone);
       if(at&&at<=checked&&at.getTime()+item.minutes*60000>checked.getTime()){safeLocal=false;warnings.push('A timed study session is active now. Finish or reschedule it before switching the calendar.');}
-      wallRow('study',card.id+':'+item.id,card.title+' · '+item.topic,[item.day],clock,'Study session stays on its chosen date.');
+      wallRow('study',card.id+':'+item.id,card.title+' · '+item.topic,[item.day],clock,'Study session stays on its chosen date.',item.minutes);
     }
   }
   for(const entry of local.protectedTimes){
-    if(entry.prayerWindow){
-      const exact=protectedOccurrence(entry,oldZone);
-      if(!exact){rows.push({id:entry.id,kind:'protected',title:entry.title,oldClock:entry.day+' · '+entry.time,targetClock:'Review required',effect:'needs-review',detail:'Original saved prayer break could not be verified.'});continue;}
-      const instant=new Date(exact.startsAt),end=Date.parse(exact.endsAt);
-      if(end<=checked.getTime())continue;
-      if(instant<=checked){safeLocal=false;warnings.push('A protected prayer break is active now. Review it before switching the calendar.');}
-      const oldClock=wallLabel(instant,oldZone),targetClock=wallLabel(instant,newZone);
+    if(entry.prayerWindow||entry.kind==='exam'){
+      const exam=entry.kind==='exam';
+      const exact=exam&&!validProtectedTime(entry)?null:protectedOccurrence(entry,oldZone);
+      const kind=exam?'exam sitting':'prayer break',originalZone=exam?entry.examZone:entry.prayerWindow?.zone;
+      if(!exact||!originalZone){rows.push({id:entry.id,kind:'protected',title:entry.title,oldClock:entry.day+' · '+entry.time,targetClock:'Review required',effect:'needs-review',pinnedKind:exam?'exam':'prayer',detail:'Original saved '+kind+' could not be verified.'});continue;}
+      const instant=new Date(exact.startsAt),end=new Date(exact.endsAt);
+      if(end<=checked)continue;
+      if(exam)pinnedExams.push({id:entry.id,title:entry.title,start:instant.getTime(),end:end.getTime()});
+      if(instant<=checked){safeLocal=false;warnings.push('A protected '+kind+' is active now. Review it before switching the calendar.');}
+      // The exam was authored in its original zone, not in whichever device
+      // zone happens to be current. Show both displayed endpoints without
+      // moving the event or treating them as reminder instants.
+      const label=(zone:string)=>wallLabel(instant,zone)+(exam?' – '+wallLabel(end,zone):'');
+      const oldClock=label(oldZone),targetClock=label(newZone);
+      const changedDate=profileDayKey(instant,oldZone)!==profileDayKey(instant,newZone)||exam&&profileDayKey(new Date(end.getTime()-1),oldZone)!==profileDayKey(new Date(end.getTime()-1),newZone);
       rows.push({id:entry.id,kind:'protected',title:entry.title,oldClock,targetClock,
-        effect:oldClock===targetClock?'same':profileDayKey(instant,oldZone)!==profileDayKey(instant,newZone)?'move-day':'clock-display',
-        detail:'The exact saved prayer break stays fixed in its original '+entry.prayerWindow.zone+' window. Review the new prayer location; no prayer is marked.'});
+        effect:oldClock===targetClock?'same':changedDate?'move-day':'clock-display',
+        pinnedKind:exam?'exam':'prayer',detail:exam?'The exact saved exam sitting stays fixed in its original '+originalZone+' zone for '+entry.minutes+' min. Only its local display changes; no card or reminder is changed.':'The exact saved prayer break stays fixed in its original '+originalZone+' window. Review the new prayer location; no prayer is marked.'});
       continue;
     }
     const dates=entry.days?daysInHorizon.filter(d=>d>=entry.day&&entry.days!.includes(weekday(d))&&!protectedDateCancelled(entry,d)):
       entry.day>=earliest?[entry.day]:[];
     const regularDates=dates.filter(d=>protectedClockForDate(entry,d)===entry.time);
-    if(regularDates.length||!dates.length)wallRow('protected',entry.id,entry.title,regularDates,entry.time,'Protected time remains protected, with the same planned duration.');
+    if(regularDates.length||!dates.length)wallRow('protected',entry.id,entry.title,regularDates,entry.time,'Protected time remains protected, with the same planned duration.',entry.minutes);
     const movedDates=rescheduledProtectedDates(entry).filter(r=>r.date>=earliest&&!protectedDateCancelled(entry,r.date)).map(r=>r.date);
     for(const date of movedDates)
-      wallRow('protected',entry.id+':'+date,entry.title+' · one-date time',[date],protectedClockForDate(entry,date),'The explicitly rescheduled date keeps its own local clock and duration.');
+      wallRow('protected',entry.id+':'+date,entry.title+' · one-date time',[date],protectedClockForDate(entry,date),'The explicitly rescheduled date keeps its own local clock and duration.',entry.minutes);
     const current=entry.days?earliest>=entry.day&&entry.days.includes(weekday(earliest))?protectedOccurrence(entry,oldZone,earliest):null:
       entry.day===earliest?protectedOccurrence(entry,oldZone,earliest):null;
     if(current&&Date.parse(current.startsAt)<=checked.getTime()&&Date.parse(current.endsAt)>checked.getTime())
@@ -165,6 +177,22 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     const previous=(entry.days?yesterday>=entry.day&&entry.days.includes(weekday(yesterday)):entry.day===yesterday)&&protectedOccurrence(entry,oldZone,yesterday);
     if(previous&&Date.parse(previous.endsAt)>checked.getTime()&&Date.parse(previous.startsAt)<=checked.getTime())
       {safeLocal=false;warnings.push('A protected window is currently continuing from the previous day. Review it before switching the calendar.');}
+  }
+  // Only block a *new* known collision with a fixed exam. Existing overlap
+  // remains unchanged, and unknown duration is treated as its authored start
+  // point rather than guessed work. No source record is moved here.
+  const clashes=new Map<string,string>();
+  const intersects=(start:number,minutes:number|null,exam:{start:number;end:number})=>
+    minutes===null?start>=exam.start&&start<exam.end:start<exam.end&&start+minutes*60_000>exam.start;
+  for(const slot of wallSlots)for(const exam of pinnedExams){
+    if(!intersects(slot.next,slot.minutes,exam)||intersects(slot.old,slot.minutes,exam))continue;
+    const pair=slot.id+':'+slot.date+':'+exam.id;
+    if(!clashes.has(pair))clashes.set(pair,'“'+slot.title+'” on '+slot.date+' would newly overlap fixed exam “'+exam.title+'”. Review the conflicting plan before changing the time zone.');
+  }
+  if(clashes.size){
+    safeLocal=false;
+    warnings.push(...[...clashes.values()].slice(0,8));
+    if(clashes.size>8)warnings.push((clashes.size-8)+' other new exam-time overlaps also need review.');
   }
   const zoneCounts=new Map<string,number>();
   for(const reminder of local.medication.reminders){

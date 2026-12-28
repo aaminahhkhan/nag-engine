@@ -9,9 +9,10 @@ import {
 import BlueHourHeader from './BlueHourHeader';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+import {visualSemantics} from '../theme/visualSemantics';
 
 const kindLabel:Record<TimezoneImpact['kind'],string>={'one-off':'One-time task',routine:'Routine',study:'Study session',protected:'Protected time'};
-const effectLabel:Record<TimezoneImpact['effect'],string>={same:'No clock change','move-day':'Local date changes','clock-display':'Local clock changes','move-instant':'Alarm time changes','needs-review':'Needs review','date-only':'Date stays the same'};
+const effectLabel:Record<TimezoneImpact['effect'],string>={same:'No clock change','move-day':'Local date changes','clock-display':'Local clock changes','move-instant':'Actual time changes','needs-review':'Needs review','date-only':'Date stays the same'};
 const blockerText:Record<string,string>={
   'developer-mode':'Real clock changes are disabled on the developer-test calendar.',
   'day-boundary':'Wait until the two zones have the same current local date.',
@@ -157,17 +158,24 @@ export default function ProfileTimezoneReviewScreen({owner,currentZone,eveningRe
           {impact.warnings.map((message,i)=><Text key={i} style={styles.warningText}>{message}</Text>)}
         </View>}
         <Text accessibilityRole="header" style={styles.heading}>What would happen to your plans</Text>
-        <Text style={styles.body}>One-time scheduled tasks retain their real instant. Routines, timed study and protected windows retain their local wall-clock labels, which can change their alarm instants. Untimed items retain their dates.</Text>
+        <Text style={styles.body}>One-time scheduled tasks and fixed exam sittings retain their real instants. Saved prayer breaks stay pinned. Routines, timed study and other protected windows keep their local clock labels, which can change alarm instants. Untimed items keep their dates.</Text>
         <Text style={styles.small}>Recurring windows checked for 14 calendar days. All saved future one-offs and dated study sessions on this device are included unless the review reports a cap or unavailable data. Later DST transitions still need a check.</Text>
         {!ordered.length?<Text style={styles.small}>No relevant pending items were found in the available scope.</Text>:
           <Text style={styles.small}>Showing {Math.min(shown,ordered.length)} of {ordered.length} items</Text>}
-        {ordered.slice(0,shown).map(item=><View key={item.kind+':'+item.id} testID={'timezone-impact-'+item.kind+'-'+item.id} style={styles.item}>
-          <View style={styles.itemHeader}><Text style={styles.kicker}>{kindLabel[item.kind]}</Text><Text style={item.effect==='needs-review'?styles.flag:styles.small}>{effectLabel[item.effect]}</Text></View>
-          <Text style={styles.itemTitle}>{item.title}</Text>
-          <Text style={styles.body}>Before: {item.oldClock}</Text>
-          <Text style={styles.body}>Proposed: {item.targetClock}</Text>
-          {!!item.detail&&<Text style={styles.small}>{item.detail}</Text>}
-        </View>)}
+        {ordered.slice(0,shown).map(item=>{
+          const tone=item.effect==='needs-review'?visualSemantics.pending:item.pinnedKind==='exam'?visualSemantics.deadline:item.pinnedKind==='prayer'?visualSemantics.prayer:item.kind==='protected'?visualSemantics.care:item.kind==='one-off'?visualSemantics.muted:visualSemantics.plan;
+          const ink={color:tone.ink};
+          const label=item.pinnedKind==='exam'?'Fixed exam sitting':item.pinnedKind==='prayer'?'Pinned prayer break':kindLabel[item.kind];
+          return <View key={item.kind+':'+item.id} testID={'timezone-impact-'+item.kind+'-'+item.id} style={[styles.item,{backgroundColor:tone.surface,borderColor:tone.border}]}>
+            <View style={styles.itemHeader}><Text style={[styles.kicker,ink]}>{label}</Text><Text style={[item.effect==='needs-review'?styles.flag:styles.small,ink]}>{effectLabel[item.effect]}</Text></View>
+            <Text style={[styles.itemTitle,ink]}>{item.title}</Text>
+            <View style={styles.itemClocks}>
+              <Text style={[styles.body,ink]}>Before: {item.oldClock}</Text>
+              <Text style={[styles.body,ink]}>Proposed: {item.targetClock}</Text>
+            </View>
+            {!!item.detail&&<Text style={[styles.small,ink]}>{item.detail}</Text>}
+          </View>;
+        })}
         {shown<ordered.length&&<Action label="Show more reviewed items" onPress={()=>setShown(n=>n+25)}/>}
         <View style={styles.divider}/>
         <Text accessibilityRole="header" style={styles.heading}>History and health</Text>
@@ -183,7 +191,7 @@ export default function ProfileTimezoneReviewScreen({owner,currentZone,eveningRe
           </View>}
           {!localUnchanged&&<Text style={styles.notice}>Local plans changed. Review the comparison again before saving.</Text>}
           {!impact.localApplyAllowed&&<Text style={styles.notice}>Resolve the local items needing review before changing the calendar.</Text>}
-          <Text style={styles.safety}>A save preserves earned history and pinned medication clocks, changes eligible task and study alarms, and pauses prayer reminders until you review the location. Open LifeQuest on every device after changing its calendar.</Text>
+          <Text style={styles.safety}>A save preserves earned history, pinned exam times and medication clocks, changes eligible task and study alarms, and pauses prayer reminders until you review the location. Open LifeQuest on every device after changing its calendar.</Text>
           <Pressable accessibilityRole="checkbox" accessibilityLabel="Confirm reviewed timezone change" accessibilityState={{checked:confirmed,disabled:!canApply||busy}}
             disabled={!canApply||busy} onPress={()=>setConfirmed(value=>!value)} style={[styles.check,confirmed&&buttons.selected,!canApply&&styles.disabled]}>
             <Text style={buttons.label}>{confirmed?'✓ ':'○ '}I reviewed these changes and want to use the proposed clock.</Text>
@@ -218,7 +226,7 @@ const styles=StyleSheet.create({
  warningHeading:{color:blue.ink,fontSize:15,fontWeight:'900'},warningText:{color:'#733743',fontSize:13,lineHeight:18,fontWeight:'600'},
  item:{backgroundColor:blue.shadow,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:10,gap:4},
  itemHeader:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',gap:4},
- itemTitle:{color:blue.paper,fontSize:15,fontWeight:'800'},
+ itemTitle:{color:blue.paper,fontSize:15,fontWeight:'800'},itemClocks:{gap:2,marginVertical:2},
  flag:{color:'#f5cc9e',fontWeight:'800',fontSize:12},
  divider:{height:1,backgroundColor:blue.tileBorder},
 });
