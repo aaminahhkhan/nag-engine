@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {delayedStudyChoices,proposeDelayedStudySlot,applyDelayedStudySlot,proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,parseStudySlotBatchSnapshot,proposeStudySlotBatch,applyStudySlotBatch,studySlotDay,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
+import {delayedStudyChoices,proposeDelayedStudySlot,applyDelayedStudySlot,proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,parseStudySlotBatchSnapshot,proposeStudySlotBatch,applyStudySlotBatch,studySlotDay,studySlotExamChoices,resolveChatNamedStudyWindow,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',now=new Date(day+'T10:00Z');
 const snapshot:StudySlotSnapshot={day,zone,at:now.toISOString(),tasks:[{id:'tuition',day,clock:'16:00',at:day+'T11:00Z',minutes:30}]};
 const window={start:'15:30',end:'18:10'};
@@ -17,6 +17,26 @@ describe('reviewed quiet study slots',()=>{
   expect(next[1].studyPlan?.sessions[0]).toMatchObject({plannedTime:'15:30',reminderTime:null});
   expect(next[1].studyPlan?.sessions[1]).toBe(cards[1].studyPlan?.sessions[1]);
   expect(computeStudyReminderPlan(next,'owner',now,{enabled:true,timeZone:zone}).items).toEqual([]);
+ });
+ it('lets an exact chosen later exam take the only fitting slot without changing the deadline or other blocks',()=>{
+  const available={...snapshot,tasks:[]},fit={start:'15:30',end:'16:10'};
+  const eligible=studySlotExamChoices(cards,[day]);
+  expect(eligible).toEqual([{cardId:'urgent',title:'urgent',deadline:'2026-12-30',sessions:2,minutes:50},{cardId:'later',title:'later',deadline:'2027-01-12',sessions:1,minutes:35}]);
+  expect(proposeStudySlots(cards,available,fit,[],now)).toMatchObject({slots:[{cardId:'urgent',sessionId:'first',time:'15:30'}],left:2});
+  const chosen={...fit,preferredExamId:'later'},p=proposeStudySlots(cards,available,chosen,[],now);
+  if('error'in p)throw Error(p.error);
+  expect(p).toMatchObject({slots:[{cardId:'later',sessionId:'later',time:'15:30'}],left:2});
+  expect(applyStudySlots(cards,available,fit,[],now,p.slots)).toBeNull();
+  const result=applyStudySlots(cards,available,chosen,[],now,p.slots)!;
+  expect(result[0].dueDate).toBe(cards[0].dueDate);expect(result[0].studyPlan?.sessions[0]).toMatchObject({plannedTime:'15:30',reminderTime:null,complete:false});expect(result[1]).toBe(cards[1]);
+  const archived=cards.map(c=>c.id==='later'?{...c,completed:true}:c);
+  expect(proposeStudySlots(archived,available,chosen,[],now)).toHaveProperty('error');
+  expect(applyStudySlots(archived,available,chosen,[],now,p.slots)).toBeNull();
+  expect(proposeStudySlots([...cards,cards[0]],available,chosen,[],now)).toHaveProperty('error');
+  expect(proposeStudySlots(cards,available,{...fit,preferredExamId:'unknown'},[],now)).toHaveProperty('error');
+  const focused=cards.map(c=>c.id==='later'?{...c,focusSession:{id:'running',minutes:35,remainingMs:1000,endAtMs:null,studyTarget:c.studyPlan!.sessions[0],zone}}:c);
+  expect(studySlotExamChoices(focused,[day]).map(c=>c.cardId)).toEqual(['urgent']);
+  expect(proposeStudySlots(focused,available,chosen,[],now)).toHaveProperty('error');
  });
  it('refuses missing durations and unresolved clocks, stale day, DST and past times',()=>{
   expect(proposeStudySlots(cards,{...snapshot,tasks:[{...snapshot.tasks[0],minutes:null}]},window,[],now)).toHaveProperty('error');
@@ -118,6 +138,21 @@ describe('multi-day quiet study plan',()=>{
   expect(applyStudySlotBatch(futureCards,snapshots,win,rest,now,[result.slots[0],result.slots[0]])).toBeNull();
   expect(futureCards[0].studyPlan!.sessions.every(s=>!s.plannedTime)).toBe(true);
  });
+ it('prefers one exam across selected dates without discarding other-day study or reviewed task spacing',()=>{
+  const two=[...futureCards,card('later-pref','2027-01-15',[item('preferred',35,{day:d2})])];
+  const choice={...win,taskBufferMinutes:5 as const,preferredExamId:'later-pref'};
+  const result=proposeStudySlotBatch(two,snapshots,choice,rest,now);
+  if('error'in result)throw Error(result.error);
+  expect(result.days[0].slots).toMatchObject([{cardId:'exam',sessionId:'one',time:'08:35'}]);
+  expect(result.days[1].slots[0]).toMatchObject({cardId:'later-pref',sessionId:'preferred',time:'08:15'});
+  expect(result.days.every(plan=>plan.window.preferredExamId==='later-pref'&&plan.window.taskBufferMinutes===5)).toBe(true);
+  const updated=applyStudySlotBatch(two,snapshots,choice,rest,now,result.slots)!;
+  expect(updated.find(c=>c.id==='later-pref')?.studyPlan?.sessions[0]).toMatchObject({plannedTime:'08:15',reminderTime:null});
+  expect(applyStudySlotBatch(futureCards,snapshots,choice,rest,now,result.slots)).toBeNull();
+  const separate=snapshots.map(s=>({day:s.day,window:{...choice}}));
+  expect(proposeStudySlotBatch(two,snapshots,separate,rest,now)).toEqual(result);
+  expect(computeStudyReminderPlan(updated,'owner',now,{enabled:true,timeZone:zone}).items).toEqual([]);
+ });
  it('supports independent exact free windows without silently substituting a date or clock',()=>{
   const windows=[{day:d1,window:{start:'08:00',end:'09:00'}},{day:d2,window:{start:'09:30',end:'11:00'}}];
   const result=proposeStudySlotBatch(futureCards,snapshots,windows,rest,now);if('error'in result)throw Error(result.error);
@@ -134,6 +169,16 @@ describe('multi-day quiet study plan',()=>{
 });
 
 describe('explicit delayed study review',()=>{
+ it('resolves a single explicit dated study window against the current seven-day profile calendar',()=>{
+  const command=interpretPlannerMessage('Plan my study on 2026-12-24 from 14:00 to 14:40');
+  expect(command).toEqual({kind:'study_slots',dateText:'on 2026-12-24',window:{start:'14:00',end:'14:40'}});
+  if(command.kind!=='study_slots'||!command.window||!command.dateText)throw Error('Expected dated study intent');
+  expect(resolveChatNamedStudyWindow({dateText:command.dateText,window:command.window},day)).toEqual({start:'14:00',end:'14:40',dayOffset:1});
+  expect(resolveChatNamedStudyWindow({dateText:'on 2026-12-30',window:command.window},day)).toBeNull();
+  expect(resolveChatNamedStudyWindow({dateText:'on 2026-12-22',window:command.window},day)).toBeNull();
+  expect(resolveChatNamedStudyWindow({dateText:'on 2026-02-31',window:command.window},day)).toBeNull();
+  expect(interpretPlannerMessage('Plan my study on 2026-12-24 from 2 to 4')).toEqual({kind:'clarify',reason:'window_clock'});
+ });
  it('recognizes the reported delay without inventing availability, including an ambiguous end clock',()=>{
   expect(interpretPlannerMessage("I'm late leaving class")).toEqual({kind:'study_delay'});
   expect(interpretPlannerMessage("Class is running late. I'll leave at 5 pm")).toEqual({kind:'study_delay'});

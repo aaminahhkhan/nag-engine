@@ -2487,6 +2487,40 @@ def native_local_conversation():
     print("PASS: native fictional local conversation consent/cancel, exact unauthenticated text, one reply, off/restart, no Coins.",flush=True)
 
 
+def native_study_order():
+    # Two genuinely authored exam cards compete for one 40-minute window.
+    # This exact shown order is a review choice, not a global stored priority.
+    now=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    day=(now+timedelta(days=5)).isoformat()
+    earlier_due=(now+timedelta(days=10)).isoformat()
+    later_due=(now+timedelta(days=15)).isoformat()
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add cards: exam: Cedar earlier order due "+earlier_due+"; exam: Cedar later order due "+later_due)
+    button("Send message");ui.scroll_find("Review your new cards");button("Save selected cards",scroll=True);ui.scroll_find("Saved 2 new cards.",exact=False)
+    button("Home");ui.find("Fresh Cedar")
+    for name,topic,minutes in (("Cedar earlier order","Cedar earlier topic","25"),("Cedar later order","Cedar later topic","35")):
+        button("Cards",scroll=True);button("Open card: "+name,scroll=True)
+        ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+        fill("Study day",day,clear=True);fill("Study topic",topic,clear=True);fill("Study minutes",minutes,clear=True)
+        button("Show in Agenda",scroll=True);button("Add study session",scroll=True);ui.scroll_find("Study session saved")
+        button("Home");ui.find("Fresh Cedar")
+    button("Chat with X",scroll=True)
+    fill_chat_command("Plan my study on "+day+" from 14:00 to 14:40");button("Send message")
+    ui.scroll_find("Find time to study");ui.scroll_find("Nearest deadline first")
+    button("Review study times",scroll=True);ui.scroll_find("Choose Cedar earlier topic at 14:00",exact=False)
+    ui.capture("native-study-order-default");button("Edit availability",scroll=True)
+    button("Choose study order",scroll=True);button("Prioritize Cedar later order",scroll=True)
+    button("Review study times",scroll=True);ui.scroll_find("Study order: Cedar later order first")
+    ui.scroll_find("Choose Cedar later topic at 14:00",exact=False);ui.capture("native-study-order-preferred")
+    button("Save selected study times",scroll=True);ui.scroll_find("Study times saved. No reminders were enabled.")
+    button("← Home");ui.find("Fresh Cedar");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    fill_chat_command("What do I have on "+day+"?");button("Send message")
+    ui.scroll_find("14:00 · Cedar later topic");ui.scroll_find("No time chosen · Cedar earlier topic")
+    ui.capture("native-study-order-saved");button("Home");ui.find("0 Coins")
+    print("PASS: installed two competing actual exam blocks, explicit non-default study order, quiet saved clock and cold unchanged earlier exam.",flush=True)
+
+
 def planning_review_phase(existing=False):
     # The earlier evidence phase already consumed over 31 of its 35
     # available minutes. Independently run the unchanged mixed review
@@ -2635,6 +2669,7 @@ def planning_review_phase(existing=False):
         button("Home");ui.find("0 Coins")
         print("PASS: installed actual opted-in project cue, date-only Not today survives restart without reward.",flush=True)
     native_local_conversation()
+    native_study_order()
     sign_out()
 
 

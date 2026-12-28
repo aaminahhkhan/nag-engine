@@ -39,6 +39,15 @@ export function resolveChatStudyWindows(drafts:readonly ChatStudyWindowDraft[],t
  return out.sort((a,b)=>a.day.localeCompare(b.day));
 }
 
+/** A single explicitly dated quiet-study request uses the same profile-date
+ * horizon as the multi-day review. No bare calendar date creates a plan. */
+export function resolveChatNamedStudyWindow(draft:ChatStudyWindowDraft,today:string):StudySlotWindow|null{
+ const day=resolveChatTaskDay(draft.dateText,today),window=normalizeChatClockRange(draft.window.start,draft.window.end);
+ const offset=day?Array.from({length:7},(_,i)=>studySlotDay(today,i)).indexOf(day):-1;
+ if(!window||offset<0)return null;
+ return {...window,dayOffset:offset as 0|1|2|3|4|5|6};
+}
+
 /** Accept a navigation seed only as a whole, in its already reviewed calendar.
  * It is not a task or plan receipt and must never become a partial selection. */
 export function verifyChatStudyWindowSeed(rows:readonly StudySlotDayWindow[]|undefined,today:string,zone:string,originDay:string|undefined,originZone:string|undefined):StudySlotDayWindow[]|null{

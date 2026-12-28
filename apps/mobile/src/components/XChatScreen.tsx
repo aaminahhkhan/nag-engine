@@ -64,7 +64,7 @@ import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parse
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import EarlyDepartureReview from './EarlyDepartureReview';
@@ -2004,6 +2004,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('I’ll put those dates and hours in your study review. Pick the sessions you want to keep. Nothing is saved yet.');onStudySlots(undefined,windows);return;
       }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      if(studySlots.dateText){
+        const window=studySlots.window&&resolveChatNamedStudyWindow({dateText:studySlots.dateText,window:studySlots.window},today);
+        if(!window){say('Choose a date from today to six days ahead in your profile calendar, with exact hours. Your study plan is unchanged.');return;}
+        if(offlineAgenda||agendaLoading||taskError||!projectsReady||!protectedReady||busy||profileDayKey(now,timeZone)!==today){say('I can’t verify your commitments right now. Your study plan is unchanged.');return;}
+        sayAction({kind:'study_slots_review'});onStudySlots(window);return;
+      }
       sayAction({kind:'study_slots_review'});onStudySlots(studySlots.window);return;
     }
     if(onRecovery&&previousDayRecoveryIntent(trimmed)){

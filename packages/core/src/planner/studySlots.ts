@@ -6,7 +6,7 @@ import type {NamedStudyBlock} from './taskMove';
 
 export type SlotCommitment={id:string;day:string;clock:string|null;at:string|null;minutes:number|null};
 export type StudySlotSnapshot={day:string;zone:string;at:string;tasks:SlotCommitment[];today?:string};
-export type StudySlotWindow={start:string;end:string;dayOffset?:0|1|2|3|4|5|6;taskBufferMinutes?:5};
+export type StudySlotWindow={start:string;end:string;dayOffset?:0|1|2|3|4|5|6;taskBufferMinutes?:5;preferredExamId?:string};
 export type StudySlot=StudySessionRef & {title:string;exam:string;day:string;time:string;minutes:number;deadline:string;previous?:{time:string;reminderTime:string|null;source:string}};
 export type StudySlotProposal={slots:StudySlot[];left:number}|{error:string};
 
@@ -36,12 +36,40 @@ const buffer=5*60000;
 const clockMinutes=(clock:string)=>Number(clock.slice(0,2))*60+Number(clock.slice(3));
 const formatClock=(mins:number)=>String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');
 const key=(slot:StudySessionRef)=>JSON.stringify([slot.cardId,slot.sessionId]);
+export type StudySlotExamChoice={cardId:string;title:string;deadline:string;sessions:number;minutes:number};
+const eligibleUntimed=(card:ProjectCard,s:NonNullable<ProjectCard['studyPlan']>['sessions'][number],day:string)=>
+ !s.complete&&s.day===day&&!!s.onAgenda&&card.focusSession?.studyTarget?.id!==s.id&&!studySessionClock(s)&&(!card.dueDate||card.dueDate>=day)&&Number.isInteger(s.minutes)&&s.minutes>=1&&s.minutes<=240;
+
+/** Exact saved exam choices with eligible untimed Agenda blocks on the
+ * explicitly selected dates. A preferred exam is only a tie/order policy
+ * for this reviewed plan, never a new study session or an automatic move. */
+export function studySlotExamChoices(cards:readonly ProjectCard[],days:readonly string[]):StudySlotExamChoice[]{
+ const selected=new Set(days.filter(validProjectDate)),counts=new Map<string,number>();
+ for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
+ return cards.filter(c=>c.kind==='exam'&&!c.archived&&!c.completed&&counts.get(c.id)===1)
+ .flatMap(c=>{
+   const sessions=(c.studyPlan?.sessions??[]).filter(s=>selected.has(s.day)&&eligibleUntimed(c,s,s.day));
+   return sessions.length?[{cardId:c.id,title:c.title,deadline:c.dueDate,sessions:sessions.length,minutes:sessions.reduce((sum,s)=>sum+s.minutes,0)}]:[];
+ }).sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||a.title.localeCompare(b.title)||a.cardId.localeCompare(b.cardId));
+}
+const preferenceMissing=(cards:readonly ProjectCard[],days:readonly string[],window:StudySlotWindow)=>
+ window.preferredExamId!==undefined&&!studySlotExamChoices(cards,days).some(c=>c.cardId===window.preferredExamId);
+const preferenceError='The chosen exam no longer has eligible untimed study on these dates. Choose the study order again.';
+function windowForStudyDay(cards:readonly ProjectCard[],day:string,window:StudySlotWindow):StudySlotWindow{
+ if(!preferenceMissing(cards,[day],window))return window;
+ // In a multi-day review the selected exam may have work on only some
+ // days. Other days use the standard deadline order. The batch validates
+ // that the preference still exists on at least one reviewed date.
+ const {preferredExamId,...rest}=window;return rest;
+}
+
 
 /** Choose bounded, explicit, quiet study windows. Never reserve an
  * unsaved spare moment, invent durations, reschedule work, or turn on alarms. */
 export function proposeStudySlots(cards:readonly ProjectCard[],snapshot:StudySlotSnapshot,window:StudySlotWindow,protectedBlocks:readonly NamedStudyBlock[],now:Date):StudySlotProposal{
  const {day,zone}=snapshot;
  if(window.taskBufferMinutes!==undefined&&window.taskBufferMinutes!==5)return {error:'The reviewed task buffer changed.'};
+ if(preferenceMissing(cards,[day],window))return {error:preferenceError};
  const taskBuffer=(window.taskBufferMinutes??0)*60000;
  const start=uniqueWallTimeDate(day,window.start,zone)?.getTime(),end=uniqueWallTimeDate(day,window.end,zone)?.getTime();
  const current=Math.max(now.getTime(),Date.parse(snapshot.at));
@@ -75,12 +103,12 @@ export function proposeStudySlots(cards:readonly ProjectCard[],snapshot:StudySlo
     const a=uniqueWallTimeDate(s.day,clock,zone)?.getTime();
     if(a===undefined||!Number.isSafeInteger(s.minutes)||s.minutes<1||s.minutes>240)return {error:'A study time needs review before new slots can be planned.'};
     if(a<end&&a+s.minutes*60000>start)busy.push({start:a,end:a+s.minutes*60000});
-   }else if(s.day===day&&s.onAgenda&&(!card.dueDate||card.dueDate>=day)&&Number.isInteger(s.minutes)&&s.minutes>=1&&s.minutes<=240){
+   }else if(eligibleUntimed(card,s,day)){
     candidates.push({cardId:card.id,sessionId:s.id,title:s.topic||card.title,exam:card.title,day,time:'',minutes:s.minutes,deadline:card.dueDate});
    }
   }
  }
- candidates.sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||key(a).localeCompare(key(b)));
+ candidates.sort((a,b)=>Number(b.cardId===window.preferredExamId)-Number(a.cardId===window.preferredExamId)||(a.deadline||'9999').localeCompare(b.deadline||'9999')||key(a).localeCompare(key(b)));
  const slots:StudySlot[]=[];
  for(const candidate of candidates){
   let at=start;
@@ -186,12 +214,12 @@ function resolveBatchWindows(snapshots:readonly StudySlotSnapshot[],values:Study
   if(values.length!==snapshots.length)return null;
   for(let i=0;i<snapshots.length;i++){
    const item=values[i];if(!item||item.day!==snapshots[i].day||out.has(item.day)||!item.window||typeof item.window.start!=='string'||typeof item.window.end!=='string')return null;
-   out.set(item.day,{start:item.window.start,end:item.window.end});
+   out.set(item.day,{start:item.window.start,end:item.window.end,...(item.window.taskBufferMinutes!==undefined?{taskBufferMinutes:item.window.taskBufferMinutes}:{}),...(item.window.preferredExamId!==undefined?{preferredExamId:item.window.preferredExamId}:{})});
   }
  }else{
   const common=values as StudySlotWindow;
   if(!common||typeof common.start!=='string'||typeof common.end!=='string')return null;
-  for(const snapshot of snapshots)out.set(snapshot.day,{start:common.start,end:common.end});
+  for(const snapshot of snapshots)out.set(snapshot.day,{start:common.start,end:common.end,...(common.taskBufferMinutes!==undefined?{taskBufferMinutes:common.taskBufferMinutes}:{}),...(common.preferredExamId!==undefined?{preferredExamId:common.preferredExamId}:{})});
  }
  return out;
 }
@@ -202,10 +230,18 @@ export function proposeStudySlotBatch(cards:readonly ProjectCard[],snapshots:rea
  const plans:StudySlotDayPlan[]=[];let previous='';
  if(!snapshots.length||snapshots.length>7)return {error:'Choose at least one reviewed study day.',day:''};
  const windows=resolveBatchWindows(snapshots,window);if(!windows)return {error:'Each selected date needs its exact free window.',day:''};
+ const preferences=new Set([...windows.values()].map(w=>w.preferredExamId).filter((id):id is string=>id!==undefined));
+ // The same user preference may apply to several dates, even if only one
+ // has a candidate. Refuse a stale or ambiguous preference across the
+ // whole set before proposing anything.
+ for(const preferredExamId of preferences){
+  const scoped=[...windows].filter(([,w])=>w.preferredExamId===preferredExamId).map(([day])=>day);
+  if(preferenceMissing(cards,scoped,{start:'',end:'',preferredExamId}))return {error:preferenceError,day:''};
+ }
  for(const snapshot of snapshots){
   if(snapshot.day<=previous||snapshot.zone!==snapshots[0].zone||(snapshot.today??snapshot.day)!==(snapshots[0].today??snapshots[0].day))return {error:'The calendar could not be verified.',day:snapshot.day};
   const selectedWindow=windows.get(snapshot.day)!;
-  const result=proposeStudySlots(cards,snapshot,selectedWindow,blocks,now);
+  const result=proposeStudySlots(cards,snapshot,windowForStudyDay(cards,snapshot.day,selectedWindow),blocks,now);
   if('error'in result)return {...result,day:snapshot.day};
   plans.push({day:snapshot.day,window:selectedWindow,...result});previous=snapshot.day;
  }
@@ -225,7 +261,7 @@ export function applyStudySlotBatch(cards:ProjectCard[],snapshots:readonly Study
  let next=cards;
  for(const snapshot of snapshots){
   const rows=selected.filter(s=>s.day===snapshot.day);
-  if(rows.length){const applied=applyStudySlots(next,snapshot,windows.get(snapshot.day)!,blocks,now,rows);if(!applied)return null;next=applied;}
+  if(rows.length){const applied=applyStudySlots(next,snapshot,windowForStudyDay(cards,snapshot.day,windows.get(snapshot.day)!),blocks,now,rows);if(!applied)return null;next=applied;}
  }
  return next;
 }

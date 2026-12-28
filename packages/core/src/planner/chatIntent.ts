@@ -21,7 +21,7 @@ export type PlannerChatIntent =
   | { kind: 'revision_week' }
   | { kind: 'study_catch_up' }
   | { kind:'day_window'; start:string;end:string }
-  | { kind:'study_slots'; window?:StudySlotWindow }
+  | { kind:'study_slots'; window?:StudySlotWindow; dateText?:string }
   | { kind:'study_delay'; window?:StudySlotWindow }
   | { kind:'study_slots_batch'; drafts:ChatStudyWindowDraft[] }
   | { kind:'agenda_batch_windows'; drafts:ChatStudyWindowDraft[]|null }
@@ -119,6 +119,9 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
     return {kind:'study_slots'};
   const studyCommand='(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)';
   const range=' from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')';
+  const namedStudyWindow=new RegExp('^'+studyCommand+' (on [0-9]{4}-[0-9]{2}-[0-9]{2})'+range+'[.!?]?$','i').exec(message);
+  if(namedStudyWindow){const window=normalizeChatClockRange(namedStudyWindow[2],namedStudyWindow[3]);return window?{kind:'study_slots',dateText:namedStudyWindow[1].toLowerCase(),window}:{kind:'clarify',reason:'window_clock'};}
+  if(new RegExp('^'+studyCommand+' on [0-9]{4}-[0-9]{2}-[0-9]{2} from(?: |$)','i').test(message))return {kind:'clarify',reason:'window_clock'};
   const tomorrowWindow=new RegExp('^'+studyCommand+' tomorrow'+range+'[.!?]?$','i').exec(message);
   if(tomorrowWindow){const window=normalizeChatClockRange(tomorrowWindow[1],tomorrowWindow[2]);return window?{kind:'study_slots',window:{...window,dayOffset:1}}:{kind:'clarify',reason:'window_clock'};}
   const studyWindow=new RegExp('^'+studyCommand+'(?: today)?'+range+'(?: today)?[.!?]?$','i').exec(message);

@@ -57,7 +57,13 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
   await b('Close mixed review').tap();await b('Discard remaining drafts').tap();await hub.waitFor({state:'hidden'});assert.equal(writes.length,1);
  }
  step='exact Agenda reload';await b('Agenda').tap();const agenda=page.getByTestId('agenda-blue-hour-review');await agenda.getByRole('tab',{name:'Coming up',exact:true}).tap();await agenda.getByText('QA mixed teaching test',{exact:true}).waitFor();assert.equal(await agenda.getByText('QA mixed optional reading',{exact:true}).count(),0);
- await page.reload();await agenda.getByRole('tab',{name:'Coming up',exact:true}).tap();await agenda.getByText('QA mixed teaching test',{exact:true}).waitFor();assert.deepEqual(await store(),actual);
+ await page.reload();
+ // The Agenda shell can appear before the current owner's saved rows load.
+ // Wait for the exact current canonical task in the live Agenda (not the
+ // offline readback), then enter and verify the actual selected tab.
+ await agenda.getByText('Birch chat check',{exact:true}).waitFor();
+ const comingUp=agenda.getByRole('tab',{name:'Coming up',exact:true});await comingUp.tap();await page.waitForFunction(()=>document.querySelector('[role=tab][aria-label="Coming up"]')?.getAttribute('aria-selected')==='true'||[...document.querySelectorAll('[role=tab]')].some(e=>e.textContent?.trim()==='Coming up'&&e.getAttribute('aria-selected')==='true'));
+ await agenda.getByText('QA mixed teaching test',{exact:true}).waitFor();assert.deepEqual(await store(),actual);
  if(w===430){step='owner isolation';await b('← Home').tap();await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await login('returning@example.invalid','Returning River');assert.equal(await hub.count(),0);const other=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id);assert.notEqual(other,owner);assert.equal(await page.evaluate(k=>(JSON.parse(localStorage.getItem(k)||'[]')).some(c=>c.title==='QA mixed Networks'),'@lifequest/project-cards/v1/'+other),false);}
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(unexpected,[]);assert.equal(writes.length,1);console.log('PASS: exact mixed task/card independent review, duplicate refusal, discard, saved readback '+w);
  }catch(e){console.error('FAILED at '+step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({errors,writes,external,unexpected}));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}
