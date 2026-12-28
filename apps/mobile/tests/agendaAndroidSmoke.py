@@ -573,11 +573,15 @@ def tap_room_panel(label):
     raise AssertionError(f"Room panel did not expose {label!r}")
 
 
-def hide_seek_round(labels, screenshot):
+def open_hide_seek():
     tap("More room actions")
     tap("Play with X")
     tap("Hide and seek with X")
     find("Hide and seek")
+
+
+def hide_seek_round(labels, screenshot):
+    open_hide_seek()
     tap("Hide, X")
     for i, label in enumerate(labels):
         tap(label)
@@ -589,6 +593,18 @@ def hide_seek_round(labels, screenshot):
     else:
         raise AssertionError("Every hiding place was checked without revealing X")
     tap("End game")
+
+
+def hide_seek_back_smoke(first_place, room_control):
+    open_hide_seek()
+    tap("Hide, X")
+    find(first_place)
+    find("0 / 3 places checked")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find(room_control)
+    find("More room actions")
+    if matching_node(ui_tree(), "End game", exact=True, checkable=False) is not None:
+        raise AssertionError("Hide and seek still exposes its controls after Android Back")
 
 
 def find_scrolled(label, *, exact, actionable, max_swipes):
@@ -951,6 +967,7 @@ def room_smoke():
     room_plane_aim_smoke()
     hide_seek_round(["Look behind the desk", "Look behind the armchair",
                      "Look behind the table plant"], "room-hide-seek-chair")
+    hide_seek_back_smoke("Look behind the desk", "Cupboard ›")
     tap("Cupboard ›")
     find("X is standing beside the cupboard.")
     furniture_panel_back_smoke("‹ Chair")
@@ -965,6 +982,7 @@ def room_smoke():
     find("Open X's cupboard doors")
     hide_seek_round(["Look behind the wardrobe", "Look behind the blanket stool",
                      "Look behind the book stack"], "room-hide-seek-cupboard")
+    hide_seek_back_smoke("Look behind the wardrobe", "‹ Chair")
     find("X is standing beside the cupboard.")
     tap("‹ Chair")
     find("X’s room")

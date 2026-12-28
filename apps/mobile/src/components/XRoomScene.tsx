@@ -939,7 +939,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
     {playingHideSeek&&hideSeekOpen==='chair'&&<RoomHideAndSeek pose={spot} reduceMotion={reduceMotion} outfit={outfit}
-      onClose={()=>{setHideSeekOpen(null);setSpot('rug');noteRoomInteraction();}}/>}
+      onClose={moved=>{setHideSeekOpen(null);if(moved)setSpot('rug');noteRoomInteraction();}}/>}
     {open && !crossing && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       pose={spot} outfit={outfit} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
     {open && !crossing && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}

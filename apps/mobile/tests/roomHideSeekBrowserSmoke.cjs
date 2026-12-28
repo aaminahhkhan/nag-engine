@@ -18,8 +18,20 @@ const labels=['Look behind the desk','Look behind the armchair','Look behind the
         page.on('pageerror',e=>errors.push(e.message));
         const button=name=>page.getByRole('button',{name,exact:true});
         await page.goto(url);
-        await button('More room actions').tap();await button('Play with X').tap();await button('Hide and seek with X').tap();
+        const enterGame=async()=>{
+          await button('More room actions').tap();
+          await button('Play with X').tap();
+          await button('Hide and seek with X').tap();
+        };
         const game=page.getByTestId('room-hide-seek'),actor=game.getByTestId('hide-seek-actor');
+        await page.getByTestId('x-chair').waitFor();
+        await enterGame();
+        await game.waitFor();await actor.waitFor();
+        await page.keyboard.press('Escape');
+        await game.waitFor({state:'detached'});
+        assert.equal(await page.getByTestId('x-chair').count(),1,'Exiting the invitation must leave X seated');
+        assert.equal(await page.getByTestId('x-rug').count(),0);
+        await enterGame();
         await game.waitFor();await actor.waitFor();
         assert.equal(await page.getByTestId('x-chair').count()+await page.getByTestId('x-rug').count(),0,'Ordinary X is not drawn alongside the game X');
         let previous;
@@ -65,6 +77,16 @@ const labels=['Look behind the desk','Look behind the armchair','Look behind the
         await page.getByTestId('x-rug').waitFor({state:'visible'});
         assert.equal(await page.getByTestId('hide-seek-actor').count(),0,'X returns to a single normal rug pose');
         assert.equal(await page.getByRole('heading',{name:'The drawer',exact:true}).count(),0);
+        await enterGame();
+        await button('Hide, X').tap();
+        if(width!==430){
+          await game.getByText('No peeking…',{exact:true}).waitFor();
+          assert.equal(await button('End game').isEnabled(),true,'Exit remains available while X walks to hide');
+        }
+        await page.keyboard.press('Escape');
+        await game.waitFor({state:'detached'});
+        await page.getByTestId('x-rug').waitFor();
+        assert.equal(await actor.count(),0,'Interrupted hiding returns to one ordinary X');
         // Enter the connected cupboard exactly as a real player would. Its
         // painted props and single walking X must stay in the same room.
         await button('Cupboard ›').tap();

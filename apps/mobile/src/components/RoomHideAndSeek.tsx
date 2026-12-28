@@ -1,5 +1,5 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
-import {Animated,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {Animated,BackHandler,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {beginHideSeekRound,searchHideSeekSpot,hidingSpots,type HideSeekRound,type HideSeekSpot,type WardrobeItemId} from '@foundation/core';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {roomPoseLayout} from './roomPoseLayout';
@@ -29,11 +29,20 @@ const places:Record<HideSeekSpot,Place>={
   'book-stack':{label:'Look behind the book stack',touch:{x:.16,y:.81},hidden:{x:.22,y:.88},emerge:{x:.35,y:.80},peek:'right',hint:'Something moved near the books.'},
 };
 
+function HideSeekAction({label,onPress,disabled=false}:{
+  label:string;onPress:()=>void;disabled?:boolean;
+}){
+  return <Pressable accessibilityRole="button" accessibilityLabel={label}
+    disabled={disabled} accessibilityState={{disabled}} style={[s.button,disabled&&s.disabled]} onPress={onPress}>
+    <Text style={s.buttonText}>{label}</Text>
+  </Pressable>;
+}
+
 /** This takes ownership of the room's single X sprite. No separate background
  * or guessing dialog: actual furniture is the search surface, and X returns
  * from his chosen world position before the everyday room resumes. */
 export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
-  pose:'chair'|'rug'|'cupboard';reduceMotion:boolean;outfit?:WardrobeItemId|null;onClose:()=>void;
+  pose:'chair'|'rug'|'cupboard';reduceMotion:boolean;outfit?:WardrobeItemId|null;onClose:(moved:boolean)=>void;
 }){
   const [phase,setPhase]=useState<Phase>('ready');
   const [round,setRound]=useState<HideSeekRound|null>(null);
@@ -49,7 +58,34 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
   const progress=useRef(new Animated.Value(0)).current;
   const stride=useRef(new Animated.Value(0)).current;
   const closeRef=useRef(onClose);closeRef.current=onClose;
+  const exitAfterWalk=useRef(false);
+  const returnToRoom=useCallback((from:Position)=>{
+    exitAfterWalk.current=false;
+    setPath({from,to:returnSpot});
+    enter('returning');
+  },[returnSpot,enter]);
+  const stop=useCallback(()=>{
+    const current=phaseRef.current;
+    if(current==='returning')return;
+    if(current==='ready'){
+      closeRef.current(false);
+      return;
+    }
+    if(current==='hiding'||current==='revealing'){
+      exitAfterWalk.current=true;
+      return;
+    }
+    returnToRoom(path.to);
+  },[path.to,returnToRoom]);
   const panel=usePanelKeyboard('room-hide-seek',stop,phase);
+  useEffect(()=>{
+    if(Platform.OS!=='android')return;
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{
+      stop();
+      return true;
+    });
+    return ()=>back.remove();
+  },[stop]);
   const active=phase==='hiding'||phase==='revealing'||phase==='returning';
   const place=round?places[round.target]:null;
   const w=Math.min(size.width*.245,size.height*.216*aspect),h=w/aspect;
@@ -57,14 +93,15 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
   const y=active?progress.interpolate({inputRange:[0,1],outputRange:[path.from.y*size.height,path.to.y*size.height]}):path.to.y*size.height;
   const facing=path.from.x>path.to.x?-1:1;
 
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!active)return;
     let alive=true;
     const finish=()=>{
       if(!alive)return;
-      if(phase==='hiding')enter('searching');
-      else if(phase==='revealing')enter('found');
-      else closeRef.current();
+      if(phase==='returning')closeRef.current(true);
+      else if(exitAfterWalk.current)returnToRoom(path.to);
+      else if(phase==='hiding')enter('searching');
+      else enter('found');
     };
     if(reduceMotion){progress.setValue(1);finish();return()=>{alive=false;};}
     progress.setValue(0);stride.setValue(0);
@@ -74,7 +111,7 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
       easing:Easing.inOut(Easing.quad),useNativeDriver:true,isInteraction:false});
     motion.start(({finished})=>{if(finished){steps.stop();finish();}});
     return()=>{alive=false;steps.stop();motion.stop();};
-  },[active,phase,progress,stride,reduceMotion,enter]);
+  },[active,phase,path.to,progress,stride,reduceMotion,enter,returnToRoom]);
 
   function start(){
     if(phaseRef.current!=='ready'&&phaseRef.current!=='found')return;
@@ -90,16 +127,9 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
       setCount(n=>n+1);progress.setValue(0);setPath({from:places[spot].hidden,to:places[spot].emerge});enter('revealing');
     }
   }
-  function stop(){
-    if(['hiding','revealing','returning'].includes(phaseRef.current))return;
-    if(phaseRef.current==='ready'&&pose!=='chair'){closeRef.current();return;}
-    progress.setValue(0);setPath({from:path.to,to:returnSpot});enter('returning');
-  }
   const line=phase==='ready'?'X: “Close your eyes. Try to find me.”':phase==='hiding'?'X is finding his hiding place…':
     phase==='searching'?(round?.checked.length?place?.hint:'Look at the furniture. Where did X go?'):
     phase==='revealing'?'There he is!':phase==='found'?`X: “You found me. ${round?.checked.length===1?'How did you know?':'Not bad.'}”`:`X is heading back ${side==='chair'?'to the rug':'beside the cupboard'}.`;
-  const button=(label:string,press:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label}
-    disabled={disabled} accessibilityState={{disabled}} style={[s.button,disabled&&s.disabled]} onPress={press}><Text style={s.buttonText}>{label}</Text></Pressable>;
   return <View ref={panel} testID="room-hide-seek" style={s.root}
     accessibilityLabel="Hide and seek with X" accessibilityViewIsModal onAccessibilityEscape={stop}
     role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
@@ -109,7 +139,9 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
     {w>0&&(phase==='ready'&&pose==='chair'?<View testID="hide-seek-actor" pointerEvents="none" style={[s.actor,roomPoseLayout.chair]}>
       <OutfittedX source={seated} outfit={outfit} pose="seated" style={s.full}/>
     </View>:<Animated.View testID="hide-seek-actor" pointerEvents="none" style={[s.actor,{width:w,height:h,left:-w/2,top:-h,
-      transform:[{translateX:x},{translateY:y}],opacity:phase==='hiding'?progress.interpolate({inputRange:[0,.65,1],outputRange:[1,1,0]}):1}]}>
+      transform:[{translateX:x},{translateY:y}],opacity:phase==='hiding'?progress.interpolate({inputRange:[0,.65,1],outputRange:[1,1,0]}):
+        phase==='returning'&&place&&path.from===place.hidden
+          ?progress.interpolate({inputRange:[0,.3,1],outputRange:[0,1,1]}):1}]}>
       {phase==='searching'?
         // The actual hiding position is retained. Clip the actor behind the
         // physical prop; after a miss a tiny portion of his head peeks out.
@@ -120,7 +152,7 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
         <OutfittedX source={standing} outfit={outfit} style={s.full}/>}
     </Animated.View>)}
     {phase==='hiding'&&<View pointerEvents="none" style={s.eyes}><Text style={s.eyesText}>No peeking…</Text></View>}
-    <View style={s.top}><Text accessibilityRole="header" style={s.title}>Hide and seek</Text>{button('End game',stop,active)}</View>
+    <View style={s.top}><Text accessibilityRole="header" style={s.title}>Hide and seek</Text><HideSeekAction label="End game" onPress={stop} disabled={phase==='returning'}/></View>
     {phase==='searching'&&hidingSpots(side).map(spot=>{
       const p=places[spot],checked=round?.checked.includes(spot)===true;
       return <Pressable key={spot} testID={'hide-seek-search-'+spot} accessibilityRole="button" accessibilityLabel={p.label}
@@ -132,8 +164,8 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
     <View style={s.bottom}>
       {phase==='found'&&<Text style={s.count}>{count} {count===1?'round':'rounds'} found</Text>}
       <Text accessibilityLiveRegion="polite" style={s.line}>{line}</Text>
-      {phase==='ready'&&button('Hide, X',start)}
-      {phase==='found'&&button('Play again',start)}
+      {phase==='ready'&&<HideSeekAction label="Hide, X" onPress={start}/>}
+      {phase==='found'&&<HideSeekAction label="Play again" onPress={start}/>}
       {phase==='searching'&&<Text style={s.count}>{round?.checked.length??0} / 3 places checked</Text>}
     </View>
   </View>;
