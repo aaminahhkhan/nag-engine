@@ -77,6 +77,25 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(path,token),(200,[{"date":day} for day in days]))
         self.assertEqual(self.call("/rest/v1/rpc/evaluate_promises",token,{"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"p_date":today.isoformat()})[0],200)
 
+    def test_exact_pending_one_off_lookup_rejects_foreign_calendar_and_closed_rows(self):
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date().isoformat()
+        path="/rest/v1/rpc/review_chat_move_sources"
+        base={"expected_owner":owner,"expected_today":today,"expected_zone":"UTC","p_title":"  BIRCH   read chapter  "}
+        status,result=self.call(path,token,base)
+        self.assertEqual(status,200)
+        self.assertEqual(len(result["sources"]),1)
+        saved=result["sources"][0]
+        self.assertEqual(saved["title"],"Birch read chapter")
+        self.assertEqual(self.call(path,other,base)[0],403)
+        self.assertNotEqual(self.call(path,token,{**base,"expected_zone":"Asia/Karachi"})[0],200)
+        self.assertNotEqual(self.call(path,token,{**base,"expected_today":"2020-01-01"})[0],200)
+        for name in ["Birch archived history","Birch future routine","Birch read"]:
+            self.assertEqual(self.call(path,token,{**base,"p_title":name})[1]["sources"],[])
+        self.assertEqual(self.call("/rest/v1/rpc/review_one_off_edit",token,{"expected_owner":owner,"expected_today":today,"expected_zone":"UTC","occurrence_id":saved["id"]})[1]["source"],saved)
+        self.assertEqual(self.call(path,token,base)[1],result)
+
     def test_saved_task_lookup_owner_calendar_and_no_write(self):
         token,owner=self.login(fixture.AGENDA_USER)
         other,_=self.login(fixture.EXISTING)

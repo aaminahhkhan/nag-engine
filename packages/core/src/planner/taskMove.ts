@@ -26,7 +26,7 @@ export function activeStudyBlocks(cards: readonly ProjectCard[], now: Date, time
     : []);
 }
 
-export type ChatTaskMoveRequest = { title: string; day?: string; time?: string };
+export type ChatTaskMoveRequest = { title: string; day?: string; time?: string; editTitle?:string; reviewKind?:'edit'|'archive' };
 export type ChatTaskMoveDraft = { task: HomeTaskItem; initialDay?: string; initialTime?: string };
 
 export function parseTaskMoveRequest(message: string): ChatTaskMoveRequest | null {
@@ -46,6 +46,32 @@ export function parseTaskMoveRequest(message: string): ChatTaskMoveRequest | nul
   const rawDay=suffix[2].toLowerCase(),day=normalizeChatNamedDate(rawDay)??rawDay,time=suffix[3]?normalizeChatClock(suffix[3]):undefined;
   if(day===rawDay&&!/^(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})$/.test(day)||suffix[3]&&!time||/^\d{4}-/.test(day)&&!validProjectDate(day))return null;
   return {title,day,...(time?{time}:{})};
+}
+
+/** Specific one-off task changes share the exact saved source lookup and
+ * reviewed editor. Never treat generic statements or bulk deletion as an
+ * instruction to alter a task. Quote a name containing date/command words. */
+export function parseOneOffTaskEditRequest(message:string):ChatTaskMoveRequest|'clarify'|null{
+ const cmd=/^(?:please\s+)?(edit|rename|archive|delete|remove)\s+(?:my\s+)?task\b\s*:?\s*(.*)$/i.exec(message.trim());
+ if(!cmd)return null;
+ const verb=cmd[1].toLowerCase(),body=cmd[2].trim();
+ if(!body||/[;\r\n|]/.test(body))return 'clarify';
+ const name=(raw:string):string|null=>{
+  const text=raw.trim(),quoted=/^["“]([^"”]+)["”]$/.exec(text),value=(quoted?.[1]??text).trim().replace(/\s+/g,' ');
+  if(!value||value.length>120||/[“”"]/.test(value)||/^(?:it|that|this|them|everything|all(?: tasks)?|my tasks)$/i.test(value))return null;
+  if(!quoted&&(containsUnresolvedChatSchedule(value)||/\b(?:and then|and (?:delete|remove|archive|rename|edit|move|add)|if|unless)\b/i.test(value)))return null;
+  return value;
+ };
+ if(verb==='rename'){
+  const quoted=/^(["“][^"”]+["”])\s+to\s+(.+)$/i.exec(body),split=quoted??/^(.+?)\s+to\s+(.+)$/i.exec(body);
+  if(!split||!quoted&&/\sto\s/i.test(split[2]))return 'clarify';
+  const title=name(split[1]),editTitle=name(split[2]);
+  if(!title||!editTitle||title===editTitle)return 'clarify';
+  return {title,editTitle,reviewKind:'edit'};
+ }
+ const title=name(body);
+ if(!title)return 'clarify';
+ return {title,reviewKind:verb==='edit'?'edit':'archive'};
 }
 
 /** Resolve the move date separately so the UI can distinguish an invalid

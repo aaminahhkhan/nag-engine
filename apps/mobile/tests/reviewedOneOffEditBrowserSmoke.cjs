@@ -40,7 +40,7 @@ async function check(browser,width,height){
      const norm=t=>t.trim().replace(/\s+/g,' ').toLowerCase();
      const found=rows.filter(r=>r.owner===owner&&norm(r.title)===norm(args.p_title)).sort((a,b)=>a.day.localeCompare(b.day)||a.id.localeCompare(b.id));
      data={owner_id:lookupForeign?B:owner,today:args.expected_today,zone,title:args.p_title,outcome:tooMany?'too_many':'review',sources:tooMany?[]:found.map(({owner,...r})=>r)};
-     if(peerAfterLookup&&found.length){peerAfterLookup=false;found[0].minutes=45;}
+     if(peerAfterLookup&&found.length){peerAfterLookup=false;found[0].minutes=(found[0].minutes??0)+15;}
     }else if(action==='review_one_off_edit'){
      assert.equal(args.expected_owner,owner);
      const task=rows.find(r=>r.owner===owner&&r.id===args.occurrence_id);
@@ -152,6 +152,13 @@ async function check(browser,width,height){
   lookupForeign=true;await send('Move Revised essay to '+target+' at 7 pm');await page.getByText('I couldn’t verify your saved tasks just now. Nothing moved.',{exact:true}).waitFor();lookupForeign=false;
   assert.equal(await editor.count(),0);tooMany=true;await send(moveText);await page.getByText(/too many saved tasks with that name/).waitFor();tooMany=false;
   assert.equal(written.length,4);
+  // Identical-looking rows must not offer a destructive ambiguous selection.
+  rows.push(row(7,dayOffset(today,40),'Indistinguishable notes',A,'09:00:00'),row(8,dayOffset(today,40),'Indistinguishable notes',A,'09:00:00'));
+  await send('Archive task Indistinguishable notes');await page.getByText(/Some saved entries look identical/).waitFor();
+  assert.equal(await editor.count(),0);assert.equal(await page.getByRole('button',{name:/Indistinguishable notes ·/}).count(),0);
+  // A source which changed after lookup cannot be archived by a stale seed.
+  peerAfterLookup=true;await send('Archive task Revised essay');await editor.getByText(/saved task changed since X found it/).waitFor();
+  assert.equal(await eb('Confirm archive task').count(),0);assert.equal(written.length,4);await eb('Close').tap();
   assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   console.log('Reviewed later and ordinary edit, private far-date conflict, lost response, stale source, cancel, archive, owner refusal and exact X far-date lookup/duplicate choice PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/oneoff-fail-'+width+'.png'}).catch(()=>{});throw e;}

@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { interpretPlannerMessage } from '../src';
 
 describe('X chat input', () => {
+  it('opens exact pending one-off edit, rename and archive reviews without converting them to new tasks',()=>{
+    expect(interpretPlannerMessage('Edit task: Read notes')).toEqual({kind:'move_task',request:{title:'Read notes',reviewKind:'edit'}});
+    expect(interpretPlannerMessage('Please rename task "Read notes" to "Revise notes"')).toEqual({kind:'move_task',request:{title:'Read notes',editTitle:'Revise notes',reviewKind:'edit'}});
+    expect(interpretPlannerMessage('Rename task Read notes to Revise notes')).toEqual({kind:'move_task',request:{title:'Read notes',editTitle:'Revise notes',reviewKind:'edit'}});
+    expect(interpretPlannerMessage('Archive task "Report tomorrow"')).toEqual({kind:'move_task',request:{title:'Report tomorrow',reviewKind:'archive'}});
+    expect(interpretPlannerMessage('Remove task Read notes')).toEqual({kind:'move_task',request:{title:'Read notes',reviewKind:'archive'}});
+    for(const text of ['Edit task','Delete task all','Archive task it','Rename task Read notes','Rename task Read notes to','Rename task Read notes to Revise and delete Homework','Edit task Read notes; delete task Homework','Archive task Read notes if I finish','Rename task Read notes to Revise to Present','Rename task Read notes to Read notes'])expect(interpretPlannerMessage(text),text).toEqual({kind:'clarify',reason:'task_edit'});
+    expect(interpretPlannerMessage('I want to delete a task').kind).toBe('clarify');
+  });
   it('suggests a reviewable task with optional duration without inventing a time', () => {
     expect(interpretPlannerMessage('I need to prepare the Grade 10 test for 20 minutes.'))
       .toEqual({kind:'draft', title:'prepare the Grade 10 test', durationMinutes:20});

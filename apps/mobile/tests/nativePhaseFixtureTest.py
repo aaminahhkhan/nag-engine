@@ -11,9 +11,9 @@ class NativePhaseFixture(unittest.TestCase):
     def test_chat_command_verifies_actual_text_without_back_or_submit(self):
         value="Plan my next learning task for Cedar roadmap tomorrow"
         focus=ET.Element("node",{"text":value})
-        with patch.object(smoke.ui,"focus_editable_input") as acquire,patch.object(smoke.ui,"ui_tree"),patch.object(smoke.ui,"focused_editable_input",return_value=focus),patch.object(smoke.ui,"editable_input",return_value=focus),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"),patch.object(smoke,"fill_exact") as fallback:
+        with patch.object(smoke,"clear_chat_composer",return_value=True) as acquire,patch.object(smoke.ui,"editable_input",return_value=focus),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"),patch.object(smoke,"fill_exact") as fallback:
             smoke.fill_chat_command(value)
-            acquire.assert_called_once_with("Message X");fallback.assert_not_called()
+            acquire.assert_called_once_with();fallback.assert_not_called()
             self.assertEqual(adb.call_args_list[-1].args[:3],("shell","input","text"))
             self.assertIn("learning%stask",adb.call_args_list[-1].args[3])
             self.assertFalse(any("KEYCODE_BACK" in call.args or "KEYCODE_ENTER" in call.args for call in adb.call_args_list))
@@ -21,10 +21,21 @@ class NativePhaseFixture(unittest.TestCase):
     def test_chat_command_mismatch_retries_or_uses_existing_exact_guard(self):
         value="Plan my next learning task for Cedar roadmap tomorrow"
         wrong=ET.Element("node",{"text":"Plan my next learning tasks for Cedar roadmap tomorrow"})
-        with patch.object(smoke.ui,"focus_editable_input") as acquire,patch.object(smoke.ui,"ui_tree"),patch.object(smoke.ui,"focused_editable_input",return_value=wrong),patch.object(smoke.ui,"editable_input",return_value=wrong),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"),patch.object(smoke,"fill_exact",side_effect=AssertionError("still mismatched")) as fallback:
+        with patch.object(smoke,"clear_chat_composer",return_value=True) as acquire,patch.object(smoke.ui,"editable_input",return_value=wrong),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"),patch.object(smoke,"fill_exact",side_effect=AssertionError("still mismatched")) as fallback:
             with self.assertRaisesRegex(AssertionError,"still mismatched"):smoke.fill_chat_command(value)
             self.assertEqual(acquire.call_count,2);fallback.assert_called_once_with("Message X",value)
             self.assertFalse(any("KEYCODE_BACK" in call.args or "KEYCODE_ENTER" in call.args for call in adb.call_args_list))
+
+    def test_long_composer_clear_verifies_empty_before_retyping(self):
+        long=ET.Element("node",{"text":"Add chapters "*15,"hint":"Tell X what’s on your plate"})
+        empty=ET.Element("node",{"text":"Tell X what’s on your plate","hint":"Tell X what’s on your plate"})
+        with patch.object(smoke.ui,"focus_editable_input",return_value=long),patch.object(smoke.ui,"ui_tree"),patch.object(smoke.ui,"focused_editable_input",return_value=empty),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"):
+            self.assertTrue(smoke.clear_chat_composer())
+            count=sum(c.args.count("KEYCODE_DEL") for c in adb.call_args_list)
+            self.assertGreaterEqual(count,len(long.get("text")))
+        with patch.object(smoke,"clear_chat_composer",return_value=False),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"):
+            with self.assertRaisesRegex(AssertionError,"exact fictional text"):smoke.fill_chat_command("Add chapters: A / B; A / C")
+            adb.assert_not_called()
 
     def test_fresh_signup_accepts_only_real_onboarding_or_one_explicit_retry(self):
         with patch.object(smoke,"credentials") as credential,patch.object(smoke.ui,"wait_either",return_value="What X should call you"),patch.object(smoke.ui,"capture") as capture,patch.object(smoke.ui,"find") as find:

@@ -1594,15 +1594,23 @@ class Handler(BaseHTTPRequestHandler):
                 rows=[r for r in rows if (r["day"],r["id"])>cursor]
             return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":a["profile"]["timezone"],"start":start.isoformat(),"end":end.isoformat(),
                 "after_day":cursor[0],"after_id":cursor[1],"rows":rows[:20],"has_more":len(rows)>20})
-        if action in {"review_one_off_edit","reviewed_one_off_edit_status","save_reviewed_one_off_edit","cancel_reviewed_one_off_edit"}:
+        if action in {"review_chat_move_sources","review_one_off_edit","reviewed_one_off_edit_status","save_reviewed_one_off_edit","cancel_reviewed_one_off_edit"}:
             owner=a["user"]["id"]
             if b.get("expected_owner")!=owner:return self.reject("Exact edit owner required",403)
             current=now().date();zone=a["profile"]["timezone"]
             def source(oid):
                 o=a["occurrences"].get(oid)
                 t=a["tasks"].get(o["task_id"]) if o else None
-                if not t or t["kind"]!="one_off" or o["status"]!="pending":return None
+                if not t or t["kind"]!="one_off" or t.get("archived_at") or o["status"]!="pending" or not current.isoformat()<=o["occurrence_date"]<=(current+timedelta(days=365)).isoformat():return None
                 return {"id":o["id"],"task_id":t["id"],"day":o["occurrence_date"],"title":t["title"],"effort":t["effort"],"important":t["important"],"minutes":t["duration_min"],"status":o["status"],"clock":o.get("planned_clock"),"task_clock":t.get("schedule_time"),"at":o.get("scheduled_at"),"override":bool(o.get("clock_override",False))}
+            if action=="review_chat_move_sources":
+                if set(b)!={"expected_owner","expected_today","expected_zone","p_title"} or b["expected_today"]!=current.isoformat() or b["expected_zone"]!=zone:return self.reject("Stale task lookup calendar")
+                title=b["p_title"]
+                if not isinstance(title,str) or not 1<=len(title.strip())<=120:return self.reject("Invalid exact task name")
+                normalize=lambda value:" ".join(value.strip().lower().split())
+                rows=[r for oid in a["occurrences"] if (r:=source(oid)) and normalize(r["title"])==normalize(title)]
+                rows.sort(key=lambda item:(item["day"],item["id"]))
+                return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":zone,"title":title,"outcome":"too_many" if len(rows)>12 else "review","sources":rows if len(rows)<=12 else []})
             if action=="review_one_off_edit":
                 if set(b)!={"expected_owner","expected_today","expected_zone","occurrence_id"} or b["expected_today"]!=current.isoformat() or b["expected_zone"]!=zone:return self.reject("Stale edit calendar")
                 saved=source(b["occurrence_id"])

@@ -2,7 +2,7 @@ import {isExplicitRestNow} from './chatRestIntent';
 import {parseChatStudyWindows,parseChatAgendaWindows,type ChatStudyWindowDraft} from './chatStudyWindows';
 import {CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,normalizeChatDuration,normalizeChatClockRange,splitChatDuration,containsUnresolvedChatSchedule} from './chatTimeWords';
 import type {StudySlotWindow} from './studySlots';
-import { parseTaskMoveRequest, type ChatTaskMoveRequest } from './taskMove';
+import { parseTaskMoveRequest, parseOneOffTaskEditRequest, type ChatTaskMoveRequest } from './taskMove';
 import type { CheckInStage } from './dayCheckIn';
 import { draftMemoryFromChat, draftMemoryBatchFromChat, type MemoryDraft, type MemoryScope } from './memory';
 
@@ -29,7 +29,7 @@ export type PlannerChatIntent =
   | { kind: 'day_check_in'; stage: CheckInStage }
   | { kind: 'file_clue'; project: string }
   | { kind:'file_folder_review' }
-  | { kind: 'clarify'; reason?:'window_clock'|'move_clock'|'free_window' };
+  | { kind: 'clarify'; reason?:'window_clock'|'move_clock'|'free_window'|'task_edit' };
 
 type AvailabilityIntent=Extract<PlannerChatIntent,{kind:'free_time'|'clarify'}>;
 const clarifyFree=():AvailabilityIntent=>({kind:'clarify',reason:'free_window'});
@@ -127,6 +127,8 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   const dayWindow=new RegExp('^'+dayCommand+'(?: today)?'+range+'(?: today)?[.!?]?$','i').exec(message);
   if(dayWindow){const window=normalizeChatClockRange(dayWindow[1],dayWindow[2]);return window?{kind:'day_window',...window}:{kind:'clarify',reason:'window_clock'};}
   if(new RegExp('^(?:'+studyCommand+'|'+dayCommand+')(?: today| tomorrow)? from\\b','i').test(message))return {kind:'clarify',reason:'window_clock'};
+  const edit=parseOneOffTaskEditRequest(text);
+  if(edit)return edit==='clarify'?{kind:'clarify',reason:'task_edit'}:{kind:'move_task',request:edit};
   const move = parseTaskMoveRequest(message);
   if (move) return {kind:'move_task',request:move};
   if(/^(?:please )?(?:move|reschedule)\s+.+\s+to\b/i.test(message))return {kind:'clarify',reason:'move_clock'};

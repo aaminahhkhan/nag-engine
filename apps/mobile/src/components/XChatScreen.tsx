@@ -1052,7 +1052,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   };
   const openMove = (move: ChatMoveSeed) => {
     setMoveChoices([]);
-    if(!active||move.owner!==ownerId||move.today!==today||move.zone!==timeZone){say('Your account or calendar changed. Ask me again for the task.');return;}
+    if(!active||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today||move.owner!==ownerId||move.today!==today||move.zone!==timeZone){say('Your account or calendar changed. Ask me again for the task.');return;}
     onPreviewReviewedMove(move,notice=>{if(moveIdentityRef.current===moveIdentity)say(notice);});
   };
   const openRoutine=async(request:ChatRoutineRequest,sources:ReviewedRoutineSource[],source:ReviewedRoutineSource)=>{
@@ -2165,6 +2165,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         ? 'Tell me both times with AM or PM, or a 24-hour clock. The end needs to be later on the same day, like 4 pm to 7:30 pm. Nothing moved.'
         : intent.reason==='free_window'
           ? 'Tell me how much time is actually free right now (up to 4 hours), after your commitments. For later, choose a day and time in Agenda. Nothing moved.'
+          : intent.reason==='task_edit'?'Tell me one exact unfinished one-off task, like “Edit task: Read notes” or “Rename task Read notes to Revise notes”. I won’t change or archive anything without your review.'
           : 'Tell me the exact task name, day and time, like “Move Read notes to tomorrow at 3 pm”. Nothing moved.');return;
     }
     if (workload?.some(row=>row.kind==='exam')) {
@@ -2220,11 +2221,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       return;
     }
     if (intent.kind === 'move_task') {
-      if (workload || draft || catchUpOpen) {say('Finish or close the open review first. Nothing moved.');return;}
+      if (workload || draft || catchUpOpen || batchRows || frozenBatch || dailyReview || statusReview || statusCheck || syllabus.review || syllabus.saving || !batchReady || !syllabus.loaded) {say('Finish or close the open review first. Nothing changed.');return;}
       if (busy) {say('Agenda is saving another change. Try again in a moment.');return;}
       const destination=resolveChatMoveDestination(intent.request,today);
       if(!destination){say('Choose today, tomorrow, or an exact date within the next 365 days. Nothing moved.');return;}
-      if(offlineAgenda||agendaLoading||taskError||!supabase){say('I can’t verify your saved tasks right now. Try again after Agenda refreshes. Nothing moved.');return;}
+      if(!active||offlineAgenda||agendaLoading||taskError||profileDayKey(new Date(),timeZone)!==today||!supabase){say('I can’t verify your saved tasks right now. Try again after Agenda refreshes. Nothing moved.');return;}
       const client=supabase,serial=moveSerial.current,identity=moveIdentity,requested=intent.request.title;
       const guard=()=>moveSerial.current===serial&&moveIdentityRef.current===identity;
       say('Let me check the exact saved task, including later dates.');
@@ -2237,10 +2238,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         const result=parseChatMoveLookup(data,ownerId,today,timeZone,requested);
         if(!result)throw Error('Invalid review');
         if(result.outcome==='too_many'){say('There are too many saved tasks with that name to choose safely. Open the exact one in Agenda. Nothing moved.');return;}
-        const matches=result.sources.map(source=>({owner:ownerId,today,zone:timeZone,source,destination}));
+        const reviewKind=intent.request.reviewKind;
+        const matches:ChatMoveSeed[]=result.sources.map(source=>({owner:ownerId,today,zone:timeZone,source,destination,
+          ...(reviewKind==='archive'?{archive:true as const}:{}),...(reviewKind==='edit'?{proposedDetails:intent.request.editTitle===undefined?{}:{title:intent.request.editTitle}}:{})}));
+        // Identical displayed entries cannot be distinguished safely from a
+        // chat choice; do not ask the user to guess which record to archive.
+        if(reviewKind&&matches.length>1&&new Set(matches.map(m=>JSON.stringify([m.source.day,m.source.clock?.slice(0,5)??null,m.source.minutes,m.source.effort,m.source.important]))).size!==matches.length){
+          say('Some saved entries look identical. Open the exact one in Agenda instead. Nothing changed.');return;
+        }
         if(!matches.length){say('I couldn’t find an unfinished one-off task with that exact name. Check the name in Agenda. Nothing moved.');return;}
-        if(matches.length===1){say('Check the date and time before saving. Nothing moved yet.');openMove(matches[0]);}
-        else{setMoveChoices(matches);say('More than one task has that name. Pick the exact date and time you mean. Nothing moved.');}
+        if(matches.length===1){say(reviewKind==='archive'?'I found the exact pending task. Review the archive before confirming. Nothing is removed yet.':reviewKind==='edit'?'Here’s the saved task. Check the proposed details before saving. Nothing changed yet.':'Check the date and time before saving. Nothing moved yet.');openMove(matches[0]);}
+        else{setMoveChoices(matches);say('More than one task has that name. Pick the exact date and time you mean. '+(reviewKind?'Nothing changed.':'Nothing moved.'));}
       })().catch(()=>{if(guard())say('I couldn’t verify your saved tasks just now. Nothing moved.');});
     } else if (intent.kind === 'study_catch_up') {
       if (!projectsReady) say('I can’t read your study plans right now.');
@@ -2539,6 +2547,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
       {label:'Find a saved task',disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Find task: ','Type the exact saved name. You can add today, yesterday or an exact date.')},
       {label:'Draft a task',action:()=>fillComposer('Add: ')},
+      {label:'Edit saved task',disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Edit task: ','Type the exact unfinished one-off name. You can change its title, date, time, estimate or priority in the review.')},
       ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
         {label:'Draft a task reminder',disabled:!timedDraftReady(),action:()=>fillComposer('Remind me to ','Try “Remind me to submit the report tomorrow at 6 pm”. Review the Agenda task and clock before saving.')},
         {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
@@ -2740,7 +2749,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>}
         {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
           <Pressable key={move.source.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>
-            <Text style={styles.linkText}>{move.source.title} · {formatProjectDate(move.source.day)} · {move.source.clock?.slice(0,5) || 'No time set'}</Text>
+            <Text style={styles.linkText}>{move.source.title} · {formatProjectDate(move.source.day)} · {move.source.clock?.slice(0,5) || 'No time set'}{move.archive||move.proposedDetails?(' · '+(move.source.minutes===null?'No length':move.source.minutes+' min')+' · Effort '+move.source.effort+(move.source.important?' · Important':'')):''}</Text>
           </Pressable>
         ))}<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{++moveSerial.current;setMoveChoices([]);say('Okay. Nothing moved.')}}><Text style={styles.linkText}>Cancel task search</Text></Pressable></View>}
         {studyOffer&&offerIsCurrent(studyOffer)&&<View testID="chat-free-study-offer" style={styles.freeStudyOffer}>

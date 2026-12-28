@@ -55,11 +55,32 @@ def fill(label, value, clear=False, dismiss=True, verify_focus=False):
             ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 
+def clear_chat_composer():
+    # Clear the exact live field, not a fixed number of characters. A failed
+    # long chapter command previously appended a second command after 64
+    # deletes. Stop before injecting anything if focus or clearing is unverified.
+    node=ui.focus_editable_input("Message X")
+    previous=node.get("text","")
+    hint=node.get("hint","")
+    if previous==hint:previous=""
+    if len(previous)>512:raise AssertionError("Unexpectedly long QA composer; no input injected")
+    ui.adb("shell","input","keyevent","KEYCODE_MOVE_END")
+    for offset in range(0,len(previous)+4,64):
+        ui.adb("shell","input","keyevent",*(["KEYCODE_DEL"]*min(64,len(previous)+4-offset)))
+    time.sleep(.25)
+    after=ui.focused_editable_input(ui.ui_tree(),"Message X")
+    if after is None:raise AssertionError("Chat composer focus changed while clearing")
+    return after.get("text","") in ("",after.get("hint",""))
+
+
 def fill_exact(label, value, attempts=3):
     # Native IME may capitalize/autocorrect or drop a character before focus
     # settles. Never submit a different task and later blame the scheduler.
     for _ in range(attempts):
-        fill(label,value,clear=True,verify_focus=True)
+        if label=="Message X":
+            if not clear_chat_composer():continue
+            fill(label,value,clear=False,verify_focus=True)
+        else:fill(label,value,clear=True,verify_focus=True)
         if ui.editable_input(label).get("text")==value:
             return
     raise AssertionError(f"Native input {label!r} did not match exact fictional text before submitting")
@@ -73,14 +94,9 @@ def fill_chat_command(value, dismiss_fallback=True):
     # “learning step” before submission); never
     # submit a mismatched command. Punctuation-heavy authorship retains the
     # existing character-safe path.
-    if all(ch.isascii() and (ch.isalnum() or ch in " :/-?.|") for ch in value):
+    if all(ch.isascii() and (ch.isalnum() or ch in " :/-?.|;") for ch in value):
         for _ in range(2):
-            ui.focus_editable_input("Message X")
-            ui.adb("shell","input","keyevent","KEYCODE_MOVE_END")
-            ui.adb("shell","input","keyevent",*(["KEYCODE_DEL"]*120))
-            time.sleep(.25)
-            if ui.focused_editable_input(ui.ui_tree(),"Message X") is None:
-                raise AssertionError("Chat composer focus changed before typing")
+            if not clear_chat_composer():continue
             ui.adb("shell","input","text",shlex.quote(value.replace(" ","%s")))
             time.sleep(.35)
             if ui.editable_input("Message X").get("text")==value:
@@ -90,7 +106,8 @@ def fill_chat_command(value, dismiss_fallback=True):
     if dismiss_fallback:
         fill_exact("Message X",value);return
     for _ in range(3):
-        fill("Message X",value,clear=True,dismiss=False,verify_focus=True)
+        if not clear_chat_composer():continue
+        fill("Message X",value,clear=False,dismiss=False,verify_focus=True)
         if ui.editable_input("Message X").get("text")==value:return
     raise AssertionError("Native Chat composer did not receive exact fictional input")
 
@@ -780,7 +797,19 @@ def quick_chat_tools():
     button("Close settings");button("Hide task reminder review",scroll=True)
     button("← Home");ui.find("Fresh Cedar")
     print("PASS: installed native chat quick actions, editable unsent template, explicit AM/PM and hour duration review/cancel/save, exact Agenda and read-only reminder overview/settings return.",flush=True)
-    button("Chat with X",scroll=True);button("Chat history");ui.find("History is off")
+    button("Chat with X",scroll=True)
+    fill_chat_command("Rename task Cedar native tea to Cedar tea report");button("Send message")
+    assert ui.editable_input("Task title").get("text")=="Cedar tea report"
+    assert ui.editable_input("Schedule time").get("text")=="15:00"
+    ui.capture("native-chat-task-rename-review");button("Save reviewed changes",scroll=True)
+    ui.scroll_find("Cedar tea report",exact=False)
+    fill_chat_command("Archive task Cedar tea report");button("Send message")
+    ui.scroll_find("Archive this task?");ui.capture("native-chat-task-archive-review")
+    button("Close");ui.find("Message X")
+    fill_chat_command("Archive task Cedar tea report");button("Send message")
+    ui.scroll_find("Archive this task?");button("Confirm archive task",scroll=True)
+    ui.scroll_find("was archived",exact=False)
+    button("Chat history");ui.find("History is off")
     button("Keep future messages",scroll=True);ui.scroll_find("History is on · Saved on this device")
     button("Back to chat",scroll=True)
     fill("Message X","Hello X",clear=True);button("Send message");ui.scroll_find("Hello X")
@@ -1160,7 +1189,7 @@ def multi_day_study(review_free_study=False):
     fill_exact("Message X","I have Cedar revision exam on "+deadline);button("Send message")
     ui.scroll_find("Review what’s on your plate");button("Save selected cards",scroll=True)
     ui.scroll_find("Saved 1 new card.",exact=False)
-    fill_exact("Message X","Add chapters to Cedar revision exam: Networking / Subnetting / 30 min; Networking / Data rates / 25 min")
+    fill_chat_command("Add chapters to Cedar revision exam: Networking / Subnetting / 30 min; Networking / Data rates / 25 min")
     button("Send message");button("Add 2 selected chapters",scroll=True);ui.scroll_find("Saved 2 chapters",exact=False)
     fill_exact("Message X","Add recall cards to Cedar revision exam: Q: Addresses? | A: 32");button("Send message")
     button("Review recall cards",scroll=True);button("Recall batch Networking: Subnetting",scroll=True)
