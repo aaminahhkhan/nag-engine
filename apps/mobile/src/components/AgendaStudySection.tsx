@@ -4,8 +4,8 @@ import StudyReminderNotice from './StudyReminderNotice';
 import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatProjectDate, studySessionClock, studyClockNeedsReview, studyAgendaItems, studyAgendaPresentation, makeStudyFocusSeed, type StudyFocusSeed, type StudySessionRef } from '@foundation/core';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { formatProjectDate, studySessionClock, studyClockNeedsReview, studyAgendaItems, studyAgendaPresentation, matchesStudyAgendaQuery, makeStudyFocusSeed, type StudyFocusSeed, type StudySessionRef } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -23,12 +23,20 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
   const buttons=usePaletteStyles(art);
 
   const [editing, setEditing] = useState<StudySessionRef | null>(null);
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const [query,setQuery]=useState('');
+  const [view,setView]=useState<'all'|'pending'|'completed'|'missed'|'upcoming'>('all');
+  const [expanded,setExpanded]=useState<Record<string,boolean>>({});
+  const filtering=view!=='all'||!!query.trim();
   const {error, ready, saving, cards, changeStudy, retryLoad} = projects;
   const allRows = studyAgendaItems(cards, today);
   const rows = selectedStudy ? allRows.filter(row=>row.cardId===selectedStudy.cardId&&row.sessionId===selectedStudy.sessionId) : allRows;
   const presentation=studyAgendaPresentation(cards,today,projects.timeZone);
-  const groups=[{name:presentation.priority?'Other study today':'Study today',items:presentation.pending.filter(row=>row!==presentation.priority)},
-    {name:'Studied today',items:presentation.completed},{name:'Missed study',items:presentation.missed},{name:'Upcoming study',items:presentation.upcoming}];
+  const groups=[{id:'pending' as const,name:presentation.priority?'Other study today':'Study today',items:presentation.pending.filter(row=>row!==presentation.priority)},
+    {id:'completed' as const,name:'Studied today',items:presentation.completed},{id:'missed' as const,name:'Missed study',items:presentation.missed},{id:'upcoming' as const,name:'Upcoming study',items:presentation.upcoming}];
+  const isMatch=(row:typeof allRows[number],id:typeof view)=> (view==='all'||view===id)&&matchesStudyAgendaQuery(row,query);
+  const isEditing=(row:typeof allRows[number])=>editing?.cardId===row.cardId&&editing.sessionId===row.sessionId;
+  const shownCount=(presentation.priority&&isMatch(presentation.priority,'pending')?1:0)+groups.reduce((sum,g)=>sum+g.items.filter(row=>isMatch(row,g.id)).length,0);
   const renderRow=(row:typeof allRows[number],primary=false)=>{
       const { session, title, deadline, group } = row;
       const label = session.topic || title;
@@ -73,8 +81,19 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
   // One keyed sibling list is intentional. Moving a row between the
   // primary slot and a group must not remount its in-progress edit form.
   const displayRows=blueHourReview&&!selectedStudy?[
-    ...(presentation.priority?[renderRow(presentation.priority,true)]:[]),
-    ...groups.flatMap(group=>group.items.length>0?[<Text key={'group-'+group.name} accessibilityRole="header" style={[review.heading,styles.groupTitle]}>{group.name}</Text>,...group.items.map(row=>renderRow(row))]:[]),
+    ...(presentation.priority&&(isMatch(presentation.priority,'pending')||isEditing(presentation.priority))?[renderRow(presentation.priority,true)]:[]),
+    ...groups.flatMap(group=>{
+      const matches=group.items.filter(row=>isMatch(row,group.id)||isEditing(row));
+      if(!matches.length)return [];
+      // Keep today's open work immediately available. Long history and
+      // future plans have a compact preview; explicit search shows every match.
+      const compact=group.id!=='pending'&&!filtering&&matches.length>3;
+      const open=expanded[group.id]===true;
+      const visible=compact&&!open?matches.filter((row,index)=>index<3||isEditing(row)):matches;
+      return [<View key={'header-'+group.id} style={styles.groupHeader}><Text accessibilityRole="header" style={[review.heading,styles.groupTitle]}>{group.name}</Text><Text style={styles.groupCount}>{matches.length}</Text></View>,
+        ...visible.map(row=>renderRow(row)),
+        ...(compact?[<Pressable key={'more-'+group.id} accessibilityRole="button" accessibilityLabel={(open?'Show fewer ':'Show all ')+group.name.toLowerCase()} accessibilityState={{expanded:open,disabled:!!editing}} disabled={!!editing} onPress={()=>setExpanded(old=>({...old,[group.id]:!open}))} style={[styles.groupToggle,editing&&styles.disabled]}><Text style={styles.filterLink}>{open?'Show fewer ↑':'Show all '+matches.length+' ↓'}</Text></Pressable>]:[])];
+    }),
   ]:rows.map(row=>renderRow(row));
   const total=presentation.doneMinutes+presentation.pendingMinutes;
   return <View style={[styles.section, blueHourReview && review.panel]} testID="agenda-study-section">
@@ -89,14 +108,24 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
       ? <StudyAction blueHourReview={blueHourReview} label="Retry study plans" onPress={retryLoad} />
       : <Text style={[styles.muted, blueHourReview && review.body]}>Opening study plans…</Text>)}
     {ready && rows.length === 0 && <Text style={[styles.muted, blueHourReview && review.body]}>{selectedStudy?'This study session is no longer linked to Agenda.':'No linked study sessions. You can add one from an exam card.'}</Text>}
-    {blueHourReview&&ready&&!error&&!selectedStudy&&<View style={styles.summary} testID="study-today-summary">
-      <Text style={review.eyebrow}>TODAY’S LINKED STUDY</Text>
-      <Text style={styles.summaryNumber}>{total?presentation.doneMinutes+' / '+total+' min':'No blocks today'}</Text>
+    {blueHourReview&&ready&&!error&&!selectedStudy&&<View style={[styles.summary,(filtersOpen||filtering)&&styles.summaryCompact]} testID="study-today-summary">
+      {(filtersOpen||filtering)?<Text style={styles.compactNumber}>Today · {total?presentation.doneMinutes+' / '+total+' min':'No blocks today'}</Text>:<><Text style={review.eyebrow}>TODAY’S LINKED STUDY</Text>
+      <Text style={styles.summaryNumber}>{total?presentation.doneMinutes+' / '+total+' min':'No blocks today'}</Text></>}
       {total>0&&<View accessible accessibilityRole="progressbar" accessibilityLabel="Linked study minutes today" accessibilityValue={{min:0,max:Math.max(1,total),now:presentation.doneMinutes,text:total?presentation.doneMinutes+' of '+total+' minutes studied':'No linked study today'}} style={styles.progressTrack}>
         <View style={[styles.progressFill,{width:total?`${100*presentation.doneMinutes/total}%`:'0%'}]}/>
       </View>}
       <Text style={review.body}>{presentation.pendingMinutes} min left · {presentation.completed.length} studied · {presentation.pending.length} remaining</Text>
-      {!presentation.pending.length&&total>0&&<Text style={review.body}>Today’s linked blocks are done. You can rest or look ahead.</Text>}
+      {!filtersOpen&&!filtering&&!presentation.pending.length&&total>0&&<Text style={review.body}>Today’s linked blocks are done. You can rest or look ahead.</Text>}
+    </View>}
+    {blueHourReview&&ready&&!selectedStudy&&(allRows.length>=2||filtering||filtersOpen)&&<View style={styles.findPanel} testID="study-session-filter">
+      <View style={styles.filterTop}><Text style={review.body}>{filtering?'Matching sessions':allRows.length+' linked sessions'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Find & filter study" accessibilityState={{expanded:filtersOpen,disabled:!!editing}} disabled={!!editing} onPress={()=>setFiltersOpen(v=>!v)} style={[styles.groupToggle,editing&&styles.disabled]}><Text style={styles.filterLink}>{filtersOpen?'Hide filters ↑':'Find & filter ↓'}</Text></Pressable></View>
+      {filtersOpen&&<><TextInput accessibilityLabel="Search study sessions" placeholder="Exam, topic or date" placeholderTextColor={blue.secondary} value={query} onChangeText={setQuery} editable={!editing} maxLength={120} autoCorrect={false} returnKeyType="search" style={styles.searchInput}/>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Study session status" style={styles.filterOptions}>
+        {([{id:'all',label:'All',count:allRows.length},{id:'pending',label:'Today',count:presentation.pending.length},{id:'completed',label:'Studied',count:presentation.completed.length},{id:'missed',label:'Missed',count:presentation.missed.length},{id:'upcoming',label:'Upcoming',count:presentation.upcoming.length}] as const).map(option=><Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={'Show '+option.label.toLowerCase()+' study sessions'} accessibilityState={{checked:view===option.id,disabled:!!editing}} disabled={!!editing} onPress={()=>setView(option.id)} style={[styles.filterChip,view===option.id&&styles.filterSelected,editing&&styles.disabled]}><Text style={[styles.filterChipText,view===option.id&&styles.filterSelectedText]}>{option.label} {option.count}</Text></Pressable>)}
+      </View></>}
+      {filtering&&<View style={styles.filterTop}><Text accessibilityLiveRegion="polite" style={review.body}>Showing {shownCount} of {allRows.length} linked sessions</Text><Pressable accessibilityRole="button" accessibilityLabel="Clear study filters" disabled={!!editing} onPress={()=>{setQuery('');setView('all');}} style={[styles.groupToggle,editing&&styles.disabled]}><Text style={styles.filterLink}>Clear</Text></Pressable></View>}
+      {filtering&&shownCount===0&&<Text style={review.body}>No matching sessions. Try another topic or clear the filters.</Text>}
+      {!!editing&&<Text style={review.body}>Finish or cancel your edit to change filters.</Text>}
     </View>}
     {ready&&displayRows}
 
@@ -111,11 +140,23 @@ const styles = StyleSheet.create({
   row:{padding:8,borderTopWidth:1,borderTopColor:theme.colors.border,gap:4},
   actions:{flexDirection:'row',gap:6,flexWrap:'wrap',alignItems:'center'},
   summary:{gap:5,padding:10,borderRadius:8,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border},summaryNumber:{fontSize:26,lineHeight:32,fontWeight:'800',color:blue.ink,fontVariant:['tabular-nums']},
+  summaryCompact:{gap:3,padding:7},compactNumber:{color:semantic.plan.ink,fontSize:14,lineHeight:20,fontWeight:'800',fontVariant:['tabular-nums']},
   progressTrack:{height:7,backgroundColor:semantic.plan.border,borderRadius:4,overflow:'hidden'},progressFill:{height:'100%',backgroundColor:semantic.done.ink,borderRadius:4},
   priority:{borderWidth:1,borderColor:blue.tileBorder,borderTopColor:blue.tileBorder,borderRadius:10,backgroundColor:'#fff8e9',padding:12,gap:5},
   tintedRow:{borderWidth:1,borderLeftWidth:4,borderRadius:8,marginTop:4},doneAction:{borderWidth:1,borderColor:semantic.done.border,borderRadius:6},
   priorityTitle:{fontSize:20,lineHeight:25},primaryAction:{minHeight:48,justifyContent:'center',alignItems:'center',marginTop:6,paddingHorizontal:8},
-  groupTitle:{fontSize:14,lineHeight:19,marginTop:7},
+  groupHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:9,paddingHorizontal:3},
+  groupTitle:{fontSize:14,lineHeight:19,flexShrink:1},groupCount:{fontSize:12,color:blue.secondary,fontWeight:'700',fontVariant:['tabular-nums']},
+  findPanel:{gap:7,borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:4},
+  filterTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:6,flexWrap:'wrap'},
+  groupToggle:{minHeight:44,minWidth:44,justifyContent:'center',paddingHorizontal:6,alignSelf:'flex-start'},
+  filterLink:{fontSize:13,fontWeight:'800',color:semantic.paperLink},
+  searchInput:{minHeight:44,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#fffaf0',paddingHorizontal:10,color:blue.ink,fontSize:14},
+  filterOptions:{flexDirection:'row',flexWrap:'wrap',gap:5},
+  filterChip:{minHeight:44,minWidth:72,flexBasis:'29%',flexGrow:1,paddingHorizontal:6,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:semantic.muted.border,backgroundColor:semantic.muted.surface,borderRadius:8},
+  filterChipText:{fontSize:12,fontWeight:'700',color:semantic.muted.ink,textAlign:'center'},
+  filterSelected:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink},filterSelectedText:{color:semantic.plan.ink},
+
   check:{minHeight:44,justifyContent:'center',paddingHorizontal:6},
   disabled:{opacity:0.55},
   error:{color:theme.colors.errorText},

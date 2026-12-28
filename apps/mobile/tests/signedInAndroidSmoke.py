@@ -948,6 +948,15 @@ def multi_day_study(review_free_study=False):
         checked("Studied: Cedar direct focus",False)
         ui.scroll_find("Focus study: Cedar direct focus")
         print("PASS: installed X and Agenda free-time recommendation opens exact unstarted study block, no mark.",flush=True)
+        # Explicitly leave the selected-only route. The new filter is scoped
+        # to the ordinary linked agenda; it cannot mutate or substitute a row.
+        button("All study sessions",scroll=True);button("Find & filter study",scroll=True)
+        fill("Search study sessions","Cedar direct focus",clear=True)
+        ui.scroll_find("Showing 1 of ",exact=False);ui.scroll_find("Studied: Cedar direct focus");checked("Studied: Cedar direct focus",False)
+        ui.capture("native-study-filter-exact")
+        button("Clear study filters",scroll=True);button("Find & filter study",scroll=True)
+        ui.scroll_find("Studied: Cedar direct focus");checked("Studied: Cedar direct focus",False)
+        print("PASS: installed study session filter finds exact authored block; clear leaves it unchecked.",flush=True)
     else:
         button("Open Agenda",scroll=True);button("Study")
     button("Focus study: Cedar direct focus",scroll=True)

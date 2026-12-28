@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { interpretPlannerMessage, nextStudyForChat, studyAgendaItems, studyAgendaPresentation, studyProgressForChat, updateStudySession, type ProjectCard, type StudySession } from '../src';
+import { interpretPlannerMessage, nextStudyForChat, studyAgendaItems, studyAgendaPresentation, matchesStudyAgendaQuery, studyProgressForChat, updateStudySession, type ProjectCard, type StudySession } from '../src';
 
 const today='2026-12-08';
 const exam = (sessions: StudySession[], fields: Partial<ProjectCard> = {}): ProjectCard => ({
@@ -44,6 +44,15 @@ describe('one study record across Cards, Agenda and X', () => {
     expect(studyAgendaPresentation([active],today,'Asia/Karachi').priority?.sessionId).toBe('later');
     expect(studyAgendaPresentation([exam([unresolved])],today,'Asia/Karachi').priority).toBeNull();
     expect(studyAgendaPresentation([exam(sessions,{completed:true})],today,'Asia/Karachi').pendingMinutes).toBe(0);
+  });
+  it('finds linked sessions across exam, topic and date without changing any rows',()=>{
+    const cards=[exam([sample({topic:'Testing: Array Lists'}),sample({id:'two',topic:'Graphs',day:'2026-12-09'})])];
+    const rows=studyAgendaItems(cards,today),before=JSON.stringify(cards);
+    expect(rows.filter(row=>matchesStudyAgendaQuery(row,'  SAMPLE   lists  2026-12-08 ')).map(row=>row.sessionId)).toEqual(['one']);
+    expect(rows.filter(row=>matchesStudyAgendaQuery(row,'ＧＲＡＰＨＳ')).map(row=>row.sessionId)).toEqual(['two']);
+    expect(rows.filter(row=>matchesStudyAgendaQuery(row,'missing'))).toEqual([]);
+    expect(rows.filter(row=>matchesStudyAgendaQuery(row,'  '))).toEqual(rows);
+    expect(JSON.stringify(cards)).toBe(before);
   });
   it('applies completion and undo idempotently without extra records or progress', () => {
     const start=[exam([sample()])];

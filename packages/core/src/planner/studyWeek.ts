@@ -163,3 +163,13 @@ export function studyAgendaPresentation(cards:ProjectCard[],today:string,zone:st
   return {pending,completed,priority,missed:rows.filter(row=>row.group==='overdue'),upcoming:rows.filter(row=>row.group==='upcoming'),
     pendingMinutes:pending.reduce((sum,row)=>sum+row.session.minutes,0),doneMinutes:completed.reduce((sum,row)=>sum+row.session.minutes,0)};
 }
+
+/** Read-only study search: one query can combine words from the exam,
+ * chapter/topic and exact scheduled date. It never changes study identity,
+ * clock or earned progress. */
+export function matchesStudyAgendaQuery(row:ReturnType<typeof studyAgendaItems>[number],query:string){
+  const normalize=(value:string)=>value.normalize('NFKC').toLocaleLowerCase().trim();
+  const terms=normalize(query).split(/\s+/).filter(Boolean);
+  const haystack=normalize([row.title,row.session.topic??'',row.session.day].join(' '));
+  return terms.every(term=>haystack.includes(term));
+}
