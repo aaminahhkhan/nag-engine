@@ -2537,6 +2537,13 @@ def native_deadline_review():
     ui.capture("native-deadline-review-chat")
     button("Open Cedar date review · card 1",scroll=True);ui.scroll_find("1 day past deadline")
     button("Home");ui.find("0 Coins")
+    button("Chat with X",scroll=True)
+    fill_chat_command("What is due today?");button("Send message");ui.scroll_find("Still open today")
+    assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None, "Daily work view must release the composer"
+    ui.scroll_find("Fixed time is not unfinished work.",exact=False)
+    ui.capture("native-outstanding-day")
+    button("Open Agenda timeline",scroll=True);ui.scroll_find("Agenda for",exact=False)
+    button("← Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed real date review and read-only exact-card handoff.",flush=True)
 
 

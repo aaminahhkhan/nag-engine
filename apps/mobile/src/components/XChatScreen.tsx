@@ -479,8 +479,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   useEffect(()=>{keepHistoryChoice(null);return()=>{historyChoiceRef.current=null;};},[moveIdentity]);
   useEffect(()=>{if(!historyChoice)return;const timer=setTimeout(()=>{if(historyChoiceRef.current===historyChoice)keepHistoryChoice(null);},Math.max(0,HISTORY_CHOICE_MS-(Date.now()-historyChoice.openedAt)));return()=>clearTimeout(timer);},[historyChoice]);
   useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')keepHistoryChoice(null);});return()=>sub.remove();},[]);
-  const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string}|null>(null);
-  const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
+  const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string;outstanding?:true}|null>(null);
+  const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError||!!weekContext.outstanding&&projectsSaving);
+  const dueReadReady=active&&!!ownerId&&!offlineAgenda&&projectsReady&&!projectsSaving&&protectedReady&&!agendaLoading&&!busy&&!taskError;
+  const dueReadLive=useRef({ready:dueReadReady,ownerId,today,timeZone});
+  dueReadLive.current={ready:dueReadReady,ownerId,today,timeZone};
+  const dueReadCurrent=()=>{const live=dueReadLive.current;return live.ready&&live.ownerId===ownerId&&live.today===today&&live.timeZone===timeZone&&profileDayKey(new Date(),timeZone)===today;};
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
     [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone,privateReminders]);
   type ArchiveContext={owner:string;day:string;zone:string;openedAt:number;request:ChatArchiveRequest;cards:ProjectCard[];activeCards:ProjectCard[];rows:ProjectCard[]};
@@ -1703,6 +1707,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
       if(offlineAgenda||profileDayKey(new Date(Date.now()),timeZone)!==today||!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify that day yet. Refresh Agenda or Cards and ask again.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      const outstanding=datedRead.kind==='day'&&datedRead.outstanding;
+      if(outstanding){
+        if(frozenBatch||syllabus.saving||routineReview||deadlineChoices){say('Finish or close your current review first. Nothing changed.');return;}
+        if(!dueReadCurrent()||!onVerifyStudyOffer){say('I can’t check your saved day yet. Refresh Agenda and Cards, then ask again.');return;}
+        const serial=briefSerial.current;
+        void onVerifyStudyOffer().catch(()=>false).then(ok=>{
+          if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;
+          if(!ok||!dueReadCurrent()){say('Your saved day changed or couldn’t load. Refresh Agenda and Cards before asking again.');return;}
+          setWeekContext({owner:ownerId,day:today,zone:timeZone,selectedDay:today,outstanding:true});
+          say('Here’s what’s still open today, from the tasks, study and dates you’ve saved. I’ve kept fixed time separate.');
+        });
+        return;
+      }
       setWeekContext({owner:ownerId,day:today,zone:timeZone,selectedDay:datedRead.day});
       say('Here’s what you have saved for '+formatProjectDate(datedRead.day)+'. Take a look before deciding what else fits.');return;
     }
@@ -2576,6 +2594,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const toolGroups:ChatToolGroup[]=[
     {id:'today',label:'Today',description:'Make sense of this day.',tools:[
       {label:'What’s left today?',action:()=>quickSubmit('What’s left today?')},
+      ...(onWeeklyTimeline?[{label:'What’s due today?',action:()=>quickSubmit('What’s due today?')}]:[]),
       {label:'I have 25 minutes free',action:()=>quickSubmit('I have 25 minutes free')},
       ...(onAvailability?[{label:'Check open time',disabled:offlineAgenda||agendaLoading||busy||!protectedReady||!projectsReady||projectsSaving||!!taskError,action:()=>quickSubmit('When am I free today?')}]:[]),
       ...(onCareReview?[{label:'Water & sleep log',action:()=>quickSubmit('Open daily care')},{label:'Care history',action:()=>quickSubmit('Show my water and sleep history')},{label:'Record water',action:()=>fillComposer('Log water: ','Enter the measured amount, date and time, for example 250 mL at 09:00 today.')},{label:'Record sleep',action:()=>fillComposer('Log sleep: ','Enter both actual dates and times, for example yesterday 23:00 to today 07:00.')}]:[]),
@@ -2971,9 +2990,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onClose={()=>{if(!saving){setStudyStatus(null);setStudyStatusError('');say('Closed the learning check. Nothing changed.');}}}/>:<ChatStudyStatusReview draft={liveStudyStatus.draft} selected={liveStudyStatus.selected} stale={studyStatusStale} busy={saving||projectsSaving||busy} error={studyStatusError}
           onSelect={index=>{if(!studyStatusStale&&!saving)setStudyStatus({...liveStudyStatus,selected:index});}} onSave={choice=>void saveStudyStatus(choice)}
           onClose={()=>{if(!saving){setStudyStatus(null);setStudyStatusError('');say('Closed the study check. Nothing changed.');}}}/>}</View>}
-        {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
+        {weekContext&&<WeeklyOverviewPanel key={(weekContext.selectedDay??'week')+(weekContext.outstanding?'-due':'')} days={weekRows} selectedDay={weekContext.selectedDay} outstanding={weekContext.outstanding}
           zone={weekContext.zone} stale={weekStale}
-          onClose={()=>setWeekContext(null)} onTimeline={date=>{if(weekStale||date&&!weekRows.some(row=>row.day===date))return;if(!date||!onWeeklyTimeline)setWeekContext(null);if(onWeeklyTimeline)onWeeklyTimeline(date);else onAgenda();}} onCards={()=>{if(!weekStale){setWeekContext(null);onCards();}}}/>}
+          onClose={()=>{if(weekContext.outstanding)++briefSerial.current;setWeekContext(null);}} onTimeline={date=>{
+            if(weekStale||date&&!weekRows.some(row=>row.day===date))return;
+            const open=()=>{if(!date||!onWeeklyTimeline)setWeekContext(null);if(onWeeklyTimeline)onWeeklyTimeline(date);else onAgenda();};
+            if(!weekContext.outstanding){open();return;}
+            const serial=++briefSerial.current;
+            void onVerifyStudyOffer?.().catch(()=>false).then(ok=>{if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;if(ok&&dueReadCurrent())open();else {setWeekContext(null);say('Your saved day changed. Refresh it before opening Agenda.');}});
+          }} onCards={()=>{
+            if(weekStale)return;
+            if(!weekContext.outstanding){setWeekContext(null);onCards();return;}
+            const serial=++briefSerial.current;
+            void onVerifyStudyOffer?.().catch(()=>false).then(ok=>{if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;if(ok&&dueReadCurrent()){setWeekContext(null);onCards();}else {setWeekContext(null);say('Your saved day changed. Refresh it before opening Cards.');}});
+          }}/>}
 
         {offlineAgenda&&!!onOfflineDrafts&&<View style={styles.draft}>
           <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>

@@ -29,6 +29,38 @@ try{
  await b('Close card overview').tap();await send('Show cards without dates');await panel.getByRole('heading',{name:'Cards without a valid date'}).waitFor();await panel.getByText('Cedar no date',{exact:true}).waitFor();assert.equal(await panel.getByText('Cedar past',{exact:true}).count(),0);await b('Close card overview').tap();
  await send('Show deadlines due soon');await panel.getByRole('heading',{name:'Deadlines within 7 days'}).waitFor();for(const name of ['Cedar today','Cedar soon'])await panel.getByText(name,{exact:true}).waitFor();for(const name of ['Cedar past','Cedar later','Cedar no date'])assert.equal(await panel.getByText(name,{exact:true}).count(),0);
  await b('Close card overview').tap();await send('List projects due today');await panel.getByRole('heading',{name:'Deadlines today'}).waitFor();await panel.getByText('Cedar today',{exact:true}).waitFor();await panel.getByRole('button',{name:'Open Cedar today · card 1',exact:true}).tap();await detail.getByRole('heading',{name:'Cedar today',exact:true}).waitFor();assert.deepEqual(await cards(),original);
+ step='unified saved work today';
+ await b('Home').tap();await b('Chat with X').tap();await f('Message X').waitFor();await send('What’s due today?');
+ const due=page.getByTestId('outstanding-day-overview');
+ await due.getByRole('heading',{name:'Still open today',exact:true}).waitFor();
+ await due.getByRole('heading',{name:'2 open items',exact:true}).waitFor();
+ await due.getByText('1 task · 0 study · 1 deadline',{exact:true}).waitFor();
+ await due.getByText('No time chosen · Birch chat check',{exact:true}).waitFor();
+ await due.getByText('Due this date · Cedar today',{exact:true}).waitFor();
+ for(const excluded of ['Cedar past','Cedar soon','Cedar no date','Birch read chapter','River private task'])assert.equal(await due.getByText(excluded,{exact:false}).count(),0);
+ await due.getByRole('heading',{name:'Still open today'}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/outstanding-day-actual-'+w+'.png',animations:'disabled'});
+ await due.getByRole('button',{name:'Open Agenda timeline',exact:true}).tap();
+ const agenda=page.getByTestId('agenda-timeline');
+ await agenda.getByRole('heading',{name:'Agenda for 23 Dec 2026',exact:true}).waitFor();
+ await agenda.getByRole('button',{name:/Open Birch chat check/}).waitFor();
+ assert.equal(await agenda.getByRole('button',{name:/Open Birch read chapter/}).count(),0);
+ assert.deepEqual(await cards(),original);
+ await b('← Chat').tap();await due.getByRole('heading',{name:'Still open today'}).waitFor();
+ if(w===390){
+   step='outstanding view refuses changed peer date at handoff';
+   await page.evaluate(({key,to})=>{const rows=JSON.parse(localStorage.getItem(key));rows.find(c=>c.title==='Cedar today').dueDate=to;localStorage.setItem(key,JSON.stringify(rows));},{key,to:day(1)});
+   await due.getByRole('button',{name:'Open Agenda timeline',exact:true}).tap();
+   await t('Your saved day changed. Refresh it before opening Agenda.').waitFor();
+   assert.equal(await agenda.count(),0);await due.waitFor({state:'hidden'});
+   await page.evaluate(({key,original})=>localStorage.setItem(key,JSON.stringify(original)),{key,original});
+   // Real storage verification reports the changed source as unavailable.
+   // Cold reload the restored fictional source before starting a new query.
+   await page.goto(site);await t('Agenda Birch').waitFor();await b('Chat with X').tap();
+   await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();
+   await page.waitForFunction(()=>{const control=document.querySelector('[aria-label="Plan a saved next step"]');return control&&control.getAttribute('aria-disabled')!=='true';});
+   await b('Close quick actions').tap();
+
+ }else await b('Close day overview').tap();
  if(w===390){step='changed saved date refuses stale X handoff';await b('Home').tap();await b('Chat with X').tap();await send('Show overdue deadlines');await panel.getByRole('heading',{name:'Past saved deadlines'}).waitFor();await panel.getByText('Cedar past',{exact:true}).waitFor();
  const newer=await page.evaluate(({key,to})=>{const rows=JSON.parse(localStorage.getItem(key));rows.find(c=>c.title==='Cedar past').dueDate=to;localStorage.setItem(key,JSON.stringify(rows));return rows;},{key,to:day(20)});
  await panel.getByRole('button',{name:'Open Cedar past · card 1',exact:true}).tap();await page.getByText(/saved cards changed/i).last().waitFor();assert.equal(await detail.count(),0);assert.deepEqual(await cards(),newer);await panel.waitFor({state:'hidden'});}

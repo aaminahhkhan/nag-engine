@@ -121,6 +121,23 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    assert.equal(await page.getByRole('button',{name:/Open Review lecture/}).count(),0);
    await page.screenshot({path:out+'/exact-agenda-timeline-'+w+'.png'});
 
+   await btn('← Chat').tap();await send('What’s due today?');
+   const due=page.getByTestId('outstanding-day-overview');
+   await due.getByRole('heading',{name:'Still open today',exact:true}).waitFor();
+   await due.getByRole('heading',{name:'2 open items',exact:true}).waitFor();
+   await due.getByText('1 task · 1 study · 0 deadlines',{exact:true}).waitFor();
+   await due.getByText('No time chosen · Review lecture',{exact:true}).waitFor();
+   await due.getByText('No time chosen · Unlinked practice',{exact:true}).waitFor();
+   await due.getByRole('heading',{name:'Fixed time & reminders',exact:true}).waitFor();
+   await due.getByText('09:00 · University',{exact:true}).waitFor();
+   assert.equal(await due.getByText('Other account private',{exact:true}).count(),0);
+   assert.equal(await due.getByText(/Prepare tomorrow/).count(),0);
+   await due.getByRole('heading',{name:'Still open today'}).scrollIntoViewIfNeeded();
+   await page.screenshot({path:out+'/outstanding-day-'+w+'.png'});
+   await due.getByRole('button',{name:'Open Agenda timeline',exact:true}).tap();
+   await focused.getByRole('heading',{name:'Agenda for 23 Dec 2026',exact:true}).waitFor();
+   await focused.getByRole('button',{name:/Open Review lecture/}).waitFor();
+   assert.equal(await focused.getByRole('button',{name:/Open Prepare tomorrow/}).count(),0);
    assert.deepEqual(await savedRows(),[university]);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    console.log(w+'px weekly recap: semantic entries, unlinked study, selected exact day, empty day, all dates and return to recap, no mutation PASS');

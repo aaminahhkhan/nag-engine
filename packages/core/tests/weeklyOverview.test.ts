@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {weeklyOverview,weeklyOverviewContainsDate,weeklyOverviewIntent,datedOverviewIntent,type HomeTaskItem,type ProjectCard,type ProtectedTime} from '../src';
+import {weeklyOverview,outstandingDaySections,weeklyOverviewContainsDate,weeklyOverviewIntent,datedOverviewIntent,type HomeTaskItem,type ProjectCard,type ProtectedTime} from '../src';
 const today='2026-12-23',zone='Asia/Karachi';
 const task=(id:string,day:string,status:HomeTaskItem['status']='pending'):HomeTaskItem=>({id,task_id:id,title:id,kind:'one_off',effort:2,important:false,occurrence_date:day,status,xp_awarded:0,coins_awarded:0});
 const plan:ProjectCard={id:'course',kind:'project',title:'Kotlin',dueDate:'2026-12-25',nextStep:'Learn basics',progress:[],studyPlan:{targetMinutes:30,sessions:[
@@ -49,6 +49,23 @@ describe('whole-life weekly recap',()=>{
   expect(datedOverviewIntent('What do I have in 366 days?',today)).toEqual({kind:'outside',day:'2027-12-24'});
   expect(datedOverviewIntent('What do I have in two days','2028-02-28')).toEqual({kind:'day',day:'2028-03-01'});
   for(const s of ['Add task in 2 weeks','Move my plan in two weeks','What do I have for lunch','Show my week'])expect(datedOverviewIntent(s,today)).toBeNull();
+ });
+ it('recognizes the broad due-today request without capturing task creation or card-specific queries',()=>{
+  for(const text of ["What's due today?","What’s still due today?","What do I still have to do today","Show outstanding work today"])expect(datedOverviewIntent(text,today)).toEqual({kind:'day',day:today,outstanding:true});
+  for(const text of ["List projects due today","Add my task due today","Which deadlines are overdue?","What's left today?"])expect(datedOverviewIntent(text,today)).toBeNull();
+ });
+ it('places pending work, fixed time, and recorded outcomes in distinct groups',()=>{
+  const cards=[{...plan,dueDate:today}, {...plan,id:'past',dueDate:'2026-12-22',studyPlan:undefined},{...plan,id:'done',dueDate:today,completed:true}];
+  const tasks=[task('Read',today),task('Checked',today,'done'),task('Skipped',today,'skipped'),task('Tomorrow','2026-12-24')];
+  const before=JSON.stringify([tasks,cards,fixed]);
+  const days=weeklyOverview(tasks,cards,[fixed],today,zone);
+  const data=outstandingDaySections(days[0]);
+  expect(data).toMatchObject({taskCount:1,studyCount:1,deadlineCount:1});
+  expect(data.work.map(r=>r.title).sort()).toEqual(['Kotlin','Practice','Read']);
+  expect(data.schedule.map(r=>r.title)).toEqual(['University']);
+  expect(data.recorded.map(r=>r.title)).toEqual(['Checked','Skipped']);
+  expect(outstandingDaySections(days[3])).toEqual({work:[],schedule:[],recorded:[],taskCount:0,studyCount:0,deadlineCount:0});
+  expect(JSON.stringify([tasks,cards,fixed])).toBe(before);
  });
  it('bounds an explicitly focused timeline day to the verified week',()=>{
   expect(weeklyOverviewContainsDate(today,today)).toBe(true);

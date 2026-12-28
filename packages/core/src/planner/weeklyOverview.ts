@@ -11,7 +11,7 @@ export function weeklyOverviewIntent(message:string):boolean{
  const normalized=message.trim().toLowerCase().replace(/’/g,"'").replace(/[.?!]+$/,'').replace(/\s+/g,' ');
  return /^(?:(?:show|open|review) (?:my |the )?(?:week|weekly (?:overview|schedule|agenda)|next (?:seven|7) days)|what(?:'s| is) (?:on my plate|my schedule|my plan) (?:this week|(?:in )?the next (?:seven|7) days)|what (?:do i have|am i doing) this week)$/.test(normalized);
 }
-export type DatedOverviewIntent={kind:'day';day:string}|{kind:'outside';day:string}|{kind:'later-tasks'|'later-plan';day:string}|{kind:'clarify'};
+export type DatedOverviewIntent={kind:'day';day:string;outstanding?:true}|{kind:'outside';day:string}|{kind:'later-tasks'|'later-plan';day:string}|{kind:'clarify'};
 const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
 const relativeNumbers:Record<string,number>={a:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};
 const relativeDate=/^in (\d{1,3}|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (day|days|week|weeks)$/;
@@ -20,6 +20,7 @@ const relativeDate=/^in (\d{1,3}|a|one|two|three|four|five|six|seven|eight|nine|
 export function datedOverviewIntent(message:string,today:string):DatedOverviewIntent|null{
  if(!validProjectDate(today))return null;
  const n=message.trim().toLowerCase().replace(/’/g,"'").replace(/[.?!]+$/,'').replace(/\s+/g,' ');
+ if(/^(?:what(?:'s| is) (?:due|still due) today|what do i still have to do today|show (?:me )?(?:my )?(?:outstanding work|work due) today)$/.test(n))return {kind:'day',day:today,outstanding:true};
  const m=/^(what (?:do i have|am i doing|should i do|can i do|tasks do i have)|what(?:'s| is) (?:on my plate|my schedule|my plan|on my agenda)|(?:show|open|review) (?:me )?(?:my |the )?(?:schedule|agenda|saved plan|plan|later tasks|tasks)(?: for)?) (?:on |for )?(.+)$/.exec(n);
  if(!m)return null;
  const requested=m[2],taskOnly=/\btasks\b/.test(m[1]),advice=/^what (?:should|can) i do$/.test(m[1]);
@@ -66,4 +67,14 @@ export function weeklyOverview(tasks:readonly HomeTaskItem[],cards:readonly Proj
    studyMinutes:study.filter(row=>row.status==='pending').reduce((sum,row)=>sum+(row.duration??0),0),
    protectedWindows:entries.filter(row=>row.source==='personal'||row.source==='private-reminder').length,deadlines:entries.filter(row=>row.source==='deadline').length};
  });
+}
+
+/** A daily answer separates work from fixed time, and doesn't turn completed
+ * records, protected time or private reminders into outstanding tasks. */
+export function outstandingDaySections(day:WeeklyOverviewDay){
+ const work=day.entries.filter(row=>row.status==='pending'&&(row.source==='task'||row.source==='study'||row.source==='deadline'));
+ const schedule=day.entries.filter(row=>row.source==='personal'||row.source==='private-reminder');
+ const recorded=day.entries.filter(row=>(row.source==='task'||row.source==='study')&&row.status!=='pending');
+ return {work,schedule,recorded,taskCount:work.filter(row=>row.source==='task').length,
+  studyCount:work.filter(row=>row.source==='study').length,deadlineCount:work.filter(row=>row.source==='deadline').length};
 }
