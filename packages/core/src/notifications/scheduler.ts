@@ -120,6 +120,29 @@ export function computeAllNotificationSchedules(
   return result;
 }
 
+/** Read-only explanation of the exact scheduler candidates. This never
+ * asserts OS registration/delivery, invents an alarm, or changes the plan. */
+export type TaskReminderReviewRow = {
+  occurrenceId: string;
+  title: string;
+  day: string;
+  beats: Array<{beat:1|2|3;at:Date;status:'planned'|'off'|'quiet'}>;
+  needsClock: boolean;
+};
+export function reviewTaskReminderCandidates(tasks:readonly TaskContext[],state:UserState,now:Date):TaskReminderReviewRow[]{
+  const rows:TaskReminderReviewRow[]=[];
+  for(const task of tasks){
+    if(task.status!=='pending'||!task.occurrence_id||!task.occurrence_date||!task.scheduled_time)continue;
+    const raw=computeTaskNotificationSchedule(task,{...state,nags_enabled:true,quiet_hours:null},now);
+    const permitted=new Set(computeTaskNotificationSchedule(task,state,now).map(item=>item.id));
+    const needsClock=!task.scheduled_at||!Number.isFinite(new Date(task.scheduled_at).getTime());
+    if(!raw.length&&!needsClock)continue;
+    rows.push({occurrenceId:task.occurrence_id,title:task.title,day:task.occurrence_date,needsClock,
+      beats:raw.map(item=>({beat:item.beatNumber,at:item.triggerTime,status:permitted.has(item.id)?'planned':state.nags_enabled===false?'off':'quiet'}))});
+  }
+  return rows.sort((a,b)=>a.day.localeCompare(b.day)||(a.beats[0]?.at.getTime()??Infinity)-(b.beats[0]?.at.getTime()??Infinity)||a.occurrenceId.localeCompare(b.occurrenceId));
+}
+
 export interface ExistingTaskNotification {
   id: string;
   triggerMs: number | null;

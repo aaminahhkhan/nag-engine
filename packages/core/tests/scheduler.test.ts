@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeAllNotificationSchedules,
   computeTaskNotificationSchedule,
+  reviewTaskReminderCandidates,
   diffNotificationSchedules,
   uniqueWallTimeDate,
   UserState
@@ -17,6 +18,21 @@ describe('Notification Scheduler', () => {
   };
 
   const now = new Date('2026-11-23T10:00:00Z');
+
+  it('explains only future exact task beats with the same scheduler, quiet and off reasons',()=>{
+    const item={id:'study',occurrence_id:'occ1',occurrence_date:'2026-11-23',title:'Study',scheduled_time:'21:45',scheduled_at:'2026-11-23T16:45:00Z',duration_min:30,status:'pending' as const};
+    const state={...baseState,timezone:'Asia/Karachi',quiet_hours:{start:'22:00',end:'07:00'}};
+    const tasks=[item,{...item,occurrence_id:'occ2',scheduled_at:null},{...item,occurrence_id:'complete',status:'done' as const},{...item,occurrence_id:'free',scheduled_time:null,scheduled_at:null}];
+    const rows=reviewTaskReminderCandidates(tasks,state,now);
+    expect(rows.map(row=>row.occurrenceId)).toEqual(['occ1','occ2']);
+    expect(rows[0].beats.map(b=>[b.beat,b.at.toISOString(),b.status])).toEqual([[1,'2026-11-23T16:45:00.000Z','planned'],[2,'2026-11-23T17:20:00.000Z','quiet']]);
+    expect(rows[0].beats.filter(b=>b.status==='planned').map(b=>b.at)).toEqual(computeTaskNotificationSchedule(item,state,now).map(b=>b.triggerTime));
+    expect(rows[1]).toMatchObject({needsClock:true,beats:[]});
+    expect(reviewTaskReminderCandidates([item],{...state,nags_enabled:false},now)[0].beats.map(b=>b.status)).toEqual(['off','off']);
+    expect(reviewTaskReminderCandidates([item],state,new Date('2026-11-23T16:46:00Z'))[0].beats.map(b=>b.beat)).toEqual([2]);
+    expect(reviewTaskReminderCandidates([item],state,new Date('2026-11-23T17:21:00Z'))).toEqual([]);
+    expect(reviewTaskReminderCandidates([{...item,duration_min:null}],state,now)[0].beats.map(b=>b.beat)).toEqual([1]);
+  });
 
   it('sends a start reminder and one check-in after the planned end', () => {
     const task = {

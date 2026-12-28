@@ -36,6 +36,8 @@ import {filterAgendaTasks,type AgendaTaskView} from '@foundation/core';
 import PreviousDayRecovery from './PreviousDayRecovery';
 import BlueHourHeader from './BlueHourHeader';
 import TaskPlannedBadge from './TaskPlannedBadge';
+import TaskReminderReview from './TaskReminderReview';
+import type {TaskContext,UserState} from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
@@ -51,6 +53,8 @@ type AgendaScreenProps = {
   protectedTimes?:ProtectedTime[];protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;
   privateReminders?:NamedStudyBlock[];privateReminderIssue?:boolean;verifyPrivatePlan?:()=>Promise<boolean>;onPrivateReminders?:(fromTimeline:boolean)=>void;onProtectedTime?:(id?:string,fromTimeline?:boolean)=>void;
   upcomingOccurrences: HomeTaskItem[];
+  reminderReviewSource?:{tasks:readonly TaskContext[];state:UserState};
+  onReminderSettings?:()=>void;
   routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];
   onOpenBatchPlanner?:(offset:number)=>void;
@@ -100,7 +104,7 @@ export default function AgendaScreen({
   initialSection = 'Today',initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
-  projects,
+  projects,reminderReviewSource,onReminderSettings,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,onFocusStudy,
   userState,
@@ -367,6 +371,7 @@ export default function AgendaScreen({
             </View>
             {!!onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
           </View>}
+          {blueHourReview&&showScheduled&&!loading&&onReminderSettings&&<TaskReminderReview source={reminderReviewSource} now={now} zone={timeZone} onSettings={onReminderSettings}/>}
           {showScheduled && !loading && upcomingOccurrences.length>0 && <View style={styles.upcomingGroups} testID="agenda-upcoming-scheduled">
             {[...upcomingGroups].map(([day,tasks])=><View key={day} testID={'agenda-upcoming-date-'+day} style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
               <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>{formatProjectDate(day)}</Text>

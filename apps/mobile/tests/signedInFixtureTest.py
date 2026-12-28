@@ -307,6 +307,23 @@ class FixtureContract(unittest.TestCase):
             self.assertEqual(self.call(base+"&nags_enabled=eq.true",token,{"nags_enabled":False},"PATCH")[0],200)
             self.assertFalse(self.call("/rest/v1/profiles",token)[1]["nags_enabled"])
 
+    def test_task_reminder_review_fixture_exact_profile_edit(self):
+        token,owner=self.login(fixture.AGENDA_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        base="/rest/v1/profiles?user_id=eq."+owner+"&timezone=eq.UTC&select=user_id"
+        path=base+"&nags_enabled=eq.false&quiet_hours_start=is.null&quiet_hours_end=is.null"
+        patch_body={"nags_enabled":True,"quiet_hours_start":"17:00:00","quiet_hours_end":"07:00:00"}
+        with patch.dict(os.environ,{"LIFEQUEST_QA_TASK_REMINDER_REVIEW":"0"}):
+            self.assertEqual(self.call(path,token,patch_body,"PATCH")[0],400)
+        with patch.dict(os.environ,{"LIFEQUEST_QA_TASK_REMINDER_REVIEW":"1"}):
+            self.assertNotEqual(self.call(path,foreign,patch_body,"PATCH")[0],200)
+            self.assertEqual(self.call(base,token,patch_body,"PATCH")[0],406)
+            self.assertEqual(self.call(path,token,{**patch_body,"intensity":3},"PATCH")[0],400)
+            self.assertEqual(self.call(path,token,patch_body,"PATCH")[0],200)
+            self.assertEqual(self.call(path,token,patch_body,"PATCH")[0],406)
+            saved=self.call("/rest/v1/profiles",token)[1]
+            self.assertEqual((saved["nags_enabled"],saved["quiet_hours_start"],saved["quiet_hours_end"]),(True,"17:00:00","07:00:00"))
+
     def test_settings_peer_compare(self):
         token,owner=self.login(fixture.EXISTING)
         other,_=self.login(fixture.EXISTING)

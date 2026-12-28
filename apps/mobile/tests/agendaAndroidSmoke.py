@@ -207,10 +207,23 @@ def tap_clickable_ancestor(label, capture_prefix='medication'):
     # is the group summary, which does not carry the medication payload.
     # Evidence fd4bc3d: the medication record remained after a summary tap.
     expanded = False
-    for attempt in range(6):
+    shade_reopens = 0
+    for attempt in range(9):
         tree = ui_tree()
         capture(f"{capture_prefix}-shade-{attempt}")
         (OUTPUT / f"{capture_prefix}-shade-{attempt}.xml").write_bytes(ET.tostring(tree))
+        # After KEYCODE_WAKEUP the emulator may still be on the launcher.
+        # The first expand-notifications command can be lost during the
+        # lock-screen transition (actual 52202515323 failure screenshot).
+        # Wait for a *fresh* shade hierarchy; never tap a launcher badge.
+        shade = any(n.get("package")=="com.android.systemui" and
+                    n.get("resource-id","").endswith((":id/notification_stack_scroller",":id/expandableNotificationRow"))
+                    for n in tree.iter("node"))
+        if not shade and shade_reopens < 3:
+            shade_reopens += 1
+            adb("shell","cmd","statusbar","expand-notifications")
+            time.sleep(0.8)
+            continue
         parents = {child: parent for parent in tree.iter("node") for child in parent}
         node = next((n for n in tree.iter("node")
                      if n.get("package") == "com.android.systemui"

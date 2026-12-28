@@ -284,6 +284,7 @@ function SignedInShell({
   useEffect(()=>{if(route!=='care'){setCareFromHelp(false);setCareFromChat(false);setCareChatSeed(undefined);setCareReadSeed(undefined);careChatReply.current=null;}},[route]);
   const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reminderSettingsEntry,setReminderSettingsEntry]=useState(false);
   const [plannerAlert,setPlannerAlert]=useState<PlannerReminderTarget|null>(null);
   const [agendaAlert,setAgendaAlert]=useState<TaskReminderTarget|null>(null);
   const [alertCheck,setAlertCheck]=useState<{target:PlannerReminderTarget;ok:boolean;cards?:readonly unknown[]}|null>(null);
@@ -893,6 +894,8 @@ function SignedInShell({
             task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,
           },reply)}
           upcomingOccurrences={data.upcomingOccurrences}
+          reminderReviewSource={data.taskReminderReviewSource}
+          onReminderSettings={()=>{data.clearError();setReminderSettingsEntry(true);setSettingsOpen(true);}}
           routines={data.routines}
           prayers={data.prayerOccurrences}
           onOpenPrayer={id=>{setSelectedPrayerId(id);setRoute('home');}} onPlanPrayer={openPrayerBreak} canPlanPrayer={id=>!!prayerCandidate(id)}
@@ -1130,17 +1133,18 @@ function SignedInShell({
 
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
+        initialSection={reminderSettingsEntry?'reminders':'profile'}
         localAI={localAI}
         visible={!prayerLocationOpen}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
         error={data.error}
-        onClose={() => { data.clearError(); setSettingsOpen(false); }}
+        onClose={() => { data.clearError(); setSettingsOpen(false);setReminderSettingsEntry(false); }}
         onSave={data.updateProfileSettings}
         onSignOut={onSignOut}
-        onOpenPrivacy={()=>{setSettingsOpen(false);setRoute('privacy');}}
+        onOpenPrivacy={()=>{setSettingsOpen(false);setReminderSettingsEntry(false);setRoute('privacy');}}
         onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}
-        onOpenTimezoneReview={()=>{setSettingsOpen(false);setRoute('timezone-review');}}
+        onOpenTimezoneReview={()=>{setSettingsOpen(false);setReminderSettingsEntry(false);setRoute('timezone-review');}}
         onOpenDev={() => setRoute('dev')}
       />}
 

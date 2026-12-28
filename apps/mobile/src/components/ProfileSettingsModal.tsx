@@ -55,6 +55,7 @@ type ProfileSettingsModalProps = {
   onOpenPrayerLocation:()=>void;
   onOpenTimezoneReview?:()=>void;
   visible?:boolean;
+  initialSection?:SettingsSection;
 };
 
 const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } : {};
@@ -72,7 +73,7 @@ export default function ProfileSettingsModal({
   onClose,
   onSave,
   onSignOut,
-  onOpenDev,onOpenPrivacy,onOpenPrayerLocation,onOpenTimezoneReview,visible=true,
+  onOpenDev,onOpenPrivacy,onOpenPrayerLocation,onOpenTimezoneReview,visible=true,initialSection='profile',
 }: ProfileSettingsModalProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -97,11 +98,11 @@ export default function ProfileSettingsModal({
     morning_review_time:profile.morning_review_time??null,evening_review_time:profile.evening_review_time??null,
   });
   const [localError, setLocalError] = useState<string | null>(null);
-  const [openSection,setOpenSection]=useState<SettingsSection|null>('profile');
+  const [openSection,setOpenSection]=useState<SettingsSection|null>(initialSection);
   const [leaveReview,setLeaveReview]=useState<LeaveSettings|null>(null);
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const offsets=useRef<Partial<Record<SettingsSection,number>>>({});
-  const pendingScroll=useRef<SettingsSection|null>(null);
+  const pendingScroll=useRef<SettingsSection|null>(initialSection==='profile'?null:initialSection);
   const formScroll=useRef(0),beforeLeaveScroll=useRef(0);
   const beforeLeaveFocus=useRef<HTMLElement|null>(null);
   const scrollToSection=(id:SettingsSection)=>{

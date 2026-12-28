@@ -91,4 +91,16 @@ class AgendaPhaseTest(unittest.TestCase):
         with patch.object(smoke,"ui_tree",return_value=tree("[55,205][265,224]","Phone status unavailable")),patch.object(smoke,"swipe_agenda_list",return_value=False):
             with self.assertRaises(AssertionError):smoke.wait_scrolled_either(["Phone permission needed","Phone alerts blocked"])
 
+    def test_wakeup_launcher_cannot_satisfy_exact_notification_child(self):
+        launcher=ET.fromstring('<hierarchy><node package="com.google.android.apps.nexuslauncher" text="Exact private alert" clickable="true" bounds="[0,0][100,80]"/></hierarchy>')
+        shade=ET.fromstring('<hierarchy><node package="com.android.systemui" resource-id="com.android.systemui:id/notification_stack_scroller" bounds="[0,0][200,400]"><node resource-id="com.android.systemui:id/expandableNotificationRow" clickable="true" bounds="[0,30][200,90]"><node package="com.android.systemui" text="Exact private alert" bounds="[5,40][190,65]"/></node></node></hierarchy>')
+        with tempfile.TemporaryDirectory() as d,patch.object(smoke,"OUTPUT",Path(d)),patch.object(smoke,"ui_tree",side_effect=[launcher,shade]),patch.object(smoke,"capture"),patch.object(smoke,"adb") as adb,patch.object(smoke,"touch") as touch,patch.object(smoke.time,"sleep"):
+            smoke.tap_clickable_ancestor("Exact private alert")
+            adb.assert_called_once_with("shell","cmd","statusbar","expand-notifications")
+            self.assertEqual(touch.call_args.args[0].get("package"),"com.android.systemui")
+        with tempfile.TemporaryDirectory() as d,patch.object(smoke,"OUTPUT",Path(d)),patch.object(smoke,"ui_tree",return_value=launcher),patch.object(smoke,"capture"),patch.object(smoke,"adb") as adb,patch.object(smoke,"touch") as touch,patch.object(smoke.time,"sleep"):
+            with self.assertRaisesRegex(AssertionError,"exact child"):smoke.tap_clickable_ancestor("Exact private alert")
+            self.assertEqual(adb.call_count,3)
+            touch.assert_not_called()
+
 if __name__=="__main__":unittest.main()

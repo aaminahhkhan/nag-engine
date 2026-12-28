@@ -906,6 +906,19 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond({"code":"PGRST116","message":"Settings changed"},406)
                     a["profile"]["nags_enabled"]=b["nags_enabled"]
                     return self.respond({"user_id":owner})
+                # Dedicated browser-only reminder overview: the actual user
+                # explicitly saves this precise synthetic profile change.
+                # No other owner or arbitrary field is accepted.
+                if os.environ.get("LIFEQUEST_QA_TASK_REMINDER_REVIEW")=="1" and email==AGENDA_USER and b=={"nags_enabled":True,"quiet_hours_start":"17:00:00","quiet_hours_end":"07:00:00"}:
+                    if q.get("user_id")!=["eq."+owner] or q.get("timezone")!=["eq."+a["profile"]["timezone"]]:
+                        return self.reject("Exact reminder review owner and zone required",403)
+                    for key in b:
+                        prior=a["profile"].get(key)
+                        expected="is.null" if prior is None else "eq."+str(prior).lower() if type(prior) is bool else "eq."+str(prior)
+                        if q.get(key)!=[expected]:
+                            return self.respond({"code":"PGRST116","message":"Settings changed"},406)
+                    a["profile"].update(b)
+                    return self.respond({"user_id":owner})
                 # Only the dedicated returning-account Settings test may edit
                 # harmless intensity and quiet hours; never enable OS alerts.
                 settings=set(b)

@@ -2556,6 +2556,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     editTask,
     moveTask,
     upcomingOccurrences,
+    taskReminderReviewSource:profile&&!agendaUnavailable&&!loading&&!busy&&!calendarChanging&&taskSnapshotReadyRef.current&&loadedAgendaDateRef.current===localDateForTimezone(profile.timezone,nowTick)&&localDateForTimezone(profile.timezone,new Date())===localDateForTimezone(profile.timezone,nowTick)&&!devClockOffsetMinutes?{tasks:toTaskContexts([...occurrences,...upcomingOccurrences]),state:{...toEngineState(profile,userState),user_id:session.user.id}}:undefined,
     routines,
     deleteTask,stopReviewedRoutine,
     createPromise,
