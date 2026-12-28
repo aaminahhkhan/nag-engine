@@ -47,9 +47,15 @@ const seed=[{id:'exam-one',kind:'exam',title:'January exam',dueDate:'2027-01-20'
    await send(command);await panel.waitFor();
    assert.equal(await b('Add 2 selected chapters').isEnabled(),false,'duplicate exam names require explicit choice');
    await panel.getByRole('radio',{name:'Choose exam 2: January exam',exact:true}).tap();
-   assert.equal(await f('Chapter 1 minutes').inputValue(),'30');assert.equal(await f('Chapter 2 minutes').inputValue(),'');
+   const firstRow=page.getByTestId('syllabus-draft-row-1'),secondRow=page.getByTestId('syllabus-draft-row-2');
+   await firstRow.getByText('30 min',{exact:true}).waitFor();await secondRow.getByText('Estimate needed',{exact:true}).waitFor();
+   assert.equal(await panel.getByRole('textbox').count(),0,'Compact review keeps all editors closed');
+   const jump=btn('Go to syllabus review');await jump.tap();const heading=panel.getByRole('heading',{name:'Review your syllabus',exact:true});await heading.waitFor();await page.waitForFunction(()=>{const h=document.querySelector('[data-testid="chat-syllabus-review"] [role="heading"]'),f=document.querySelector('[data-testid="chat-conversation-feed"]');if(!h||!f)return false;const a=h.getBoundingClientRect(),b=f.getBoundingClientRect();return a.top>=b.top-2&&a.bottom<=b.bottom+2;});
+   await page.screenshot({path:out+'/syllabus-compact-before-'+w+'.png'});
    await b('Add 2 selected chapters').tap();await panel.getByText('Estimate between 1 and 1440 minutes.',{exact:true}).waitFor();
-   await f('Chapter 2 minutes').fill('45');await panel.getByRole('radio',{name:'Chapter 1 difficulty hard',exact:true}).tap();
+   await b('Edit chapter 2').tap();assert.equal(await f('Chapter 2 minutes').inputValue(),'');await f('Chapter 2 minutes').fill('45');await b('Close chapter editor 2').tap();
+   await secondRow.getByText('45 min',{exact:true}).waitFor();await b('Edit chapter 1').tap();assert.equal(await f('Chapter 1 minutes').inputValue(),'30');await panel.getByRole('radio',{name:'Chapter 1 difficulty hard',exact:true}).tap();await b('Close chapter editor 1').tap();
+   await firstRow.getByText('Hard',{exact:true}).waitFor();assert.equal(await panel.getByRole('textbox').count(),0);
    await send('yes');await page.getByText('Your syllabus review is still open. Use the review below to add or discard the chapters. Nothing was changed.',{exact:true}).waitFor();
    assert.deepEqual(await cards(),seed);assert.equal(await recovery(),null);
    await panel.getByRole('heading',{name:'Review your syllabus',exact:true}).scrollIntoViewIfNeeded();
@@ -65,7 +71,7 @@ const seed=[{id:'exam-one',kind:'exam',title:'January exam',dueDate:'2027-01-20'
     await page.evaluate(k=>{const orig=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key===k){Storage.prototype.setItem=orig;orig.call(this,key,value);throw new Error('QA response lost after local commit')}return orig.call(this,key,value)}},cardsKey(A));
     await b('Add 2 selected chapters').tap();await panel.getByText('Could not confirm the save. Keep this exact review and retry safely.',{exact:true}).waitFor();
     const retry=await recovery();assert.ok(retry);assert.equal((await cards())[1].chapters.length,2);
-    await go('chat');await b('Retry syllabus review').waitFor();assert.equal(await f('Chapter 1 title').isEditable(),false);
+    await go('chat');await b('Retry syllabus review').waitFor();assert.equal(await panel.getByRole('textbox').count(),0);assert.equal(await b('Edit chapter 1').count(),0);await firstRow.getByText('Regression',{exact:true}).waitFor();await firstRow.getByText('30 min',{exact:true}).waitFor();
     assert.equal(await recovery(),retry);await b('Retry syllabus review').tap();
    }else if(w===430){
     // Cleanup failure must preserve the receipt for an exact retry.
@@ -105,7 +111,7 @@ const seed=[{id:'exam-one',kind:'exam',title:'January exam',dueDate:'2027-01-20'
     assert.equal(await b('Add 1 selected chapter').isEnabled(),false);assert.deepEqual((await cards())[1],second);
    }
    assert.deepEqual(errors,[]);assert.deepEqual(mutations,[],'Syllabus chat must not create tasks, rewards or alerts');
-   console.log('Chat syllabus '+w+'px: natural capture, explicit duplicate exam target, no pre-save writes, exact committed/lost-response recovery, duplicate block, status recap, owner isolation PASS');
+   console.log('Chat syllabus '+w+'px: compact actual chapter summary/edit and missing estimate, direct review navigation, explicit duplicate exam target, no pre-save writes, exact committed/lost-response recovery, duplicate block, status recap, owner isolation PASS');
   }finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

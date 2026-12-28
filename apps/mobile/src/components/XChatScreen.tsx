@@ -835,10 +835,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     composerRef.current?.blur();Keyboard.dismiss();
     const node=webFeed();
     const anchor=taskReviewAnchor.current;
-    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):'[data-testid="mixed-plan-hub"]') as HTMLElement|null|undefined;
+    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
     if(node&&typeof document!=='undefined'){
       const focused=document.activeElement as HTMLElement|null;
-      if(focused&&(node.contains(focused)||['Go to task review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
+      if(focused&&(node.contains(focused)||['Go to task review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update','Go to syllabus review','Go to card review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
     }
     const align=()=>{
       if(attempt!==latestScrollAttempt.current||!scrollActive.current||auxiliaryLive.current||taskReviewAnchor.current!==anchor)return;
@@ -1846,7 +1846,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('Tell me the subject and chapter for each item. Try “Add chapters to January exam: Testing / Regression / 30 min; Maths / Arrays”. I won’t guess missing time or create an exam.');return;
       }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
-      if(syllabus.start(syllabusCapture.capture))say('I pulled out '+syllabusCapture.capture.rows.length+(syllabusCapture.capture.rows.length===1?' chapter.':' chapters.')+' Check the exam, difficulty and estimates before saving. Nothing is scheduled.');
+      if(syllabus.start(syllabusCapture.capture)){
+        if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();revealNewTaskReview.current=true;}
+        say('I pulled out '+syllabusCapture.capture.rows.length+(syllabusCapture.capture.rows.length===1?' chapter.':' chapters.')+' Check the exam, difficulty and estimates before saving. Nothing is scheduled.');
+      }
       return;
     }
     const recentReplies=messages.filter(message=>message.from==='x').map(message=>message.text);
@@ -2067,7 +2070,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(conflict){say('A card named “'+conflict+'” already exists or appears twice in your list. Open Cards or use distinct names. None were saved.');setShowCardsLink(true);return;}
       relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects,history:historyProjects};
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);setWorkloadError('');
-      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();revealNewTaskReview.current=true;}
       setWorkload(cardBatch.rows.map((row,index)=>({...row.item,id:'card-batch-'+index,selected:true,batchCard:true,projectDraft:row.item.kind==='project',
         ...(row.phrase?{relative:{phrase:row.phrase,dateChoices:row.dateChoices,needsTitle:row.needsTitle}}:{})})));
       say('I separated those into '+cardBatch.rows.length+' cards. Check their dates and choose what to keep. Nothing was saved or scheduled.');
@@ -2091,7 +2094,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
       relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects};
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);setWorkloadError('');
-      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();revealNewTaskReview.current=true;}
       setWorkload([{...projectCapture.item,id:'project-capture',selected:true,projectDraft:true,
         ...(projectCapture.phrase?{relative:{phrase:projectCapture.phrase,dateChoices:projectCapture.dateChoices,needsTitle:false}}:{})}]);
       say(projectCapture.dateChoices.length?'Which date did you mean? Pick one below or type the exact date. I haven’t saved the project.':
@@ -2193,7 +2196,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
       relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects};
       setWorkloadError('');
-      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();revealNewTaskReview.current=true;}
       setWorkload([{...relative.item,title:existing?.title??relative.item.title,id:'relative-exam',selected:true,
         dateTargetId:existing?.id,relative:{phrase:relative.phrase,dateChoices:relative.dateChoices,needsTitle:relative.needsTitle}}]);
       say(relative.dateChoices.length?'Which date did you mean? I’ve put the possible dates below, and you can type your own. Nothing is saved.':
@@ -2210,7 +2213,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         const existing=dateTargetId?projects.find(card=>card.id===dateTargetId):undefined;
         return {...item,title:existing?.title??item.title,id:String(index),selected:true,dateTargetId};
       });
-      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();revealNewTaskReview.current=true;}
       setWorkload(rows);
       if (rows.length===1 && rows[0].dateTargetId) {
         say('You already have that exam card. Review the missing date below. I haven’t changed the card.');
@@ -2848,9 +2851,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         }:undefined}><MixedPlanHub tasks={mixed.tasks} cards={mixed.cards} taskResult={mixed.taskResult} cardResult={mixed.cardResult}
           active={mixed.active} stale={mixedStale} busy={saving||busy||!batchReady} missing={mixed.active==='tasks'?!batchRows:!workload}
           onOpen={openMixedGroup} onClose={closeMixedPlan} onMissing={()=>{if(mixed.active)finishMixedGroup(mixed.active,{kind:'unconfirmed'});}}/></View>}
-        {workload && <WorkloadReview rows={workload} saving={saving} ready={projectsReady} error={workloadError || (!projectsReady?'Opening your cards…':'')}
+        {workload && <View testID="chat-workload-review-anchor" ref={!mixed?taskReviewAnchor:undefined} collapsable={false} onLayout={!mixed?event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;
+          if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }:undefined}><WorkloadReview rows={workload} saving={saving} ready={projectsReady} error={workloadError || (!projectsReady?'Opening your cards…':'')}
           onChange={(id,update)=>{setWorkloadError('');setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null);}}
-          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);relativeWorkloadScope.current=null;finishMixedGroup('cards',{kind:'discarded'});say('Discarded the review. Nothing was saved.');}}/>}
+          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);relativeWorkloadScope.current=null;finishMixedGroup('cards',{kind:'discarded'});say('Discarded the review. Nothing was saved.');}}/></View>}
         {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!deadlineChoices&&!deadlineOpening&&
           recallTargetCurrent&&
           <Pressable accessibilityRole="button" accessibilityLabel={isRecallWeekSeed(revisionTarget)?"Open recall week":"Open due revision card"} disabled={openingDueRecall||busy||saving}
@@ -2861,9 +2867,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
         {chapterTarget&&projects.some(c=>c.id===chapterTarget)&&<Pressable accessibilityRole="button" accessibilityLabel="Open saved syllabus" style={styles.link} onPress={()=>{onCards(chapterTarget);setChapterTarget(null)}}><Text style={styles.linkText}>Open saved syllabus</Text></Pressable>}
-        {syllabus.review&&<ChatSyllabusReview targets={syllabus.targets} targetId={syllabus.review.targetId} rows={syllabus.review.rows}
+        {syllabus.review&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;
+          if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }}><ChatSyllabusReview targets={syllabus.targets} targetId={syllabus.review.targetId} rows={syllabus.review.rows}
           frozen={!!syllabus.frozen} saving={syllabus.saving} error={syllabus.error} onSelect={syllabus.select} onChange={syllabus.change}
-          onSave={()=>void syllabus.save()} onDiscard={()=>void syllabus.discard()} onCards={()=>onCards(syllabus.review?.targetId??undefined)}/>}
+          onSave={()=>void syllabus.save()} onDiscard={()=>void syllabus.discard()} onCards={()=>onCards(syllabus.review?.targetId??undefined)}/></View>}
         {!syllabus.review&&!syllabus.loaded&&!!syllabus.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{syllabus.error}</Text>}
         {!batchReady && !!batchError && <View style={styles.draft}>
           <Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text>
@@ -3004,7 +3013,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         {/* Keep the feed height fixed when the scroll threshold changes. A
             late scroll event must not move an in-flight review button. */}
-        {!auxiliaryOpen&&(batchRows||mixed||liveProgress||liveStudyStatus)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':liveProgress?'Go to progress review':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'Go to chapter update':liveStudyStatus.kind==='learning'?'Go to learning check':'Go to study check'):'Go to mixed plan review'}
+        {!auxiliaryOpen&&(batchRows||mixed||liveProgress||liveStudyStatus||workload||syllabus.review)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':liveProgress?'Go to progress review':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'Go to chapter update':liveStudyStatus.kind==='learning'?'Go to learning check':'Go to study check'):mixed?'Go to mixed plan review':syllabus.review?'Go to syllabus review':'Go to card review'}
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={goToTaskReview}><Text numberOfLines={1} style={styles.jumpLabel}>Review</Text></Pressable>:
           !auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}

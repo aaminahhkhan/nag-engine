@@ -16,11 +16,15 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});const today=c
  await page.clock.install({time:clock});await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await chat();
  const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id),key='@lifequest/project-cards/v1/'+owner,stored=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'),key);
  step='author real duplicate chapters and planned study';
- await send('I have QA chapter exam on 2027-01-04');await heading('Review what’s on your plate').waitFor();await b('Save selected cards').tap();await heading('Review what’s on your plate').waitFor({state:'hidden'});
- await send('Add chapters to QA chapter exam: Testing / Coverage / 20 min; Networks / Coverage / 40 min');await page.getByTestId('chat-syllabus-review').waitFor();await b('Add 2 selected chapters').tap();await b('Open saved syllabus').tap();await heading('QA chapter exam').waitFor();await b('Open syllabus').tap();
+ await send('I have QA chapter exam on 2027-01-04');await heading('Review what’s on your plate').waitFor();await b('Go to card review').tap();await b('Save selected cards').tap();await heading('Review what’s on your plate').waitFor({state:'hidden'});
+ await send('Add chapters to QA chapter exam: Testing / Coverage / 20 min; Networks / Coverage / 40 min');const draft=page.getByTestId('chat-syllabus-review');await draft.waitFor();await b('Go to syllabus review').tap();
+ assert.equal(await draft.getByRole('textbox').count(),0);await page.getByTestId('syllabus-draft-row-2').getByText('40 min',{exact:true}).waitFor();
+ await b('Edit chapter 2').tap();assert.equal(await f('Chapter 2 minutes').inputValue(),'40');await f('Chapter 2 minutes').fill('45');await b('Close chapter editor 2').tap();await page.getByTestId('syllabus-draft-row-2').getByText('45 min',{exact:true}).waitFor();
+ assert.equal((await stored()).find(c=>c.title==='QA chapter exam').chapters,undefined);
+ await b('Go to syllabus review').tap();await heading('Review your syllabus').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/compact-syllabus-'+w+'.png'});await b('Add 2 selected chapters').tap();await b('Open saved syllabus').tap();await heading('QA chapter exam').waitFor();await b('Open syllabus').tap();
  await page.getByText('Testing · Medium',{exact:true}).locator('..').getByRole('button',{name:'Plan study: Coverage',exact:true}).tap();await f('Chapter study day').fill(today);await b('Save chapter study block').tap();await t('Study block added to Agenda.').waitFor();
  const base=await stored(),exam=base.find(c=>c.title==='QA chapter exam'),target=exam.chapters.find(c=>c.subject==='Testing'),other=exam.chapters.find(c=>c.subject==='Networks');
- assert.equal(exam.chapters.length,2);assert.equal(exam.studyPlan.sessions.length,1);assert(!exam.studyPlan.sessions[0].complete);
+ assert.equal(exam.chapters.length,2);assert.equal(other.estimatedMinutes,45);assert.equal(exam.studyPlan.sessions.length,1);assert(!exam.studyPlan.sessions[0].complete);
  await b('Home').tap();await chat();
  step='quick action drafts, malformed and unknown commands do not save';
  await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await b('Update a chapter').tap();assert.equal(await f('Message X').inputValue(),'Set chapter confidence: ');assert.equal(await panel.count(),0);

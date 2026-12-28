@@ -1190,7 +1190,7 @@ def multi_day_study(review_free_study=False):
     ui.scroll_find("Review what’s on your plate");button("Save selected cards",scroll=True)
     ui.scroll_find("Saved 1 new card.",exact=False)
     fill_chat_command("Add chapters to Cedar revision exam: Networking / Subnetting / 30 min; Networking / Data rates / 25 min")
-    button("Send message");button("Add 2 selected chapters",scroll=True);ui.scroll_find("Saved 2 chapters",exact=False)
+    button("Send message");assert_result_keyboard_closed();button("Go to syllabus review");ui.scroll_find("Review your syllabus");ui.capture("native-syllabus-compact");button("Add 2 selected chapters",scroll=True);ui.scroll_find("Saved 2 chapters",exact=False)
     fill_exact("Message X","Add recall cards to Cedar revision exam: Q: Addresses? | A: 32");button("Send message")
     button("Review recall cards",scroll=True);button("Recall batch Networking: Subnetting",scroll=True)
     button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved.",exact=False);button("Chat")
@@ -2497,7 +2497,9 @@ def planning_review_phase(existing=False):
         # progress. Personal chapter fields do not create study credit.
         button("Chat with X",scroll=True)
         fill_chat_command("Add chapters to Cedar review exam: Testing / Coverage / 20 min; Networks / Coverage / 40 min");button("Send message")
-        button("Add 2 selected chapters",scroll=True);ui.scroll_find("Saved 2 chapters",exact=False)
+        assert_result_keyboard_closed();button("Go to syllabus review");ui.scroll_find("Review your syllabus");ui.capture("native-syllabus-compact")
+        button("Edit chapter 2",scroll=True);ui.scroll_find("Estimated minutes (you decide)");assert ui.editable_input("Chapter 2 minutes").get("text")=="40"
+        button("Close chapter editor 2",scroll=True);button("Add 2 selected chapters",scroll=True);ui.scroll_find("Saved 2 chapters",exact=False)
         fill_chat_command("Set chapter confidence: Needs practice | Coverage");button("Send message")
         button("Go to chapter update");ui.scroll_find("Update your chapter?")
         ui.capture("native-chapter-duplicate-review");button("Keep chapter unchanged",scroll=True)
@@ -2868,7 +2870,7 @@ def assert_result_keyboard_closed():
     while time.monotonic()<until:
         if result_composer_clear(ui.ui_tree(),height):return
         time.sleep(.25)
-    raise AssertionError("Saved read-only result did not release composer focus or restore the full viewport")
+    raise AssertionError("Review/result did not release composer focus or restore the full viewport")
 
 
 def named_promise_progress():
@@ -2892,14 +2894,22 @@ def named_promise_progress():
 
 
 def domain_phase():
+    # The Agenda schedule journey alone occupies over 24 minutes on hosted
+    # emulators. Keep its complete original path independent of outcomes.
     reviewed_agenda_schedule()
+    print("PASS: domain phase, exact Agenda schedule/restart", flush=True)
+
+
+def domain_outcomes_phase():
+    # Each scenario starts with its distinct fictional owner or the original
+    # unmodified focus owner. Keep every prior assertion and original order.
     historical_repeating_promise()
     named_promise_progress()
     prayer_break()
     focus_earning()
     passive_nag_claim()
     rhythm_checkin()
-    print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
+    print("PASS: domain outcomes phase, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
 
 
 def care_phase():
@@ -3136,7 +3146,7 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","learning","domain","evidence","care","reminders","planning-review"):
+    if phase not in ("all","account","learning","domain","domain-outcomes","evidence","care","reminders","planning-review"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -3149,6 +3159,8 @@ def run():
         planning_review_phase(existing=phase=="all")
     if phase in ("all","domain"):
         domain_phase()
+    if phase in ("all","domain-outcomes"):
+        domain_outcomes_phase()
     if phase in ("all","care"):
         care_phase()
     if phase in ("all","reminders"):

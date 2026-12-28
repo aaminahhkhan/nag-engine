@@ -191,10 +191,11 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_all_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","learning_phase","evidence_phase","planning_review_phase","domain_phase","care_phase","planner_reminders_phase"]),
+            ("all",["setup_native","account_phase","learning_phase","evidence_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","planner_reminders_phase"]),
             ("account",["setup_native","account_phase"]),
             ("learning",["setup_native","learning_phase"]),
             ("domain",["setup_native","domain_phase"]),
+            ("domain-outcomes",["setup_native","domain_outcomes_phase"]),
             ("evidence",["setup_native","evidence_phase"]),
             ("care",["setup_native","care_phase"]),
             ("reminders",["setup_native","planner_reminders_phase"]),
@@ -202,7 +203,7 @@ class NativePhaseFixture(unittest.TestCase):
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
                     if phase in ("all","learning"):
@@ -236,8 +237,9 @@ class NativePhaseFixture(unittest.TestCase):
         functions={node.name:node for node in tree.body if isinstance(node,ast.FunctionDef)}
         def top_level_calls(name):
             return [node.value.func.id for node in functions[name].body if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Name)]
-        self.assertEqual(top_level_calls("domain_phase")[:-1],[
-            "reviewed_agenda_schedule","historical_repeating_promise","named_promise_progress","prayer_break","focus_earning","passive_nag_claim","rhythm_checkin"])
+        self.assertEqual(top_level_calls("domain_phase")[:-1],["reviewed_agenda_schedule"])
+        self.assertEqual(top_level_calls("domain_outcomes_phase")[:-1],[
+            "historical_repeating_promise","named_promise_progress","prayer_break","focus_earning","passive_nag_claim","rhythm_checkin"])
         self.assertEqual(top_level_calls("care_phase")[:-1],[
             "private_reminder_chat","focused_memory","focused_achievements","focused_first_plan","focused_timed_completion_checkin","focused_quick_completion_checkin","focused_calm_return_checkin"])
         calls=top_level_calls("account_phase")
