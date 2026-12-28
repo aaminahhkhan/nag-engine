@@ -346,6 +346,10 @@
       "timeout_seconds": 180
     },
     {
+      "name": "folderTransferBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
       "name": "chatTaskStatusBrowserSmoke.cjs",
       "timeout_seconds": 180
     },

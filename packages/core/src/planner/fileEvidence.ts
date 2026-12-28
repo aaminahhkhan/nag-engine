@@ -1,5 +1,5 @@
 export type FileClue = { name: string; modifiedAt: number | null };
-export type ProjectFileEvidence = FileClue & { checkedAt: number; source?: 'manual'|'folder' };
+export type ProjectFileEvidence = FileClue & { checkedAt: number; source?: 'manual'|'folder'|'transfer'; transferredAt?: number };
 export const FILE_SCAN_LIMIT = 1000;
 
 export function normalizeFileClue(name: string, modifiedAt: number | null): FileClue | null {
@@ -58,6 +58,8 @@ export function restoreFileEvidence(value: unknown): ProjectFileEvidence | undef
       !Number.isFinite(data.checkedAt) || data.checkedAt <= 0 || data.checkedAt > 8.64e15) return;
   const clue = normalizeFileClue(data.name, typeof data.modifiedAt === 'number' ? data.modifiedAt : null);
   if (!clue) return;
+  if(data.source==='transfer'&&typeof data.transferredAt==='number'&&Number.isSafeInteger(data.transferredAt)&&data.transferredAt>0&&data.transferredAt<=data.checkedAt)
+    return {...clue,checkedAt:data.checkedAt,source:'transfer',transferredAt:data.transferredAt};
   return {...clue,checkedAt:data.checkedAt,...(data.source==='folder'||data.source==='manual'?{source:data.source}:{})};
 }
 

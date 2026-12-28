@@ -10,6 +10,8 @@ import {StudyAction} from './StudySessionForm';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import FolderMetadataPicker,{folderPickerAvailable} from './FolderMetadataPicker';
 import {folderPickNotice,formatFileTimestamp,type FolderPickResult} from '../lib/folderMetadata';
+import FolderTransferPanel,{folderTransferAvailable} from './FolderTransferPanel';
+import type {FolderTransfer} from '@foundation/core';
 import type {useProjectCards} from '../lib/useProjectCards';
 
 type Props={projects:ReturnType<typeof useProjectCards>;today:string;onClose:()=>void};
@@ -20,6 +22,7 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
+ const [transferOpen,setTransferOpen]=useState(false);
  const [review,setReview]=useState<FolderReview|null>(null);
  const [section,setSection]=useState<'matches'|'attention'>('matches');
  const [selection,setSelection]=useState<FolderReviewSelection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
@@ -29,21 +32,22 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
  const live=useRef(true),lock=useRef(false),scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  const pickerScope=JSON.stringify([context.owner,context.day,context.zone,projects.cards.filter(c=>!c.completed).map(c=>[c.id,c.title,c.fileEvidence??null])]);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
- useEffect(()=>{setReview(null);setSelection([]);setStatus('');},[context.owner,context.day,context.zone]);
+ useEffect(()=>{setReview(null);setSelection([]);setStatus('');setTransferOpen(false);},[context.owner,context.day,context.zone]);
  const pickerAvailable=folderPickerAvailable();
  const available=projects.cards.filter(c=>!c.completed).length;
  const disabled=busy||projects.saving||!projects.ready;
  function reset(){setReview(null);setSelection([]);setStatus('');}
- function read(picked:FolderPickResult){
+ function read(picked:FolderPickResult,transferredAt?:number){
   if(!live.current||lock.current||disabled)return;
   reset();
   if(picked.status!=='ok'){setStatus(folderPickNotice(picked.status));return;}
   const current=latest.current;
-  const result=reviewProjectFolder(current.projects.cards,picked.files,current.context,Date.now());
+  const result=reviewProjectFolder(current.projects.cards,picked.files,current.context,Date.now(),transferredAt);
   if('error'in result){setStatus(result.error);return;}
   setSection(result.review.rows.some(row=>row.kind==='exact'||row.kind==='suggested')?'matches':'attention');
   setReview(result.review);
  }
+ function importTransfer(snapshot:FolderTransfer){setTransferOpen(false);read({status:'ok',files:snapshot.files},snapshot.capturedAt);}
  function choose(cardId:string,file:FileClue){
   if(disabled)return;
   setSelection(before=>{
@@ -90,22 +94,25 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
  const visibleRows=review?.rows.filter(row=>section==='matches'?(row.kind==='exact'||row.kind==='suggested'):(row.kind!=='exact'&&row.kind!=='suggested'))??[];
  return <View style={styles.root} testID="folder-evidence-review">
   <View style={styles.header}>
-   <Text accessibilityRole="header" style={styles.heading}>{review?'Review before saving':'Check work in a folder'}</Text>
+   <Text accessibilityRole="header" style={styles.heading}>{review?'Review before saving':transferOpen?'Transfer folder list':'Check work in a folder'}</Text>
    <StudyAction label="Close folder review" disabled={disabled} onPress={onClose}/>
   </View>
   {review&&rowCounts&&<>
-   <Text style={styles.summary}>{review.count} files selected · {rowCounts.exact} exact · {rowCounts.suggested} possible · {rowCounts.other} without a unique match</Text>
+   <Text style={styles.summary}>{review.count} {review.transferredAt===undefined?'files selected':'transferred filenames'} · {rowCounts.exact} exact · {rowCounts.suggested} possible · {rowCounts.other} without a unique match</Text>
+   {review.transferredAt!==undefined&&<Text style={styles.summary}>List dated {formatFileTimestamp(review.transferredAt,projects.timeZone)} · historical, not a live computer check.</Text>}
    <FocusedSectionTabs label="Folder review sections" selected={section} onSelect={id=>{setSection(id);scroll.current?.scrollTo({y:0,animated:false});}} disabled={disabled}
     sections={[{id:'matches',label:'Matches ('+(rowCounts.exact+rowCounts.suggested)+')',accessibleLabel:'Matches'},{id:'attention',label:'Needs attention ('+rowCounts.other+')',accessibleLabel:'Needs attention'}]}/>
   </>}
   <ScrollView ref={scroll} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   {!review&&<View style={styles.panel}>
+   {!review&&transferOpen&&<FolderTransferPanel scope={pickerScope} zone={context.zone} disabled={disabled} onImport={importTransfer} onClose={()=>setTransferOpen(false)}/>}
+   {!review&&!transferOpen&&<View style={styles.panel}>
     <Text style={styles.kicker}>YOUR FILES · YOUR CHOICE</Text>
     <Text style={styles.note}>{available?('Review filenames for '+available+' active '+(available===1?'card':'cards')+' at once.'): 'There are no active project or exam cards to check. Add or reopen a card first.'}</Text>
     <Text style={styles.note}>Only the folder you choose is checked. No file contents, paths or uploads. A filename is not proof that work is finished.</Text>
     {!pickerAvailable&&<Text style={styles.note}>Folder checks work in a compatible desktop browser or supported Android build. You can record a filename manually on an individual card.</Text>}
     {pickerAvailable&&available>0&&<FolderMetadataPicker scope={pickerScope} label="Choose a folder" disabled={disabled}
-     inputTestId="project-folder-input" onResult={read}/>}
+     inputTestId="project-folder-input" onResult={picked=>read(picked)}/>}
+    {available>0&&folderTransferAvailable()&&<StudyAction label="Use a folder list from another device" disabled={disabled} onPress={()=>setTransferOpen(true)}/>}
     <Text style={styles.note}>Existing clues are checked by full filename. Cards without clues may show possible matches. You choose which clues to save.</Text>
     {!!status&&<Text accessibilityLiveRegion="polite" style={styles.note}>{status}</Text>}
    </View>}
@@ -115,10 +122,11 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
     {visibleRows.map(row=><View style={styles.row} key={row.cardId}>
      <Text style={styles.label}>{row.title}</Text>
      {row.prior&&<Text style={styles.note}>Saved clue: {row.prior.name}</Text>}
-     {row.kind==='missing'&&<Text style={styles.note}>Not found in this folder. Your saved clue stays unchanged.</Text>}
+     {row.kind==='older_snapshot'&&<Text style={styles.note}>Your saved clue is newer than this list. It stays unchanged.</Text>}
+     {row.kind==='missing'&&<Text style={styles.note}>{review.transferredAt===undefined?'Not found in this folder. Your saved clue stays unchanged.':'Not listed in this transferred snapshot. Your saved clue stays unchanged.'}</Text>}
      {row.kind==='ambiguous'&&<Text style={styles.note}>More than one file has this name. Choose a narrower folder; nothing will be guessed.</Text>}
      {row.kind==='no_suggestion'&&<Text style={styles.note}>No unique matching filename found. Check the card manually if needed.</Text>}
-     {row.kind==='exact'&&<Text style={styles.label}>Exact filename found</Text>}
+     {row.kind==='exact'&&<Text style={styles.label}>{review.transferredAt===undefined?'Exact filename found':'Exact name in the transferred list'}</Text>}
      {row.kind==='suggested'&&<Text style={styles.note}>Possible matches, not confirmed work. Pick at most one.</Text>}
      {row.more&&<Text style={styles.note}>Showing the 5 most recent unique names. A narrower folder may help.</Text>}
      {row.candidates.map(file=>{

@@ -2386,6 +2386,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           const file = results[0].fileEvidence;
           say(file.source==='folder'
             ? 'You found “'+file.name+'” in a folder you chose. That check only looked at the filename, not whether the work is finished.'
+            : file.source==='transfer'
+            ? 'You reviewed “'+file.name+'” from a transferred folder list. I haven’t checked your computer or the work itself.'
             : 'You saved “'+file.name+'” as a clue. I haven’t checked the file itself. Is it ready, or still a draft?');
         }
       }

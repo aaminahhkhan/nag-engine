@@ -80,7 +80,8 @@ export default function ProjectEvidence({saved,title,scope,zone,disabled,onChang
    </View>:<>
     <FocusedSectionTabs sections={sections} label="File evidence sections" selected={section} onSelect={id=>{setSection(id);setStatus('');}} disabled={blocked}/>
     {section==='saved'&&saved&&<View style={styles.panel}>
-     <Text style={styles.note}>{saved.source==='folder'?'Filename checked':'Recorded'} {formatFileTimestamp(saved.checkedAt,zone)}. Ask X “File clue for {title}” to recall it.</Text>
+     <Text style={styles.note}>{saved.source==='folder'?'Filename checked':saved.source==='transfer'?'Transferred clue reviewed':'Recorded'} {formatFileTimestamp(saved.checkedAt,zone)}. Ask X “File clue for {title}” to recall it.</Text>
+     {saved.source==='transfer'&&saved.transferredAt!==undefined&&<Text style={styles.note}>List dated {formatFileTimestamp(saved.transferredAt,zone)}. Not a live check of the computer.</Text>}
      {saved.modifiedAt!==null&&<Text style={styles.note}>File last modified {formatFileTimestamp(saved.modifiedAt,zone)}</Text>}
      {canPick&&<>
       <Text style={styles.note}>Select one folder to check whether this exact filename is still there. Dates use your profile time zone.</Text>

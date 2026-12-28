@@ -1836,6 +1836,43 @@ def native_selected_text_evidence():
     print("PASS: installed explicit text document picker, cancel/oversize/invalid UTF-8 refusal, exact selected note review/cancel/save/cold restore, owner isolation, no filename, unchosen line, fixture modification or Coins.",flush=True)
 
 
+def native_folder_transfer():
+    # A fictional foreign-device list, written only to the isolated emulator.
+    # The real ACTION_OPEN_DOCUMENT picker reads this file; no injected app
+    # state, original folder reads, or network transfer.
+    folder="/sdcard/Download/LifeQuestTextQA"
+    ui.adb("shell","mkdir","-p",folder)
+    source=ui.OUTPUT/"qa-lifequest-folder-list.txt"
+    device_seconds=int(ui.adb("shell","date","+%s").decode().strip())
+    captured=(device_seconds-1)*1000
+    source.write_text(json.dumps({"format":"lifequest-folder-list-v1","capturedAt":captured,"files":[
+        {"name":"Cedar relative exam notes.txt","modifiedAt":captured-1000},
+        {"name":"unrelated transfer fixture.txt","modifiedAt":None}]}),encoding="utf-8")
+    ui.adb("push",str(source),folder+"/"+source.name)
+    button("Agenda");button("Study");button("Open project cards",scroll=True);button("Check project files")
+    button("Use a folder list from another device",scroll=True)
+    ui.scroll_find("Computer folder handoff")
+    ui.capture("native-folder-transfer-entry")
+    button("Open transferred folder list",scroll=True)
+    ui.touch(locate_text_fixture_document(source.name))
+    ui.find("Review before saving");ui.find("2 transferred filenames",exact=False)
+    ui.find("historical, not a live computer check",exact=False)
+    label="Select Cedar relative exam notes.txt for Cedar relative exam"
+    ui.scroll_find(label,exact=False);ui.touch(checked(label,False))
+    ui.find("1 selected · only these filename clues will change.")
+    ui.capture("native-folder-transfer-review")
+    button("Save selected file clues");ui.find("Saved 1 file clue. No card was marked complete.")
+    button("Close folder review");button("Open card: Cedar relative exam",scroll=True);ui.study_card_section("Records")
+    button("File evidence",scroll=True);ui.scroll_find("Transferred clue reviewed",exact=False);ui.scroll_find("Not a live check of the computer.",exact=False)
+    ui.capture("native-folder-transfer-saved")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("Open card: Cedar relative exam",scroll=True);ui.study_card_section("Records");button("File evidence",scroll=True)
+    ui.scroll_find("Transferred clue reviewed",exact=False);ui.scroll_find("Not a live check of the computer.",exact=False)
+    assert ui.adb("shell","cat",shlex.quote(folder+"/"+source.name)).decode(errors="replace")==source.read_text(encoding="utf-8")
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed transferred folder list picker, explicit exact review, stored historical provenance and cold readback, no reward or source mutation.",flush=True)
+
+
 def setup_native():
     ui.adb("install", "-r", sys.argv[1])
     cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
@@ -2577,6 +2614,7 @@ def evidence_phase(existing=False):
     relative_exam_review()
     native_folder_evidence()
     native_selected_text_evidence()
+    native_folder_transfer()
     project_chat_capture()
     sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
