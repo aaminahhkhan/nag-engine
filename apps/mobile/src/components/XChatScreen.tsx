@@ -971,7 +971,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const serial=++briefSerial.current,scope=briefScope,verified=briefContext.verifiedSnapshot;
     void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
       if(ok&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id);}
-      else {if(briefContext.request.deadlineReview){setBriefContext(null);setShowCardsLink(true);}say('The saved cards changed. Reload Cards before choosing a card.');}
+      else {if(briefContext.request.deadlineReview||briefContext.request.important){setBriefContext(null);setShowCardsLink(true);}say('The saved cards changed. Reload Cards before choosing a card.');}
     }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});
   };
   const say = (text: string, recall?:MemoryEntry[],topicRecall=false) => setMessages((previous) => [...previous, {from:'x',text,recall,topicRecall}]);
@@ -1774,12 +1774,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
       if(!projectsReady||busy||!ownerId||!validProjectDate(today)||!onVerifyCards){say('I can’t verify your saved cards right now. Open Cards or try again when they load.');return;}
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
-      const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date||brief.range||brief.deadlineReview?briefSnapshot:undefined;
+      const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date||brief.range||brief.deadlineReview||brief.important?briefSnapshot:undefined;
       void onVerifyCards(projects).then(ok=>{
         if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
         if(!ok||verifiedSnapshot!==undefined&&(latestBriefSnapshot.current!==verifiedSnapshot||profileDayKey(new Date(Date.now()),timeZone)!==today)){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
         setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief,verifiedSnapshot});
-        say(brief.deadlineReview?'Here are the dates you’ve saved. If a deadline has passed, I won’t assume you didn’t finish.':brief.range?'Here are the saved card dates for that period. This is not your full schedule, so I won’t assume you are free.':brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
+        say(brief.important?'These are the cards you marked important. I won’t move anything or assume the other cards don’t matter.':brief.deadlineReview?'Here are the dates you’ve saved. If a deadline has passed, I won’t assume you didn’t finish.':brief.range?'Here are the saved card dates for that period. This is not your full schedule, so I won’t assume you are free.':brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
       }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved cards. Try again.');});
       return;
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, interpretPlannerMessage, nextDatedProject, sortProjectCards, validateProject, projectDeadlineState, projectChecklistProgress, type ProjectCard } from '../src';
+import { checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, interpretPlannerMessage, nextDatedProject, sortProjectCards, validateProject, projectDeadlineState, projectChecklistProgress, importantProjectCards, type ProjectCard } from '../src';
 
 const exam = (title: string, dueDate: string, extras: Partial<ProjectCard> = {}): ProjectCard => ({
   id: title, title, kind: 'exam', dueDate, nextStep: '', progress: [], ...extras,
@@ -101,5 +101,35 @@ describe('saved card status and checklist counts',()=>{
     expect(projectChecklistProgress(card,'2026-12-24')).toEqual({kind:'steps',count:1,total:3});
     expect(projectChecklistProgress(card,null)).toBeNull();
     expect(projectChecklistProgress(card,'2026-12-23')).toEqual({kind:'steps',count:0,total:3});
+  });
+});
+
+describe('authored card importance',()=>{
+  it('validates explicit true and false while retaining legacy absence',()=>{
+    const legacy={title:'Portfolio',kind:'project' as const,dueDate:'',nextStep:'Draft'};
+    expect(validateProject(legacy)).toEqual({value:legacy});
+    expect(validateProject({...legacy,important:true})).toEqual({value:{...legacy,important:true}});
+    expect(validateProject({...legacy,important:false})).toEqual({value:{...legacy,important:false}});
+    expect(validateProject({...legacy,important:'true' as unknown as boolean})).toHaveProperty('error');
+  });
+  it('keeps earlier deadlines first while preferring authored importance on a tie',()=>{
+    const cards=[exam('A', '2027-01-02'),exam('Z', '2027-01-02',{important:true}),exam('Earlier','2027-01-01'),exam('No date','',{important:true})];
+    expect(sortProjectCards(cards).map(c=>c.title)).toEqual(['Earlier','Z','A','No date']);
+    expect(nextDatedProject(cards,'2027-01-01')?.title).toBe('Earlier');
+    expect(nextDatedProject(cards,'2027-01-02')?.title).toBe('Z');
+    expect(cards.map(c=>c.title)).toEqual(['A','Z','Earlier','No date']);
+  });
+  it('finds only unique active explicitly important cards',()=>{
+    const cards=[exam('Flagged','',{important:true}),exam('Ordinary','2027-01-01'),exam('Normal','',{important:false}),
+      exam('Complete','',{important:true,completed:true}),exam('Archived','',{important:true,archived:{day:'2027-01-01',zone:'UTC'}}),
+      exam('Duplicate','',{important:true}),exam('Duplicate','')];
+    expect(importantProjectCards(cards).map(c=>c.title)).toEqual(['Flagged']);
+  });
+  it('preserves importance in a scoped deadline edit and permits deliberate change in the ordinary editor',()=>{
+    const card=exam('Networks','2027-01-29',{important:true,studyPlan:{targetMinutes:20,sessions:[{id:'s',day:'2027-01-25',complete:false,topic:'Review',minutes:20}]}});
+    const input={title:card.title,kind:card.kind,dueDate:'2027-01-20',nextStep:card.nextStep};
+    const result=reviewDeadlineMoves(card,input,{s:'2027-01-19'},'2027-01-18');
+    expect(result).toMatchObject({card:{important:true}});
+    expect(reviewDeadlineMoves(card,{...input,important:false},{s:'2027-01-19'},'2027-01-18')).toMatchObject({card:{important:false}});
   });
 });

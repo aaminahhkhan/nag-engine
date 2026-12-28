@@ -14,7 +14,7 @@ const deadlinePresentation=(card:ProjectCard,today:string|null)=>{
 };
 const checklistLabel=(summary:ReturnType<typeof projectChecklistProgress>)=>summary?summary.count+' of '+summary.total+(summary.kind==='chapters'?' chapters reviewed':' steps checked'):null;
 export function cardStatusHint(card:ProjectCard,today:string|null){
- return [card.dueDate?'Deadline: '+formatProjectDate(card.dueDate):'No deadline set',deadlinePresentation(card,today)?.label,checklistLabel(projectChecklistProgress(card,today))].filter(Boolean).join('. ');
+ return [card.dueDate?'Deadline: '+formatProjectDate(card.dueDate):'No deadline set',deadlinePresentation(card,today)?.label,card.important===true?'Marked important':null,checklistLabel(projectChecklistProgress(card,today))].filter(Boolean).join('. ');
 }
 export default function ProjectCardStatus({card,today,showProgress=true}:{card:ProjectCard;today:string|null;showProgress?:boolean}){
  const s=usePaletteStyles(base);
@@ -24,6 +24,7 @@ export default function ProjectCardStatus({card,today,showProgress=true}:{card:P
  return <View style={s.root} testID="card-saved-status">
   <View style={s.deadline}>
    <Text style={[s.date,{color:card.completed?semantic.done.ink:card.kind==='exam'?semantic.plan.ink:semantic.care.ink}]}>{card.dueDate?'Deadline: '+formatProjectDate(card.dueDate):'No deadline set'}</Text>
+   {card.important===true&&<Text testID="card-important" style={[s.chip,{color:semantic.pending.ink,backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border}]}>★ Important</Text>}
    {!!status&&<Text testID="card-deadline-state" style={[s.chip,{color:status.tone.ink,backgroundColor:status.tone.surface,borderColor:status.tone.border}]}>{status.label}</Text>}
   </View>
   {!!summary&&!!label&&<View style={s.progress}>

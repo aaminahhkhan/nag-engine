@@ -902,7 +902,14 @@ def multi_day_study(review_free_study=False):
     button("New card");ui.find("Card name");ui.find("Deadline");button("Tomorrow",scroll=True)
     assert ui.editable_input("Deadline").get("text")==dates[0]
     ui.capture("native-ordinary-card-editor");button("Clear date",scroll=True)
-    button("Exam",scroll=True);fill("Card name","Cedar study week",clear=True);button("Save card",scroll=True)
+    button("Exam",scroll=True);fill("Card name","Cedar study week",clear=True)
+    button("Mark card important",scroll=True)
+    assert ui.find("Mark card important",checkable=True).get("checked")=="true"
+    ui.capture("native-ordinary-card-important")
+    button("Save card",scroll=True);ui.scroll_find("★ Important")
+    button("Show all cards",scroll=True);button("Important cards",scroll=True)
+    ui.scroll_find("Marked important by you");ui.scroll_find("Open card: Cedar study week")
+    ui.capture("native-important-card-filter");button("Open card: Cedar study week",scroll=True)
     ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
     button("Study tomorrow",scroll=True);fill("Study topic","Cedar arrays",clear=True);button("Show in Agenda",scroll=True);button("Add study session",scroll=True)
     button("Add another session",scroll=True);fill("Study day",dates[1],clear=True);fill("Study topic","Cedar graphs",clear=True)

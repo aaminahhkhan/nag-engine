@@ -458,6 +458,12 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
               {([{label:'Today',value:today},{label:'Tomorrow',value:new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)},{label:'Clear date',value:''}]).map(choice=><Pressable key={choice.label} accessibilityRole="button" accessibilityLabel={choice.label} disabled={saving||ordinaryStale||!profileReady} accessibilityState={{disabled:saving||ordinaryStale||!profileReady}} onPress={()=>updateForm({dueDate:choice.value})} style={[styles.action,styles.editorDateAction,styles.secondaryAction,saving||ordinaryStale?styles.disabled:undefined]}><Text style={styles.secondaryText}>{choice.label}</Text></Pressable>)}
             </View>}
             <Text style={styles.muted}>{validProjectDate(editing.form.dueDate)?formatProjectDate(editing.form.dueDate):editing.form.dueDate?'Use a real date.':'Leave blank for an open-ended goal.'}</Text>
+            <View style={styles.importanceRow}><Pressable accessibilityRole="checkbox" accessibilityLabel="Mark card important" aria-checked={editing.form.important===true} accessibilityState={{checked:editing.form.important===true,disabled:saving||ordinaryStale}}
+              disabled={saving||ordinaryStale} onPress={()=>updateForm({important:editing.form.important!==true})}
+              style={[styles.action,styles.importanceAction,editing.form.important===true&&styles.importanceSelected,saving||ordinaryStale?styles.disabled:undefined]}>
+              <Text style={styles.importanceLabel}>{editing.form.important===true?'✓ Important':'☆ Mark important'}</Text>
+            </Pressable>
+            <Text style={styles.importanceHint}>Earlier deadlines stay first.</Text></View>
           </View>
           <View style={[styles.editorSection,styles.editorNext]}><Text style={styles.editorNextLabel}>Next step (optional)</Text>
             <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep=>updateForm({nextStep})} placeholder={editing.form.kind==='exam'?'e.g. Review subnetting':'e.g. Sketch the first screen'} placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving&&!ordinaryStale}/>
@@ -504,6 +510,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             <Text style={styles.editorDateLabel}>{deadlineReview.next.title}</Text>
             <Text style={styles.copy}>Exam: {formatProjectDate(deadlineReview.original.dueDate)||'No date'} → {formatProjectDate(deadlineReview.next.dueDate)}</Text>
             {deadlineReview.next.title!==deadlineReview.original.title&&<Text style={styles.muted}>Name changed from {deadlineReview.original.title}.</Text>}
+            {deadlineReview.next.important!==deadlineReview.original.important&&<Text style={styles.muted}>Importance: {deadlineReview.next.important===true?'Important':'Normal'}</Text>}
             {deadlineReview.next.nextStep!==deadlineReview.original.nextStep&&<Text style={styles.muted}>Next step: {deadlineReview.next.nextStep||'Cleared'}</Text>}
           </View>
           <Text style={styles.label}>Study sessions moving</Text>
@@ -561,7 +568,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           </>}
         </View>
         {detailSection==='overview'&&<View style={styles.row}>
-          <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep},ordinary:openOrdinaryReview(card)});setProgress(null);setValidation('');})} />
+          <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep,important:card.important},ordinary:openOrdinaryReview(card)});setProgress(null);setValidation('');})} />
           <Action label="Log progress" primary disabled={saving} onPress={()=>beginProgress(card)} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving||childDrafts.size>0} onPress={() => {
             if (!card.completed && card.focusSession) {
@@ -755,6 +762,8 @@ const styles = StyleSheet.create({
   editorSection:{borderRadius:10,borderWidth:1,padding:10,gap:6},
   editorDate:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
   editorNext:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},
+  importanceRow:{flexDirection:'row',alignItems:'center',gap:8},importanceHint:{flex:1,minWidth:0,fontSize:12,lineHeight:17,color:semantic.pending.ink},
+  importanceAction:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderBottomColor:semantic.pending.border,alignSelf:'flex-start',minWidth:44},importanceSelected:{borderColor:semantic.pending.ink,borderBottomColor:semantic.pending.ink},importanceLabel:{color:semantic.pending.ink,fontSize:13,fontWeight:'800'},
   editorDateLabel:{fontSize:14,fontWeight:'800',color:semantic.pending.ink},
   editorNextLabel:{fontSize:14,fontWeight:'800',color:semantic.care.ink},
   editorTypeRow:{flexDirection:'row',gap:6},editorType:{flex:1,minWidth:0,alignItems:'center'},

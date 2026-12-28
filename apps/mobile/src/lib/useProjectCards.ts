@@ -4,6 +4,7 @@ import {Platform} from 'react-native';
 import { isFocusSession, validProjectArchive, applyProjectArchiveChange, mergeActiveProjectCards, validLearningPath, validProjectReferences, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, validPausedRevision, updateStudySession, type ProjectCard, type ProjectArchive, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
 function checkStudyDetails(card: ProjectCard,ownerId:string) {
+  if(card.important!==undefined&&typeof card.important!=='boolean')return false;
   if(card.pausedRevision!==undefined&&(!validPausedRevision(card.pausedRevision)||card.pausedRevision.ownerId!==ownerId||card.pausedRevision.cardId!==card.id))return false;
   if(card.references!==undefined&&!validProjectReferences(card.references))return false;
   if(card.learningPath!==undefined&&(!validLearningPath(card.learningPath)||card.kind!=='project'&&card.learningPath.length>0))return false;

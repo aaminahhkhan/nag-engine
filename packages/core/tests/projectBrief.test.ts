@@ -121,3 +121,20 @@ describe('explicit deadline review without inferring missed work',()=>{
   expect(JSON.stringify(cards)).toBe(bytes);
  });
 });
+
+describe('explicit saved priorities in X chat',()=>{
+ it('recognizes only explicit read requests and never accepts a write',()=>{
+  expect(projectBriefIntent('Show my important cards')).toEqual({kind:'all',important:true});
+  expect(projectBriefIntent('Which of my flagged exams are there?')).toEqual({kind:'exam',important:true});
+  expect(projectBriefIntent('List important projects')).toEqual({kind:'project',important:true});
+  expect(projectBriefIntent('Mark my important cards complete')).toBeNull();
+  expect(projectBriefIntent('What should I do?')).toBeNull();
+ });
+ it('shows only authored active importance, also for undated goals, and excludes closed/duplicate ids',()=>{
+  const cards=[{...base,important:true},{...exam,important:false},{...base,id:'undated',title:'Undated',dueDate:'',important:true},{...base,id:'closed',completed:true,important:true},{...base,id:'archived',archived:{day:today,zone:'UTC'},important:true},{...base,id:'duplicate',important:true},{...base,id:'duplicate',important:false}];
+  const before=JSON.stringify(cards);
+  expect(projectBrief(cards,{kind:'all',important:true},today,'UTC').map(r=>r.id)).toEqual(['a','undated']);
+  expect(projectBrief(cards,{kind:'exam',important:true},today,'UTC')).toEqual([]);
+  expect(JSON.stringify(cards)).toBe(before);
+ });
+});

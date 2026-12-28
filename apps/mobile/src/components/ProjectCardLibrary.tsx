@@ -2,22 +2,23 @@ import QuestArtBadge from './QuestArtBadge';
 import ProjectCardStatus,{cardStatusHint} from './ProjectCardStatus';
 import {useMemo,useRef,type ComponentRef} from 'react';
 import {Platform,Pressable,StyleSheet,Text,TextInput,View,type ViewProps} from 'react-native';
-import {sortProjectCards,formatProjectDate,projectDeadlineReviewCards,type ProjectCard} from '@foundation/core';
+import {sortProjectCards,importantProjectCards,formatProjectDate,projectDeadlineReviewCards,type ProjectCard} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {theme} from '../theme/theme';
 
-export type ProjectLibraryFilter='all'|'attention'|'exam'|'project'|'complete'|'archived';
-const filterTone=(id:ProjectLibraryFilter)=>id==='attention'?semantic.pending:id==='exam'?semantic.plan:id==='project'?semantic.care:id==='complete'?semantic.done:semantic.muted;
+export type ProjectLibraryFilter='all'|'attention'|'important'|'exam'|'project'|'complete'|'archived';
+const filterTone=(id:ProjectLibraryFilter)=>(id==='attention'||id==='important')?semantic.pending:id==='exam'?semantic.plan:id==='project'?semantic.care:id==='complete'?semantic.done:semantic.muted;
 const cardTone=(card:ProjectCard)=>card.archived?semantic.muted:card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care;
-const defaultFilters:readonly {id:ProjectLibraryFilter;label:string}[]=[{id:'all',label:'Current'},{id:'attention',label:'Date review'},{id:'exam',label:'Exams'},{id:'project',label:'Projects'},{id:'complete',label:'Completed'},{id:'archived',label:'Archived'}];
+const defaultFilters:readonly {id:ProjectLibraryFilter;label:string}[]=[{id:'all',label:'Current'},{id:'attention',label:'Date review'},{id:'important',label:'Important'},{id:'exam',label:'Exams'},{id:'project',label:'Projects'},{id:'complete',label:'Completed'},{id:'archived',label:'Archived'}];
 
 /** A concise library, not a duplicate detail editor. All actions and reviews
  * remain on the exact saved card after deliberate selection. */
 export default function ProjectCardLibrary({cards,today,disabled,onOpen,filter,query,onFilter,onQuery}:{cards:readonly ProjectCard[];today:string|null;disabled:boolean;onOpen:(id:string)=>void;filter:ProjectLibraryFilter;query:string;onFilter:(v:ProjectLibraryFilter)=>void;onQuery:(v:string)=>void}){
  const styles=usePaletteStyles(paletteBase);
- const filters=defaultFilters.filter(f=>f.id!=='archived'||filter==='archived'||cards.some(c=>c.archived));
+ const important=useMemo(()=>importantProjectCards(cards),[cards]);
+ const filters=defaultFilters.filter(f=>(f.id!=='archived'||filter==='archived'||cards.some(c=>c.archived))&&(f.id!=='important'||filter==='important'||important.length>0));
  const radioRefs=useRef<Partial<Record<ProjectLibraryFilter,ComponentRef<typeof Pressable>|null>>>({});
  type KeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
  const radioKey=(event:KeyEvent,id:ProjectLibraryFilter)=>{
@@ -30,12 +31,12 @@ export default function ProjectCardLibrary({cards,today,disabled,onOpen,filter,q
  };
 
  const attention=useMemo(()=>projectDeadlineReviewCards(cards,today,'attention'),[cards,today]);
- const counts=useMemo(()=>({attention:attention.length,all:cards.filter(c=>!c.archived&&!c.completed).length,exam:cards.filter(c=>!c.archived&&!c.completed&&c.kind==='exam').length,project:cards.filter(c=>!c.archived&&!c.completed&&c.kind==='project').length,complete:cards.filter(c=>!c.archived&&c.completed).length,archived:cards.filter(c=>c.archived).length}),[cards,attention]);
+ const counts=useMemo(()=>({attention:attention.length,important:important.length,all:cards.filter(c=>!c.archived&&!c.completed).length,exam:cards.filter(c=>!c.archived&&!c.completed&&c.kind==='exam').length,project:cards.filter(c=>!c.archived&&!c.completed&&c.kind==='project').length,complete:cards.filter(c=>!c.archived&&c.completed).length,archived:cards.filter(c=>c.archived).length}),[cards,attention,important]);
  const groups=useMemo(()=>{const map=new Map<string,string[]>();for(const c of cards){const name=c.title.trim().toLocaleLowerCase(),ids=map.get(name);if(ids)ids.push(c.id);else map.set(name,[c.id]);}return map;},[cards]);
  const rows=useMemo(()=>{
   const q=query.trim().toLocaleLowerCase();
-  return sortProjectCards((filter==='attention'?attention:cards).filter(c=>(filter==='archived'?!!c.archived:!c.archived&&(filter==='complete'?!!c.completed:!c.completed&&(filter==='all'||filter==='attention'||c.kind===filter)))&&(!q||[c.title,c.nextStep].some(v=>v?.toLocaleLowerCase().includes(q)))));
- },[cards,attention,filter,query]);
+  return sortProjectCards((filter==='attention'?attention:filter==='important'?important:cards).filter(c=>(filter==='archived'?!!c.archived:!c.archived&&(filter==='complete'?!!c.completed:!c.completed&&(filter==='all'||filter==='attention'||filter==='important'||c.kind===filter)))&&(!q||[c.title,c.nextStep].some(v=>v?.toLocaleLowerCase().includes(q)))));
+ },[cards,attention,important,filter,query]);
  return <View style={styles.library} testID="project-card-library">
    <View style={styles.header}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.headerCopy}><Text accessibilityRole="header" style={styles.heading}>Your cards</Text><Text style={styles.summary}>{counts.all} current · {counts.complete} completed{counts.archived?' · '+counts.archived+' archived':''}</Text></View></View>
    <View style={styles.filters} accessibilityRole="radiogroup" accessibilityLabel="Filter cards">
@@ -43,10 +44,11 @@ export default function ProjectCardLibrary({cards,today,disabled,onOpen,filter,q
      <Text style={[styles.filterText,filter===id&&{color:filterTone(id).ink,fontWeight:'800'}]}>{label} {counts[id]}</Text>
     </Pressable>)}
    </View>
+   {filter==='important'&&<View style={styles.reviewHint}><Text style={styles.reviewTitle}>Marked important by you</Text><Text style={styles.reviewCopy}>Only active cards you flagged. Earlier deadlines stay first.</Text></View>}
    {filter==='attention'&&<View style={styles.reviewHint}><Text style={styles.reviewTitle}>{today?'Review saved dates':'Calendar unavailable'}</Text><Text style={styles.reviewCopy}>{today?'Past or current deadlines, and cards with no valid date. A missing date can be intentional. Nothing is marked or moved.':'Refresh your profile calendar before reviewing saved dates.'}</Text></View>}
    {cards.length>0&&<TextInput accessibilityLabel="Search cards" placeholder="Find a card…" placeholderTextColor={theme.colors.textMuted} value={query} onChangeText={onQuery} editable={!disabled} style={styles.search} maxLength={100}/>}
    {!cards.length?<Text style={styles.empty}>No cards yet. Add an exam or ongoing project when you’re ready.</Text>:
-    !rows.length?<Text accessibilityLiveRegion="polite" style={styles.empty}>{query.trim()?'No matching cards. Try another search.':filter==='attention'?'No cards match this date review.':filter==='archived'?'No archived cards.':filter==='complete'?'No completed cards yet.':'No current cards in this group.'}</Text>:null}
+    !rows.length?<Text accessibilityLiveRegion="polite" style={styles.empty}>{query.trim()?'No matching cards. Try another search.':filter==='attention'?'No cards match this date review.':filter==='important'?'No active cards marked important.':filter==='archived'?'No archived cards.':filter==='complete'?'No completed cards yet.':'No current cards in this group.'}</Text>:null}
    {rows.map(card=>{const same=groups.get(card.title.trim().toLocaleLowerCase())??[];const suffix=same.length>1?' · card '+(same.indexOf(card.id)+1):'';const label='Open card: '+card.title+suffix,tone=cardTone(card);return <Pressable key={card.id} testID={'project-library-card-'+card.id} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={(card.kind==='exam'?'Exam':'Project')+(card.archived?', archived. ':card.completed?', completed. ':'. ')+(card.archived?'Read-only saved history.':cardStatusHint(card,today)+(card.pausedRevision?' Paused recall, '+card.pausedRevision.answers.length+' of '+card.pausedRevision.questions.length+' answered.':''))} disabled={disabled} onPress={()=>onOpen(card.id)} style={({pressed})=>[styles.row,{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},pressed&&buttonArt.pressed]}>
      <QuestArtBadge id={card.archived?'cards':card.completed?'achievements':card.kind==='exam'?'cards':'plan'} tone={tone} inset/>
      <View style={styles.rowBody}>

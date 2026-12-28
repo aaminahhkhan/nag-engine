@@ -6,7 +6,7 @@ import type {ProjectReference} from './projectReferences';
 import type { ExamChapter, RevisionSchedule, RevisionRound, PausedRevisionRound } from './revisionPlan';
 import type { StudyPlan, StudySession } from './studyWeek';
 
-export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string };
+export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string; important?: boolean };
 export type ProjectProgress = { id: string; date: string; note: string; revisionRound?: RevisionRound; focusLog?:FocusLogRecord };
 export type RevisionQuestion = { id: string; prompt: string; answer: string; explanation?:string; chapterId?: string; schedule?: RevisionSchedule; choices?: string[]; correctChoice?: number };
 export type ProjectArchive={day:string;zone:string};
@@ -25,14 +25,24 @@ export function validateProject(input: ProjectInput): { value: ProjectInput } | 
   if (!title || title.length > 100) return { error: 'Enter a name of up to 100 characters.' };
   if (dueDate && !validProjectDate(dueDate)) return { error: 'Enter a real date as YYYY-MM-DD, or leave it blank.' };
   if (nextStep.length > 200) return { error: 'Keep the next step under 200 characters.' };
-  return { value: { title, dueDate, nextStep, kind: input.kind } };
+  if (input.important !== undefined && typeof input.important !== 'boolean') return { error: 'Choose a valid importance setting.' };
+  return { value: { title, dueDate, nextStep, kind: input.kind, ...(input.important === undefined ? {} : {important:input.important}) } };
 }
 
 export function sortProjectCards(cards: readonly ProjectCard[]): ProjectCard[] {
   return [...cards].sort((a, b) => Number(!!a.completed) - Number(!!b.completed)
     || Number(!a.dueDate) - Number(!b.dueDate)
     || a.dueDate.localeCompare(b.dueDate)
+    || Number(b.important === true) - Number(a.important === true)
     || a.title.localeCompare(b.title));
+}
+
+/** Importance is explicitly authored, never inferred from an exam label or deadline.
+ * Keep urgent calendar ordering; the flag breaks same-date ties only. */
+export function importantProjectCards(cards:readonly ProjectCard[]):ProjectCard[]{
+  const counts=new Map<string,number>();
+  for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
+  return sortProjectCards(cards.filter(card=>card.important===true&&!card.archived&&!card.completed&&counts.get(card.id)===1));
 }
 
 export function nextDatedProject(cards: readonly ProjectCard[], today: string, examOnly = false): ProjectCard | null {
