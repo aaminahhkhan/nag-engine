@@ -2020,6 +2020,23 @@ def restore_missing_fixture_reverse():
     assert any(line.split()[-2:]==[mapping,mapping] for line in listing),"Could not restore exact loopback listener"
 
 
+def confirm_native_single_task_receipt(owner_name,title,day,clock=None,minutes=None):
+    # b50bbb3 exact artifacts showed the existing frozen task-save recovery,
+    # not a confirmed missing or duplicate task. Only an independently absent
+    # fictional reverse listener permits retry of the same exact receipt.
+    result=ui.wait_either(["Check task save",owner_name],timeout=90)
+    if result==owner_name:return
+    ui.scroll_find(title)
+    ui.scroll_find(datetime.fromisoformat(day).strftime("%-d %b %Y")+" · UTC")
+    ui.scroll_find("One-off · "+(clock or "Any time")+" · "+("No length" if minutes is None else str(minutes)+" min"))
+    ui.scroll_find("The save was not confirmed. Retry this exact task; it will not be added twice.")
+    ui.capture("native-single-task-unconfirmed-transport")
+    restore_missing_fixture_reverse()
+    button("Retry same task",scroll=True)
+    ui.find(owner_name,timeout=90)
+    print("PASS: restored only absent fixture listener and retried the exact single-task receipt once.",flush=True)
+
+
 def confirm_native_mixed_task_receipt(expected_day):
     # Prior 75c8b01 learning artifact showed a retained task review and lost
     # fixture listener after submission. The add may have reached the server.
@@ -2283,12 +2300,26 @@ def account_phase():
     button("← Home")
     ui.find("0 Coins")
     offline_agenda()
-    quick_chat_tools()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
-    print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and logout", flush=True)
+    print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery and logout", flush=True)
+
+
+def chat_tools_phase(existing=False):
+    # c7c16c7 ran beyond the exact account 35-minute limit during the
+    # final history opt-out, after offline and quick actions passed.
+    # Preserve every assertion on a real fresh isolated account.
+    if existing:
+        credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
+    else:
+        fresh_cedar()
+    quick_chat_tools()
+    sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
+    ui.capture("chat-tools-signed-out-after-restart")
+    print("PASS: chat tools phase, exact planner review, private listening, local history and cold opt-out/logout",flush=True)
 
 
 def delayed_study_entry():
@@ -2610,15 +2641,16 @@ def focused_task_plan_advice():
     initial_day=datetime.now(timezone.utc).date()
     name="Advice Rowan";report_title="Write report"
     credentials("advice@example.invalid","fixturepass123");ui.find(name)
-    def finish_advice_capacity_only(expected_minutes):
+    def finish_advice_capacity_only(expected_minutes,title,day,minutes):
         # A real late-evening run may independently exceed the remaining
         # profile-day minutes. The daily acknowledgement suppresses only
         # the heavy-week note, never a genuine capacity warning.
         # 5342c9a's final artifact showed the real Home with the new
         # Write report row immediately after the 30s deadline. Wait for
         # either exact native outcome, never re-submit the task.
-        outcome=ui.wait_either([name,"Keep and add task"],timeout=90)
-        if outcome==name:
+        outcome=ui.wait_either(["Check task save","Keep and add task",name],timeout=90)
+        if outcome in (name,"Check task save"):
+            if outcome=="Check task save":confirm_native_single_task_receipt(name,title,day,minutes=minutes)
             ui.find("0 Coins");return
         now=datetime.now(timezone.utc)
         remaining=((now.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1))-now).total_seconds()/60
@@ -2627,7 +2659,7 @@ def focused_task_plan_advice():
         tree=ui.ui_tree()
         assert not any("checked off 7 across the previous seven closed days" in (n.get("text","")+n.get("content-desc","")) for n in tree.iter("node"))
         ui.capture("native-plan-advice-capacity-independent-"+str(expected_minutes))
-        button("Keep and add task",scroll=True);ui.find(name,timeout=90);ui.find("0 Coins")
+        button("Keep and add task",scroll=True);confirm_native_single_task_receipt(name,title,day,minutes=minutes);ui.find("0 Coins")
     def open_long_draft():
         button("Add task");fill_exact("Task title",report_title)
         fill_exact("Work time in minutes","540");button("Add task",scroll=True)
@@ -2652,7 +2684,7 @@ def focused_task_plan_advice():
     button("Close",scroll=True)
     ui.find(name);ui.find("0 Coins")
     button("Add task");fill_exact("Task title",report_title);fill_exact("Work time in minutes","20")
-    button("Add task",scroll=True);finish_advice_capacity_only(50);ui.scroll_find(report_title)
+    report_day=ui.editable_input("Task date").get("text");button("Add task",scroll=True);finish_advice_capacity_only(50,report_title,report_day,20);ui.scroll_find(report_title)
     button("Chat with X",scroll=True)
     fill_exact("Message X","Add tasks: QA read notes for 25 minutes; QA outline for 25 minutes");button("Send message")
     button("Add 2 selected tasks",scroll=True)
@@ -2669,8 +2701,9 @@ def focused_task_plan_advice():
     ui.scroll_find("Saved 2 tasks to your Agenda. No reminders set.")
     button("Home");ui.launch_clean_qa();ui.find(name)
     button("Add task");fill_exact("Task title","Native paced small");fill_exact("Work time in minutes","15")
+    small_day=ui.editable_input("Task date").get("text")
     button("Add task",scroll=True)
-    finish_advice_capacity_only(115)
+    finish_advice_capacity_only(115,"Native paced small",small_day,15)
     button("Agenda");checked("Native paced small",False);ui.capture("native-plan-advice-paced-cold")
     button("← Home");button("Chat with X",scroll=True)
     fill_exact("Message X","Add: "+report_title);button("Send message")
@@ -3067,6 +3100,9 @@ def private_reminder_chat():
     fill("Dose as written","1",clear=True);fill("Dose unit","sample unit",clear=True)
     fill("Medication instruction source","Fictional test label",clear=True)
     ui.adb("shell","pm","grant",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
+    ui.adb("shell","cmd","appops","set",ui.PACKAGE,"SCHEDULE_EXACT_ALARM","allow")
+    original_day=ui.editable_input("Medication start date").get("text")
+    original_alarm=datetime.fromisoformat(original_day+"T09:00:00+00:00")
     button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
     ui.capture("private-reminder-redacted-chat-receipt")
     # Actual owner creates a distinct far-dated reminder, then explicitly
@@ -3091,6 +3127,41 @@ def private_reminder_chat():
     assert not ui.matching_node(ui.ui_tree(),"Synthetic private reminder · Scheduled",exact=True,checkable=False)
     button("Active & future",scroll=True);ui.scroll_find("Synthetic private reminder · Scheduled")
     ui.capture("private-reminder-current-filter");button("All",scroll=True)
+    # Verify the actual pending OS alarms, not just the saved schedule.
+    independent_alarm=datetime.fromisoformat(future.isoformat()+"T08:15:00+00:00")
+    def wait_medication_alarms(expected,stage):
+        until=time.monotonic()+35
+        while time.monotonic()<until:
+            dump=ui.adb("shell","dumpsys","alarm").decode(errors="replace")
+            def pending(at):
+                pattern=r"RTC_WAKEUP[^\n]*origWhen "+str(int(at.timestamp()*1000))+r"\b[^\n]*"+re.escape(ui.PACKAGE)+r"\}"
+                return bool(re.search(pattern,dump))
+            if all(pending(at)==want for at,want in expected):
+                (ui.OUTPUT/("medication-replacement-alarm-"+stage+".txt")).write_text(dump)
+                return
+            time.sleep(.4)
+        (ui.OUTPUT/("medication-replacement-alarm-"+stage+"-failed.txt")).write_text(dump)
+        raise AssertionError("Exact medication replacement alarms not confirmed: "+stage)
+    wait_medication_alarms([(original_alarm,True),(independent_alarm,True)],"before")
+    button("Replace reminder: Synthetic private reminder",scroll=True)
+    ui.scroll_find("Original schedule · stays in history")
+    assert not ui.editable_input("Dose as written").get("text"),"Replacement must not infer a dose"
+    assert not ui.editable_input("Medication reminder time").get("text"),"Replacement must not infer a clock"
+    fill("Medication name","Synthetic replacement reminder",clear=True)
+    fill("Medication reminder time","18:10",clear=True)
+    replacement_day=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
+    fill("Medication start date",replacement_day,clear=True)
+    fill("Dose as written","written value",clear=True);fill("Dose unit","sample unit",clear=True)
+    fill("Medication instruction source","New fictional label",clear=True)
+    button("Review replacement",scroll=True);ui.scroll_find("New reminder · review before saving")
+    ui.capture("native-medication-replacement-review");button("Confirm replacement",scroll=True)
+    ui.scroll_find("Synthetic replacement reminder · Scheduled")
+    ui.capture("native-medication-replacement-saved")
+    button("Paused & ended",scroll=True);ui.scroll_find("Synthetic private reminder · Replaced")
+    assert not ui.matching_node(ui.ui_tree(),"Resume reminder: Synthetic private reminder",exact=True,checkable=False)
+    ui.capture("native-medication-replacement-retired")
+    replacement_alarm=datetime.fromisoformat(replacement_day+"T18:10:00+00:00")
+    wait_medication_alarms([(original_alarm,False),(replacement_alarm,True),(independent_alarm,True)],"after")
     button("Today’s reminders");button("Water & sleep log",scroll=True);ui.find("Daily care")
     ui.scroll_find("0 mL");button("Record water",scroll=True)
     assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Water time").get("text","")),"Actual water clock was not prefilled"
@@ -3615,6 +3686,7 @@ def planner_reminders_phase():
     fill("Schedule time",at.strftime("%H:%M"),clear=True,verify_focus=True)
     assert ui.editable_input("Schedule time").get("text")==at.strftime("%H:%M")
     button("Add task",scroll=True)
+    confirm_native_single_task_receipt("Returning River","River tray review",at.date().isoformat(),at.strftime("%H:%M"))
     button("Agenda")
     if at.date()!=datetime.now(timezone.utc).date():button("Coming up")
     ui.scroll_find("River tray review",exact=False)
@@ -3758,11 +3830,13 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review"):
+    if phase not in ("all","account","chat-tools","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
         account_phase()
+    if phase in ("all","chat-tools"):
+        chat_tools_phase(existing=phase=="all")
     if phase in ("all","learning"):
         learning_phase(existing=phase=="all")
     if phase in ("all","evidence"):

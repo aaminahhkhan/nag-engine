@@ -19,6 +19,9 @@ export type MedicationReminder = MedicationInput & {
   createdAt:string;
   /** Pinned wall timezone, independent of later profile timezone changes. Legacy v1 rows may omit it. */
   timeZone?:string;
+  /** Retired by explicit reviewed replacement. Original instructions and records are immutable. */
+  replacedBy?:string;
+  retiredAt?:string;
 };
 
 export type MedicationRecord = {
@@ -79,9 +82,10 @@ export function resolveMedicationTarget(store:MedicationStore,target:MedicationS
   const reminder=store.reminders.find(item=>item.id===target.reminderId);
   const date=target.scheduledDate,time=target.scheduledTime;
   if(!reminder||!isDate(date)||!isDate(today)||date>today||
+    (reminder.replacedBy&&!latestMedicationOutcome(store,reminder.id,date,time))||
     date<reminder.startDate||(reminder.endDate!==null&&date>reminder.endDate)||
     !timePattern.test(time)||!reminder.times.includes(time))return null;
-  return {reminder,date,time,canSnooze:reminder.active&&date===today};
+  return {reminder,date,time,canSnooze:reminder.active&&!reminder.replacedBy&&date===today};
 }
 export function medicationDateInZone(now:Date,timeZone:string){return dateInZone(now,timeZone);}
 export function medicationZone(reminder:MedicationReminder,profileZone:string){return reminder.timeZone??profileZone;}
@@ -119,6 +123,8 @@ export function recordMedicationOutcome(store:MedicationStore,input:{
   if(input.correctionOf&&(!correction||correction.reminderId!==input.reminderId||
     correction.scheduledDate!==input.scheduledDate||correction.scheduledTime!==input.scheduledTime))
     throw new Error('Invalid medication correction.');
+  if(reminder.replacedBy&&(input.outcome==='snoozed'||!correction||latestMedicationOutcome(store,reminder.id,input.scheduledDate,input.scheduledTime)?.id!==correction.id))
+    throw new Error('Replaced reminders allow corrections to recorded entries only.');
   if(store.records.some(item=>item.id===input.id))throw new Error('Medication record already exists.');
   return {...store,records:[...store.records,{
     id:input.id.trim(),reminderId:input.reminderId,scheduledDate:input.scheduledDate,
@@ -131,7 +137,8 @@ export function latestMedicationOutcome(store:MedicationStore,reminderId:string,
     (time===undefined||item.scheduledTime===time))??null;
 }
 
-export function medicationReminderStatus(reminder:MedicationReminder,today:string):'ended'|'paused'|'scheduled'|'active'{
+export function medicationReminderStatus(reminder:MedicationReminder,today:string):'ended'|'paused'|'scheduled'|'active'|'replaced'{
+  if(reminder.replacedBy)return 'replaced';
   if(reminder.endDate&&reminder.endDate<today)return 'ended';
   if(!reminder.active)return 'paused';
   return reminder.startDate>today?'scheduled':'active';
@@ -142,10 +149,36 @@ export function activeMedicationReminders(store:MedicationStore,date:string){
 /** Pause or resume the existing schedule only. No dose, date or history edits. */
 export function setMedicationReminderActive(store:MedicationStore,id:string,active:boolean,today:string):MedicationStore{
   const reminder=store.reminders.find(item=>item.id===id);
-  if(!reminder||!isDate(today)||medicationReminderStatus(reminder,today)==='ended')
+  if(!reminder||!isDate(today)||['ended','replaced'].includes(medicationReminderStatus(reminder,today)))
     throw new Error('This reminder is no longer available.');
   if(reminder.active===active)return store;
   return {...store,reminders:store.reminders.map(item=>item.id===id?{...item,active}:item)};
+}
+
+
+/** Review and atomically retire one exact local schedule, creating a fresh
+ * identity for the explicitly entered replacement. Does not alter treatment,
+ * prior instructions, recorded outcomes or ask for notification permission.
+ * Same-day replacement is possible only when every first-day clock is uniquely
+ * resolved and still in the future; never invent a historical slot. */
+export function replaceMedicationReminder(store:MedicationStore,expected:MedicationReminder,input:MedicationInput,
+  newId:string,newZone:string,now:Date,profileZone:string):MedicationStore{
+  const original=store.reminders.find(r=>r.id===expected.id);
+  if(!original||JSON.stringify(original)!==JSON.stringify(expected)||store.reminders.some(r=>r.id===newId)||
+     !Number.isFinite(now.getTime())||now.getTime()<Date.parse(original.createdAt))throw Error('The saved reminder changed. Open a fresh review.');
+  const oldDay=medicationDateForReminder(original,now,profileZone),newDay=medicationDateInZone(now,newZone);
+  if(!oldDay||!newDay||['ended','replaced'].includes(medicationReminderStatus(original,oldDay)))
+    throw Error('This saved reminder is no longer available for replacement.');
+  const replacement=createMedicationReminder(input,newId,now.toISOString(),newZone);
+  if(store.reminders.some(r=>r.id===replacement.id))throw Error('This replacement already exists.');
+  if(replacement.startDate<newDay)throw Error('Choose today or a future date from your written instructions.');
+  const firstTimes=replacement.times.map(time=>uniqueWallTimeDate(replacement.startDate,time,newZone));
+  if(firstTimes.some(time=>!time||time<=now))throw Error('Every first-day reminder time must be unique and still upcoming. Review your written date and times.');
+  const originalZone=medicationZone(original,profileZone);
+  if(store.records.some(record=>record.reminderId===original.id&&record.scheduledTime!==null&&
+     firstTimes.some(time=>time?.getTime()===uniqueWallTimeDate(record.scheduledDate,record.scheduledTime!,originalZone)?.getTime())))
+    throw Error('One replacement time matches an already recorded original slot. Review the saved record and written schedule.');
+  return {...store,reminders:[...store.reminders.map(r=>r.id===original.id?{...r,active:false,replacedBy:replacement.id,retiredAt:now.toISOString()}:r),replacement]};
 }
 
 
@@ -249,6 +282,17 @@ export function decodeMedicationStore(raw:string|null):MedicationStore{
       !Number.isFinite(Date.parse(reminder.createdAt))||
       (reminder.timeZone!==undefined&&(typeof reminder.timeZone!=='string'||!validLifeQuestTimezone(reminder.timeZone))))throw new Error('Invalid medication reminder.');
     reminderIds.add(reminder.id);
+  }
+  const replacedTargets=new Set<string>();
+  for(const [index,reminder] of value.reminders.entries()){
+    const replaced=reminder.replacedBy!==undefined||reminder.retiredAt!==undefined;
+    if(!replaced)continue;
+    const successor=value.reminders.slice(index+1).find(r=>r.id===reminder.replacedBy);
+    if(typeof reminder.replacedBy!=='string'||!successor||replacedTargets.has(reminder.replacedBy)||
+       reminder.active||typeof reminder.retiredAt!=='string'||!Number.isFinite(Date.parse(reminder.retiredAt))||
+       successor.createdAt!==reminder.retiredAt||Date.parse(reminder.retiredAt)<Date.parse(reminder.createdAt))
+      throw Error('Invalid medication replacement history.');
+    replacedTargets.add(reminder.replacedBy);
   }
   const recordIds=new Set<string>();
   for(const item of value.records){

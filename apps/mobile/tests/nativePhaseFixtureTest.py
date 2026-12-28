@@ -80,6 +80,21 @@ class NativePhaseFixture(unittest.TestCase):
             self.assertEqual(adb.call_args_list[2].args,("reverse","tcp:18765","tcp:18765"))
             find.assert_any_call(refusal);find.assert_any_call("Fresh Cedar")
 
+    def test_single_task_recovery_requires_exact_frozen_review_and_absent_listener(self):
+        args=("Advice Rowan","Native paced small","2026-12-28",None,15)
+        with patch.object(smoke.ui,"wait_either",return_value="Advice Rowan"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.confirm_native_single_task_receipt(*args);repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",return_value="Check task save"),patch.object(smoke.ui,"scroll_find",side_effect=AssertionError("Wrong task")),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"Wrong task"):smoke.confirm_native_single_task_receipt(*args)
+            repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",return_value="Check task save"),patch.object(smoke.ui,"scroll_find"),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse",side_effect=AssertionError("Reverse still exists")),patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"Reverse still exists"):smoke.confirm_native_single_task_receipt(*args)
+            button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",return_value="Check task save"),patch.object(smoke.ui,"scroll_find") as find,patch.object(smoke.ui,"find") as owner,patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.confirm_native_single_task_receipt(*args)
+            find.assert_any_call("Native paced small");find.assert_any_call("28 Dec 2026 · UTC");find.assert_any_call("One-off · Any time · 15 min")
+            repair.assert_called_once_with();button.assert_called_once_with("Retry same task",scroll=True);owner.assert_called_once_with("Advice Rowan",timeout=90)
+
     def test_mixed_task_recovery_requires_missing_listener_and_exact_review(self):
         day="2026-12-25"
         with patch.object(smoke.ui,"scroll_find",return_value={}),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
@@ -244,8 +259,9 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_all_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","learning_phase","evidence_phase","engagement_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","reactions_phase","planner_reminders_phase"]),
+            ("all",["setup_native","account_phase","chat_tools_phase","learning_phase","evidence_phase","engagement_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","reactions_phase","planner_reminders_phase"]),
             ("account",["setup_native","account_phase"]),
+            ("chat-tools",["setup_native","chat_tools_phase"]),
             ("learning",["setup_native","learning_phase"]),
             ("domain",["setup_native","domain_phase"]),
             ("domain-outcomes",["setup_native","domain_outcomes_phase"]),
@@ -258,9 +274,11 @@ class NativePhaseFixture(unittest.TestCase):
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"chat_tools_phase",calls.chat_tools_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
+                    if phase in ("all","chat-tools"):
+                        calls.chat_tools_phase.assert_called_once_with(existing=phase=="all")
                     if phase in ("all","learning"):
                         calls.learning_phase.assert_called_once_with(existing=phase=="all")
                     if phase in ("all","evidence"):
@@ -287,10 +305,25 @@ class NativePhaseFixture(unittest.TestCase):
         match=re.search(r"^\s+phase: \[([^\]]+)\]$",workflow,re.M)
         self.assertIsNotNone(match)
         phases=[name.strip() for name in match.group(1).split(",")]
-        self.assertEqual(phases,["account","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review"])
+        self.assertEqual(phases,["account","chat-tools","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review"])
         self.assertIn("fail-fast: false",workflow)
         self.assertIn("needs: [android-build, android-phase]",workflow)
         self.assertIn("needs['android-phase'].result",workflow)
+
+    def test_chat_tools_phase_bootstraps_real_owner_and_runs_every_original_chat_check(self):
+        for existing in (False,True):
+            with self.subTest(existing=existing),patch.object(smoke,"fresh_cedar") as fresh,patch.object(smoke,"credentials") as credentials,patch.object(smoke,"quick_chat_tools") as chat,patch.object(smoke,"sign_out") as logout,patch.object(smoke,"ui") as ui:
+                smoke.chat_tools_phase(existing=existing)
+                if existing:
+                    credentials.assert_called_once_with("fresh@example.invalid","fixturepass123")
+                    fresh.assert_not_called()
+                else:
+                    fresh.assert_called_once_with()
+                    credentials.assert_not_called()
+                chat.assert_called_once_with()
+                logout.assert_called_once_with()
+                ui.launch_clean_qa.assert_called_once_with()
+                ui.find.assert_any_call("Sign in")
 
     def test_learning_phase_bootstraps_real_owner_and_runs_study_once(self):
         for existing in (False,True):
@@ -321,8 +354,10 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertEqual(top_level_calls("reactions_phase")[:-1],[
             "focused_timed_completion_checkin","focused_quick_completion_checkin","focused_calm_return_checkin"])
         calls=top_level_calls("account_phase")
-        for required in ["native_agenda_estimate_repair","profile_settings_peer","offline_agenda","quick_chat_tools"]:
+        for required in ["native_agenda_estimate_repair","profile_settings_peer","offline_agenda"]:
             self.assertEqual(calls.count(required),1,required)
+        self.assertNotIn("quick_chat_tools",calls)
+        self.assertEqual(top_level_calls("chat_tools_phase").count("quick_chat_tools"),1)
         self.assertNotIn("multi_day_study",calls)
         self.assertEqual(top_level_calls("learning_phase").count("multi_day_study"),1)
         self.assertEqual(top_level_calls("planning_review_phase").count("native_local_conversation"),1)

@@ -4,8 +4,8 @@ import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} f
 import * as Crypto from 'expo-crypto';
 import {
   createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTargetAt,medicationReminderStatus,setMedicationReminderActive,
-  medicationDateForReminder,medicationDateInZone,medicationZone,reviewMedicationSchedule,validLifeQuestTimezone,
-  validateMedicationInput,profileDayKey,type ChatPrivateReminderSeed,type MedicationInput,type MedicationOutcome,type MedicationReminder,
+  medicationDateForReminder,medicationDateInZone,medicationZone,reviewMedicationSchedule,validLifeQuestTimezone,replaceMedicationReminder,
+  validateMedicationInput,profileDayKey,type ChatPrivateReminderSeed,type MedicationInput,type MedicationOutcome,type MedicationReminder,type MedicationStore,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
 import {cancelMedicationSnooze,scheduleMedicationSnooze,requestNotificationPermissions,type MedicationNotificationTarget} from '../lib/notifications';
@@ -54,8 +54,10 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const [section,setSection]=useState<MedicationView>('today'),[historyLimit,setHistoryLimit]=useState(20),[leave,setLeave]=useState(false);
   const [form,setForm]=useState<MedicationInput>(()=>({...blank(today),...(chatSeed?.intent.kind==='draft'?chatSeed.intent.prefill:{})}));
   const [formZone,setFormZone]=useState(chatSeed?.zone??timeZone);
+  const [replacement,setReplacement]=useState<{source:MedicationReminder;store:MedicationStore;owner:string;day:string;zone:string}|null>(null);
+  const [replacementPreview,setReplacementPreview]=useState<MedicationReminder|null>(null);
   const [reviewSaving,setReviewSaving]=useState(false),saveLock=useRef(false),mounted=useRef(true);
-  const scope=useRef({owner,today,timeZone,store:log.store,ready:log.ready,profileReady,form,formZone});scope.current={owner,today,timeZone,store:log.store,ready:log.ready,profileReady,form,formZone};
+  const scope=useRef({owner,today,timeZone,store:log.store,ready:log.ready,profileReady,form,formZone,replacement,replacementPreview});scope.current={owner,today,timeZone,store:log.store,ready:log.ready,profileReady,form,formZone,replacement,replacementPreview};
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [now,setNow]=useState(()=>new Date());
   useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),30000);const sub=AppState.addEventListener('change',state=>{if(state==='active')setNow(new Date());});return()=>{clearInterval(timer);sub.remove();};},[]);
@@ -78,7 +80,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const slot=log.ready&&profileReady&&selected?resolveMedicationTargetAt(log.store,selected,now,timeZone):null;
   const schedules=log.ready&&profileReady&&!selected&&!chatSeed?log.store.reminders:[];
   const active=!profileReady||!log.ready||!!chatSeed?[]:selected?(slot?[slot.reminder]:[]):log.store.reminders.filter(item=>statusFor(item)==='active');
-  const visibleSchedules=schedules.filter(item=>scheduleFilter==='all'||(scheduleFilter==='current'&&['active','scheduled'].includes(statusFor(item)))||(scheduleFilter==='inactive'&&['paused','ended'].includes(statusFor(item))));
+  const visibleSchedules=schedules.filter(item=>scheduleFilter==='all'||(scheduleFilter==='current'&&['active','scheduled'].includes(statusFor(item)))||(scheduleFilter==='inactive'&&['paused','ended','replaced'].includes(statusFor(item))));
   // Count scheduled records, not doses taken or adherence. Each reminder
   // retains its own calendar day; this is a display-only projection.
   const todaySlots=active.flatMap(reminder=>{const date=localDay(reminder);return date?reminder.times.map(time=>latestMedicationOutcome(log.store,reminder.id,date,time)):[];});
@@ -99,7 +101,44 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     setActionNotice(enabled?'Reminder resumed using your saved times.':'Reminder paused. Your records are unchanged.');
     if(enabled)await askAlerts();
   };
-  const update=(change:Partial<MedicationInput>)=>{setValidation('');setForm(value=>({...value,...change}));};
+  const beginReplacement=(source:MedicationReminder)=>{
+    if(!owner||!profileReady||!log.ready||log.saving||source.replacedBy)return;
+    setReplacement({source,store:log.store,owner,day:today,zone:timeZone});setReplacementPreview(null);
+    // Only the name is copied. Date, dose, unit, instructions, source and
+    // timing must be supplied from the user's current written instructions.
+    setForm({...blank(''),name:source.name});setFormZone(medicationZone(source,timeZone));
+    setShowDetails(false);setValidation('');setActionNotice('');setEditing(true);scroll.current?.scrollTo({y:0,animated:false});
+  };
+  const update=(change:Partial<MedicationInput>)=>{setValidation('');setReplacementPreview(null);setForm(value=>({...value,...change}));};
+  const replacementCurrent=()=>!!replacement&&mounted.current&&scope.current.replacement===replacement&&scope.current.owner===replacement.owner&&
+    scope.current.today===replacement.day&&scope.current.timeZone===replacement.zone&&scope.current.store===replacement.store&&scope.current.ready&&scope.current.profileReady&&
+    profileDayKey(new Date(),replacement.zone)===replacement.day;
+  const previewReplacement=()=>{
+    if(!replacement||!replacementCurrent()){setValidation('The saved reminder or calendar changed. Cancel and open a fresh review.');return;}
+    try{
+      const next=replaceMedicationReminder(replacement.store,replacement.source,form,Crypto.randomUUID(),formZone.trim(),new Date(),replacement.zone);
+      setReplacementPreview(next.reminders[next.reminders.length-1]);setValidation('');scroll.current?.scrollTo({y:0,animated:false});
+    }catch(e){setValidation(e instanceof Error?e.message:'Check the entered reminder.');}
+  };
+  const confirmReplacement=async()=>{
+    if(!replacement||!replacementPreview||saveLock.current||!replacementCurrent()){setValidation('The saved reminder or calendar changed. Cancel and open a fresh review.');return;}
+    const choice=replacementPreview,guard=()=>replacementCurrent()&&scope.current.replacementPreview===choice&&scope.current.form===form&&scope.current.formZone===formZone;
+    saveLock.current=true;setReviewSaving(true);
+    try{
+      if(!guard()||!await log.verifyCurrent(replacement.store)||!guard()){setValidation('The saved reminder changed. Cancel and open a fresh review.');return;}
+      // Recheck the real first-day clocks immediately before the exact-byte
+      // commit. No existing outcome is copied into the new identity.
+      let candidate:MedicationStore;
+      try{candidate=replaceMedicationReminder(replacement.store,replacement.source,choice,choice.id,choice.timeZone!,new Date(),replacement.zone);}
+      catch(e){setValidation(e instanceof Error?e.message:'Check the entered reminder.');return;}
+      const stillValid=()=>{if(!guard())return false;try{replaceMedicationReminder(replacement.store,replacement.source,choice,choice.id,choice.timeZone!,new Date(),replacement.zone);return true;}catch{return false;}};
+      const committed=await log.write(store=>{if(store!==replacement.store)throw Error('Saved reminder changed.');return candidate;},stillValid);
+      if(!committed){if(mounted.current)setValidation('Could not confirm replacement. Check the saved schedules before retrying.');return;}
+      if(!mounted.current)return;
+      setReplacement(null);setReplacementPreview(null);setEditing(false);setForm(blank(today));setValidation('');setScheduleFilter('current');setSection('schedules');scroll.current?.scrollTo({y:0,animated:false});
+      setActionNotice('Replacement saved. The original reminder is retired; recorded outcomes stay unchanged.'+(Platform.OS==='web'?'':' Device alerts are being reconciled.'));
+    }finally{saveLock.current=false;if(mounted.current)setReviewSaving(false);}
+  };
   const save=async()=>{
     if(saveLock.current||!log.ready||!profileReady)return;
     const checked=validateMedicationInput(form);
@@ -152,12 +191,12 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       </View>;
   const focused=editing&&!selected;
   const todayView=!focused&&!selected&&section==='today',schedulesView=!focused&&!selected&&section==='schedules',historyView=!focused&&!selected&&section==='history';
-  const cancelEdit=()=>{setEditing(false);setForm(blank(today));setValidation('');if(chatSeed)onHome();};
+  const cancelEdit=()=>{setReplacement(null);setReplacementPreview(null);setEditing(false);setForm(blank(today));setValidation('');if(chatSeed)onHome();};
   const formBusy=reviewSaving||log.saving;
   const back=()=>{if(formBusy)return;if(focused){setLeave(true);return;}onHome();};
   return <View style={styles.root}>
-    <BlueHourHeader title={focused?'Review reminder':'Medication & supplements'} back={{label:backLabel,onPress:back,disabled:formBusy||leave}}
-      action={focused||!!selected?undefined:{label:'Add reminder',visibleLabel:'Add',onPress:()=>{setEditing(true);setShowDetails(false);setForm(blank(medicationDateInZone(new Date(),timeZone)??today));setFormZone(timeZone);setValidation('');},disabled:!log.ready||!profileReady||formBusy||!!selected||!!chatSeed||leave}}/>
+    <BlueHourHeader title={focused?(replacement?'Replace reminder':'Review reminder'):'Medication & supplements'} back={{label:backLabel,onPress:back,disabled:formBusy||leave}}
+      action={focused||!!selected?undefined:{label:'Add reminder',visibleLabel:'Add',onPress:()=>{setReplacement(null);setReplacementPreview(null);setEditing(true);setShowDetails(false);setForm(blank(medicationDateInZone(new Date(),timeZone)??today));setFormZone(timeZone);setValidation('');},disabled:!log.ready||!profileReady||formBusy||!!selected||!!chatSeed||leave}}/>
     {leave?<View style={styles.leave} testID="medication-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished reminder?</Text><Text style={styles.copy}>Your saved private reminders stay unchanged. Keep editing to retain this draft.</Text><Action label="Keep editing" onPress={()=>setLeave(false)}/><Action label="Discard draft and continue" danger onPress={()=>{setLeave(false);cancelEdit();if(!chatSeed)onHome();}}/></View>:<>
     {!focused&&!selected&&<FocusedSectionTabs sections={medSections} selected={section} label="Medication views" onSelect={chooseSection} disabled={formBusy}/>}
     <ScrollView ref={scroll} contentContainerStyle={[styles.content,focused&&styles.focusedContent]} keyboardShouldPersistTaps="handled">
@@ -169,7 +208,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
           <Text style={styles.summaryNote}>Counts reflect saved entries, not doses taken.</Text>
         </View>}
       </View>}
-      {schedulesView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your saved schedules</Text><Text style={styles.meta}>Pause or resume your entered reminder times. No intake record is created.</Text></View></View>}
+      {schedulesView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your saved schedules</Text><Text style={styles.meta}>Pause, resume or replace your entered reminder schedule. No intake record is created.</Text></View></View>}
       {historyView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your recorded outcomes</Text><Text style={styles.meta}>Corrections retain the earlier record. A missing entry does not mean you missed a dose.</Text></View></View>}
       {(todayView||schedulesView)&&safetyPanel}
       {schedulesView&&<Text style={styles.meta}>Each reminder keeps its saved timezone even if your profile changes. Agenda shows only the private reminder minute. Medication actions earn no rewards.</Text>}
@@ -189,10 +228,26 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         {review.clockGaps.map(gap=><Text key={gap.reminderId+gap.scheduledDate+gap.scheduledTime} style={styles.cardMeta}>{log.store.reminders.find(r=>r.id===gap.reminderId)?.name} · {gap.scheduledDate} {gap.scheduledTime} · {gap.timeZone}</Text>)}
         {!!review.omittedCount&&<Text style={styles.safetyCopy}>{review.omittedCount} upcoming slots are outside the next 50-alert device queue. Open LifeQuest to refresh it.</Text>}
       </View>}
-      {focused&&profileReady&&<View testID="medication-reminder-editor" style={styles.formGroup}>
+      {focused&&profileReady&&replacement&&<View testID="medication-replacement-original" style={styles.safety}>
+        <Text accessibilityRole="header" style={styles.safetyTitle}>Original schedule · stays in history</Text>
+        <Text style={styles.copy}>{replacement.source.name} · {replacement.source.dose} {replacement.source.unit}</Text>
+        <Text style={styles.cardMeta}>{replacement.source.times.join(', ')} · {medicationZone(replacement.source,replacement.zone)} · {replacement.source.source}</Text>
+        <Text style={styles.safetyCopy}>Confirming retires this reminder immediately, even if the new schedule starts later. Previous recorded outcomes and instructions are preserved. Enter only the instructions you already have; a reminder is not advice to take another dose.</Text>
+      </View>}
+      {focused&&profileReady&&replacementPreview&&<View testID="medication-replacement-preview" style={styles.careIntro}>
+        <Text accessibilityRole="header" style={styles.careHeading}>New reminder · review before saving</Text>
+        <Text style={styles.copy}>{replacementPreview.name} · {replacementPreview.dose} {replacementPreview.unit}</Text>
+        <Text style={styles.copy}>{replacementPreview.times.join(', ')} · {replacementPreview.timeZone}</Text>
+        <Text style={styles.cardMeta}>{replacementPreview.startDate}{replacementPreview.endDate?' to '+replacementPreview.endDate:' · no end date'}</Text>
+        <Text style={styles.cardMeta}>Source: {replacementPreview.source}</Text>
+        {!!replacementPreview.instructions&&<Text style={styles.copy}>{replacementPreview.instructions}</Text>}
+        <Text style={styles.careCopy}>No intake record, reward or planner task will be added. No old reminder is changed until you confirm.</Text>
+        <Action label="Edit replacement" onPress={()=>{setReplacementPreview(null);setValidation('');}} disabled={formBusy}/>
+      </View>}
+      {focused&&profileReady&&!replacementPreview&&<View testID="medication-reminder-editor" style={styles.formGroup}>
         <View style={styles.card}>
           <Text accessibilityRole="header" style={styles.heading}>Schedule</Text>
-          <Text style={styles.copy}>{chatSeed?'Private review from X. Nothing is saved yet.':'Enter the schedule from instructions you already have.'}</Text>
+          <Text style={styles.copy}>{chatSeed?'Private review from X. Nothing is saved yet.':replacement?'Enter the new written schedule. Nothing is saved yet.':'Enter the schedule from instructions you already have.'}</Text>
           <Text style={styles.label}>Name</Text>
           <TextInput editable={!formBusy} accessibilityLabel="Medication name" value={form.name} onChangeText={name=>update({name})} style={styles.input}/>
           <Text style={styles.label}>Reminder times</Text>
@@ -213,7 +268,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
           <Text style={styles.label}>Source of these instructions</Text>
           <TextInput editable={!formBusy} accessibilityLabel="Medication instruction source" value={form.source} onChangeText={source=>update({source})} placeholder="e.g. prescription label" style={styles.input}/>
           <Pressable accessibilityRole="button" accessibilityLabel="Reminder timezone and optional notes" accessibilityState={{expanded:showDetails}} onPress={()=>setShowDetails(v=>!v)} disabled={formBusy} style={styles.disclosure}><Text style={styles.disclosureLabel}>{showDetails?'−':'+'} Timezone & optional notes</Text></Pressable>
-          {showDetails&&<><Text style={styles.label}>Reminder timezone</Text><TextInput editable={!formBusy} accessibilityLabel="Medication reminder timezone" value={formZone} onChangeText={value=>{setValidation('');setFormZone(value);}} autoCapitalize="none" maxLength={100} style={styles.input}/><Text style={styles.cardMeta}>The saved timezone stays fixed when you travel.</Text><Text style={styles.label}>Instructions (optional)</Text><TextInput editable={!formBusy} accessibilityLabel="Saved instructions" value={form.instructions} onChangeText={instructions=>update({instructions})} style={[styles.input,styles.multiline]} multiline/></>}
+          {showDetails&&<><Text style={styles.label}>Reminder timezone</Text><TextInput editable={!formBusy} accessibilityLabel="Medication reminder timezone" value={formZone} onChangeText={value=>{setValidation('');setReplacementPreview(null);setFormZone(value);}} autoCapitalize="none" maxLength={100} style={styles.input}/><Text style={styles.cardMeta}>The saved timezone stays fixed when you travel.</Text><Text style={styles.label}>Instructions (optional)</Text><TextInput editable={!formBusy} accessibilityLabel="Saved instructions" value={form.instructions} onChangeText={instructions=>update({instructions})} style={[styles.input,styles.multiline]} multiline/></>}
         </View>
         <Text style={styles.meta}>Private on this device. No task, reward or intake record is created by scheduling.</Text>
       </View>}
@@ -246,18 +301,20 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       {todayView&&!!onOpenCare&&<View style={styles.relatedCare}><Action label="Water & sleep log" displayLabel="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/></View>}
       {schedulesView&&log.ready&&profileReady&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Saved reminders</Text>
-        <Text style={styles.cardMeta}>Active, paused, future and ended schedules. Your past entries stay unchanged.</Text>
+        <Text style={styles.cardMeta}>Active, paused, future, ended and replaced schedules. Your past entries stay unchanged.</Text>
         {!schedules.length&&<Text style={styles.copy}>No reminders saved yet.</Text>}
         {!!schedules.length&&<FocusedSectionTabs sections={scheduleFilters} selected={scheduleFilter} label="Filter saved reminders" onSelect={setScheduleFilter} disabled={log.saving}/>}
         {!!schedules.length&&!visibleSchedules.length&&<Text style={styles.copy}>No reminders match this filter.</Text>}
         {visibleSchedules.map(reminder=>{
           const status=statusFor(reminder),tone=scheduleTone(status);
           return <View key={reminder.id} style={styles.slot}>
-            <View testID="medication-schedule-status" style={[styles.statusStrip,toneSurface(tone)]}><Text style={[styles.today,{color:tone.ink}]}>{nameFor(reminder)} · {status==='scheduled'?'Scheduled':status==='paused'?'Paused':status==='ended'?'Ended':status==='active'?'Active':'Unavailable'}</Text></View>
+            <View testID="medication-schedule-status" style={[styles.statusStrip,toneSurface(tone)]}><Text style={[styles.today,{color:tone.ink}]}>{nameFor(reminder)} · {status==='scheduled'?'Scheduled':status==='paused'?'Paused':status==='ended'?'Ended':status==='active'?'Active':status==='replaced'?'Replaced':'Unavailable'}</Text></View>
             <Text style={styles.copy}>{reminder.dose} {reminder.unit} · {reminder.times.join(', ')}</Text>
             <Text style={styles.cardMeta}>{reminder.startDate}{reminder.endDate?' to '+reminder.endDate:' · no end date'} · {reminder.source} · {medicationZone(reminder,timeZone)}</Text>
             {status==='paused'&&<Action label={'Resume reminder: '+nameFor(reminder)} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,true)}/>}
             {(status==='scheduled'||status==='active')&&<Action label={'Pause reminder: '+nameFor(reminder)} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,false)}/>}
+            {['scheduled','active','paused'].includes(status)&&<Action label={'Replace reminder: '+nameFor(reminder)} displayLabel="Replace from written instructions" disabled={log.saving||!owner} onPress={()=>beginReplacement(reminder)}/>}
+            {status==='replaced'&&<Text style={styles.cardMeta}>Retired on replacement · cannot resume. Existing recorded entries can be reviewed in History.</Text>}
           </View>;
         })}
       </View>}
@@ -279,7 +336,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     </ScrollView>
     {focused&&<View style={styles.footer} testID="medication-review-actions">
       {!!validation&&<Text accessibilityLiveRegion="polite" style={styles.footerError}>{validation}</Text>}
-      <View style={styles.footerRow}><View style={styles.footerSecondary}><Action label="Cancel reminder" disabled={formBusy} onPress={cancelEdit}/></View><View style={styles.footerPrimary}><Action label="Save reminder" primary disabled={formBusy||!log.ready||!profileReady} onPress={()=>void save()}/></View></View>
+      <View style={styles.footerRow}><View style={styles.footerSecondary}><Action label="Cancel reminder" disabled={formBusy} onPress={cancelEdit}/></View><View style={styles.footerPrimary}><Action label={replacement?(replacementPreview?'Confirm replacement':'Review replacement'):'Save reminder'} primary disabled={formBusy||!log.ready||!profileReady} onPress={()=>replacement?(replacementPreview?void confirmReplacement():previewReplacement()):void save()}/></View></View>
     </View>}
     </>}
   </View>;

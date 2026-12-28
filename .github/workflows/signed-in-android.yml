@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [account, learning, domain, domain-outcomes, evidence, engagement, care, reactions, reminders, planning-review]
+        phase: [account, chat-tools, learning, domain, domain-outcomes, evidence, engagement, care, reactions, reminders, planning-review]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -112,6 +112,8 @@ jobs:
         # on 52213516228; separate those independent end-to-end paths.
         # The care plus live timed reactions exceeded the step limit in
         # 52285917634; independent reaction owners now have their own phase.
+        # c7c16c7 account reached the final chat-history opt-out at the 35-minute
+        # step limit. Chat tools now runs independently with real signup.
         # Require every phase in parallel. The exact 2177d1b learning
         # run reached the last named-chapter revision PASS at the 35-minute
         # deadline before the final cold logout. Allow that same complete
@@ -227,6 +229,28 @@ jobs:
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/task-lookup NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInTaskLookupBrowserSmoke.cjs
             fi
             LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/daily-care NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInCareBrowserSmoke.cjs
+            kill "$fixture"
+            wait "$fixture" || true
+          done
+      - name: Verify reviewed private medication replacement at three phone widths
+        env:
+          LIFEQUEST_QA_FIXED_NOW: '2026-12-23T11:00:00Z'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lifequest-signed-in-auth/medication-replacement
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-web &
+          web=$!
+          trap 'kill "$web" 2>/dev/null || true' EXIT
+          for width in 320 390 430; do
+            python3 apps/mobile/tests/signedInFixture.py >"/tmp/lifequest-signed-in-auth/medication-replacement/fixture-$width.log" 2>&1 &
+            fixture=$!
+            trap 'kill "$web" "$fixture" 2>/dev/null || true' EXIT
+            for attempt in {1..30}; do
+              if curl -fsS http://127.0.0.1:18765/health; then break; fi
+              sleep 1
+            done
+            curl -fsS http://127.0.0.1:18765/health
+            LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/medication-replacement NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInMedicationReplacementBrowserSmoke.cjs
             kill "$fixture"
             wait "$fixture" || true
           done
