@@ -266,3 +266,5 @@ export * from "./planner/folderTransfer";
 export * from './planner/chatToolSearch';
 
 export * from './home/homeDeadline';
+
+export * from './planner/upcomingCatalog';

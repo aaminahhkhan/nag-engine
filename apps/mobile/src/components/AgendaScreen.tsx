@@ -31,6 +31,8 @@ import AgendaStudySection from './AgendaStudySection';
 import StudySlotPlanner from './StudySlotPlanner';
 import AgendaTimeline from './AgendaTimeline';
 import AgendaTaskFilter from './AgendaTaskFilter';
+import UpcomingCatalogFilter from './UpcomingCatalogFilter';
+import {emptyUpcomingCatalog,upcomingScheduledCatalog,upcomingRoutineCatalog,UPCOMING_CATALOG_PAGE,type UpcomingCatalogSelection} from '@foundation/core';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {filterAgendaTasks,taskMissingPlanDetails,type AgendaTaskView,type AgendaWorkFilter} from '@foundation/core';
 import PreviousDayRecovery from './PreviousDayRecovery';
@@ -142,6 +144,12 @@ export default function AgendaScreen({
   const stopOpen=!!deleteRoutine;
   useEffect(()=>{onRoutineStopActive?.(stopOpen);return()=>onRoutineStopActive?.(false);},[stopOpen,onRoutineStopActive]);
   const [upcomingView,setUpcomingView]=useState<'scheduled'|'routines'>('scheduled');
+  const catalogScope=JSON.stringify([projects.ownerId,todayDate,timeZone,section,upcomingView]);
+  const [catalogState,setCatalogState]=useState<{scope:string;selection:UpcomingCatalogSelection;expanded:boolean}>({scope:catalogScope,selection:emptyUpcomingCatalog(),expanded:false});
+  const catalog=catalogState.scope===catalogScope?catalogState:{scope:catalogScope,selection:emptyUpcomingCatalog(),expanded:false};
+  const updateCatalog=(selection:UpcomingCatalogSelection,expanded=catalog.expanded)=>setCatalogState({scope:catalogScope,selection,expanded});
+  useEffect(()=>{setCatalogState({scope:catalogScope,selection:emptyUpcomingCatalog(),expanded:false});},[catalogScope]);
+
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
   const resolvePlanClock=useMemo(()=>scopedUniqueWallTimeResolver(),[occurrences,upcomingOccurrences,timeZone]);
@@ -185,10 +193,15 @@ export default function AgendaScreen({
   useEffect(()=>{if(studyOnly)list.current?.scrollTo({y:0,animated:false});},[studyOnly,studyPlannerOpen]);
   const showScheduled=showUpcoming&&(!blueHourReview||upcomingView==='scheduled');
   const showRoutines=showUpcoming&&(!blueHourReview||upcomingView==='routines');
-  // Use saved occurrence dates (profile calendar), not device-local dates.
+  // Only the current saved data is browsed; the routine map never creates rows.
+  const catalogReady=blueHourReview&&!loading&&!error;
+  const catalogSelection=catalogReady?catalog.selection:{...emptyUpcomingCatalog(),limit:Number.MAX_SAFE_INTEGER};
+  const savedScheduled=upcomingScheduledCatalog(upcomingOccurrences,catalogSelection);
+  const savedRoutines=upcomingRoutineCatalog(routines,catalogSelection);
+  const currentCatalog=upcomingView==='routines'?savedRoutines:savedScheduled;
+  const catalogFocused=catalogReady&&currentCatalog.total>0&&(catalog.expanded||catalog.selection.day!==null||!!catalog.selection.query.trim());
   const upcomingGroups = new Map<string,HomeTaskItem[]>();
-  for(const task of [...upcomingOccurrences].sort((a,b)=>a.occurrence_date.localeCompare(b.occurrence_date)
-    ||(a.scheduled_at??'Z').localeCompare(b.scheduled_at??'Z')||a.id.localeCompare(b.id))){
+  for(const task of savedScheduled.rows){
     const group=upcomingGroups.get(task.occurrence_date)??[];
     group.push(task);upcomingGroups.set(task.occurrence_date,group);
   }
@@ -374,7 +387,12 @@ export default function AgendaScreen({
           {recoveryPanel}
           </>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
-          {blueHourReview&&showScheduled&&!loading&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={[review.todayBanner,styles.planSummary]}>
+          {catalogReady&&showUpcoming&&!deleteRoutine&&currentCatalog.total>0&&<UpcomingCatalogFilter mode={upcomingView} selection={catalog.selection} days={currentCatalog.days} total={currentCatalog.total} matched={currentCatalog.matched} shown={currentCatalog.rows.length} expanded={catalog.expanded}
+            onExpand={()=>updateCatalog(catalog.selection,!catalog.expanded)}
+            onQuery={query=>updateCatalog({...catalog.selection,query,limit:UPCOMING_CATALOG_PAGE})}
+            onDay={day=>updateCatalog({...catalog.selection,day,limit:UPCOMING_CATALOG_PAGE})}
+            onClear={()=>updateCatalog(emptyUpcomingCatalog())}/>}
+          {blueHourReview&&showScheduled&&!loading&&!catalogFocused&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={[review.todayBanner,styles.planSummary]}>
             <View style={styles.summaryHeader}><View style={styles.summaryIcon}><HomeQuestGlyph id="plan"/></View><Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading,styles.summaryFlexible]}>Plan ahead</Text></View>
             <View style={styles.planningActions}>
               {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(1)} style={[review.lightButton,buttonArt.primary,styles.planningAction]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
@@ -382,8 +400,8 @@ export default function AgendaScreen({
             </View>
             {!!onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
           </View>}
-          {blueHourReview&&showScheduled&&!loading&&onReminderSettings&&<TaskReminderReview source={reminderReviewSource} now={now} zone={timeZone} onSettings={onReminderSettings}/>}
-          {showScheduled && !loading && upcomingOccurrences.length>0 && <View style={styles.upcomingGroups} testID="agenda-upcoming-scheduled">
+          {blueHourReview&&showScheduled&&!loading&&!catalogFocused&&onReminderSettings&&<TaskReminderReview source={reminderReviewSource} now={now} zone={timeZone} onSettings={onReminderSettings}/>}
+          {showScheduled && !loading && savedScheduled.rows.length>0 && <View style={styles.upcomingGroups} testID="agenda-upcoming-scheduled">
             {[...upcomingGroups].map(([day,tasks])=><View key={day} testID={'agenda-upcoming-date-'+day} style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
               <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>{formatProjectDate(day)}</Text>
               {tasks.map((task,index)=>(
@@ -416,10 +434,10 @@ export default function AgendaScreen({
               style={[review.destructive,styles.stopPrimary]} onPress={()=>void confirmRoutineStop()}><Text style={[review.destructiveText,styles.stopPrimaryText]}>{deleteRoutine.attempted?'Check or retry stop':'Stop routine'}</Text></Pressable>}
             <Pressable accessibilityRole="button" disabled={busy||stopping.current} onPress={()=>setDeleteRoutine(null)} style={[review.lightButton,styles.stopKeep]}><Text style={review.actionText}>{deleteRoutine.blocked||deleteRoutine.attempted?'Close review':'Keep routine'}</Text></Pressable>
           </View>}
-          {showRoutines&&!deleteRoutine && !loading && routines.length>0 && <View testID="agenda-upcoming-routines" style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
+          {showRoutines&&!deleteRoutine && !loading && savedRoutines.rows.length>0 && <View testID="agenda-upcoming-routines" style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
             <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>Your routines</Text>
-            <Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days and future reminder times, even on a day off.</Text>
-            {routines.map(routine=><View key={routine.task_id} style={styles.routineCard}>
+            {!catalogFocused&&<Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days and future reminder times, even on a day off.</Text>}
+            {savedRoutines.rows.map(routine=><View key={routine.task_id} style={styles.routineCard}>
               <Text style={[styles.taskTitle,blueHourReview&&review.ink]}>{routine.title}</Text>
               <View style={styles.routineTiming}><Text style={styles.routineTimingText}>{routineDaysLabel(routine.routineDays??[])} · {formatScheduleLabel(routine.schedule_time)??'No time set'}</Text></View>
               {!!routine.routineStartDate&&routine.routineStartDate>todayDate&&<Text style={styles.routineFuture}>Starts {formatProjectDate(routine.routineStartDate)}</Text>}
@@ -430,6 +448,7 @@ export default function AgendaScreen({
               </View>
             </View>)}
           </View>}
+          {catalogReady&&showUpcoming&&!deleteRoutine&&currentCatalog.hasMore&&<Pressable accessibilityRole="button" accessibilityLabel="Show more saved tasks" onPress={()=>updateCatalog({...catalog.selection,limit:catalog.selection.limit+UPCOMING_CATALOG_PAGE})} style={review.lightButton}><Text style={review.actionText}>Show {Math.min(UPCOMING_CATALOG_PAGE,currentCatalog.matched-currentCatalog.rows.length)} more</Text></Pressable>}
           {blueHourReview && showScheduled && !loading && upcomingOccurrences.length===0 &&
             <View style={review.panel}><Text accessibilityRole="header" style={review.heading}>Nothing coming up</Text>
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
