@@ -18,7 +18,7 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    let releaseInitialAgenda,initialAgendaHeld=false;const initialAgendaGate=new Promise(resolve=>{releaseInitialAgenda=resolve;});
    try{
    let currentDay=today,profile={display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
-   let days={},wrongZone=true,failSave=true,outage=false;
+   let days={},wrongZone=true,failSave=true,outage=false,wrongEnabledReceipt=false;
    page.on('pageerror',e=>errors.push(e.message));
    await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
    await page.addInitScript(s=>{if(location.hostname==='127.0.0.1')localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));},session);
@@ -57,10 +57,10 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
          saves.push(args);assert.equal(args.p_expected_timezone,zone);assert.deepEqual(args.p_expected_location,profile.prayer_location);
          assert.equal(args.p_day,days[currentDay]?.length?next:currentDay);
          if(failSave){failSave=false;return reply({message:'Synthetic stale review'},409);}
-         const loc={enabled:true,lat:args.p_lat,lng:args.p_lng,method:args.p_method,school:args.p_school,effective_date:args.p_day};
+         const loc={enabled:profile.prayer_location?.enabled!==false,lat:args.p_lat,lng:args.p_lng,method:args.p_method,school:args.p_school,effective_date:args.p_day};
          profile={...profile,prayer_location:loc};
-         if(args.p_day===currentDay)days[currentDay]=rows(currentDay,args.p_times);
-         data={user_id:user.id,day:args.p_day,location:loc};
+         if(args.p_day===currentDay&&loc.enabled)days[currentDay]=rows(currentDay,args.p_times);
+         data={user_id:user.id,day:args.p_day,location:wrongEnabledReceipt?{...loc,enabled:!loc.enabled}:loc};wrongEnabledReceipt=false;
        }
        if(action==='ensure_occurrences'&&!initialAgendaHeld){initialAgendaHeld=true;await initialAgendaGate;}
        if(action==='ensure_prayer_occurrences'){assert.equal(args.p_date,currentDay);if(!days[currentDay])days[currentDay]=rows(currentDay,{...timings,Asr:profile.prayer_location.lat===31.52?'15:30':'15:25'});data=5;}
@@ -83,10 +83,24 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    const dock=modal.getByTestId('prayer-location-action-dock'),body=modal.getByTestId('prayer-location-scroll');
    const fixedAction=async name=>{const b=dock.getByRole('button',{name,exact:true}),r=await b.boundingBox();assert(r&&r.height>=44&&r.y>=0&&r.y+r.height<=height,'Fixed action is visible and accessible: '+name);assert(await b.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),'Action is not covered');return r;};
    const formAction=await fixedAction('Review prayer times');await body.evaluate(el=>{el.scrollTop=el.scrollHeight;});await page.clock.runFor(150);assert.deepEqual(await fixedAction('Review prayer times'),formAction,'Review action stays visible when form scrolls');await body.evaluate(el=>{el.scrollTop=0;});
+   assert.equal(await modal.getByRole('textbox',{name:'Latitude'}).count(),0,'Manual coordinates stay out of the main city chooser');
+   assert.equal(await modal.getByTestId('prayer-calculation-options').count(),0);
+   await modal.getByTestId('prayer-location-selection').getByText('No location chosen',{exact:true}).waitFor();
+   await modal.getByText('Karachi (University of Islamic Sciences) · Hanafi',{exact:true}).waitFor();
+   for(const button of await modal.getByRole('radio').all()){const r=await button.boundingBox();assert(r&&r.width>=44&&r.height>=44,'City target is reachable');}
+   const privacy=dock.getByText('Review sends coordinates (2 decimals) to AlAdhan. No GPS or background tracking.',{exact:true});
+   const privacyBox=await privacy.boundingBox();assert(privacyBox&&privacyBox.y>=0&&privacyBox.y+privacyBox.height<=height,'Provider disclosure visible before action');
    if(out)await page.screenshot({path:out+'/prayer-form-'+width+'.png'});
    await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
    await modal.getByText(/Enter valid latitude/).waitFor();assert.equal(previews.length,0);
+   const latitude=modal.getByRole('textbox',{name:'Latitude',exact:true}),longitude=modal.getByRole('textbox',{name:'Longitude',exact:true});
+   assert.equal(await latitude.inputValue(),'');assert.equal(await longitude.inputValue(),'');
+   await latitude.fill('91');await longitude.fill('73.14');await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
+   await modal.getByText(/Enter valid latitude/).waitFor();assert.equal(previews.length,0);
    const city=modal.getByRole('radio',{name:'Faisalabad',exact:true});await city.tap();assert.equal(await city.getAttribute('aria-checked'),'true');
+   assert.equal(await latitude.count(),0,'Choosing a city collapses the manual fields');
+   await modal.getByTestId('prayer-location-selection').getByText('Faisalabad',{exact:true}).waitFor();
+   if(out)await page.screenshot({path:out+'/prayer-city-'+width+'.png'});
    const color=await city.evaluate(el=>getComputedStyle(el).backgroundColor);assert.notEqual(color,await modal.getByRole('radio',{name:'Lahore',exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),'Selection is visually distinct');
    await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
    await modal.getByText(/timetable does not match/).waitFor();assert.equal(saves.length,0);
@@ -97,6 +111,32 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    assert.equal(profile.prayer_location,null);assert.equal(saves.length,0);
    await modal.getByRole('button',{name:'Discard review',exact:true}).tap();
    await page.getByTestId('review-prayer-timetable').waitFor({state:'hidden'});
+   // A non-preset location and non-default calculation remain fully available,
+   // but do not crowd the initial form or write until the exact review.
+   const manual=modal.getByRole('button',{name:'Manual coordinates',exact:true});
+   if(width===430){await manual.focus();await page.keyboard.press('Enter');}else await manual.tap();
+   assert.equal(await manual.getAttribute('aria-expanded'),'true');
+   assert.equal(await latitude.inputValue(),'31.45');assert.equal(await longitude.inputValue(),'73.14');
+   await latitude.fill('31.467');await longitude.fill('73.153');
+   await modal.getByTestId('prayer-location-selection').getByText('Custom location',{exact:true}).waitFor();
+   await modal.getByTestId('prayer-location-selection').getByText('31.47, 73.15',{exact:true}).waitFor();
+   await manual.tap();assert.equal(await latitude.count(),0);
+   const calc=modal.getByRole('button',{name:'Calculation settings',exact:true});await calc.tap();
+   await modal.getByRole('radio',{name:'ISNA',exact:true}).tap();
+   await modal.getByRole('radio',{name:'Standard (Shafi‘i, Maliki, Hanbali)',exact:true}).tap();
+   assert.equal(await modal.getByRole('radio',{name:'ISNA',exact:true}).getAttribute('aria-checked'),'true');
+   if(out)await page.screenshot({path:out+'/prayer-calculation-'+width+'.png'});
+   await calc.tap();assert.equal(await modal.getByTestId('prayer-calculation-options').count(),0);
+   await modal.getByText('ISNA · Standard (Shafi‘i, Maliki, Hanbali)',{exact:true}).waitFor();
+   await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
+   await modal.getByTestId('review-prayer-timetable').getByText('Custom location',{exact:true}).waitFor();
+   assert.deepEqual({lat:previews.at(-1).lat,lng:previews.at(-1).lng,method:previews.at(-1).method,school:previews.at(-1).school},{lat:31.47,lng:73.15,method:2,school:0});
+   assert.equal(saves.length,0);
+   if(out)await page.screenshot({path:out+'/prayer-custom-review-'+width+'.png'});
+   await modal.getByRole('button',{name:'Discard review',exact:true}).tap();
+   await city.tap();await calc.tap();
+   await modal.getByRole('radio',{name:'Karachi (University of Islamic Sciences)',exact:true}).tap();
+   await modal.getByRole('radio',{name:'Hanafi',exact:true}).tap();await calc.tap();
    await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
    await page.getByTestId('review-prayer-timetable').waitFor();
    if(out)await page.screenshot({path:out+'/prayer-review-'+width+'.png'});
@@ -116,6 +156,9 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    await page.getByRole('textbox',{name:'Display name',exact:true}).fill('Unsaved name');
    assert.equal(await page.getByText('Developer tools',{exact:true}).count(),0);
    await openSettingsSection(page,'calendar');await page.getByRole('button',{name:'Prayer location',exact:true}).tap();
+   await modal.getByTestId('prayer-location-selection').getByText('Faisalabad',{exact:true}).waitFor();
+   assert.equal(await latitude.count(),0);
+   assert.equal(await modal.getByRole('button',{name:'Calculation settings',exact:true}).getAttribute('aria-expanded'),'false');
    await modal.getByRole('radio',{name:'Lahore',exact:true}).tap();
    await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
    await modal.getByText(/Today’s recorded timetable stays as it is/).waitFor();
@@ -127,6 +170,28 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    assert.equal(await page.getByRole('textbox',{name:'Display name',exact:true}).inputValue(),'Unsaved name');
    await page.getByRole('button',{name:'Close settings',exact:true}).tap();
    await page.getByRole('button',{name:'Discard changes and continue',exact:true}).tap();
+   // An independent owner setting turns tracking off. Changing only the
+   // location must preserve it, and a mismatched enabled receipt is refused.
+   profile={...profile,prayer_location:{...profile.prayer_location,enabled:false}};
+   await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).tap();
+   await openSettingsSection(page,'calendar');await page.getByRole('button',{name:'Prayer location',exact:true}).tap();
+   await modal.getByText('The tracker is off. Saving the location will not turn it on.',{exact:true}).waitFor();
+   await modal.getByRole('radio',{name:'Islamabad',exact:true}).tap();
+   await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
+   await modal.getByTestId('review-prayer-timetable').waitFor();wrongEnabledReceipt=true;
+   await modal.getByRole('button',{name:'Confirm prayer location',exact:true}).tap();
+   await modal.getByText(/save receipt could not be confirmed/).waitFor();
+   assert.equal(profile.prayer_location.enabled,false);assert.equal(JSON.stringify(days[today]),original);
+   await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
+   await modal.getByTestId('review-prayer-timetable').waitFor();
+   await modal.getByRole('button',{name:'Confirm prayer location',exact:true}).tap();
+   await modal.getByText(/Location saved from/).waitFor();
+   assert.equal(profile.prayer_location.enabled,false);
+   await modal.getByRole('button',{name:'Done',exact:true}).tap();
+   await page.getByRole('button',{name:'Close settings',exact:true}).tap();
+   // Continue the original outage test after the independent peer enables
+   // the tracker again. No general profile write came from this UI.
+   profile={...profile,prayer_location:{...profile.prayer_location,enabled:true}};
    currentDay=next;outage=true;
    await page.clock.setSystemTime(new Date(next+'T16:00:00+05:00'));
    await page.reload();
@@ -140,7 +205,7 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    assert.deepEqual(prayerWrites,[],'review never marks prayers or grants rewards');
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   console.log(width+'px Prayer location: real Home/Settings review, invalid and wrong zone, stale receipt, saved timetable, future change, isolated draft and outage/retry PASS');
+   console.log(width+'px Prayer location: focused city/manual and calculation choices, real Home/Settings review, invalid and wrong zone, stale receipt, saved timetable, future change, isolated draft and outage/retry PASS');
    }catch(e){if(out)await page.screenshot({path:out+'/prayer-location-failure-'+width+'.png'}).catch(()=>{});console.error(width+'px prayer UI',await page.locator('body').innerText().catch(()=>''),{errors,previews:previews.length,saves:saves.length});throw e;}finally{releaseInitialAgenda();await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

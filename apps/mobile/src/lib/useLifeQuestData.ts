@@ -1989,7 +1989,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     if(error){await refreshData({silent:true});throw Error('Location save could not be confirmed. Review the current settings before trying again.');}
     const loc=receipt?.location;
     if(receipt?.user_id!==session.user.id||receipt.day!==review.day||loc?.lat!==choice.lat||loc?.lng!==choice.lng||
-       loc?.method!==choice.method||loc?.school!==choice.school||loc?.effective_date!==review.day)
+       loc?.method!==choice.method||loc?.school!==choice.school||loc?.effective_date!==review.day||
+       loc?.enabled!==(review.expectedLocation?.enabled!==false))
       {await refreshData({silent:true});throw Error('The save receipt could not be confirmed. Review your current settings.');}
     await refreshData({silent:true});
   },[refreshData,session.user.id]);

@@ -251,7 +251,8 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
           <Text style={styles.label}>Name</Text>
           <TextInput editable={!formBusy} accessibilityLabel="Medication name" value={form.name} onChangeText={name=>update({name})} style={styles.input}/>
           <Text style={styles.label}>Reminder times</Text>
-          <TextInput editable={!formBusy} accessibilityLabel="Medication reminder time" value={form.times.join(', ')} onChangeText={value=>update({times:value.split(',').map(time=>time.trim())})} placeholder="09:00, 21:00" style={styles.input}/>
+          <TextInput editable={!formBusy} accessibilityLabel="Medication reminder time" value={form.times.join(', ')} onChangeText={value=>update({times:value.split(',').map(time=>time.trim())})} placeholder={replacement?undefined:"09:00, 21:00"} style={styles.input}/>
+          {replacement&&<Text style={styles.cardMeta}>Enter the written time in 24-hour HH:MM format. Separate multiple times with a comma.</Text>}
           <View style={styles.row}>
             <View style={styles.field}><Text style={styles.label}>Start date</Text><TextInput editable={!formBusy} accessibilityLabel="Medication start date" value={form.startDate} onChangeText={startDate=>update({startDate})} placeholder="YYYY-MM-DD" style={styles.input}/></View>
             <View style={styles.field}><Text style={styles.label}>End date (optional)</Text><TextInput editable={!formBusy} accessibilityLabel="Medication end date" value={form.endDate??''} onChangeText={value=>update({endDate:value||null})} placeholder="YYYY-MM-DD" style={styles.input}/></View>

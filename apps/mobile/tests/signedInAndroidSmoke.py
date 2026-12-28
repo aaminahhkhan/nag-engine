@@ -721,6 +721,22 @@ def prayer_break():
     credentials(PRAYER_USER, "fixturepass123")
     ui.find("Prayer Willow")
     ui.find("0 Coins")
+    # Real installed Settings route; changing a draft never requests the
+    # provider or changes the previously saved fictional timetable.
+    button("Settings");button("Prayer and calendar settings",scroll=True)
+    button("Prayer location",scroll=True);ui.scroll_find("Custom location")
+    assert ui.editable_input("Latitude").get("text")=="0"
+    assert ui.editable_input("Longitude").get("text")=="0"
+    button("Faisalabad",scroll=True);ui.scroll_find("31.45, 73.14")
+    ui.capture("native-prayer-city-selection")
+    button("Calculation settings",scroll=True);button("ISNA",scroll=True)
+    ui.capture("native-prayer-calculation-options")
+    button("Close prayer location");button("Prayer location",scroll=True)
+    ui.scroll_find("Custom location")
+    assert ui.editable_input("Latitude").get("text")=="0"
+    assert ui.editable_input("Longitude").get("text")=="0"
+    button("Close prayer location");button("Close settings")
+    ui.find("Prayer Willow");ui.find("0 Coins")
     button("Agenda")
     button("Timeline")
     now = datetime.now(timezone.utc)
