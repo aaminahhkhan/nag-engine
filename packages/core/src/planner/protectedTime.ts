@@ -97,7 +97,7 @@ export function decodeProtectedTimes(raw:string|null):ProtectedTime[]{
 }
 function occurrenceDates(entry:ProtectedTime,today:string){
  if(!entry.days)return [entry.day];
- const dates=Array.from({length:10},(_,index)=>dayShift(today,index-1));
+ const dates=Array.from({length:11},(_,index)=>dayShift(today,index-2));
  return dates.filter(date=>date>=entry.day&&entry.days!.includes(weekDay(date))&&!protectedDateCancelled(entry,date));
 }
 export function protectedOccurrence(entry:ProtectedTime,timeZone:string,date?:string,resolve:UniqueWallTimeResolver=uniqueWallTimeDate):ProtectedOccurrence|null{

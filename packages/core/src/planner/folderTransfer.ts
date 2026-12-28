@@ -54,6 +54,10 @@ export function parseNativeFolderTransfer(value:unknown,now:number):Result{
  const payload=value as Record<string,unknown>;
  if(payload.status==='cancelled')return {error:'Transfer file selection cancelled. Nothing was saved.'};
  if(payload.status==='too_large')return {error:sizeError};
+ if(payload.status==='busy')return {error:'The document chooser is already open. Return to it or cancel, then try again.'};
+ if(payload.status==='unavailable')return {error:'Could not open or read the document chooser. Nothing was saved. Try again.'};
+ if(payload.status==='changed')return {error:'The selected file changed while being read. Nothing was saved. Choose it again.'};
+ if(payload.status==='invalid_type')return {error:'Choose a LifeQuest .txt folder list. Nothing was saved.'};
  if(payload.status!=='ok'||typeof payload.name!=='string'||!payload.name.toLowerCase().endsWith('.txt')||
   !Array.isArray(payload.bytes)||typeof payload.size!=='number'||!Number.isSafeInteger(payload.size)||
   payload.size<1||payload.size>MAX_FOLDER_TRANSFER_BYTES||payload.bytes.length!==payload.size||

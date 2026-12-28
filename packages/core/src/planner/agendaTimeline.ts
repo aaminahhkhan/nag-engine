@@ -4,7 +4,7 @@ import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSch
 import {profileDayKey} from '../clock/profileDay';
 import {privateReminderBlock} from './privateReminderPlanning';
 import type {NamedStudyBlock} from './taskMove';
-import {protectedLabels,protectedTimelineOccurrences,protectedClockForDate,type ProtectedTime} from './protectedTime';
+import {protectedLabels,protectedTimelineOccurrences,protectedClockForDate,type ProtectedTime,type ProtectedKind} from './protectedTime';
 import { studySessionClock, studyClockNeedsReview,type StudySessionRef } from './studyWeek';
 
 export type TimelineEntry = {
@@ -23,6 +23,7 @@ export type TimelineEntry = {
   studyRef?: StudySessionRef;
   cardId?: string;
   protectedId?:string;
+  protectedKind?:ProtectedKind;
 };
 
 /** Presentation-only filter over the same dated, sorted canonical projection.
@@ -41,6 +42,31 @@ export function filterAgendaTimeline(rows:readonly TimelineEntry[],source:Timeli
 
 const clock = (value: string | null | undefined): string | null =>
   value && /^([01]\d|2[0-3]):[0-5]\d(?:$|:)/.test(value) ? value.slice(0, 5) : null;
+
+/** A bounded occurrence is at most 24 elapsed hours. Only cross-date
+ * intervals need boundary searches; never schedule a synthetic midnight.
+ * A skipped midnight may yield a real first clock such as 01:00. */
+function protectedDateSlices(start:number,end:number,zone:string){
+  const result:{day:string;start:number;end:number;endOfDate:boolean}[]=[];
+  let cursor=start;
+  while(Number.isFinite(cursor)&&cursor<end){
+    const day=profileDayKey(new Date(cursor),zone);
+    if(!day)break;
+    let boundary=end;
+    if(profileDayKey(new Date(end-1),zone)!==day){
+      let low=cursor,high=end-1;
+      // Work on actual instants, including 23/25-hour local days.
+      while(high-low>1){
+        const mid=low+Math.floor((high-low)/2);
+        if(profileDayKey(new Date(mid),zone)===day)low=mid;else high=mid;
+      }
+      boundary=high;
+    }
+    result.push({day,start:cursor,end:boundary,endOfDate:profileDayKey(new Date(boundary),zone)!==day});
+    cursor=boundary;
+  }
+  return result;
+}
 
 /** Read-only projection of existing account data. It never schedules or completes anything. */
 export function agendaTimeline(
@@ -97,14 +123,26 @@ export function agendaTimeline(
       time:previous?'00:00':at(prayer.window_start), endTime:at(prayer.window_end), status:prayer.status,prayerId:prayer.id,
     });
   }
+  // Project every touched *profile* date of one saved interval. A future
+  // overnight window used to appear only on its start date, even when the
+  // scheduler correctly blocked the following morning. These are display
+  // slices, not new protected occurrences or reminder identities.
   for(const {entry,date,startsAt,endsAt,earlyEnd} of protectedTimelineOccurrences(protectedTimes,today,timeZone)){
+    const start=Date.parse(startsAt),end=Date.parse(endsAt);
     const localStart=profileDayKey(startsAt,timeZone)??date;
-    const day=localStart<today?today:localStart;
-    const endDay=profileDayKey(endsAt,timeZone);
-    rows.set('personal:'+entry.id+':'+date,{key:'personal:'+entry.id+':'+date,source:'personal',title:entry.title,
-      detail:'Protected · '+protectedLabels[entry.kind]+(protectedClockForDate(entry,date)!==entry.time?' · time changed for this date':'')+(earlyEnd?' · ended early (this date only)':'')+(localStart<today?' (continues today)':'')+((entry.prayerWindow?.zone??entry.examZone)&&((entry.prayerWindow?.zone??entry.examZone)!==timeZone)?' · original '+(entry.prayerWindow?.zone??entry.examZone):'')+(endDay!==day?' · ends '+endDay:''),
-      day,time:localStart<today?'00:00':at(startsAt),endTime:at(endsAt),duration:earlyEnd?Math.floor(earlyEnd.elapsedMs/60000):entry.minutes,
-      status:'pending',protectedId:entry.id});
+    const baseKey='personal:'+entry.id+':'+date;
+    const originalZone=entry.prayerWindow?.zone??entry.examZone;
+    const detail='Protected · '+protectedLabels[entry.kind]+(protectedClockForDate(entry,date)!==entry.time?' · time changed for this date':'')+(earlyEnd?' · ended early (this date only)':'')+(originalZone&&originalZone!==timeZone?' · original '+originalZone:'');
+    for(const slice of protectedDateSlices(start,end,timeZone)){
+      if(slice.day<today)continue;
+      const continuation=slice.start>start;
+      const key=continuation?baseKey+':on:'+slice.day:baseKey;
+      rows.set(key,{key,source:'personal',title:entry.title,detail:detail+
+        (continuation?' · continues from '+localStart:'')+
+        (slice.end<end?' · continues next date':slice.endOfDate?' · ends at midnight':''),
+        day:slice.day,time:at(new Date(slice.start).toISOString()),endTime:slice.endOfDate?'24:00':at(new Date(slice.end).toISOString()),
+        duration:Math.floor((slice.end-slice.start)/60000),status:'pending',protectedId:entry.id,protectedKind:entry.kind});
+    }
   }
   for(const point of privateReminders){
     if(!privateReminderBlock(point))continue;

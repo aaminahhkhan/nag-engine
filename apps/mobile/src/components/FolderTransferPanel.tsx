@@ -2,6 +2,7 @@ import {createElement,useEffect,useRef,useState} from 'react';
 import {Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {createFolderTransfer,FOLDER_TRANSFER_FILENAME,MAX_FOLDER_TRANSFER_BYTES,parseFolderTransfer,parseNativeFolderTransfer,type FolderTransfer} from '@foundation/core';
 import {folderEvidenceNative} from '../../modules/folder-evidence';
+import {newTextPickerToken} from '../../modules/folder-evidence/pickerToken';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -11,7 +12,6 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import FolderMetadataPicker,{folderPickerAvailable} from './FolderMetadataPicker';
 import {folderPickNotice,formatFileTimestamp,type FolderPickResult} from '../lib/folderMetadata';
 
-let sequence=0;
 const web=Platform.OS==='web';
 export const folderTransferAvailable=()=>web&&typeof document!=='undefined'||!!folderEvidenceNative?.chooseText;
 type Props={scope:string;zone:string;disabled:boolean;onImport:(snapshot:FolderTransfer)=>void;onClose:()=>void};
@@ -49,7 +49,7 @@ export default function FolderTransferPanel({scope,zone,disabled,onImport,onClos
  }
  async function choose(){
   if(disabled||busy||section!=='import'||folderEvidenceNative&&pending.current)return;
-  const request={scope,token:'transfer-'+Date.now()+'-'+(++sequence)};
+  const request={scope,token:newTextPickerToken()};
   pending.current=request;setStatus('');setPrepared(null);
   if(folderEvidenceNative?.chooseText){
    setBusy(true);

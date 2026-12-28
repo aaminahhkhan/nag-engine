@@ -7,9 +7,9 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {StudyAction} from './StudySessionForm';
 import {folderEvidenceNative} from '../../modules/folder-evidence';
+import {newTextPickerToken} from '../../modules/folder-evidence/pickerToken';
 
 const PAGE=6;
-let nativeSequence=0;
 export function selectedTextPickerAvailable(){return !!folderEvidenceNative?.chooseText||Platform.OS==='web'&&typeof document!=='undefined';}
 /** Only the user-selected file is read. No path, handle or whole-file text is
  * stored. Selecting a line merely fills a separate unsaved progress review. */
@@ -25,7 +25,7 @@ export default function SelectedTextEvidence({scope,disabled,open,onOpen,onChoos
  const openChooser=async()=>{
   if(disabled||busy||!open||nativeRequest.current)return;
   if(folderEvidenceNative?.chooseText){
-   const token='text-'+Date.now()+'-'+(++nativeSequence),captured=scope;
+   const token=newTextPickerToken(),captured=scope;
    nativeRequest.current=token;setPreview(null);setPage(0);setSelected(null);setError('');setBusy(true);
    const current=()=>live.current&&nativeRequest.current===token&&latest.current.scope===captured&&!latest.current.disabled&&latest.current.open;
    try{

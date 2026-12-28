@@ -24,6 +24,10 @@ describe('private desktop folder handoff',()=>{
   expect(createFolderTransfer(Array.from({length:400},()=>({name:'x'.repeat(174)+'.txt',modifiedAt:null})),at)).toHaveProperty('error');
   expect(parseNativeFolderTransfer({status:'ok',name:'list.txt',size:2,bytes:[1]},at)).toHaveProperty('error');
   expect(parseNativeFolderTransfer({status:'cancelled'},at)).toHaveProperty('error');
+  expect(parseNativeFolderTransfer({status:'unavailable'},at)).toHaveProperty('error',expect.stringContaining('document chooser'));
+  expect(parseNativeFolderTransfer({status:'busy'},at)).toHaveProperty('error',expect.stringContaining('already open'));
+  expect(parseNativeFolderTransfer({status:'changed'},at)).toHaveProperty('error',expect.stringContaining('changed'));
+  expect(parseNativeFolderTransfer({status:'invalid_type'},at)).toHaveProperty('error',expect.stringContaining('.txt'));
  });
  it('does not replace a newer clue; saves only chosen historical source, original timestamp and exact account review',()=>{
   const cards=[card('physics','Physics Notes'),card('cedar','Cedar lesson'),{...card('older','اردو notes'),fileEvidence:{name:'اردو notes.txt',modifiedAt:null,checkedAt:at+1,source:'manual' as const}}];

@@ -5,4 +5,4 @@ import {visualSemantics as semantic} from './visualSemantics';
 // retain generic schedule-only meaning; no private names or doses are added.
 export const timelineEntryTone=(entry:TimelineEntry)=>entry.status==='done'?semantic.done:entry.status==='skipped'?semantic.muted:
  entry.clockNeedsReview?semantic.pending:entry.source==='study'?semantic.plan:entry.source==='prayer'?semantic.prayer:
- entry.source==='personal'?semantic.care:entry.source==='private-reminder'?semantic.muted:entry.source==='deadline'?semantic.deadline:null;
+ entry.source==='personal'?(entry.protectedKind==='exam'?semantic.deadline:entry.protectedKind==='prayer'?semantic.prayer:semantic.care):entry.source==='private-reminder'?semantic.muted:entry.source==='deadline'?semantic.deadline:null;

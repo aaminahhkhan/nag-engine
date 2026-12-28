@@ -566,6 +566,23 @@ def reviewed_agenda_schedule():
     button("Remove Exam sitting",scroll=True);button("Confirm remove window",scroll=True)
     button("Agenda");button("← Chat");button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed exact exam sitting review, one date, Agenda readback and reviewed removal.",flush=True)
+    # A future overnight protected window must appear on both dates right
+    # now; opening its continuation edits the single original saved window.
+    overnight_start=datetime.now(timezone.utc).date()+timedelta(days=1)
+    overnight_end=overnight_start+timedelta(days=1)
+    fill_chat_command("Protect time for sleep tomorrow at 10 pm for 8 hours",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("Ends on a different date");assert ui.editable_input("Window date").get("text")==overnight_start.isoformat()
+    assert ui.editable_input("Window start").get("text")=="22:00" and ui.editable_input("Window minutes").get("text")=="480"
+    ui.capture("native-overnight-review");button("Save window");ui.scroll_find("Saved “Sleep”. X will keep that time free.",exact=False)
+    button("Chat");ui.find("Message X");fill_chat_command("What do I have tomorrow?",dismiss_fallback=False);button("Send message")
+    ui.scroll_find("22:00 · Sleep");ui.scroll_find("Until 24:00");ui.capture("native-overnight-start");button("Close day overview",scroll=True)
+    fill_chat_command("What do I have on "+overnight_end.isoformat(),dismiss_fallback=False);button("Send message")
+    ui.scroll_find("00:00 · Sleep");ui.scroll_find("Until 06:00");ui.capture("native-overnight-continuation")
+    button("Open Agenda timeline",scroll=True);button("Open Sleep · Protected · Sleep · continues from "+overnight_start.isoformat(),scroll=True)
+    ui.scroll_find("Edit window");assert ui.editable_input("Window date").get("text")==overnight_start.isoformat()
+    button("Cancel",scroll=True);button("Remove Sleep",scroll=True);button("Confirm remove window",scroll=True)
+    button("Agenda");button("← Chat");button("Close day overview",scroll=True);ui.find("Message X")
+    print("PASS: installed future overnight original review, both exact dated projections, canonical edit and cleanup.",flush=True)
     today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
     first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
     fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")
