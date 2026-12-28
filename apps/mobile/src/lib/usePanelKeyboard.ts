@@ -10,7 +10,7 @@ function panelOptions(node: HTMLElement) {
   );
 }
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-window-moment' | 'room-mic-moment' | 'room-nap-moment' | 'room-star-replay' | 'room-star-jar' | 'room-closeup' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-window-moment' | 'room-mic-moment' | 'room-nap-moment' | 'room-star-replay' | 'room-star-jar' | 'room-closeup' | 'room-furniture' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
   dismiss: () => void, contentPhase?: string, initialFocusTestId?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
@@ -92,7 +92,8 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
           ? [...doc.querySelectorAll<HTMLElement>('[data-testid="room-drawer-letters"]')]
               .find(element=>!element.closest('[inert], [aria-hidden="true"]')&&element.getClientRects().length>0)
           : null;
-        const usableOpener=opener?.isConnected&&(kind!=='future-letters'||(!opener.closest('[inert], [aria-hidden="true"]')&&opener.getClientRects().length>0));
+        const usableOpener=opener?.isConnected&&(kind!=='future-letters'&&kind!=='room-furniture'
+          ||(!opener.closest('[inert], [aria-hidden="true"]')&&opener.getClientRects().length>0));
         const target = returnedEnvelope ?? (usableOpener ? opener : kind === 'decor'
           ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]') ??
             doc.querySelector<HTMLElement>('[data-testid="room-actions-toggle"]')
@@ -108,7 +109,7 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
                     ? doc.querySelector<HTMLElement>('[data-testid="room-hunt-opener"]') ??
                       [...doc.querySelectorAll<HTMLElement>('[aria-label="More room actions"]')]
                         .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
-                    : kind === 'room-hide-seek' || kind === 'room-mic-moment' || kind === 'future-letters'
+                    : kind === 'room-hide-seek' || kind === 'room-mic-moment' || kind === 'future-letters' || kind === 'room-furniture'
                       ? [...doc.querySelectorAll<HTMLElement>('[aria-label="More room actions"]')]
                         .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
                       : kind === 'falling-stars' ? doc.querySelector<HTMLElement>('[data-testid="room-stars-opener"]')

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { type RoomLivingAction, type RoomLivingState } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 
 type Side = 'chair' | 'cupboard';
 type Props = {
@@ -11,7 +12,6 @@ type Props = {
   ready: boolean;
   wateredToday: boolean;
   error: string;
-  line: string;
   onAction: (action: RoomLivingAction) => Promise<boolean>;
   onClose: () => void;
 };
@@ -33,6 +33,15 @@ const cupboardActions = [
  * Never build a second fake room or a separate furniture currency here.
  */
 export default function RoomLivingPanel({ side, state, ready, error, wateredToday: watered, onAction, onClose }: Props) {
+  const panel = usePanelKeyboard('room-furniture', onClose);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => listener.remove();
+  }, [onClose]);
   const mounted=useRef(false);
   useEffect(()=>{
     mounted.current=true;
@@ -57,9 +66,11 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
     if(await onAction(action)&&mounted.current)onClose();
   }
   return <View pointerEvents="box-none" style={styles.root}>
-    <Pressable accessible={false} accessibilityRole="button" accessibilityLabel="Close room actions"
-      style={StyleSheet.absoluteFill} onPress={onClose}/>
-    <View accessibilityViewIsModal accessibilityLabel="Room object actions" style={styles.sheet}>
+    <Pressable accessible={false} importantForAccessibility="no-hide-descendants" aria-hidden
+      tabIndex={Platform.OS === 'web' ? -1 : undefined} style={StyleSheet.absoluteFill} onPress={onClose}/>
+    <View ref={panel} accessibilityViewIsModal accessibilityLabel="Room object actions" style={styles.sheet}
+      onAccessibilityEscape={onClose} role={Platform.OS === 'web' ? 'dialog' : undefined}
+      aria-modal={Platform.OS === 'web' ? true : undefined} tabIndex={Platform.OS === 'web' ? -1 : undefined}>
       <View style={styles.headingRow}>
         <Text accessibilityRole="header" style={styles.heading}>Touch an object</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to room"

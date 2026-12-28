@@ -248,6 +248,55 @@ async function checkCupboard(browser,width,height,reducedMotion='reduce') {
   } finally {await page.close();}
 }
 
+async function checkFurnitureNavigation(browser, width, height) {
+  const page = await browser.newPage({
+    viewport: {width, height}, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  });
+  const button = name => page.getByRole('button', {name, exact: true});
+  const key = '@lifequest/room-living/v1/offline-room-preview';
+  const saved = () => page.evaluate(key => localStorage.getItem(key), key);
+  try {
+    await page.goto(url);
+    for (const [side, escapeRoute, action] of [
+      ['chair', '‹ Home', 'Wall lamp, Lit'],
+      ['cupboard', '‹ Chair', 'Read by the rug, 0 pages read'],
+    ]) {
+      const toggle = button('More room actions');
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await button('Furniture').focus();
+      await page.keyboard.press('Enter');
+      await page.getByText('Touch an object', {exact: true}).waitFor();
+      assert.equal(await button(escapeRoute).count(), 0, 'Background navigation is unavailable in the furniture panel');
+      assert.equal(await toggle.count(), 0);
+      const panel = page.getByRole('dialog', {name: 'Room object actions'});
+      const before = await saved();
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Back to room');
+      for (const key of ['Shift+Tab', 'Tab', 'Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        assert(await panel.evaluate(node => node.contains(document.activeElement)), 'Furniture keyboard focus stays in the sheet');
+      }
+      await page.keyboard.press('Escape');
+      await panel.waitFor({state: 'detached'});
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More room actions');
+      assert.equal(await saved(), before, 'Escape cannot change saved room furniture');
+      await page.keyboard.press('Enter');
+      await button('Furniture').tap();
+      await panel.getByRole('button', {name: action, exact: true}).waitFor();
+      await panel.getByRole('button', {name: 'Back to room', exact: true}).tap();
+      await panel.waitFor({state: 'detached'});
+      assert.equal(await saved(), before, 'Closing the sheet by touch cannot change saved room furniture');
+      if (side === 'chair') {
+        await button('Cupboard ›').tap();
+        await button('‹ Chair').waitFor();
+      }
+    }
+    console.log(`PASS: ${width}px furniture keyboard and touch stay on the same room side with no writes`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkSharedFurniture(browser,width,height) {
   const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
   const key='@lifequest/room-living/v1/offline-room-preview';
@@ -612,6 +661,9 @@ async function checkNaturalWindow(browser) {
     await checkWindowReplay(browser,430,900,'reduce');
     await checkNaturalWindow(browser);
     await checkChairWalk(browser,320,720);
+    for (const [width,height] of [[320,720],[390,844],[430,900]]) {
+      await checkFurnitureNavigation(browser,width,height);
+    }
     for (const [width,height] of [[360,780],[390,844],[430,900]]) {
       await check(browser,width,height);
       await checkChairWalk(browser,width,height);

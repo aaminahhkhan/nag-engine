@@ -647,7 +647,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} outfit={outfit} reduceMotion={reduceMotion}
       ownedOutfits={state?.outfit_owned??[]} onEquip={onEquip} equipBusy={busy} equipError={error}
       hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
-      activityModalOpen={activityModalOpen||lettersOpen}
+      activityModalOpen={activityModalOpen||lettersOpen||livingOpen}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('rug');setCrossFrom(null);}}
       onArrive={()=>{touchFurniture('arrive-cupboard');if(resumeActivity==='hunt')setActivitiesOpen(true);}}
       requestReturn={returnFromGame} duel={duel} onPresence={setCupboardXPresent}
@@ -670,7 +670,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       onClose={()=>{setHideSeekOpen(null);noteRoomInteraction();}}/>}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready} wateredToday={roomLiving.wateredToday}
-      error={roomLiving.error} line={roomLiving.line} onAction={touchFurniture}
+      error={roomLiving.error} onAction={touchFurniture}
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
@@ -740,7 +740,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !windowReplay && !micReplay && !napReplay && !starInteraction && <View style={styles.top}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !livingOpen && !windowReplay && !micReplay && !napReplay && !starInteraction && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
@@ -863,7 +863,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         pose={spot} onLanded={onFlightLanding} furnitureShade={roomDuskOpacity(roomLiving.state,daylight)}
         onClose={()=>setPlaneActive(false)}/>}
 
-    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen && <View style={styles.bottom}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen && !livingOpen && <View style={styles.bottom}>
       {!!error && <View style={styles.dialog}>
         <Text style={styles.subtitle}>Couldn’t load the room.</Text>{control('Try again',onRefresh,busy)}
       </View>}
@@ -943,7 +943,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     {open && !crossing && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       pose={spot} outfit={outfit} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
     {open && !crossing && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
-      ready={roomLiving.ready} wateredToday={roomLiving.wateredToday} error={roomLiving.error} line={roomLiving.line}
+      ready={roomLiving.ready} wateredToday={roomLiving.wateredToday} error={roomLiving.error}
       onAction={touchFurniture} onClose={()=>setLivingOpen(false)}/>}
     {closeUp && <View ref={closeUpRef} style={styles.zoomStage} pointerEvents={lettersFromDrawer?'none':'auto'}
       accessibilityElementsHidden={lettersFromDrawer} importantForAccessibility={lettersFromDrawer?'no-hide-descendants':'auto'}

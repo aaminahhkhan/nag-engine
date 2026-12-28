@@ -860,6 +860,19 @@ def room_plane_aim_smoke():
     print("PASS: native airplane aim, vertical drag ignored, full physical flick, side table landing and pickup")
 
 
+def furniture_panel_back_smoke(return_control):
+    tap("More room actions")
+    tap("Furniture")
+    find("Touch an object")
+    find("Back to room")
+    for label in (return_control, "More room actions"):
+        if matching_node(ui_tree(), label, exact=True, checkable=False) is not None:
+            raise AssertionError(f"Room control {label!r} leaked behind the furniture panel")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find(return_control)
+    find("More room actions")
+
+
 def room_smoke():
     # The only route into this fixture is the hard-coded .invalid Android QA
     # build. No personal account or real reward ledger is accessed.
@@ -871,6 +884,7 @@ def room_smoke():
     find("X’s room")
     tap("Pick up the folded note")
     tap("Return unread")
+    furniture_panel_back_smoke("‹ Home")
     tap("Drawer")
     find("The drawer")
     tap("Inspect the future-letter envelope")
@@ -939,6 +953,7 @@ def room_smoke():
                      "Look behind the table plant"], "room-hide-seek-chair")
     tap("Cupboard ›")
     find("X is standing beside the cupboard.")
+    furniture_panel_back_smoke("‹ Chair")
     tap("Open X's cupboard doors")
     tap("Old olive coat, free starter outfit")
     find("X’s wardrobe")
