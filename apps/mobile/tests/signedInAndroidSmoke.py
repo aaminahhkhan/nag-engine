@@ -823,12 +823,20 @@ def quick_chat_tools():
     fill("Message X","Hello X",clear=True);button("Send message");ui.scroll_find("Hello X")
     fill("Message X","I am bored",clear=True);button("Send message");button("Not now",scroll=True);ui.scroll_find("I am bored")
     fill("Message X","Native unsent draft",clear=True)
+    button("Quick actions");button("X & me",scroll=True);button("Just listen",scroll=True)
+    ui.find("Just listen");ui.find("PRIVATE PAUSE · NO AI")
+    fill("Private listening message","Fictional native private listening story",clear=True)
+    button("Send private listening message");ui.scroll_find("Fictional native private listening story");ui.scroll_find("Mm-hm.")
+    ui.capture("native-private-listening-story");button("End private listening")
+    ui.find("Message X");assert ui.editable_input("Message X").get("text")=="Native unsent draft"
+    assert not ui.matching_node(ui.ui_tree(),"Fictional native private listening story",exact=False,checkable=False)
     button("Chat history");ui.scroll_find("History is on · Saved on this device")
     ui.capture("chat-local-history-enabled")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
     ui.scroll_find("Earlier saved messages · read-only")
     ui.scroll_find("Hello X");ui.scroll_find("I am bored")
     assert ui.editable_input("Message X").get("text")=="Native unsent draft"
+    assert not ui.matching_node(ui.ui_tree(),"Fictional native private listening story",exact=False,checkable=False)
     ui.capture("chat-local-history-restart")
     button("Chat history");button("Browse saved messages",scroll=True)
     fill("Search saved messages","Hello X",clear=True,dismiss=False,verify_focus=True)
@@ -890,7 +898,7 @@ def multi_day_study(review_free_study=False):
         fill("Message X","Add task: Cedar mixed review on "+dates[0]+" for 20 minutes",clear=True);button("Send message")
         assert ui.editable_input("Task 1 title").get("text")=="Cedar mixed review"
         assert ui.editable_input("Task 1 date").get("text")==dates[0]
-        button("Add 1 selected task",scroll=True);ui.scroll_find("Saved 1 task",exact=False)
+        button("Add 1 selected task",scroll=True);confirm_native_mixed_task_receipt(dates[0])
         fill("Message X","Check my free time tomorrow from 6 am to 8:30 am",clear=True);button("Send message");ui.find("Check open time")
         assert ui.editable_input("Window start").get("text")=="06:00"
         assert ui.editable_input("Window end").get("text")=="08:30"
@@ -1817,6 +1825,33 @@ def restore_missing_fixture_reverse():
     ui.adb("reverse",mapping,mapping)
     listing=ui.adb("reverse","--list").decode(errors="replace").splitlines()
     assert any(line.split()[-2:]==[mapping,mapping] for line in listing),"Could not restore exact loopback listener"
+
+
+def confirm_native_mixed_task_receipt(expected_day):
+    # Prior 75c8b01 learning artifact showed a retained task review and lost
+    # fixture listener after submission. The add may have reached the server.
+    # Never send a new batch or retry on a healthy listener / unknown UI.
+    try:
+        ui.scroll_find("Saved 1 task",exact=False)
+        return
+    except AssertionError:
+        ui.capture("native-mixed-task-unconfirmed-transport")
+    restore_missing_fixture_reverse()
+    # The original receipt could already have arrived after transport recovered.
+    # A retry is allowed only for the actual exact, durable frozen review.
+    try:
+        ui.scroll_find("Saved 1 task",exact=False)
+        return
+    except AssertionError:
+        button("Go to task review")
+        ui.scroll_find("This exact review is saved on this device. Retry safely without creating another copy.")
+        ui.scroll_find("Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.")
+        assert ui.scroll_find("Task 1 title").get("text")=="Cedar mixed review"
+        assert ui.scroll_find("Task 1 date").get("text")==expected_day
+        ui.capture("native-mixed-task-exact-retry")
+        button("Retry same review",scroll=True)
+        ui.scroll_find("Saved 1 task",exact=False)
+        print("PASS: restored only the absent isolated fixture listener and retried original exact mixed task once.",flush=True)
 
 
 def finish_fresh_onboarding():

@@ -31,6 +31,8 @@ import XPortrait from './XPortrait';
 import HomeQuestGlyph from './HomeQuestGlyph';
 import BlueHourSkyline from './BlueHourSkyline';
 import ChatQuickTools,{type ChatToolGroup} from './ChatQuickTools';
+import XListeningScreen from './XListeningScreen';
+import {listeningRequest,listeningInlineDraft,LISTENING_MAX_TEXT} from '@foundation/core';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
 import {supabase} from '../lib/supabase';
@@ -171,7 +173,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   useEffect(()=>{socialSeed.current=null;return()=>{socialSeed.current=null;};},[ownerId,today,timeZone,active]);
   useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')socialSeed.current=null;});return()=>sub.remove();},[]);
   const [input, setInput] = useState('');
-  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||parseMemoryTopicIntent(input))?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
+  const [listeningScope,setListeningScope]=useState<{owner:string;day:string;zone:string;initialDraft:string}|null>(null);
+  const listeningActive=!!listeningScope&&active&&listeningScope.owner===ownerId&&listeningScope.day===today&&listeningScope.zone===timeZone&&profileDayKey(new Date(),timeZone)===today;
+  useEffect(()=>{if(listeningScope&&!listeningActive)setListeningScope(null);},[listeningScope,listeningActive]);
+
+  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   const activeHistoryConfirm=historyConfirm&&historyConfirm.epoch===history.reviewEpoch&&
@@ -1228,6 +1234,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       !draft&&!workload&&!batchRows&&!frozenBatch&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&
       !syllabus.review&&!routineReview&&!routineLock.current&&!deadlineChoices&&!deadlineLock.current&&!archiveContext&&
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
+    const privateListenDraft=listeningInlineDraft(trimmed);
+    if(listeningRequest(trimmed)||privateListenDraft!==null){
+      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||taskLookup){
+        if(privateListenDraft&&detectChatSupport(privateListenDraft)==='urgent')say('I’m glad you told me. If you might hurt yourself, call local emergency services now or ask someone you trust to stay with you. I can’t contact anyone for you. Your review stays unchanged.');else say('Close your current review first. We can take a private pause after that. Nothing changed.');return;
+      }
+      if(privateListenDraft&&privateListenDraft.length>LISTENING_MAX_TEXT){say('Open Just listen first, then send a shorter piece at a time. Nothing was sent.');return;}
+      // Separate component owns the private composer and ephemeral exchanges.
+      // Never append its content to messages/history or pass it through the planner.
+      socialSeed.current=null;reminderContext.current=null;
+      if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);
+      setInput('');composerRef.current?.blur();Keyboard.dismiss();setBreakMenu(false);
+      setListeningScope({owner:ownerId,day:today,zone:timeZone,initialDraft:privateListenDraft??''});
+      return;
+    }
     const socialTopic=socialReady?currentSocialTopic(socialSeed.current,socialScope,Date.now(),messages[messages.length-1]):null;
     // Consume even on a different valid command, ambiguity or support
     // message. A later authored response may open a fresh bounded turn.
@@ -2655,6 +2675,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     ]},
     {id:'x',label:'X & me',description:'Take a break, chat, or review what X knows.',tools:[
       {label:'X’s real name',action:()=>quickSubmit('What’s your real name?')},
+      {label:'Just listen',action:()=>quickSubmit('Just listen')},
       {label:'Play a game',action:()=>quickSubmit('Play a game')},
       {label:'Tell me a joke',action:()=>quickSubmit('Tell me a joke')},
       ...(onManageMemory?[{label:'Review memory privacy',disabled:!memoryReady,action:()=>fillComposer('Forget memory: ','Enter the exact saved note to remove, or use “Pause memory in chat:” to keep it but switch off chat access. No changes until you confirm.')}]:[]),
@@ -2665,6 +2686,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     ],note:aiConfig?'Local AI is optional. X asks before sending only your current message to the selected local model. Saved notes and account data stay here.':'Core chat and the planner work without AI.'},
   ];
 
+  if(listeningActive)return <XListeningScreen key={JSON.stringify([ownerId,today,timeZone])} initialDraft={listeningScope?.initialDraft??''} onClose={()=>{setListeningScope(null);startFollowing(true);}}/>;
   return (
     <View style={styles.root} testID="x-chat-screen">
       <View style={[styles.chatSurface,dailyReview&&styles.threadHidden]} pointerEvents={dailyReview?'none':'auto'} accessibilityElementsHidden={!!dailyReview} importantForAccessibility={dailyReview?'no-hide-descendants':'auto'} aria-hidden={!!dailyReview}>

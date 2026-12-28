@@ -79,6 +79,22 @@ class NativePhaseFixture(unittest.TestCase):
             self.assertEqual(adb.call_args_list[2].args,("reverse","tcp:18765","tcp:18765"))
             find.assert_any_call(refusal);find.assert_any_call("Fresh Cedar")
 
+    def test_mixed_task_recovery_requires_missing_listener_and_exact_review(self):
+        day="2026-12-25"
+        with patch.object(smoke.ui,"scroll_find",return_value={}),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.confirm_native_mixed_task_receipt(day);repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"scroll_find",side_effect=AssertionError("missing")),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse",side_effect=AssertionError("Reverse still exists")),patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"Reverse still exists"):smoke.confirm_native_mixed_task_receipt(day)
+            button.assert_not_called()
+        with patch.object(smoke.ui,"scroll_find",side_effect=[AssertionError("missing"),{}]),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.confirm_native_mixed_task_receipt(day);repair.assert_called_once();button.assert_not_called()
+        with patch.object(smoke.ui,"scroll_find",side_effect=[AssertionError("missing"),AssertionError("missing"),{}, {}, {"text":"Cedar mixed review"},{"text":day}, {}]),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.confirm_native_mixed_task_receipt(day);repair.assert_called_once();button.assert_any_call("Retry same review",scroll=True)
+            self.assertEqual(button.call_count,2)
+        with patch.object(smoke.ui,"scroll_find",side_effect=[AssertionError("missing"),AssertionError("missing"),AssertionError("no exact review")]),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse"),patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"no exact review"):smoke.confirm_native_mixed_task_receipt(day)
+            button.assert_called_once_with("Go to task review")
+
     def test_promise_result_checks_real_unfocused_composer_geometry(self):
         def tree(focused="false",bounds="[12,560][242,604]",pkg=smoke.ui.PACKAGE):
             return ET.fromstring(f'<hierarchy><node class="android.widget.EditText" package="{pkg}" content-desc="Message X" focused="{focused}" bounds="{bounds}"/></hierarchy>')

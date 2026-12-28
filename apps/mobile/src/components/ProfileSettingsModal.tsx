@@ -5,7 +5,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { visualSemantics as semantic } from '../theme/visualSemantics';
-import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -138,7 +138,7 @@ export default function ProfileSettingsModal({
     const tone=id==='calendar'?semantic.prayer:id==='reminders'?semantic.plan:id==='checkins'||id==='categories'?semantic.care:id==='localAI'?semantic.muted:null;
     return <View key={id} testID={'settings-section-'+id} style={styles.group} onLayout={e=>{
       offsets.current[id]=e.nativeEvent.layout.y;
-      if(expanded&&pendingScroll.current===id)requestAnimationFrame(()=>{
+      if(Platform.OS!=='web'&&expanded&&pendingScroll.current===id)requestAnimationFrame(()=>{
         if(pendingScroll.current!==id)return;
         scrollToSection(id);pendingScroll.current=null;
       });
@@ -161,6 +161,16 @@ export default function ProfileSettingsModal({
     onClose();if(target==='signOut')onSignOut();if(target==='dev')onOpenDev();
   };
   const currentWebScroll=()=>Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.():null;
+  // The DOM has committed by this layout effect, before it is painted.
+  // Do not schedule a delayed web scroll that can move a button between
+  // a user's pointer-down and pointer-up (notably the account footer).
+  useLayoutEffect(()=>{
+    if(Platform.OS!=='web'||!visible||!openSection||pendingScroll.current!==openSection)return;
+    const node=currentWebScroll(),section=node?.querySelector<HTMLElement>('[data-testid="settings-section-'+openSection+'"]');
+    pendingScroll.current=null;
+    if(node&&section)node.scrollTop=Math.max(0,node.scrollTop+section.getBoundingClientRect().top-node.getBoundingClientRect().top-2);
+  },[openSection,visible]);
+
   const requestLeave=(target:LeaveSettings)=>{
     if(submitting.current||busy)return;
     if(anyDirty){

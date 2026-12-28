@@ -108,6 +108,7 @@ export * from './planner/routineDays';
 
 export * from './planner/chatConversation';
 export * from './planner/socialConversation';
+export * from "./planner/listeningPause";
 export * from './planner/chatActionVoice';
 export * from './voice/chatVoiceHistory';
 

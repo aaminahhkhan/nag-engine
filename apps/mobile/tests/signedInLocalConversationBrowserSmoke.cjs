@@ -31,7 +31,14 @@ const prompt='Talk with local AI: Tell me a tiny joke about debugging.',response
   const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id),key='@lifequest/device-chat-history/v1/'+owner;
   const local=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null'),key);
   step='actual profile settings and opt-in history';
-  await b('Settings').tap();await openSettingsSection(page,'localAI');await b('Set up local AI').tap();await f('Local Ollama server URL').fill(origin);await f('Local Ollama model').fill(model);await b('Enable local AI on this device').tap();await t('Local AI configured. Each message still needs approval.').waitFor();assert.equal(calls.length,0);
+  await b('Settings').tap();await openSettingsSection(page,'localAI');
+  const setup=b('Set up local AI');await setup.waitFor();
+  // The actual tap center must stay on the button after the committed scroll.
+  // Sign-out must not be triggered by a late section-anchor adjustment.
+  const setupBox=await setup.boundingBox();assert(setupBox&&setupBox.height>=44);
+  await setup.tap();await f('Local Ollama server URL').waitFor();
+  assert.equal(await b('Sign in').count(),0);assert.equal(await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id),owner);
+  await f('Local Ollama server URL').fill(origin);await f('Local Ollama model').fill(model);await b('Enable local AI on this device').tap();await t('Local AI configured. Each message still needs approval.').waitFor();assert.equal(calls.length,0);
   await b('Close settings').tap();await b('Chat with X').tap();await t('Rules · Local AI optional').waitFor();await b('Chat history').tap();await t('History is off').waitFor();await b('Keep future messages').tap();await t('History is on · Saved on this device').waitFor();await b('Back to chat').tap();
   await submit('Hello X');await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)||'null')?.messages.some(m=>m.text==='Hello X'),key);
   step='quick action, private input, precise preview, cancel';
