@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import {
@@ -60,20 +60,28 @@ function OwnerFutureLetters({ownerKey,onClose,closeLabel='Close'}:{ownerKey:stri
   const letters = snapshot?.letters ?? [];
   const hasDraft = Boolean(message.trim() || openOn.trim());
   const reading = letters.find(letter => letter.id === readingId && letter.openedAt);
-  function backToDrawer() {
+  const backToDrawer = useCallback(() => {
     returnToLetter.current = readingId;
     setReadingId(null);
     setConfirmDelete(null);
     setError('');
-  }
-  function dismiss() {
+  }, [readingId]);
+  const dismiss = useCallback(() => {
     if (inFlight.current) return;
     if (reviewDiscard) setReviewDiscard(false);
     else if (confirmDelete) setConfirmDelete(null);
     else if (reading) backToDrawer();
     else if (hasDraft) setReviewDiscard(true);
     else onClose();
-  }
+  }, [reviewDiscard, confirmDelete, reading, backToDrawer, hasDraft, onClose]);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismiss();
+      return true;
+    });
+    return () => back.remove();
+  }, [dismiss]);
   const panel = usePanelKeyboard('future-letters', dismiss,
     reviewDiscard ? 'discard' : showComposer ? 'compose' : reading ? 'reader' : 'drawer');
 

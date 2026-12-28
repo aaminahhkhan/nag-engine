@@ -860,6 +860,33 @@ def room_smoke():
     find("Letters to future you")
     find("Write a future letter")
     capture("room-letters-from-drawer")
+    tap("Write a future letter")
+    focus_editable_input("Letter message")
+    adb("shell", "input", "text", "Window%splan")
+    find("Window plan")
+    ime = read_ime_visibility()
+    if b"mInputShown=true" in ime or b"mIsInputViewShown=true" in ime:
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            ime = read_ime_visibility()
+            if b"mInputShown=true" not in ime and b"mIsInputViewShown=true" not in ime:
+                break
+            time.sleep(.25)
+        else:
+            raise AssertionError("Letter keyboard did not close before Android Back")
+        find("Window plan")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("Leave this draft?")
+    capture("room-letter-native-leave-review")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("Window plan")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("Leave this draft?")
+    tap("Discard draft and close")
+    find("The drawer")
+    tap("Inspect the future-letter envelope")
+    find("Write a future letter")
     tap("Back to drawer")
     find("The drawer")
     find("Inspect the future-letter envelope")
