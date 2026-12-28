@@ -102,8 +102,14 @@ async function checkFurniture(browser, width, height) {
     await page.getByTestId('room-cupboard-open-art').waitFor();
     assert.equal(await page.getByTestId('room-cupboard-open-art').evaluate(e=>getComputedStyle(e).imageRendering),'pixelated','Cupboard frames use crisp pixel-art scaling');
     assert.equal(await page.getByText('Starter coat · Free',{exact:true}).count(),0,'No shop price printed into the scene');
+    await tapArtCenter(page,coat);
+    const wardrobe=page.getByRole('dialog',{name:'X’s cupboard wardrobe'});
+    await wardrobe.getByText(/Free starter outfit/).waitFor();
+    assert.equal(await wardrobe.getByRole('button',{name:/Try on/}).count(),1,'The cupboard shows only the earned inventory');
+    await page.keyboard.press('Escape');
+    await wardrobe.waitFor({state:'hidden'});
+    await focusOn('room-cupboard-coat');
     for(const [name, response] of [
-      ['Old olive coat, free starter outfit',/Free starter outfit/],
       ['Inspect folded scarf',/scarf/i],
       ['Inspect spare blanket',/Spare blanket/],
     ]){

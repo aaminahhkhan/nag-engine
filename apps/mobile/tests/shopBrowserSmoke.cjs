@@ -6,8 +6,8 @@ const user={id:'00000000-0000-4000-8000-000000000061',aud:'authenticated',role:'
 const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
 async function test(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
- const page=await ctx.newPage();const errors=[],purchases=[];let level=4,coins=120,owned=['lamp'],failed=false,equipped='lamp';
- let wrongReceipt=width===320,failVest=width===390;
+ const page=await ctx.newPage();const errors=[],purchases=[],equips=[];let level=4,coins=120,owned=['lamp'],failed=false,equipped='lamp';
+ let wrongReceipt=width===320,failVest=width===390,failCupboard=false;
  let outfitOwned=['starter_coat','blue_hour_cardigan'],equippedOutfit='starter_coat';
  let releaseCalendar=()=>{};
  const calendarReady=width===430?new Promise(resolve=>{releaseCalendar=resolve;}):Promise.resolve();
@@ -40,6 +40,11 @@ async function test(browser,width,height){
            }
          }
          if(args.p_action==='equip'){
+           equips.push(args.p_item);
+           if(failCupboard){
+             failCupboard=false;
+             return route.fulfill({status:503,headers,json:{message:'Synthetic equip failure'}});
+           }
            if(outfitOwned.includes(args.p_item))equippedOutfit=args.p_item;
            else {assert.equal(args.p_item,'plant');assert.ok(owned.includes(args.p_item));equipped=args.p_item;}
            outcome='equipped';
@@ -145,6 +150,63 @@ async function test(browser,width,height){
    await page.getByText('X is wearing this now.',{exact:true}).waitFor();assert.equal(equipped,'plant');assert.equal(coins,30);
    await page.goto(url+'#/room');await page.getByTestId('x-outfit-moonlit_vest').first().waitFor();
    if(width===390)await page.emulateMedia({reducedMotion:'reduce'});
+   await btn('Cupboard ›').tap();
+   await btn("Open X's cupboard doors").tap();
+   const physicalCoat=btn('Old olive coat, free starter outfit');
+   const wardrobe=page.getByRole('dialog',{name:'X’s cupboard wardrobe'});
+   const standingX=page.getByTestId('room-crossing-x');
+   const initialEquips=equips.length;
+   await physicalCoat.focus();
+   await page.keyboard.press('Enter');
+   await wardrobe.getByText('X is wearing this now.',{exact:true}).waitFor();
+   await wardrobe.getByRole('button',{name:'Try on Blue Hour cardigan',exact:true}).tap();
+   await standingX.getByTestId('x-outfit-blue_hour_cardigan').waitFor();
+   assert.equal(await standingX.count(),1,'Try-on uses the standing X already in the room');
+   const [body,garment]=await Promise.all([
+     standingX.getByTestId('x-outfit-body-image').boundingBox(),
+     standingX.getByTestId('x-outfit-blue_hour_cardigan').boundingBox(),
+   ]);
+   assert(body&&garment&&['x','y','width','height'].every(key=>Math.abs(body[key]-garment[key])<1),
+     'The real body fills the same frame as the garment so the coat cannot cover the boots');
+   assert(Math.abs(body.width/body.height-80/112)<.01,'The standing sprite keeps its intrinsic proportions');
+   assert.equal(equippedOutfit,'moonlit_vest');
+   assert.equal(equips.length,initialEquips);
+   for(const item of await wardrobe.getByRole('button').all()){
+     const rect=await item.boundingBox();
+     assert(rect&&rect.width>=44&&rect.height>=44,'Wardrobe actions must remain touchable');
+   }
+   if(shotRoot)await page.screenshot({path:shotRoot+'/cupboard-try-on-'+width+'.png'});
+   await page.keyboard.press('Escape');
+   await wardrobe.waitFor({state:'hidden'});
+   await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-cupboard-coat');
+   await standingX.getByTestId('x-outfit-moonlit_vest').waitFor();
+   assert.equal(equips.length,initialEquips);
+   await physicalCoat.tap();
+   await wardrobe.getByRole('button',{name:'Try on Blue Hour cardigan',exact:true}).tap();
+   failCupboard=true;
+   await wardrobe.getByRole('button',{name:'Equip Blue Hour cardigan',exact:true}).tap();
+   await wardrobe.getByText(/Rewards couldn’t load or save/).waitFor();
+   assert.equal(equippedOutfit,'moonlit_vest','A failed receipt cannot replace the equipped outfit');
+   await wardrobe.getByRole('button',{name:'Equip Blue Hour cardigan',exact:true}).tap();
+   await wardrobe.getByText('X is wearing this now.',{exact:true}).waitFor();
+   await wardrobe.getByRole('button',{name:'Back to cupboard',exact:true}).tap();
+   await standingX.getByTestId('x-outfit-blue_hour_cardigan').waitFor();
+   assert.equal(equippedOutfit,'blue_hour_cardigan');
+   await page.reload();
+   await page.getByTestId('x-outfit-blue_hour_cardigan').first().waitFor();
+   await btn('Cupboard ›').tap();
+   const openDoors=btn("Open X's cupboard doors");
+   await standingX.getByTestId('x-outfit-blue_hour_cardigan').waitFor();
+   if(await openDoors.isVisible())await openDoors.tap();
+   await physicalCoat.tap();
+   await wardrobe.getByRole('button',{name:'Try on Moonlit vest',exact:true}).tap();
+   await wardrobe.getByRole('button',{name:'Equip Moonlit vest',exact:true}).tap();
+   await wardrobe.getByText('X is wearing this now.',{exact:true}).waitFor();
+   assert.deepEqual(equips.slice(initialEquips),['blue_hour_cardigan','blue_hour_cardigan','moonlit_vest']);
+   assert.equal(coins,30);assert.equal(equipped,'plant');assert.equal(new Set(outfitOwned).size,3);
+   await wardrobe.getByRole('button',{name:'Back to cupboard',exact:true}).tap();
+   await btn('‹ Chair').tap();
+   await page.getByTestId('x-outfit-moonlit_vest').first().waitFor();
    await btn('Kettle on the side table').tap();
    const tea=page.getByRole('dialog',{name:'Tea with X'});await tea.waitFor();
    await tea.getByTestId('x-outfit-moonlit_vest').waitFor();

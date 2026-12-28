@@ -12,3 +12,11 @@ Rain-window robustness: the full browser run intermittently failed to save a rea
 ## Wardrobe keyboard and failed-purchase follow-up
 
 The outfit try-on now uses the same modal focus containment and Escape/return focus behavior as furniture, clears the preview when leaving Shop, and displays any failed purchase inside the modal so the player can retry without guessing. Actual local signed-in Chromium at 320/390/430px verified Enter opens the cardigan, Tab stays inside, Escape closes and restores the exact opener, touch still equips the earned garment, and a synthetic failed Moonlit purchase leaves the wallet and ownership unchanged before successful retry. Existing placement, wardrobe/furniture independence, and room tea outfit checks passed unchanged. New screenshots queued. No production data or purchases.
+
+## Try on an owned outfit in X’s cupboard
+
+The painted starter coat opens the cupboard wardrobe. The choices come from the same confirmed inventory as the Shop. Selecting a garment temporarily dresses the X already standing by the cupboard. If he has gone back to the chair side, the existing standing and seated samples show the garment while the room stays empty. Back and Escape discard the trial and return to the coat. Equip is an explicit request through the existing owner-checked reward action. A failed save leaves the equipped garment unchanged and offers a retry. The wardrobe does not buy items, spend Coins, change furniture, or award progression.
+
+At wider phone sizes the standing image could use its intrinsic CSS dimensions inside a larger outfit frame, hiding X’s boots behind the garment. Standing cupboard X now uses the original 80×112 proportions and fills the same frame as the outfit. Walking uses those same proportions.
+
+This covers part of acceptance group 51 and the physical wardrobe requirement in the room acceptance specs. Visual approval and installed Android verification remain open.

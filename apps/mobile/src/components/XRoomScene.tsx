@@ -645,6 +645,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const crossingScene= crossing && crossFrom ? <View style={styles.crossingScene}>
 
     <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} outfit={outfit} reduceMotion={reduceMotion}
+      ownedOutfits={state?.outfit_owned??[]} onEquip={onEquip} equipBusy={busy} equipError={error}
       hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
       activityModalOpen={activityModalOpen||lettersOpen}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('rug');setCrossFrom(null);}}

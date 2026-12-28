@@ -187,6 +187,10 @@ async function checkCupboard(browser,width,height,reducedMotion='reduce') {
     await button("Open X's cupboard doors").tap();
     await coat.waitFor();
     await coat.tap();
+    await page.getByRole('dialog',{name:'X’s cupboard wardrobe'}).waitFor();
+    await page.clock.fastForward(80_000);
+    assert.equal(await x.count(),1,'X waits while trying on his clothes');
+    await button('Back to cupboard').tap();
     await page.clock.fastForward(5_000);
     await x.waitFor();
     await visible('hidden');
@@ -226,6 +230,11 @@ async function checkCupboard(browser,width,height,reducedMotion='reduce') {
     }
     await x.waitFor({state:'detached'});
     await coat.waitFor();
+    await coat.tap();
+    const wardrobe=page.getByRole('dialog',{name:'X’s cupboard wardrobe'});
+    await wardrobe.getByTestId('wardrobe-physical-try-on').waitFor();
+    assert.equal(await x.count(),0,'A preview after X leaves must not put him back in the room');
+    await button('Back to cupboard').tap();
     await button('Inspect folded scarf').tap();
     await page.getByText(/Folded scarf. Patched near the end/).waitFor();
     assert.equal(await x.count(),0,'Inspecting the cupboard must not spawn a second X');

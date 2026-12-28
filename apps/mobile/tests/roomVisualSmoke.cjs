@@ -383,7 +383,9 @@ async function checkRoom(browser,width,height){
     await doors.click();
     const coat=page.getByRole('button',{name:'Old olive coat, free starter outfit'});
     await coat.click();
-    await page.getByText(/Free starter outfit. It’s the coat X already wears/).waitFor({state:'visible'});
+    const wardrobe=page.getByRole('dialog',{name:'X’s cupboard wardrobe'});
+    await wardrobe.getByText(/Free starter outfit. It’s the coat X started with/).waitFor({state:'visible'});
+    await wardrobe.getByRole('button',{name:'Back to cupboard'}).click();
     await page.screenshot({path:path.join(output,prefix+'-cupboard-open.png')});
     await page.getByRole('button',{name:'More room actions'}).click();
     const returnFrames=sampleCrossing(page);
