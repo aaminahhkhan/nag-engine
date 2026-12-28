@@ -63,6 +63,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
   const styles=usePaletteStyles(paletteBase_styles);
 
   const giftScroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const [giftFromRoom,setGiftFromRoom]=useState(false);
   const [returnEntry,setReturnEntry]=useState<AchievementEntry|undefined>();
   const [state, setState] = useState<RewardsState | null>(null);
   const [error, setError] = useState('');
@@ -118,7 +119,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
     if(page!=='achievements')setReturnEntry(undefined);
   }, [page]);
   useEffect(() => {
-    if (page !== 'gift') return;
+    if (page !== 'gift' && page !== 'room') return;
     // Refresh after switching back to a tab or foregrounding the installed app.
     // The server remains the authority for the account's gift day.
     const refresh = () => void apply('view');
@@ -132,7 +133,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
     }
     return () => native.remove();
   }, [apply, page]);
-  const gift = page === 'gift' && state ? describeDailyGift(state) : null;
+  const gift = (page === 'gift' || page === 'room') && state ? describeDailyGift(state) : null;
   const outfitOwned=state?.outfit_owned??['starter_coat'];
   const equippedOutfit=state?.equipped_outfit??'starter_coat';
   const pageNotice = state && (page === 'gift' ? ['gift_claimed','already_claimed']
@@ -151,6 +152,11 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
 
   if (page === 'room') return <XRoomScene state={state} error={error} busy={busy}
     onHome={onHome} onShop={highlightJar => {nextJar.current=highlightJar===true;onPage('shop');}} onChat={onChat}
+    onDiscoverGift={gift && !gift.claimed && profileReady && !error ? () => {
+      setGiftFromRoom(true);
+      onPage('gift');
+      void apply('view');
+    } : undefined}
     onPoke={onPoke} onDismiss={onDismiss} sulkEndsAt={roomSulkEndsAt} onExit={onRoomExit} onQuiet={onRoomQuiet} noteKey={roomNoteKey} noteRecipient={roomNoteRecipient} exitMemory={roomExitMemory} trust={roomTrust} intensity={roomIntensity}
     onRefresh={() => void apply('view')} onEquip={item => void apply('equip',item)} />;
 
@@ -159,7 +165,9 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
     onHome={onHome} backLabel={backLabel} onPage={onPage} onFocusEarn={onFocusEarn} entry={achievementEntry??returnEntry} registerLeave={registerAchievementLeave}/>;
   const catalog=state?.star_jar_available ? (jarFirst ? [paperStarJarItem,...shopItems] : [...shopItems,paperStarJarItem]) : shopItems;
   return <View style={[styles.root, styles.blueRoot]} testID="rewards-screen">
-    <BlueHourHeader title={titles[page]} back={{label:backLabel,onPress:onHome}} />
+    <BlueHourHeader title={titles[page]} back={page==='gift'&&giftFromRoom
+      ? {label:'Back to room',onPress:()=>{setGiftFromRoom(false);onPage('room');}}
+      : {label:backLabel,onPress:onHome}} />
     <ScrollView ref={page==='gift'?giftScroll:undefined} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <View style={styles.topRow}>
@@ -171,7 +179,9 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       {page!=='gift'&&!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
       <View style={styles.tabs}>
         {blueTabs
-          .map(key => button(titles[key], () => { if (key !== page) onPage(key); },
+          .map(key => button(titles[key], () => {
+            if (key !== page) {setGiftFromRoom(false);onPage(key);}
+          },
             false, key, 'night', titles[key], key === page))}
       </View>
       {!!error && <><Text accessibilityLiveRegion="polite" style={[styles.error, styles.onNight]}>{error}</Text>{button('Try again', () => void apply('view'), busy, undefined, 'night')}</>}

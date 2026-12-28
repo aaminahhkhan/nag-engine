@@ -50,6 +50,7 @@ type Props = {
   busy: boolean;
   onHome: () => void;
   onShop: (highlightJar?: boolean) => void;
+  onDiscoverGift?: () => void;
   onChat: () => void;
   onPoke: () => void;
   sulkEndsAt: number;
@@ -90,7 +91,7 @@ function useRoomForeground() {
   return { visibility, latestVisibility };
 }
 
-export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust, intensity }: Props) {
+export default function XRoomScene({ state, error, busy, onHome, onShop, onDiscoverGift, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust, intensity }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
   const [drawerReturnFocus,setDrawerReturnFocus]=useState<'back'|'envelope'>('back');
   const panelKind = detail === 'desk' || detail === 'decor' ? detail : null;
@@ -559,6 +560,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const looseDeskPaper=<View pointerEvents="none" testID="room-loose-desk-paper" style={[styles.paperPosition,styles.deskPaperSprite]}/>;
   const chairSideProps = <>
       {decor && <RoomShopDecoration id={decor}/>}
+      {onDiscoverGift && <View pointerEvents="none" accessible={false} aria-hidden
+        testID="room-gift-envelope" style={styles.giftEnvelope}>
+        <View style={styles.giftFlap}/>
+        <View style={styles.giftSeal}/>
+      </View>}
       {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
         <View key={item.id} pointerEvents="none" style={[styles.trophy,{left: `${69 + 9 * index}%` }]}>
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
@@ -693,6 +699,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
 
     {open && <>
       {chairSideProps}
+      {onDiscoverGift && canCross && !duel && !roomToolsOpen && !idleWalk && <Pressable
+        accessibilityRole="button" accessibilityLabel="Daily gift on the shelf"
+        accessibilityHint="Opens today’s gift for review" disabled={busy}
+        onPress={()=>{noteRoomInteraction();onDiscoverGift();}}
+        style={({pressed})=>[styles.giftHotspot,pressed&&styles.hotspotPressed]}/>}
       {canFoldPlane && !momentPlaying && !planeActive && looseDeskPaper}
       {ownsJar && !detail && !momentPlaying && !leaving && !hasNote && !planeActive && <Pressable
         accessibilityLabel="Paper star jar on the shelf" accessibilityRole="button"
@@ -1042,6 +1053,16 @@ const styles=StyleSheet.create({
   planePaperHotspot:{position:'absolute',zIndex:5,left:'29.2%',top:'47.8%',width:'11.8%',height:'7.2%',minWidth:44,minHeight:44,
     alignItems:'center',justifyContent:'flex-start'},
   paperPosition:{position:'absolute',left:'31%',top:'53.5%',zIndex:1},
+  // The lower edge rests on the upper shelf. Its larger touch target is independent of the art.
+  giftEnvelope:{position:'absolute',left:'68%',top:'26.4%',marginLeft:-14,marginTop:-17,
+    width:28,height:17,backgroundColor:'#e8c991',borderColor:'#806243',borderWidth:1,
+    borderBottomWidth:2,borderRadius:2,overflow:'hidden'},
+  giftFlap:{position:'absolute',left:-2,right:-2,top:-8,height:19,backgroundColor:'#f6e3b5',
+    borderColor:'#b38d5d',borderWidth:1,borderBottomLeftRadius:13,borderBottomRightRadius:13},
+  giftSeal:{position:'absolute',left:10,top:6,width:7,height:7,borderRadius:4,
+    backgroundColor:'#9d5362',borderWidth:1,borderColor:'#6a3543'},
+  giftHotspot:{position:'absolute',left:'68%',top:'26.4%',marginLeft:-22,marginTop:-31,
+    width:44,height:44,zIndex:4,borderRadius:4},
   deskPaperSprite:{width:23,height:15,backgroundColor:'#f4e3c2',borderColor:'#978365',
     borderWidth:2,transform:[{rotate:'-13deg'}]},
   planePaperLabel:{position:'absolute',top:-16,width:64,textAlign:'center',backgroundColor:'#2d2725db',color:'#f1deb7',fontSize:11,

@@ -1983,7 +1983,10 @@ def focused_gift_keepsakes():
     # Real installed navigation, server-owned fifth-step fixture and actual
     # secure sign-in. Separate owner keeps existing fixture tests untouched.
     credentials(GIFT_USER,"fixturepass123");ui.find("Gift Rowan");ui.find("40 Coins")
-    button("Daily gift",scroll=True);ui.scroll_find("A photo piece is tucked inside today’s gift.")
+    button("X's room",scroll=True);ui.find("X’s room")
+    ui.find("Daily gift on the shelf");ui.capture("gift-ready-room-shelf")
+    button("Daily gift on the shelf");ui.find("Back to room");ui.find("40 Coins · Lv. 5")
+    ui.scroll_find("A photo piece is tucked inside today’s gift.")
     ui.capture("gift-ready-post");button("Open keepsakes",scroll=True)
     ui.scroll_find("Things you kept");ui.scroll_find("1/3 pieces");ui.capture("gift-keepsake-before")
     button("← Back to today’s post",scroll=True)
@@ -1992,6 +1995,8 @@ def focused_gift_keepsakes():
     button("Open keepsakes",scroll=True);ui.scroll_find("2/3 pieces")
     ui.capture("gift-keepsake-earned");button("← Back to today’s post",scroll=True)
     ui.scroll_find("Today’s gift is collected.");ui.capture("gift-collected-post")
+    button("Back to room");ui.find("X’s room")
+    assert not ui.matching_node(ui.ui_tree(),"Daily gift on the shelf",exact=True,checkable=False)
     ui.launch_clean_qa();ui.find("Gift Rowan");ui.find("55 Coins")
     button("Daily gift",scroll=True);ui.scroll_find("Today’s gift is collected.")
     button("Open keepsakes",scroll=True);ui.scroll_find("2/3 pieces");button("← Back to today’s post",scroll=True)
