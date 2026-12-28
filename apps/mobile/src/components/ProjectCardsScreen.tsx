@@ -25,7 +25,7 @@ import {applyRevisionBatch,verifyChatRevisionBatchSeed,type ChatRevisionBatchSee
 import RevisionPractice from './RevisionPractice';
 import DueRecallQueuePanel from './DueRecallQueuePanel';
 import RecallWeekPanel from './RecallWeekPanel';
-import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isRecallWeekSeed,verifyRecallWeekSeed,type RecallNavigationSeed,type RevisionRound} from '@foundation/core';
+import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isRecallWeekSeed,verifyRecallWeekSeed,type RecallNavigationSeed,type RevisionRound,type PausedRevisionRound,applyRevisionPause,pausedRevisionProblem} from '@foundation/core';
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
@@ -269,12 +269,32 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     },guard);
     return {ok:ok&&found,error:blocker||undefined};
   }
+  async function saveRecallPause(cardId:string,expected:PausedRevisionRound|undefined,next:PausedRevisionRound|undefined){
+    const owner=projects.ownerId,day=today,zone=projects.timeZone;
+    const guard=()=>focusScope.current.profileReady&&focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&profileDayKey(new Date(),zone)===day;
+    if(!guard())return {ok:false,error:'Your account or calendar changed. Reopen the card.'};
+    let blocker='',found=false;
+    const ok=await write(existing=>{
+      const matches=existing.filter(item=>item.id===cardId);
+      if(matches.length!==1){blocker='The saved card is no longer available.';return existing;}
+      const result=applyRevisionPause(matches[0],expected,next,owner,day,zone);
+      if('error'in result){blocker=result.error;return existing;}
+      found=true;return result.card===matches[0]?existing:existing.map(item=>item.id===cardId?result.card:item);
+    },guard);
+    return {ok:ok&&found,error:blocker||(!ok?'Could not confirm the exact pause. Reload before trying again.':undefined)};
+  }
   function renderRevisionPractice(card:ProjectCard,fromQueue=false){
     return <RevisionPractice key={(fromQueue?'queue:':'card:')+card.id+(fromQueue&&forecastScope?':'+forecastScope.day:'')} forecastDate={fromQueue?forecastScope?.day:undefined} forecastStale={fromQueue&&forecastStale} initialOpen={revealRevision===card.id}
       onRoundActive={fromQueue?setDueRoundActive:undefined} onOpenChange={fromQueue?undefined:setRevisionOpen} secondaryEntry={!fromQueue&&!!card.focusSession}
       batchDisabled={!!editing||!!progress||!!deadlineReview||!!chatDeadline}
       onOpenBatch={card.completed||fromQueue&&!!forecastScope?undefined:()=>askLeave('open the recall card editor',()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();})}
       questions={card.revisionQuestions??[]} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
+      pause={fromQueue?undefined:{ownerId:projects.ownerId,cardId:card.id,saved:card.pausedRevision,
+        problem:card.pausedRevision?(!profileReady?'Waiting for your profile calendar.':pausedRevisionProblem(card.pausedRevision,card,projects.ownerId,today,projects.timeZone)):null,
+        onSave:(expected,next)=>saveRecallPause(card.id,expected,next),
+        verify:async()=>{const owner=projects.ownerId,day=today,zone=projects.timeZone;
+          const guard=()=>focusScope.current.profileReady&&focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&profileDayKey(new Date(),zone)===day;
+          return guard()&&await projects.verifyCurrent(projects.cards)&&guard();}}}
       onLogResult={round=>saveRevisionRound(card.id,round,fromQueue)}
       onChange={async change=>{
         const owner=projects.ownerId, guard=()=>focusScope.current.owner===owner;

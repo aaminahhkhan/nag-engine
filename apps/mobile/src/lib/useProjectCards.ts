@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
 import {Platform} from 'react-native';
-import { isFocusSession, validProjectArchive, applyProjectArchiveChange, mergeActiveProjectCards, validLearningPath, validProjectReferences, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type ProjectArchive, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, validProjectArchive, applyProjectArchiveChange, mergeActiveProjectCards, validLearningPath, validProjectReferences, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, validPausedRevision, updateStudySession, type ProjectCard, type ProjectArchive, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
-function checkStudyDetails(card: ProjectCard) {
+function checkStudyDetails(card: ProjectCard,ownerId:string) {
+  if(card.pausedRevision!==undefined&&(!validPausedRevision(card.pausedRevision)||card.pausedRevision.ownerId!==ownerId||card.pausedRevision.cardId!==card.id))return false;
   if(card.references!==undefined&&!validProjectReferences(card.references))return false;
   if(card.learningPath!==undefined&&(!validLearningPath(card.learningPath)||card.kind!=='project'&&card.learningPath.length>0))return false;
   const unique=(items:readonly {id:string}[])=>new Set(items.map(i=>i.id)).size===items.length;
@@ -56,7 +57,7 @@ export function useProjectCards(userId: string, timeZone: string) {
               (item.reminderTime != null && (typeof item.reminderTime !== 'string' || !validReminderTime(item.reminderTime)))))))) {
         throw new Error('Invalid saved cards');
       }
-      if (new Set((parsed as ProjectCard[]).map(c=>c.id)).size!==parsed.length||!(parsed as ProjectCard[]).every(c=>checkStudyDetails(c)&&(c.archived===undefined||validProjectArchive(c.archived)&&!c.focusSession))) throw new Error('Invalid saved study details');
+      if (new Set((parsed as ProjectCard[]).map(c=>c.id)).size!==parsed.length||!(parsed as ProjectCard[]).every(c=>checkStudyDetails(c,userId)&&(c.archived===undefined||validProjectArchive(c.archived)&&!c.focusSession))) throw new Error('Invalid saved study details');
       const cards = (parsed as ProjectCard[]).map(card=>({
         ...card,
         fileEvidence: restoreFileEvidence(card.fileEvidence),

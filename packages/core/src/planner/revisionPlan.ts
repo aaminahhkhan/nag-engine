@@ -177,8 +177,12 @@ export function applyRevisionRound(card:ProjectCard, round:RevisionRound, today:
   const byId=new Map(questions.map(q=>[q.id,q]));
   if(round.answers.some(a=>typeof a.recalled!=='boolean'||!byId.has(a.question.id)||!sameRevisionQuestion(byId.get(a.question.id)!,a.question)))
     return {error:'A question changed during the round. Start again; no review dates were changed.'};
+  const paused=card.pausedRevision;
+  if(paused?.id===round.id&&!pausedRevisionMatchesResult(paused,round))return {error:'The resumed result does not match the saved practice. Reopen the pause.'};
+  const {pausedRevision:_pause,...rest}=card;
+  const exactCard=paused?.id===round.id?rest:card;
   const grades=new Map(round.answers.map(a=>[a.question.id,a.recalled]));
-  return {card:{...card,revisionQuestions:questions.map(q=>grades.has(q.id)?{...q,schedule:nextRevisionSchedule(q,grades.get(q.id)!,round.day)}:q),
+  return {card:{...exactCard,revisionQuestions:questions.map(q=>grades.has(q.id)?{...q,schedule:nextRevisionSchedule(q,grades.get(q.id)!,round.day)}:q),
     progress:[{id:round.id,date:round.day,note,revisionRound:round},...card.progress]}};
 }
 
@@ -324,4 +328,72 @@ export function revisionChoiceOrder(question:RevisionQuestion,random:()=>number=
     [order[i],order[j]]=[order[j],order[i]];
   }
   return order;
+}
+
+/** An explicitly paused private practice, not a grade or a result. The exact
+ * prior answers, question sequence and MCQ order survive an app restart. */
+export type PausedRevisionRound={
+ version:1;ownerId:string;cardId:string;id:string;day:string;timeZone:string;
+ questions:RevisionQuestion[];answers:RevisionAnswer[];revealed:boolean;selectedChoice:number|null;
+ choiceOrders:Record<string,number[]>;
+};
+
+export function validPausedRevision(value:unknown):value is PausedRevisionRound{
+ const d=value as PausedRevisionRound;
+ if(!d||d.version!==1||typeof d.ownerId!=='string'||!d.ownerId||typeof d.cardId!=='string'||!d.cardId||
+    typeof d.id!=='string'||!d.id||typeof d.day!=='string'||!validProjectDate(d.day)||typeof d.timeZone!=='string'||!d.timeZone||
+    !Array.isArray(d.questions)||!d.questions.length||d.questions.length>500||!d.questions.every(validRevisionQuestion)||
+    new Set(d.questions.map(q=>q.id)).size!==d.questions.length||!Array.isArray(d.answers)||d.answers.length>d.questions.length||
+    !d.answers.every((a,i)=>validRevisionAnswer(a)&&sameRevisionQuestion(a.question,d.questions[i]))||
+    typeof d.revealed!=='boolean'||!d.choiceOrders||typeof d.choiceOrders!=='object'||Array.isArray(d.choiceOrders))return false;
+ const mcq=d.questions.filter(q=>!!q.choices);
+ if(Object.keys(d.choiceOrders).length!==mcq.length||mcq.some(q=>{
+   const order=Object.prototype.hasOwnProperty.call(d.choiceOrders,q.id)?d.choiceOrders[q.id]:null;
+   return !Array.isArray(order)||order.length!==q.choices!.length||new Set(order).size!==order.length||order.some(n=>!Number.isInteger(n)||n<0||n>=order.length);
+ }))return false;
+ const current=d.questions[d.answers.length];
+ if(!current)return !d.revealed&&d.selectedChoice===null;
+ if(!current.choices)return d.selectedChoice===null;
+ return d.selectedChoice===null?!d.revealed:Number.isInteger(d.selectedChoice)&&d.selectedChoice>=0&&d.selectedChoice<current.choices.length;
+}
+const identical=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const sameQuestions=(a:readonly RevisionQuestion[],b:readonly RevisionQuestion[])=>a.length===b.length&&a.every((q,i)=>sameRevisionQuestion(q,b[i]));
+const exactPrefix=(draft:PausedRevisionRound,answers:readonly RevisionAnswer[])=>answers.length>=draft.answers.length&&draft.answers.every((a,i)=>sameRevisionQuestion(a.question,answers[i].question)&&a.recalled===answers[i].recalled&&a.selectedChoice===answers[i].selectedChoice);
+// A revealed MCQ cannot be answered differently after resuming it. Before
+// reveal the original screen still permits changing the selected radio.
+const preservesRevealed=(draft:PausedRevisionRound,answers:readonly RevisionAnswer[],next?:PausedRevisionRound)=>{
+ if(!draft.revealed)return true;
+ if(answers.length===draft.answers.length)return !!next&&next.revealed&&next.selectedChoice===draft.selectedChoice;
+ return !draft.questions[draft.answers.length]?.choices||answers[draft.answers.length].selectedChoice===draft.selectedChoice;
+};
+
+export function pausedRevisionProblem(draft:PausedRevisionRound,card:Pick<ProjectCard,'id'|'revisionQuestions'|'progress'|'archived'>,ownerId:string,today:string,zone:string):string|null{
+ if(!validPausedRevision(draft)||draft.cardId!==card.id||draft.ownerId!==ownerId||card.archived)return 'This pause does not belong to the current saved card.';
+ if(draft.day!==today||draft.timeZone!==zone)return 'The profile date or time zone changed. This pause cannot be resumed.';
+ if(card.progress.some(p=>p.id===draft.id)||!reviewedRevisionSet(card.revisionQuestions??[],draft.questions))return 'The saved recall cards or result changed. This pause cannot be resumed.';
+ return null;
+}
+
+/** Replacing or discarding always requires the exact previously shown draft.
+ * Changed source data is never repaired by overwriting the original question. */
+export function applyRevisionPause(card:ProjectCard,expected:PausedRevisionRound|undefined,next:PausedRevisionRound|undefined,ownerId:string,today:string,zone:string):{card:ProjectCard}|{error:string}{
+ if(card.archived||!ownerId||!validProjectDate(today)||!zone||!identical(card.pausedRevision,expected))return {error:'The saved pause changed. Reload before trying again.'};
+ if(expected&&(!validPausedRevision(expected)||expected.ownerId!==ownerId||expected.cardId!==card.id))return {error:'This pause belongs to another saved card.'};
+ if(!next){
+   if(!expected)return {card};
+   const {pausedRevision:_removed,...rest}=card;return {card:rest};
+ }
+ const issue=pausedRevisionProblem(next,card,ownerId,today,zone);
+ if(issue)return {error:issue};
+ if(expected&&(next.id!==expected.id||next.day!==expected.day||next.timeZone!==expected.timeZone||
+    !sameQuestions(next.questions,expected.questions)||!identical(next.choiceOrders,expected.choiceOrders)||!exactPrefix(expected,next.answers)||!preservesRevealed(expected,next.answers,next)))
+   return {error:'Resume the same paused round, or discard it first.'};
+ return identical(expected,next)?{card}:{card:{...card,pausedRevision:next}};
+}
+
+/** A resumed round logs the full ordered set exactly once. It must contain the
+ * already saved answers; successful logging clears the pause atomically. */
+export function pausedRevisionMatchesResult(draft:PausedRevisionRound,round:RevisionRound):boolean{
+ return validPausedRevision(draft)&&draft.id===round.id&&draft.day===round.day&&draft.timeZone===round.timeZone&&
+  sameQuestions(draft.questions,round.answers.map(a=>a.question))&&exactPrefix(draft,round.answers)&&preservesRevealed(draft,round.answers);
 }

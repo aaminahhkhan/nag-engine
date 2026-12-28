@@ -3,7 +3,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useLayoutEffect,useState,useMemo,useRef,type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View,type ViewProps } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { formatProjectDate, recallQuestionsForDay, revisionDue, revisionLibraryCards, type RevisionLibraryFilter, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, reviewedRevisionSet, sameRevisionQuestion, type RevisionQuestionChange, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound } from '@foundation/core';
+import { formatProjectDate, recallQuestionsForDay, revisionDue, revisionLibraryCards, type RevisionLibraryFilter, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, reviewedRevisionSet, sameRevisionQuestion, type RevisionQuestionChange, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound, type PausedRevisionRound } from '@foundation/core';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { theme } from '../theme/theme';
 import { blueHourButtons as art } from '../theme/blueHourButtons';
@@ -25,19 +25,24 @@ type Round = {
   logged: boolean;
 };
 
-export default function RevisionPractice({ questions, chapters, today, timeZone, saving, onChange, onLogResult,initialOpen=false,onOpenBatch,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
+type PauseControl={ownerId:string;cardId:string;saved?:PausedRevisionRound;problem:string|null;verify:()=>Promise<boolean>;onSave:(expected:PausedRevisionRound|undefined,next:PausedRevisionRound|undefined)=>Promise<{ok:boolean;error?:string}>};
+
+export default function RevisionPractice({ questions, chapters, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,initialOpen=false,onOpenBatch,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
   questions: readonly RevisionQuestion[];
   chapters: readonly ExamChapter[];
   today: string;
   timeZone: string;
-  saving: boolean;studyDate?:string;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;onOpenBatch?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
+  saving: boolean;pause?:PauseControl;studyDate?:string;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;onOpenBatch?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
   onLogResult: (result:RevisionRound) => Promise<{ok:boolean;error?:string}>;
   onChange: (change:RevisionQuestionChange) => Promise<{ok:boolean;error?:string}>;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
   const restricted=!!forecastDate||!!studyDate;
-  const [open, setOpen] = useState(initialOpen);
+  const [open, setOpen] = useState(initialOpen||!!pause?.saved);
+  const [pauseBusy,setPauseBusy]=useState(false),[discardPause,setDiscardPause]=useState(false);
+  const pauseLock=useRef(false);
+  const saving=storeSaving||pauseBusy;
   const [editor, setEditor] = useState<RevisionQuestion | null>(null);
   const [original,setOriginal]=useState<RevisionQuestion|null>(null);
   const [removeOriginal,setRemoveOriginal]=useState<RevisionQuestion|null>(null);
@@ -99,13 +104,14 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
 
 
   function start(items: readonly RevisionQuestion[]) {
-    if(!items.length||forecastStale)return;
+    if(!items.length||forecastStale||saving||pause?.saved)return;
     setError('');setSelection(null);
     const selected=items.slice(0,500);
     setRound({ questions:selected,position:0,revealed:false,selectedChoice:null,choiceOrders:Object.fromEntries(selected.filter(q=>q.choices).map(q=>[q.id,revisionChoiceOrder(q)])),answers:[],logged:false,id:Crypto.randomUUID(),day:today,timeZone });
   }
 
   function grade(recalled: boolean) {
+    if(saving||pauseLock.current)return;
     setRound(previous => {
       const question = previous?.questions[previous.position];
       if (!previous || !previous.revealed || !question || (question.choices&&previous.selectedChoice===null)) return previous;
@@ -118,6 +124,33 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
     });
   }
 
+  async function savePause(){
+    if(!pause||!round||round.logged||stale||saving||pauseLock.current)return;
+    const next:PausedRevisionRound={version:1,ownerId:pause.ownerId,cardId:pause.cardId,id:round.id,day:round.day,timeZone:round.timeZone,
+      questions:[...round.questions],answers:round.answers,revealed:round.revealed,selectedChoice:round.selectedChoice,choiceOrders:round.choiceOrders};
+    pauseLock.current=true;setPauseBusy(true);
+    try{const result=await pause.onSave(pause.saved,next);
+      if(result.ok){setError('');setRound(null);}
+      else setError(result.error??'Could not save the pause. Your practice is still open.');
+    }finally{pauseLock.current=false;setPauseBusy(false);}
+  }
+  async function resumePause(){
+    if(!pause?.saved||pause.problem||saving||pauseLock.current)return;
+    const draft=pause.saved;pauseLock.current=true;setPauseBusy(true);
+    try{
+      if(!await pause.verify()){setError('The saved card could not be verified. Reload before resuming.');return;}
+      setError('');setRound({questions:draft.questions,position:draft.answers.length,answers:draft.answers,revealed:draft.revealed,
+        selectedChoice:draft.selectedChoice,choiceOrders:draft.choiceOrders,id:draft.id,day:draft.day,timeZone:draft.timeZone,logged:false});
+    }finally{pauseLock.current=false;setPauseBusy(false);}
+  }
+  async function removePause(){
+    if(!pause?.saved||saving||pauseLock.current)return;
+    pauseLock.current=true;setPauseBusy(true);
+    try{const result=await pause.onSave(pause.saved,undefined);
+      if(result.ok){setDiscardPause(false);setError('');}
+      else setError(result.error??'Could not confirm removal. The saved pause was kept.');
+    }finally{pauseLock.current=false;setPauseBusy(false);}
+  }
   async function save() {
     if (!editor || saving || editorStale) return;
     const prompt = editor.prompt.trim();
@@ -139,7 +172,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
         setEditor(null);setOriginal(null);setSelection(null);
         setRound(null);
         setRemoveOriginal(null);
-        setError('');
+        setError('');setDiscardPause(false);
       }
       setOpen(!open);
     }} />}
@@ -155,25 +188,27 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
         <View style={styles.promptCard}><Text style={styles.roundKicker}>QUESTION</Text><Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.prompt}>{current.prompt}</Text></View>
         {current.choices?<View style={styles.question}>
           <Text style={styles.muted}>Choose one answer.</Text>
-          {(round.choiceOrders[current.id]??[]).map((i,position)=><Pressable key={i} accessibilityRole="radio" accessibilityState={{checked:round.selectedChoice===i,disabled:round.revealed}}
-            accessibilityLabel={'Answer '+String.fromCharCode(65+position)+': '+current.choices![i]} disabled={round.revealed} onPress={()=>setRound(p=>p&&p.position===round.position&&!p.revealed?{...p,selectedChoice:i}:p)}
+          {(round.choiceOrders[current.id]??[]).map((i,position)=><Pressable key={i} accessibilityRole="radio" accessibilityState={{checked:round.selectedChoice===i,disabled:round.revealed||saving}}
+            accessibilityLabel={'Answer '+String.fromCharCode(65+position)+': '+current.choices![i]} disabled={round.revealed||saving} onPress={()=>setRound(p=>p&&p.position===round.position&&!p.revealed?{...p,selectedChoice:i}:p)}
             style={[styles.choice,round.selectedChoice===i&&styles.chosen,round.revealed&&i===current.correctChoice&&styles.correct,round.revealed&&round.selectedChoice===i&&i!==current.correctChoice&&styles.incorrect]}>
             <Text style={[styles.choiceText,round.revealed&&i===current.correctChoice&&styles.correctText,round.revealed&&round.selectedChoice===i&&i!==current.correctChoice&&styles.incorrectText]}>{String.fromCharCode(65+position)}. {current.choices![i]}{round.revealed&&i===current.correctChoice?' ✓ Correct':round.revealed&&round.selectedChoice===i?' · Your choice':''}</Text>
           </Pressable>)}
           {round.revealed?<>
             <View style={[styles.answerCard,round.selectedChoice!==current.correctChoice&&styles.incorrectCard]}><Text accessibilityLiveRegion="polite" style={[styles.answerTitle,round.selectedChoice!==current.correctChoice&&styles.incorrectText]}>{round.selectedChoice===current.correctChoice?'Correct!':'Not quite.'}</Text><Text style={[styles.answerText,round.selectedChoice!==current.correctChoice&&styles.incorrectText]}>Answer: {current.answer}</Text></View>
             {!!current.explanation&&<Explanation text={current.explanation}/>}
-            <RecallAction primary label="Next question" onPress={()=>grade(false)}/>
-          </>:<RecallAction primary label="Check answer" disabled={round.selectedChoice===null} onPress={()=>setRound(p=>p&&p.position===round.position&&p.selectedChoice!==null?{...p,revealed:true}:p)}/>}
+            <RecallAction primary label="Next question" disabled={saving} onPress={()=>grade(false)}/>
+          </>:<RecallAction primary label="Check answer" disabled={saving||round.selectedChoice===null} onPress={()=>setRound(p=>p&&p.position===round.position&&p.selectedChoice!==null?{...p,revealed:true}:p)}/>}
         </View>:round.revealed ? <>
           <View style={styles.answerCard}><Text style={styles.answerTitle}>YOUR SAVED ANSWER</Text><Text accessibilityLiveRegion="polite" style={styles.answerText}>{current.answer}</Text></View>
           {!!current.explanation&&<Explanation text={current.explanation}/>}
           <View style={styles.actions}>
-            <RecallAction primary grow label="I remembered" onPress={() => grade(true)} />
-            <RecallAction grow label="Practise again" onPress={() => grade(false)} />
+            <RecallAction primary grow label="I remembered" disabled={saving} onPress={() => grade(true)} />
+            <RecallAction grow label="Practise again" disabled={saving} onPress={() => grade(false)} />
           </View>
-        </> : <RecallAction primary label="Reveal answer" onPress={() => setRound(previous=>previous&&previous.position===round.position?{...previous,revealed:true}:previous)} />}
-        <RecallAction label="End round" onPress={() => setRound(null)} />
+        </> : <RecallAction primary label="Reveal answer" disabled={saving} onPress={() => setRound(previous=>previous&&previous.position===round.position?{...previous,revealed:true}:previous)} />}
+        {!!pause&&<RecallAction label="Pause & save round" disabled={saving||stale} onPress={()=>void savePause()}/>}
+        {round.id===pause?.saved?.id&&<Text style={styles.muted}>Ending without updating keeps your previous saved pause.</Text>}
+        <RecallAction label="End round" disabled={saving} onPress={() => {setRound(null);setError('');}} />
       </> : <>
         <View style={styles.resultCard}><Text style={styles.roundKicker}>ROUND FINISHED</Text><Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.resultTitle}>
           {round.questions.length - missed.length} of {round.questions.length} {revisionResultLabel(round.answers)}
@@ -191,8 +226,20 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
           const ids=new Set(missed.map(a=>a.question.id));
           start(questions.filter(q=>ids.has(q.id)));
         }} />}
+        {!!pause&&!round.logged&&<RecallAction label="Pause & save round" disabled={saving||stale} onPress={()=>void savePause()}/>}
         <RecallAction label="Back to questions" displayLabel={round.logged?'Back to questions':'Back without saving'} disabled={saving} onPress={() => {setRound(null);setError('');}} />
-      </> : editor ? <>
+      </> : pause?.saved ? <View testID="paused-recall-round" style={styles.selectionPanel}>
+        <View style={styles.roundHeader}><QuestArtBadge id="cards" tone={semantic.care}/><View style={styles.headerText}><Text style={styles.selectionCopy}>SAVED FOR LATER</Text><Text accessibilityRole="header" style={styles.selectionTitle}>Paused practice</Text></View></View>
+        <Text style={styles.selectionCount}>{pause.saved.answers.length} of {pause.saved.questions.length} answered</Text>
+        <View accessibilityRole="progressbar" accessibilityLabel="Paused questions answered" accessibilityValue={{min:0,max:pause.saved.questions.length,now:pause.saved.answers.length}} style={styles.track}><View style={[styles.fill,{width:`${pause.saved.answers.length/pause.saved.questions.length*100}%`}]}/></View>
+        <Text style={styles.selectionCopy}>Saved on this device · {formatProjectDate(pause.saved.day)}. No result or review dates have been recorded.</Text>
+        {!!pause.problem&&<Text accessibilityLiveRegion="polite" style={styles.scheduleNotice}>{pause.problem}</Text>}
+        {discardPause?<View style={styles.removalReview}><Text style={styles.removalTitle}>Discard this paused round?</Text><Text style={styles.removalText}>Only unsaved practice will be removed. Your questions, review dates and past results stay.</Text>
+          <RecallAction danger label="Confirm discard paused round" disabled={saving} onPress={()=>void removePause()}/><RecallAction label="Keep paused round" disabled={saving} onPress={()=>setDiscardPause(false)}/></View>:<>
+          <RecallAction primary label="Resume paused round" disabled={saving||!!pause.problem} onPress={()=>void resumePause()}/>
+          <RecallAction label="Discard paused round" disabled={saving} onPress={()=>setDiscardPause(true)}/>
+        </>}
+      </View> : editor ? <>
         <View style={styles.editorHero}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.headerText}><Text style={styles.roundKicker}>QUESTION EDITOR</Text><Text accessibilityRole="header" style={styles.libraryTitle}>{original?'Edit recall card':'New recall card'}</Text><Text style={styles.heroCopy}>Write the question and the answer you want to learn.</Text></View></View><Text style={styles.fieldLabel}>Question</Text>
         <TextInput accessibilityLabel="Revision question" value={editor.prompt} editable={!saving} multiline
           maxLength={200} style={styles.input} onChangeText={prompt => setEditor({ ...editor, prompt })} />

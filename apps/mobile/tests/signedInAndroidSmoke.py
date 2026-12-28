@@ -1157,6 +1157,19 @@ def multi_day_study(review_free_study=False):
     button("Save selected recall cards",scroll=True);ui.scroll_find("A question or card ID is already saved, repeated, or invalid. Edit the list before saving.")
     button("Cancel recall card review",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X recall-card review, cancel, exact save, duplicate refusal after cold restore, no reward.",flush=True)
+    # On the ordinary full card, pause a revealed question without grading,
+    # restart the installed app, resume the same reveal, then discard only
+    # that pause so the existing due queue still has the original question.
+    button("Cards",scroll=True);button("Open card: Cedar roadmap",scroll=True);ui.study_card_section("Practice")
+    button("Open revision practice",scroll=True);button("Review due cards",scroll=True)
+    ui.scroll_find("Array?");button("Reveal answer",scroll=True);ui.scroll_find("Ordered items")
+    button("Pause & save round",scroll=True);ui.scroll_find("Paused practice");ui.scroll_find("0 of 1 answered");ui.capture("native-paused-recall")
+    button("Home");ui.find("0 Coins");ui.launch_clean_qa();ui.find("Fresh Cedar")
+    button("Cards",scroll=True);button("Open card: Cedar roadmap",scroll=True);ui.study_card_section("Practice");ui.scroll_find("Paused practice")
+    button("Resume paused round",scroll=True);ui.scroll_find("Array?");ui.scroll_find("Ordered items");ui.capture("native-resumed-recall")
+    button("End round",scroll=True);ui.scroll_find("Paused practice");button("Discard paused round",scroll=True);button("Keep paused round",scroll=True)
+    ui.scroll_find("0 of 1 answered");button("Discard paused round",scroll=True);button("Confirm discard paused round",scroll=True);ui.scroll_find("1 due · 1 total")
+    button("Home");ui.find("0 Coins")
     # Reach the actual saved due practice directly from X, without navigating
     # through unrelated project controls or auto-starting an assessment.
     button("Chat with X",scroll=True);fill("Message X","What should I revise today?",clear=True);button("Send message")
