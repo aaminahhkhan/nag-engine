@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import AsyncStorage from './accountStorage';
+import { roomLocalDay, useRoomLocalDay } from './useRoomLocalDay';
 import { interactWithRoom, roomLivingFromUnknown, roomFurnitureReply, roomFurnitureStatus, ROOM_LIVING_DEFAULT,
   type RoomLivingAction, type RoomLivingState } from '@foundation/core';
 
-function todayLocal(today = new Date()): string {
-  return [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'),
-    String(today.getDate()).padStart(2,'0')].join('-');
-}
 function readRoomLiving(raw: string | null): RoomLivingState {
   if (raw === null) return ROOM_LIVING_DEFAULT;
   const parsed: unknown = JSON.parse(raw);
@@ -17,20 +14,7 @@ function readRoomLiving(raw: string | null): RoomLivingState {
 
 export function useRoomLiving(ownerKey: string) {
   const key='@lifequest/room-living/v1/'+ownerKey;
-  const [day,setDay]=useState(todayLocal);
-  useEffect(()=>{
-    let timer:ReturnType<typeof setTimeout>;
-    function syncDay() {
-      clearTimeout(timer);
-      const now=new Date();
-      setDay(todayLocal(now));
-      const nextDay=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
-      timer=setTimeout(syncDay,nextDay.getTime()-now.getTime()+25);
-    }
-    syncDay();
-    const subscription=AppState.addEventListener('change',status=>{if(status==='active')syncDay();});
-    return ()=>{clearTimeout(timer);subscription.remove();};
-  },[]);
+  const [day, setDay] = useRoomLocalDay();
   const [state,setState]=useState<RoomLivingState>(ROOM_LIVING_DEFAULT);
   const session=useRef<{key:string;tail:Promise<unknown>}|null>(null);
   const [readyKey,setReadyKey]=useState<string|null>(null);
@@ -61,7 +45,7 @@ export function useRoomLiving(ownerKey: string) {
     const apply=async()=>{
       if(!active())return undefined;
       const raw=await AsyncStorage.getItem(key);
-      const localDay=todayLocal();
+      const localDay=roomLocalDay();
       const result=interactWithRoom(readRoomLiving(raw),action,localDay);
       if(!active())return undefined;
       if(result.changed&&!(await AsyncStorage.compareAndSetItem(key,raw,JSON.stringify(result.state),active))) {
@@ -91,7 +75,7 @@ export function useRoomLiving(ownerKey: string) {
     });
     scope.tail=pending;
     return pending;
-  },[key,readyKey]);
+  },[key,readyKey,setDay]);
   const ready=readyKey===key;
   return {state:ready?state:ROOM_LIVING_DEFAULT,interact,line,error,ready,wateredToday:ready&&state.wateredOn===day};
 }

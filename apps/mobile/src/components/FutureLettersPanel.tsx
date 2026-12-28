@@ -3,17 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
+import { roomLocalDay, useRoomLocalDay } from '../lib/useRoomLocalDay';
 import {
   canOpenFutureLetter, createFutureLetter, openFutureLetter,
   type FutureLetter,
 } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
 
-function todayLocal(): string {
-  const now = new Date();
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0')].join('-');
-}
 function isValidDate(day: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
   const date = new Date(day + 'T00:00:00.000Z');
@@ -55,7 +51,7 @@ function OwnerFutureLetters({ownerKey,onClose,closeLabel='Close'}:{ownerKey:stri
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [readingId, setReadingId] = useState<string | null>(null);
   const returnToLetter = useRef<string | null>(null);
-  const [currentDate, setCurrentDate] = useState(todayLocal);
+  const [currentDate, setCurrentDate] = useRoomLocalDay();
   const key = '@lifequest/future-letters/v1/' + ownerKey;
   const letters = snapshot?.letters ?? [];
   const hasDraft = Boolean(message.trim() || openOn.trim());
@@ -138,7 +134,7 @@ function OwnerFutureLetters({ownerKey,onClose,closeLabel='Close'}:{ownerKey:stri
   }
 
   async function save() {
-    const day = todayLocal();
+    const day = roomLocalDay();
     setCurrentDate(day);
     try {
       const letter = createFutureLetter({
@@ -155,7 +151,7 @@ function OwnerFutureLetters({ownerKey,onClose,closeLabel='Close'}:{ownerKey:stri
     }
   }
   async function open(letter: FutureLetter) {
-    const day = todayLocal();
+    const day = roomLocalDay();
     setCurrentDate(day);
     try {
       const opened = openFutureLetter(letter,day);
@@ -232,13 +228,13 @@ function OwnerFutureLetters({ownerKey,onClose,closeLabel='Close'}:{ownerKey:stri
           const opened = Boolean(letter.openedAt);
           return <View key={letter.id} style={styles.card}>
             <Text style={[styles.heading,opened?styles.opened:available?styles.readyToOpen:styles.sealed]}>
-              {opened ? '✉ Opened letter' : '✉ Sealed letter'}
+              {opened ? '✉ Opened letter' : available ? '✉ Ready to open' : '✉ Sealed letter'}
             </Text>
             <Text style={styles.paperText}>Written {letter.writtenAt} · Opens {letter.openOn}</Text>
             {opened && action('Read letter', () => {setError('');setConfirmDelete(null);setReadingId(letter.id);},saving,false,'future-letter-read-'+letter.id,
               `Read opened letter ${index + 1}, written ${letter.writtenAt}`)}
             {!available && <Text style={styles.paperText}>X: “Not yet. You picked the date.”</Text>}
-            {available && !opened && action('Open your letter', () => open(letter),saving)}
+            {available && !opened && action('Open your letter', () => open(letter),saving,true)}
             {!opened && confirmDelete === letter.id && <Text style={styles.paperWarning}>Delete this letter permanently?</Text>}
             {!opened && action(confirmDelete === letter.id ? 'Confirm delete' : 'Delete letter', () => remove(letter.id),saving)}
             {!opened && confirmDelete === letter.id && action('Keep letter', () => setConfirmDelete(null),saving)}

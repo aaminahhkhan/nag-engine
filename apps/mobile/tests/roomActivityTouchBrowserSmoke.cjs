@@ -416,6 +416,79 @@ async function checkLetterSaves(browser,width,height) {
   }
 }
 
+async function checkLetterDateRollover(browser, width, height) {
+  const context = await browser.newContext({
+    viewport: {width, height}, isMobile: true, hasTouch: true,
+    reducedMotion: 'reduce', timezoneId: 'Asia/Karachi',
+  });
+  const key = '@lifequest/future-letters/v1/offline-room-preview';
+  try {
+    const page = await context.newPage();
+    await page.clock.install({time: new Date('2027-01-12T18:55:00Z')});
+    const button = name => page.getByRole('button', {name, exact: true});
+    const read = () => page.evaluate(key => localStorage.getItem(key), key);
+    await page.goto(url);
+    await button('Drawer').tap();
+    await button('Inspect the future-letter envelope').tap();
+    for (const [date, message] of [
+      ['2027-01-14', 'Later letter stays private'],
+      ['2027-01-13', 'Midnight letter stays private until opened'],
+    ]) {
+      await button('Write a future letter').tap();
+      await page.getByLabel('Letter message', {exact: true}).fill(message);
+      await page.getByLabel('Opening date', {exact: true}).fill(date);
+      await button('Seal my letter').tap();
+      await button('Write a future letter').waitFor();
+    }
+    const ready = button('Open your letter');
+    const dueMessage = page.getByText('Midnight letter stays private until opened', {exact: true});
+    const laterMessage = page.getByText('Later letter stays private', {exact: true});
+    const before = await read();
+    assert.equal(JSON.parse(before).length, 2);
+    assert.equal(await ready.count(), 0);
+    assert.equal(await dueMessage.count() + await laterMessage.count(), 0);
+
+    // Keep the physical drawer open through local midnight.
+    await page.clock.fastForward('05:01');
+    await ready.waitFor({timeout: 5000});
+    assert.equal(await ready.count(), 1);
+    assert.equal(await page.getByText('✉ Ready to open', {exact: true}).count(), 1);
+    assert.equal(await page.getByText('✉ Sealed letter', {exact: true}).count(), 1);
+    assert.equal(await dueMessage.count() + await laterMessage.count(), 0);
+    assert.equal(await read(), before, 'The date change alone cannot open or rewrite a letter');
+
+    await ready.tap();
+    await dueMessage.waitFor();
+    assert.equal(await laterMessage.count(), 0);
+    const after = JSON.parse(await read());
+    assert.deepEqual(after, [
+      {...JSON.parse(before)[0], openedAt: '2027-01-13'},
+      JSON.parse(before)[1],
+    ]);
+    await page.reload();
+    await button('Drawer').tap();
+    await button('Inspect the future-letter envelope').tap();
+    await page.getByRole('button', {name: /^Read opened letter/}).waitFor();
+    assert.equal(await ready.count(), 0);
+    assert.equal(await dueMessage.count() + await laterMessage.count(), 0);
+    const setVisibility = state => page.evaluate(state => {
+      Object.defineProperty(document, 'visibilityState', {configurable: true, value: state});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+    await setVisibility('hidden');
+    await page.clock.setSystemTime(new Date('2027-01-14T03:00:00Z'));
+    assert.equal(await ready.count(), 0);
+    await setVisibility('visible');
+    await ready.waitFor({timeout: 5000});
+    assert.equal(await ready.count(), 1);
+    assert.equal(await laterMessage.count(), 0);
+    assert.deepEqual(JSON.parse(await read()), after);
+    console.log(`PASS: ${width}px letters unlock on midnight and foreground without opening themselves or rewriting the drawer`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkPlaneApproach(browser,width,height,reduceMotion) {
   const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,
     reducedMotion:reduceMotion?'reduce':'no-preference'});
@@ -1007,6 +1080,7 @@ async function checkRainZoomLayout(browser,width,height) {
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);
     for(const [width,height] of [[320,640],[390,844],[430,900]])await checkRainZoomLayout(browser,width,height);
+    for(const [width,height] of [[320,640],[390,844],[430,900]])await checkLetterDateRollover(browser,width,height);
     for (const [width, height] of [[320, 640], [390, 844], [430, 900]]) {
       const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });
       page.setDefaultTimeout(8000);
