@@ -8,7 +8,7 @@ import {useTaskPlanAdvice,type TaskAdviceContext} from '../lib/useTaskPlanAdvice
 import TaskPlanAdvicePanel from './TaskPlanAdvicePanel';
 import {validReviewedTaskDate,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,type ChatTaskCreationDraft,type CreationPrivateResult,type RoutineEditProjection,type ChatRoutineProposal} from '@foundation/core';
 import {
-  Keyboard,Modal,
+  Keyboard,Modal,Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,7 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { quickTaskTime, validReminderTime, ISO_WEEKDAYS, WEEKDAY_LABELS, normalizeRoutineDays, routineDaysLabel, reviewRoutineClocks, profileDayKey, formatProjectDate, type EditableTask } from '@foundation/core';
+import { quickTaskTime, validReminderTime, uniqueWallTimeDate, catchUpDays, ISO_WEEKDAYS, WEEKDAY_LABELS, normalizeRoutineDays, routineDaysLabel, reviewRoutineClocks, profileDayKey, formatProjectDate, type EditableTask } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
@@ -25,6 +25,7 @@ type AddTaskModalProps = {
   adviceContext?:TaskAdviceContext;
   owner?:string;
   initialDraft?:ChatTaskCreationDraft;
+  remindersEnabled?:boolean;
   initialAgendaDate?:string;
   initialRoutineProposal?:ChatRoutineProposal;
   onReviewedSeriesSaved?:(request:ReviewedTaskCreation)=>void;
@@ -52,7 +53,7 @@ const routineTemplates = [
 type RoutineTemplate = (typeof routineTemplates)[number];
 
 export default function AddTaskModal({
-  visible,adviceContext,
+  visible,adviceContext,remindersEnabled,
   owner,onPrepareSeries,onReviewedSubmit,onReviewedStatus,onReviewedCancel,onVerifyCreation,onConflictMessage,initialDraft,initialAgendaDate,initialCalendarReview,onReviewedSaved,initialRoutineProposal,onReviewedSeriesSaved,
   task,
   timeZone,
@@ -166,6 +167,14 @@ export default function AddTaskModal({
     if ((template || time) && !validReminderTime(time)) {
       setLocalError('Enter a valid time in 24-hour format (e.g. 14:30).');
       return;
+    }
+
+    if(initialDraft?.reminderRequested){
+      if(!time){setLocalError('Choose an exact reminder time, or close this draft and add an untimed task.');return;}
+      if(kind==='one_off'){
+        const at=uniqueWallTimeDate(targetDay,time,timeZone);
+        if(!at||at.getTime()<=Date.now()){setLocalError('Choose a future reminder time that exists in your LifeQuest time zone.');return;}
+      }
     }
 
     const durationText = duration.trim();
@@ -305,43 +314,7 @@ export default function AddTaskModal({
                 : 'Choose a time for a short water break. Choose the days to repeat, or choose One-off.'}
             </Text>}
           </View>;
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheetFrame}>
-          <View style={[styles.header,styles.stickyHeader]}>
-            <Text style={styles.title}>{task ? 'Edit task' : 'New task'}</Text>
-            <Pressable accessibilityRole="button" onPress={handleClose} style={styles.closeButton}>
-              <Text style={styles.closeText}>Close</Text>
-            </Pressable>
-          </View>
-
-          <ScrollView ref={formScroll} pointerEvents={preparing?'none':'auto'} style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
-          {initialAgendaDate&&!task&&!initialDraft&&<View style={styles.xDraftIntro} testID="selected-date-task-intro">
-            <Text style={styles.xDraftKicker}>AGENDA · SELECTED DATE</Text>
-            <Text accessibilityRole="header" style={styles.xDraftHeading}>{validReviewedTaskDate(targetDay,clockReview.day??'')?'New task for '+formatProjectDate(targetDay):'Check the task date'}</Text>
-            <Text style={styles.xDraftCopy}>Opened from {formatProjectDate(initialAgendaDate)}. Check or change the date before saving; nothing has been added yet.</Text>
-          </View>}
-          {initialDraft&&!task&&<View style={styles.xDraftIntro} testID={initialDraft.learningSource?'learning-task-intro':initialDraft.cardNextSource?'card-next-task-intro':undefined}>
-            <Text style={styles.xDraftKicker}>{initialDraft.learningSource?'X · LEARNING PLAN':initialDraft.cardNextSource?'X · CARD TO AGENDA':'X · YOUR PLAN'}</Text>
-            <Text accessibilityRole="header" style={styles.xDraftHeading}>{(initialDraft.learningSource??initialDraft.cardNextSource)?.original.title??'Check the details'}</Text>
-            <Text style={styles.xDraftCopy}>{initialDraft.learningSource?'Next ready step from your saved path. Choose its day and effort. This is a separate Agenda task; it will not check off the learning step.':initialDraft.cardNextSource?'Your saved next step. Choose its day, effort and estimate. This adds a separate task, not a card progress entry.':'Nothing is saved yet. Make it yours before adding it.'}</Text>
-          </View>}
-          {initialRoutineProposal&&task&&<Text style={styles.hint}>Routine review from X. Check future days and time before saving. Today’s saved entry stays.</Text>}
-          {!task&&!initialDraft&&!initialAgendaDate&&templateContent}
-
-          <Text style={styles.label}>Title</Text>
-          <TextInput
-            accessibilityLabel="Task title"
-            editable={!initialDraft?.learningSource&&!initialDraft?.cardNextSource}
-            onChangeText={setTitle}
-            placeholder="e.g. gym, read 20 pages"
-            placeholderTextColor={theme.colors.textMuted}
-            style={styles.input}
-            value={title}
-          />
-
-          <View style={styles.row}>
+  const taskTypeFields=<>          <View style={styles.row}>
             {!task && !initialDraft?.learningSource && !initialDraft?.cardNextSource && <View style={styles.flexOne}>
               <Text style={styles.label}>Type</Text>
               <View style={styles.segment}>
@@ -406,17 +379,58 @@ export default function AddTaskModal({
             <Text style={styles.hint}>{task?'Today’s existing entry stays. Future dates follow your chosen days.':'Each selected day gets its own entry. Alerts follow your reminder settings.'}</Text>
           </View>}
 
+  </>;
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
+      <View style={styles.backdrop}>
+        <View style={styles.sheetFrame}>
+          <View style={[styles.header,styles.stickyHeader]}>
+            <Text style={styles.title}>{task ? 'Edit task' : 'New task'}</Text>
+            <Pressable accessibilityRole="button" onPress={handleClose} style={styles.closeButton}>
+              <Text style={styles.closeText}>Close</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView ref={formScroll} pointerEvents={preparing?'none':'auto'} style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
+          {initialAgendaDate&&!task&&!initialDraft&&<View style={styles.xDraftIntro} testID="selected-date-task-intro">
+            <Text style={styles.xDraftKicker}>AGENDA · SELECTED DATE</Text>
+            <Text accessibilityRole="header" style={styles.xDraftHeading}>{validReviewedTaskDate(targetDay,clockReview.day??'')?'New task for '+formatProjectDate(targetDay):'Check the task date'}</Text>
+            <Text style={styles.xDraftCopy}>Opened from {formatProjectDate(initialAgendaDate)}. Check or change the date before saving; nothing has been added yet.</Text>
+          </View>}
+          {initialDraft&&!task&&<View style={styles.xDraftIntro} testID={initialDraft.learningSource?'learning-task-intro':initialDraft.cardNextSource?'card-next-task-intro':initialDraft.reminderRequested?'task-reminder-draft-intro':undefined}>
+            <Text style={styles.xDraftKicker}>{initialDraft.learningSource?'X · LEARNING PLAN':initialDraft.cardNextSource?'X · CARD TO AGENDA':initialDraft.reminderRequested?'X · TASK REMINDER':'X · YOUR PLAN'}</Text>
+            <Text accessibilityRole="header" style={styles.xDraftHeading}>{(initialDraft.learningSource??initialDraft.cardNextSource)?.original.title??(initialDraft.reminderRequested?'Review the reminder':'Check the details')}</Text>
+            <Text style={styles.xDraftCopy}>{initialDraft.learningSource?'Next ready step from your saved path. Choose its day and effort. This is a separate Agenda task; it will not check off the learning step.':initialDraft.cardNextSource?'Your saved next step. Choose its day, effort and estimate. This adds a separate task, not a card progress entry.':initialDraft.reminderRequested?'This adds a timed Agenda task, not a separate alarm. Phone alerts follow your Settings, quiet hours and device permission.':'Nothing is saved yet. Make it yours before adding it.'}</Text>
+            {initialDraft.reminderRequested&&<Text style={styles.xDraftHeading} testID="task-reminder-when">{validReviewedTaskDate(targetDay,clockReview.day??'')?formatProjectDate(targetDay):'Choose date'} · {validReminderTime(scheduleTime.trim())?scheduleTime.trim():'Choose time'} · {clockReview.timeZone}</Text>}
+            {initialDraft.reminderRequested&&<Text testID="task-reminder-delivery" style={styles.xDraftCopy}>{remindersEnabled===false?'Reminders are off in Settings. Saving won’t turn them on.':Platform.OS==='web'?'This browser does not post phone alerts.':'No phone alarm is confirmed yet.'}</Text>}
+          </View>}
+          {initialRoutineProposal&&task&&<Text style={styles.hint}>Routine review from X. Check future days and time before saving. Today’s saved entry stays.</Text>}
+          {!task&&!initialDraft&&!initialAgendaDate&&templateContent}
+
+          <Text style={styles.label}>Title</Text>
+          <TextInput
+            accessibilityLabel="Task title"
+            editable={!initialDraft?.learningSource&&!initialDraft?.cardNextSource}
+            onChangeText={setTitle}
+            placeholder="e.g. gym, read 20 pages"
+            placeholderTextColor={theme.colors.textMuted}
+            style={styles.input}
+            value={title}
+          />
+
+          {!initialDraft?.reminderRequested&&taskTypeFields}
+
           {!task&&owner&&clockReview.day&&<View style={[styles.templateSection,initialDraft&&styles.xDateCard]}>
             <Text style={styles.label}>{kind==='routine'?'Routine starts on':'Task date'}</Text>
             <View style={styles.presetRow}>
               {[{label:'Today',day:clockReview.day},{label:'Tomorrow',day:new Date(Date.parse(clockReview.day+'T00:00:00Z')+86400000).toISOString().slice(0,10)}].map(choice=><Pressable key={choice.label} accessibilityRole="button" accessibilityState={{selected:targetDay===choice.day}} onPress={()=>{setTargetDay(choice.day);setQuickSelection(null);setLocalError(null);}} style={[styles.repeatPreset,targetDay===choice.day&&buttonArt.selected]}><Text style={[buttonArt.label,targetDay===choice.day&&buttonArt.selectedLabel]}>{choice.label}</Text></Pressable>)}
             </View>
             <TextInput accessibilityLabel="Task date" placeholder="YYYY-MM-DD" value={targetDay} onChangeText={value=>{setTargetDay(value);setQuickSelection(null);setLocalError(null);}} maxLength={10} style={styles.input}/>
-            <Text style={styles.hint}>Choose up to 365 days ahead. Use Agenda → Later tasks to see dates beyond the next week.</Text>
+            {!initialDraft?.reminderRequested&&<Text style={styles.hint}>Choose up to 365 days ahead. Use Agenda → Later tasks to see dates beyond the next week.</Text>}
           </View>}
           {(!task||routineEdit) && <>
           <View style={styles.scheduleHeader}>
-            <Text style={styles.label}>{template ? 'Time in your LifeQuest time zone (HH:MM)' : 'Time (HH:MM, optional)'}</Text>
+            <Text style={styles.label}>{template ? 'Time in your LifeQuest time zone (HH:MM)' : initialDraft?.reminderRequested?'Reminder time (HH:MM)':'Time (HH:MM, optional)'}</Text>
             {!template&&!routineEdit && <Pressable accessibilityRole="button" disabled={!task&&targetDay!==clockReview.day} accessibilityState={{disabled:!task&&targetDay!==clockReview.day}} onPress={setTwoMinutesFromNow} style={[styles.quickBtn,!task&&targetDay!==clockReview.day&&styles.disabled]}>
               <Text style={styles.quickBtnText}>+2 min</Text>
             </Pressable>}
@@ -424,12 +438,13 @@ export default function AddTaskModal({
           <TextInput
             accessibilityLabel="Schedule time"
             onChangeText={value => { setScheduleTime(value); setQuickSelection(null); setLocalError(null); }}
-            placeholder="No fixed time"
+            placeholder={initialDraft?.reminderRequested?"e.g. 18:00":"No fixed time"}
             placeholderTextColor={theme.colors.textMuted}
             style={styles.input}
             value={scheduleTime}
           />
           {!task&&clockReview.day&&<Text style={styles.hint}>{validReviewedTaskDate(targetDay,clockReview.day)?(kind==='routine'?'Starting ':'')+formatProjectDate(targetDay):'Check task date'} · {clockReview.timeZone}. Timed alerts follow Settings.</Text>}
+          {initialDraft?.reminderRequested&&clockReview.day&&validReviewedTaskDate(targetDay,clockReview.day)&&!catchUpDays(clockReview.day).includes(targetDay)&&<Text style={styles.reviewWarning}>This date is outside the current seven-day alert window. Reopen LifeQuest closer to the date to sync phone alerts.</Text>}
           {routineEdit&&<View style={styles.routineReview} testID="routine-clock-review">
             <Text style={styles.label}>Future routine review</Text>
             <Text style={styles.hint}>Saved clock: {originalClock?.slice(0,5)||'Any time'} · Proposed: {scheduleTime.trim()||'Any time'}</Text>
@@ -437,6 +452,8 @@ export default function AddTaskModal({
             {futureReview.map(row=><Text key={row.day} style={row.available?styles.hint:styles.reviewWarning}>{formatProjectDate(row.day)} · {row.available?(row.clock||'Any time'):'Time needs review · no alarm'}</Text>)}
           </View>}
           </>}
+
+          {initialDraft?.reminderRequested&&taskTypeFields}
 
           <View>
               <Text style={styles.label}>{template ? 'Break length in minutes' : 'Work time in minutes (optional)'}</Text>

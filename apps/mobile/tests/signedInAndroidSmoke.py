@@ -753,8 +753,18 @@ def quick_chat_tools():
         assert node.get("text")==value,f"Natural clock review {label}: {node.get('text')!r}"
     ui.capture("chat-natural-time-reviewed")
     button("Close");ui.find("Message X")
-    fill("Message X","Add task: Cedar native tea tomorrow at 3 pm for an hour",clear=True);button("Send message")
-    ui.study_find("Task title",actionable=False);button("Add task",scroll=True)
+    fill("Message X","Remind me about Cedar native tea",clear=True);button("Send message")
+    ui.scroll_find("When should I remind you about that?",exact=False)
+    fill("Message X","tomorrow at 3 pm",clear=True);button("Send message")
+    ui.scroll_find("Review the reminder")
+    assert ui.editable_input("Task title").get("text")=="Cedar native tea"
+    assert ui.editable_input("Schedule time").get("text")=="15:00"
+    button("Close");ui.find("Message X")
+    fill("Message X","Remind me about Cedar native tea tomorrow at 3 pm for an hour",clear=True);button("Send message")
+    ui.scroll_find("Review the reminder")
+    assert ui.editable_input("Task title").get("text")=="Cedar native tea"
+    assert ui.editable_input("Schedule time").get("text")=="15:00"
+    ui.capture("native-task-reminder-review");button("Add task",scroll=True)
     ui.find("Saved “Cedar native tea”",exact=False)
     button("Agenda");button("Coming up");ui.scroll_find("Cedar native tea");ui.scroll_find("15:00",exact=False)
     ui.capture("chat-natural-time-saved");button("← Home");ui.find("Fresh Cedar")

@@ -3,7 +3,7 @@ import {isPrivateReminderText,privateReminderHistoryDraft,parseChatPrivateRemind
 const today='2026-12-24';
 describe('private reminder chat handoff',()=>{
  it('redacts explicit prefix-first private input before the optional history draft',()=>{
-  for(const text of ['Private reminder: Fictional A','MEDICATION REMINDER: Fictional B daily','Add a private reminder: Fictional C','remind me to take my medicine at 7 pm','Open private reminders']){
+  for(const text of ['Private reminder: Fictional A','MEDICATION REMINDER: Fictional B daily','Add a private reminder: Fictional C','remind me to take my medicine at 7 pm','Please remind me to take my pills tomorrow at 8 pm','Open private reminders']){
    expect(isPrivateReminderText(text)).toBe(true);expect(privateReminderHistoryDraft(text)).toBe('');
   }
   for(const text of ['Add: Read notes','Remind me to drink water at 7 pm','I need to take my laptop','Protect time for rest'])expect(privateReminderHistoryDraft(text)).toBe(text);

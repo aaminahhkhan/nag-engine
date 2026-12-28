@@ -7,6 +7,7 @@ describe('explicit personal time chat review',()=>{
   expect(parse('Remind me to eat lunch tomorrow at 13:00 for 30 min')).toEqual({kind:'draft',draft:{kind:'meal',title:'Lunch',day:'2027-01-01',time:'13:00',minutes:'30',reminderEnabled:true,reviewedDay:'2026-12-31',zone:'Asia/Karachi'}});
  });
  it('normalizes explicit natural clocks and durations without inventing an alert',()=>{
+  expect(parse('Please remind me to drink water tomorrow at 9 am')).toMatchObject({kind:'draft',draft:{kind:'hydration',time:'09:00',reminderEnabled:true}});
   expect(parse('Remind me to eat lunch on Friday at 1pm for half an hour')).toMatchObject({kind:'draft',draft:{day:'2027-01-01',time:'13:00',minutes:'30',reminderEnabled:true}});
   expect(parse('Block time for tuition every Monday and Friday at 3 p.m. for 1 hour 30 minutes')).toMatchObject({kind:'draft',draft:{days:[1,5],time:'15:00',minutes:'90',reminderEnabled:false}});
   expect(parse('Block time for rest tomorrow at noon for an hour')).toMatchObject({kind:'draft',draft:{day:'2027-01-01',time:'12:00',minutes:'60',reminderEnabled:false}});

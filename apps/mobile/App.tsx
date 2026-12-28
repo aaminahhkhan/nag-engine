@@ -1046,6 +1046,7 @@ function SignedInShell({
       {!appLocked && !!data.profile && (addModalOpen || !!editedTask) && <AddTaskModal
         key={editedTask?.task_id ?? 'new'}
         task={editedTask}
+        remindersEnabled={data.profile.nags_enabled}
         owner={session.user.id}
         adviceContext={{tasks:data.agendaUnavailable?[]:data.occurrences,protectedTimes:protectedPlan.rows,ready:windowReady&&!data.busy,verify:verifyPlanSnapshot}}
         onReviewedSubmit={data.submitReviewedTaskCreation}

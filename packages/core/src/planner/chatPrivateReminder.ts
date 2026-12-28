@@ -10,7 +10,7 @@ export type ChatPrivateReminderSeed={owner:string;day:string;zone:string;store:M
 const marker='(?:private|medication|medicine|supplement)\\s+reminders?';
 const prefix=new RegExp('^\\s*(?:please\\s+)?'+marker+'\\b','i');
 const access=new RegExp('^\\s*(?:please\\s+)?(?:open|show|view|add|create|draft|set up)\\s+(?:(?:my|a|the)\\s+)?'+marker+'\\b','i');
-const natural=/^\s*(?:please\s+)?remind me (?:to take|about)\s+(?:my\s+)?(?:medicine|medication|supplement)s?\b/i;
+const natural=/^\s*(?:please\s+)?remind me (?:to take|about)\s+(?:my\s+)?(?:medicine|medication|supplement|pill|tablet)s?\b/i;
 export function isPrivateReminderText(text:string):boolean{return prefix.test(text)||access.test(text)||natural.test(text);}
 export function privateReminderHistoryDraft(text:string):string{return isPrivateReminderText(text)?'':text;}
 /** Explicit schedules only: no dose, instructions, source, drug detection, or

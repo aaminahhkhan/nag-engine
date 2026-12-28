@@ -60,7 +60,7 @@ import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,lat
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
-import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
+import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
@@ -1199,6 +1199,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!next)say('That’s all the rounds for now. Want to do something else?');
   };
   const closeBreak=()=>{keepBreak(null);setBreakMenu(false);say('Alright. We can leave it there.')};
+  const reminderContext=useRef<{title:string;owner:string;day:string;zone:string;openedAt:number}|null>(null);
+  useEffect(()=>{reminderContext.current=null;return()=>{reminderContext.current=null;};},[ownerId,today,timeZone,active]);
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
@@ -1206,6 +1208,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(liveProgress&&!detectChatSupport(trimmed)){say('Your progress review is still open. Finish or discard it first; I’ve kept what you typed.');return;}
     if(mixed&&!detectChatSupport(trimmed)){say('Your mixed plan is still open. Finish or close it first; I’ve kept what you typed.');return;}
 
+    const previousReminder=reminderContext.current;reminderContext.current=null;
+    const followupReminder=previousReminder&&active&&previousReminder.owner===ownerId&&previousReminder.day===today&&previousReminder.zone===timeZone&&profileDayKey(new Date(),timeZone)===today&&Date.now()>=previousReminder.openedAt&&Date.now()-previousReminder.openedAt<=120_000
+      ?taskReminderClockFollowup(previousReminder.title,trimmed,today):null;
     const socialScope={owner:ownerId,day:today,zone:timeZone};
     const socialReady=!liveStudyStatus&&!liveProgress&&!mixed&&active&&profileDayKey(new Date(),timeZone)===today&&batchReady&&syllabus.loaded&&
       !draft&&!workload&&!batchRows&&!frozenBatch&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&
@@ -2091,22 +2096,28 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         'Here’s a project card to review. You can change the name, deadline or next step. I haven’t added any tasks or reminders.');
       return;
     }
-    const timedCreation=parseTimedChatCreation(trimmed,today);
+    const timedCreation=parseTimedChatCreation(trimmed,today)??followupReminder;
     if(timedCreation){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Let’s finish the review that is already open. No task was added.');return;}
+      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving||((followupReminder||isTaskReminderRequest(trimmed))&&learningDraftLive.current.blocked)){say('Let’s finish the review that is already open. No task was added.');return;}
       if(timedCreation.kind==='clarify'){
-        say('Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. You can also say “, important, effort: 4” (1–5). Nothing was added.');return;
+        const reminderTitle=plainTaskReminderTitle(trimmed);
+        if(reminderTitle&&active&&ownerId&&timedDraftReady()&&profileDayKey(new Date(),timeZone)===today){
+          reminderContext.current={title:reminderTitle,owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()};
+          say('When should I remind you about that? You can say “tomorrow at 6 pm”. I’ll open a review, not save it yet.');return;
+        }
+        say(isTaskReminderRequest(trimmed)?'When should I remind you? Say “Remind me to submit the report tomorrow at 6 pm” or “Remind me to review notes every Monday at 7 pm”. Give an exact clock with AM or PM. Nothing was added.':'Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. You can also say “, important, effort: 4” (1–5). Nothing was added.');return;
       }
       if(!timedDraftReady()||!onTaskCreationDraft){say('I can’t check your saved calendar right now. Nothing was scheduled. Try again when Agenda is ready.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
-      say('Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
+      say(timedCreation.draft.reminderRequested?'I can put that on your Agenda with a start reminder. Check the date and clock first. Phone alerts still follow your settings and permission; nothing is saved yet.':'Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
       onTaskCreationDraft(timedCreation.draft,saved=>{
         startFollowing(true);
         const task=saved.task,day=task.target_day??saved.day;
-        say(task.kind==='routine'
+        const receipt=task.kind==='routine'
           ? 'Saved “'+task.title+'” for '+routineDaysLabel(task.days??[])+(task.clock?' at '+task.clock:'')+', starting '+formatProjectDate(day)+'.'
-          : 'Saved “'+task.title+'” for '+formatProjectDate(day)+(task.clock?' at '+task.clock:'')+'.');
+          : 'Saved “'+task.title+'” for '+formatProjectDate(day)+(task.clock?' at '+task.clock:'')+'.';
+        say(receipt+(timedCreation.draft.reminderRequested?' It’s in Agenda. Phone delivery depends on your reminder settings and device permission.':''));
       });
       return;
     }
@@ -2529,6 +2540,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Find a saved task',disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Find task: ','Type the exact saved name. You can add today, yesterday or an exact date.')},
       {label:'Draft a task',action:()=>fillComposer('Add: ')},
       ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
+        {label:'Draft a task reminder',disabled:!timedDraftReady(),action:()=>fillComposer('Remind me to ','Try “Remind me to submit the report tomorrow at 6 pm”. Review the Agenda task and clock before saving.')},
         {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
       ...(onProtectedBatch?[{label:'Draft fixed commitments',disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('I have ','Try “I have university from 9 am to 3 pm weekdays; tuition from 3 pm to 7 pm weekdays”. Review each window before saving.')}]:[]),
       ...(onProtectedEdit?[{label:'Edit protected time',disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),

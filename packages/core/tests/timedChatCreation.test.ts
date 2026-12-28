@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseTimedChatCreation} from '../src/planner/timedChatCreation';
+import {parseTimedChatCreation,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup} from '../src/planner/timedChatCreation';
 const today='2026-12-24',parse=(message:string)=>parseTimedChatCreation(message,today);
 describe('explicit clock and repeating task drafts',()=>{
  it('uses exact 24-hour clock and date, including tomorrow and reordered date',()=>{
@@ -17,6 +17,20 @@ describe('explicit clock and repeating task drafts',()=>{
   expect(parse('Add task: Read notes on Monday at midnight')).toMatchObject({kind:'draft',draft:{clock:'00:00'}});
   expect(parseTimedChatCreation('Add task: Read at 9:05PM on Friday','2026-12-31')).toMatchObject({kind:'draft',draft:{clock:'21:05',targetDay:'2027-01-01'}});
   expect(parse('Add task: Read at 4 pm')).toMatchObject({kind:'draft',draft:{clock:'16:00',targetDay:today}});
+ });
+ it('drafts explicit natural reminders without guessing or stealing private care intents',()=>{
+  expect(parse('Please remind me to submit the report tomorrow at 6 pm')).toEqual({kind:'draft',draft:{title:'submit the report',kind:'one_off',clock:'18:00',durationMinutes:null,targetDay:'2026-12-25',routineDays:null,reminderRequested:true}});
+  expect(parse('Remind me about the report at 6 pm on Friday')).toMatchObject({kind:'draft',draft:{title:'the report',clock:'18:00',targetDay:'2026-12-25',reminderRequested:true}});
+  expect(parse('Remind me to review notes every Monday and Friday at 7 pm')).toMatchObject({kind:'draft',draft:{title:'review notes',kind:'routine',clock:'19:00',routineDays:[1,5],reminderRequested:true}});
+  for(const text of ['Remind me to call','Remind me to call tomorrow at 3','Remind me to call in 15 minutes','Remind me to call every day','Remind me to call next Friday at 3 pm','Remind me to call if I get home at 3 pm','Remind me to not call at 3 pm','Remind me to call tomorrow at 3 pm; email at 4 pm','Remind me to call tomorrow at 3 pm and then email'])expect(parse(text),text).toEqual({kind:'clarify'});
+  for(const text of ['Please remind me to drink water tomorrow at 9 am','Remind me to eat lunch tomorrow at noon','Remind me to take my medicine at 9 am','Please remind me to take my pills tomorrow at 9 am']){expect(isTaskReminderRequest(text),text).toBe(false);expect(parse(text),text).toBeNull();}
+ });
+ it('only carries a plain reminder title into an exact clock-only reply',()=>{
+  const title=plainTaskReminderTitle('Remind me to send report');expect(title).toBe('send report');
+  expect(taskReminderClockFollowup(title!,'tomorrow at 6 pm',today)).toMatchObject({kind:'draft',draft:{title,clock:'18:00',targetDay:'2026-12-25',reminderRequested:true}});
+  expect(taskReminderClockFollowup(title!,'at 7:15 pm on Friday',today)).toMatchObject({kind:'draft',draft:{title,clock:'19:15',targetDay:'2026-12-25'}});
+  for(const reply of ['yes','3','tomorrow at 3','tomorrow at 6 pm and delete it','I need to work tomorrow at 6 pm'])expect(taskReminderClockFollowup(title!,reply,today),reply).toBeNull();
+  for(const request of ['Remind me to take my pills','Remind me to call tomorrow','Remind me to call at 3','Remind me to call if I get home','Remind me to call | effort: 3'])expect(plainTaskReminderTitle(request),request).toBeNull();
  });
  it('preserves explicit repeating days and does not invent time',()=>{
   expect(parse('Add routine: Read notes on Monday and Friday at 19:00 for 20 minutes')).toEqual({kind:'draft',draft:{title:'Read notes',kind:'routine',clock:'19:00',durationMinutes:20,targetDay:today,routineDays:[1,5]}});

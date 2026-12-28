@@ -19,7 +19,9 @@ const aliases:Record<string,[ProtectedKind,string]> = {
 };
 const esc=(s:string)=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const names=Object.keys(aliases).sort((a,b)=>b.length-a.length).map(esc).join('|');
-const command=new RegExp('^(remind me to |remind me about |protect time for |block time for |set aside time for )('+names+')(?=$|\\s)(.*)$','i');
+const command=new RegExp('^(?:please )?(remind me to |remind me about |protect time for |block time for |set aside time for )('+names+')(?=$|\\s)(.*)$','i');
+
+export function isProtectedReminderText(message:string):boolean{const match=command.exec(message.trim());return !!match&&match[1].toLowerCase().startsWith('remind');}
 
 /** Recognizes an explicit request; an unrecognized suffix never silently
  * becomes a task or invents a duration, date, start time or reminder. */

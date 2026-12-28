@@ -145,11 +145,21 @@ async function check(browser,width,height){
   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/selected-date-task-saved-'+width+'.png'});
   await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Add task').tap();await field('Task date').waitFor();assert.equal(await field('Task date').inputValue(),today);
   await dialog().getByRole('button',{name:'Close',exact:true}).tap();assert.equal(calls.length,3);
+  // Natural recurring reminder uses the same receipt, including exact
+  // future start and repeat days. No separate notification write.
+  await goChat();await send('Remind me to review flashcards every Monday and Friday starting on Friday at 7 pm');
+  await page.getByTestId('task-reminder-draft-intro').waitFor();assert.equal(await field('Task title').inputValue(),'review flashcards');
+  assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await field('Schedule time').inputValue(),'19:00');
+  assert.equal(await field('Work time in minutes').inputValue(),'');assert.equal(calls.length,3);
+  await save();await dialog().waitFor({state:'hidden'});assert.equal(calls.length,4);
+  assert.deepEqual(calls[3].p_review,{title:'review flashcards',kind:'routine',effort:2,important:false,duration:null,clock:'19:00',days:[1,5],conflict_policy:'check',target_day:tomorrow});
+  await visibleReceipt(/Saved “review flashcards” for .* at 19:00, starting/);
+  await b('Agenda').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).tap();await page.getByRole('tab',{name:'Routines',exact:true}).tap();await b('Edit routine review flashcards').waitFor();
   await goChat();await send('Add task: Review tomorrow at 6 pm');await field('Task title').waitFor();
   profileDay=tomorrow;await page.clock.fastForward(15*60*60*1000);
   await page.waitForTimeout(1200);
   await save();await dialog().getByText(/Your calendar changed. Close this editor and review the task again/).waitFor();
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
   await dialog().getByRole('button',{name:'Close'}).tap();
   assert.deepEqual(errors,[]);console.log('Actual X timing, duration, repeat, lost response, selected Agenda date creation/cancel/explicit saved-date return, no premature write, stale calendar PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-timed-fail-'+width+'.png'}).catch(()=>{});throw e;}
