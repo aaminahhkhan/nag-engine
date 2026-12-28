@@ -88,3 +88,58 @@ describe('link explicit focus evidence to a saved learning step',()=>{
   expect(cards[0].progress).toEqual([]);
  });
 });
+
+describe('ending a focus timer early',()=>{
+ it('retains only actual active whole minutes, never checks a planned block, and survives a cold reload',()=>{
+  const cards=updateCardFocus([card],'exam',{kind:'start-study',id:'partial',target,zone},today,now);
+  const paused=updateCardFocus(cards,'exam',{kind:'pause',id:'partial'},today,now+4*60000+30000);
+  const resumed=updateCardFocus(paused,'exam',{kind:'resume',id:'partial'},today,now+20*60000);
+  const endedAt=now+23*60000+10000;
+  const ended=updateCardFocus(resumed,'exam',{kind:'finish-early',id:'partial',zone,day:today,expected:resumed[0].focusSession!},today,endedAt);
+  expect(ended).not.toBe(resumed);
+  expect(ended[0].progress).toEqual([]);
+  expect(ended[0].studyPlan).toBe(card.studyPlan);
+  const restored=JSON.parse(JSON.stringify(ended)) as ProjectCard[];
+  const review=focusLogReview(restored[0],today,zone,endedAt+60000)!;
+  expect(review.credit).toEqual({kind:'note'});
+  expect(review.creditedMinutes).toBe(7);
+  expect(matchingFocusStudy(restored[0],review)).toEqual([]);
+  expect(updateCardFocus(restored,'exam',{kind:'resume',id:'partial'},today,endedAt+60000)).toBe(restored);
+  expect(applyFocusLogReview(restored,{...review,creditedMinutes:15},today,zone,endedAt+60000)).toHaveProperty('error');
+  expect(applyFocusLogReview(restored,{...review,credit:{kind:'planned',session:target}},today,zone,endedAt+60000)).toHaveProperty('error');
+  const saved=applyFocusLogReview(restored,{...review,credit:{kind:'new'}},today,zone,endedAt+60000);
+  if('error'in saved)throw Error(saved.error);
+  expect(saved.cards[0].studyPlan!.sessions.slice(0,3)).toEqual(card.studyPlan!.sessions);
+  expect(saved.cards[0].studyPlan!.sessions[3]).toMatchObject({minutes:7,complete:true,onAgenda:false,reminderTime:null});
+  expect(saved.cards[0].progress[0].focusLog).toMatchObject({minutes:7,plannedMinutes:15,finishedAtMs:endedAt,finishedZone:zone,plannedTargetId:target.id});
+  expect(validFocusLogRecord(saved.cards[0].progress[0].focusLog)).toBe(true);
+  expect(applyFocusLogReview(saved.cards,review,today,zone,endedAt+60000)).toHaveProperty('error');
+ });
+ it('rejects sub-minute, stale, expired and wrong-calendar stops; paused waiting does not earn time',()=>{
+  const cards=start();
+  for(const at of [now-1,now+59999,end])expect(updateCardFocus(cards,'exam',{kind:'finish-early',id:'run',zone,day:today,expected:cards[0].focusSession!},today,at)).toBe(cards);
+  expect(updateCardFocus(cards,'exam',{kind:'finish-early',id:'other',zone,day:today,expected:cards[0].focusSession!},today,now+120000)).toBe(cards);
+  expect(updateCardFocus(cards,'exam',{kind:'finish-early',id:'run',zone,day:today,expected:cards[0].focusSession!},'2026-12-24',now+120000)).toBe(cards);
+  const paused=updateCardFocus(cards,'exam',{kind:'pause',id:'run'},today,now+120000);
+  expect(updateCardFocus(paused,'exam',{kind:'finish-early',id:'run',zone,day:today,expected:cards[0].focusSession!},today,now+3600000)).toBe(paused);
+  const ended=updateCardFocus(paused,'exam',{kind:'finish-early',id:'run',zone,day:today,expected:paused[0].focusSession!},today,now+3600000);
+  const review=focusLogReview(ended[0],today,zone,now+3600000)!;
+  expect(review.creditedMinutes).toBe(2);
+  expect(review.session.earlyEndAtMs).toBe(now+120000);
+  const tomorrow='2026-12-24',tomorrowAt=Date.parse('2026-12-24T08:00:00+05:00');
+  const lateEnd=updateCardFocus(paused,'exam',{kind:'finish-early',id:'run',zone,day:tomorrow,expected:paused[0].focusSession!},tomorrow,tomorrowAt);
+  const lateReview=focusLogReview(lateEnd[0],tomorrow,zone,tomorrowAt)!;
+  expect(lateReview.finishDay).toBe(today);expect(lateReview.creditedMinutes).toBe(2);
+  const legacy=[{...paused[0],focusSession:{...paused[0].focusSession!,pausedAtMs:undefined}}];
+  expect(updateCardFocus(legacy,'exam',{kind:'finish-early',id:'run',zone,day:today,expected:legacy[0].focusSession},today,now+3600000)).toBe(legacy);
+  expect(validFocusLogRecord({minutes:15,plannedMinutes:15,finishedAtMs:end,finishedZone:zone})).toBe(false);
+  expect(validFocusLogRecord({minutes:0,plannedMinutes:15,finishedAtMs:end,finishedZone:zone})).toBe(false);
+  const changed=focusLogReview(ended[0],today,'UTC',now+3600000)!;
+  expect(focusMayCreditStudy(ended[0],changed)).toBe(false);
+  expect(applyFocusLogReview(ended,{...changed,credit:{kind:'new'}},today,'UTC',now+3600000)).toHaveProperty('error');
+  const note=applyFocusLogReview(ended,changed,today,'UTC',now+3600000);
+  if('error'in note)throw Error(note.error);
+  expect(note.cards[0].progress[0].focusLog).toMatchObject({minutes:2,plannedMinutes:15,finishedZone:zone});
+  expect(note.cards[0].studyPlan).toBe(card.studyPlan);
+ });
+});

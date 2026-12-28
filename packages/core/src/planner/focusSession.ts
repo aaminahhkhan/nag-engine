@@ -17,6 +17,10 @@ export type FocusSession = {
   studyTarget?: StudySession;
   remainingMs: number;
   endAtMs: number | null;
+  /** Last active instant when a newly saved timer is paused. */
+  pausedAtMs?:number;
+  /** Explicit early end at the last active instant; remainingMs retains the unworked part. */
+  earlyEndAtMs?: number;
   /** New timers pin the profile zone; legacy timers remain readable. */
   zone?: string;
 };
@@ -24,6 +28,7 @@ export type FocusSession = {
 export type FocusAction =
   | { kind: 'start'; id: string; minutes: FocusDuration; zone?:string }
   | { kind: 'start-study'; id: string; target:StudySession; zone:string }
+  | { kind: 'finish-early'; id:string; zone:string; day:string; expected:FocusSession }
   | { kind: 'pause' | 'resume' | 'discard' | 'log'; id: string };
 
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -62,12 +67,22 @@ export function isFocusSession(value: unknown): value is FocusSession {
     && (session.studyTarget===undefined?presetMinutes(session.minutes):validStudyTarget(session.studyTarget)&&session.minutes===session.studyTarget.minutes&&!!session.zone)
     && typeof session.remainingMs === 'number' && Number.isFinite(session.remainingMs)
     && session.remainingMs > 0 && session.remainingMs <= session.minutes * 60_000
-    && (session.endAtMs === null || (typeof session.endAtMs === 'number' && Number.isFinite(session.endAtMs)));
+    && (session.endAtMs === null || (typeof session.endAtMs === 'number' && Number.isFinite(session.endAtMs)))
+    && (session.pausedAtMs===undefined||(session.endAtMs===null&&session.earlyEndAtMs===undefined&&Number.isFinite(session.pausedAtMs)&&Number.isFinite(new Date(session.pausedAtMs).getTime())))
+    && (session.earlyEndAtMs===undefined||(session.endAtMs===null&&!!session.zone&&Number.isFinite(session.earlyEndAtMs)&&!!profileDayKey(new Date(session.earlyEndAtMs),session.zone)&&Math.floor((session.minutes*60000-session.remainingMs)/60000)>=1));
 }
 
 export function focusRemainingMs(session: FocusSession, nowMs: number): number {
+  if (session.earlyEndAtMs!==undefined) return 0;
   if (session.endAtMs === null) return session.remainingMs;
   return Math.max(0, Math.min(session.remainingMs, session.endAtMs - nowMs));
+}
+
+/** Whole active minutes. Paused time is excluded, including when an early
+ * stop is reviewed long after the pause. No credit is inferred from the clock. */
+export function focusElapsedWholeMinutes(session:FocusSession,nowMs:number):number{
+ const remaining=session.earlyEndAtMs!==undefined?session.remainingMs:focusRemainingMs(session,nowMs);
+ return Math.max(0,Math.min(session.minutes,Math.floor((session.minutes*60000-remaining)/60000)));
 }
 
 export function updateCardFocus(
@@ -88,22 +103,36 @@ export function updateCardFocus(
     const remainingMs = minutes * 60_000;
     update = { focusSession: { id: action.id, minutes, remainingMs, endAtMs: nowMs + remainingMs,...(action.zone?{zone:action.zone}:{}),...(target?{studyTarget:{...target}}:{}) } };
   } else {
-    if (!session || session.id !== action.id) return cards;
+    if (!session || session.id !== action.id||!isFocusSession(session)) return cards;
     const remainingMs = focusRemainingMs(session, nowMs);
     switch (action.kind) {
+      case 'finish-early': {
+        if(session.earlyEndAtMs!==undefined||remainingMs<=0||focusElapsedWholeMinutes(session,nowMs)<1||
+           !validLifeQuestTimezone(action.zone)||action.day!==today||profileDayKey(new Date(nowMs),action.zone)!==today||!same(session,action.expected))return cards;
+        // The actual last active instant is the earlier pause, not the
+        // date the owner later decides to end the timer. A legacy paused
+        // record has no such timestamp; resume it before ending early.
+        const endedAt=session.endAtMs===null?session.pausedAtMs:nowMs;
+        if(endedAt===undefined||endedAt>nowMs)return cards;
+        const {pausedAtMs:_,...rest}=session;
+        update={focusSession:{...rest,zone:session.zone??action.zone,remainingMs,endAtMs:null,earlyEndAtMs:endedAt}};
+        break;
+      }
       case 'pause':
         if (session.endAtMs === null || remainingMs === 0) return cards;
-        update = { focusSession: { ...session, remainingMs, endAtMs: null } };
+        update = { focusSession: { ...session, remainingMs, endAtMs: null, pausedAtMs:nowMs } };
         break;
-      case 'resume':
-        if (session.endAtMs !== null) return cards;
-        update = { focusSession: { ...session, endAtMs: nowMs + remainingMs } };
+      case 'resume': {
+        if (session.endAtMs !== null||session.earlyEndAtMs!==undefined) return cards;
+        const {pausedAtMs:_,...rest}=session;
+        update = { focusSession: { ...rest, endAtMs: nowMs + remainingMs } };
         break;
+      }
       case 'discard':
         update = { focusSession: undefined };
         break;
       case 'log':
-        if (remainingMs > 0||session.studyTarget) return cards; // reviewed local study timers require an explicit credit review
+        if (remainingMs > 0||session.studyTarget||session.earlyEndAtMs!==undefined) return cards; // reviewed local study timers require an explicit credit review
         update = {
           focusSession: undefined,
           progress: [{ id: session.id, date: today, note: `Focus session: ${session.minutes} min.` }, ...card.progress],
@@ -124,9 +153,9 @@ export type FocusCredit =
   | {kind:'planned';session:StudySession}
   | {kind:'new';chapter?:Pick<ExamChapter,'id'|'subject'|'title'>}
   | {kind:'learning';target:LearningFocusTarget};
-export type FocusLogReview={cardId:string;session:FocusSession;reviewDay:string;zone:string;finishDay:string;finishZone:string;credit:FocusCredit};
+export type FocusLogReview={cardId:string;session:FocusSession;reviewDay:string;zone:string;finishDay:string;finishZone:string;creditedMinutes:number;credit:FocusCredit};
 export type LearningFocusTarget={step:LearningStep;prerequisites:{id:string;completedOn:string}[]};
-export type FocusLogRecord={minutes:number;finishedAtMs:number;finishedZone:string;studySessionId?:string;studyTopic?:string;plannedTargetId?:string;learningTarget?:LearningFocusTarget};
+export type FocusLogRecord={minutes:number;plannedMinutes?:number;finishedAtMs:number;finishedZone:string;studySessionId?:string;studyTopic?:string;plannedTargetId?:string;learningTarget?:LearningFocusTarget};
 
 /** Historical evidence is self-contained; it does not depend on a still-present
  * step or mutable title. Only prerequisites that were checked by the timer's
@@ -147,17 +176,22 @@ export function validFocusLogRecord(value:unknown):value is FocusLogRecord {
   const day=profileDayKey(new Date(r.finishedAtMs),r.finishedZone);
   if(!day||!validLearningFocusTarget(r.learningTarget,day))return false;
  }
- return (r.plannedTargetId===undefined?presetMinutes(r.minutes):validId(r.plannedTargetId)&&studyDuration(r.minutes))&&Number.isFinite(r.finishedAtMs)&&validLifeQuestTimezone(r.finishedZone)&&
+ const originalMinutes=r.plannedMinutes??r.minutes;
+ const durationValid=(r.plannedTargetId===undefined?presetMinutes(originalMinutes):validId(r.plannedTargetId)&&studyDuration(originalMinutes))&&
+   (r.plannedMinutes===undefined||(studyDuration(r.minutes)&&r.minutes<r.plannedMinutes));
+ return durationValid&&Number.isFinite(r.finishedAtMs)&&validLifeQuestTimezone(r.finishedZone)&&
    ((r.studySessionId===undefined&&r.studyTopic===undefined)||
    (typeof r.studySessionId==='string'&&r.studySessionId.length>0&&r.studySessionId.length<=140&&typeof r.studyTopic==='string'&&r.studyTopic.length<=100));
 }
 export function focusLogReview(card:ProjectCard,reviewDay:string,zone:string,nowMs:number):FocusLogReview|null {
  const session=card.focusSession;
- if(!session||!isFocusSession(session)||session.endAtMs===null||!Number.isFinite(nowMs)||focusRemainingMs(session,nowMs)>0||
+ if(!session||!isFocusSession(session)||(!Number.isFinite(session.earlyEndAtMs??session.endAtMs))||!Number.isFinite(nowMs)||focusRemainingMs(session,nowMs)>0||
    !validProjectDate(reviewDay)||!validLifeQuestTimezone(zone)||profileDayKey(new Date(nowMs),zone)!==reviewDay)return null;
- const finishZone=session.zone??zone,finishDay=profileDayKey(new Date(session.endAtMs),finishZone);
- if(!finishDay)return null;
- const review:FocusLogReview={cardId:card.id,session:{...session,...(session.studyTarget?{studyTarget:{...session.studyTarget}}:{})},reviewDay,zone,finishDay,finishZone,credit:{kind:'note'}};
+ const finishedAtMs=session.earlyEndAtMs??session.endAtMs!;
+ const finishZone=session.zone??zone,finishDay=profileDayKey(new Date(finishedAtMs),finishZone);
+ const creditedMinutes=focusElapsedWholeMinutes(session,nowMs);
+ if(!finishDay||creditedMinutes<1||finishedAtMs>nowMs)return null;
+ const review:FocusLogReview={cardId:card.id,session:{...session,...(session.studyTarget?{studyTarget:{...session.studyTarget}}:{})},reviewDay,zone,finishDay,finishZone,creditedMinutes,credit:{kind:'note'}};
  const target=session.studyTarget&&matchingFocusStudy(card,review).find(s=>same(s,session.studyTarget));
  if(target)review.credit={kind:'planned',session:{...target}};
  return review;
@@ -166,7 +200,7 @@ export function focusMayCreditStudy(card:ProjectCard,review:FocusLogReview):bool
  return !card.completed&&card.kind==='exam'&&review.zone===review.finishZone&&review.finishDay<=review.reviewDay;
 }
 export function matchingFocusStudy(card:ProjectCard,review:FocusLogReview):StudySession[] {
- if(!focusMayCreditStudy(card,review))return [];
+ if(!focusMayCreditStudy(card,review)||review.session.earlyEndAtMs!==undefined)return [];
  return (card.studyPlan?.sessions??[]).filter(s=>!s.complete&&s.day===review.finishDay&&s.minutes===review.session.minutes);
 }
 export function matchingFocusLearningSteps(card:ProjectCard,review:FocusLogReview):LearningFocusTarget[]{
@@ -197,7 +231,7 @@ export function applyFocusLogReview(cards:ProjectCard[],review:FocusLogReview,cu
  const fresh=card&&focusLogReview(card,currentDay,currentZone,nowMs);
  const changed='The timer or LifeQuest calendar changed. Close this review and reopen the saved timer.';
  if(!card||!fresh||fresh.reviewDay!==review.reviewDay||fresh.zone!==review.zone||fresh.finishDay!==review.finishDay||
-   fresh.finishZone!==review.finishZone||!same(fresh.session,review.session)||cards.some(c=>c.progress.some(p=>p.id===review.session.id)))return {error:changed};
+   fresh.finishZone!==review.finishZone||fresh.creditedMinutes!==review.creditedMinutes||!same(fresh.session,review.session)||cards.some(c=>c.progress.some(p=>p.id===review.session.id)))return {error:changed};
  let plan=card.studyPlan,studySessionId:string|undefined,studyTopic:string|undefined,learningTarget:LearningFocusTarget|undefined;
  const credit=review.credit;
  if(credit.kind==='learning'){
@@ -220,13 +254,14 @@ export function applyFocusLogReview(cards:ProjectCard[],review:FocusLogReview,cu
    const id='focus:'+review.session.id;
    if(current.sessions.some(s=>s.id===id)||current.sessions.length>=2000)return {error:'The study list already contains this focus record or has reached its safe limit.'};
    studySessionId=id;studyTopic=chapter?`${chapter.subject}: ${chapter.title}`.slice(0,100):'Focus study';
-   const entry:StudySession={id,day:review.finishDay,completedOn:review.finishDay,minutes:review.session.minutes,topic:studyTopic,
+   const entry:StudySession={id,day:review.finishDay,completedOn:review.finishDay,minutes:review.creditedMinutes,topic:studyTopic,
       complete:true,onAgenda:false,reminderTime:null,...(chapter?{chapterId:chapter.id}:{})};
    plan={...current,sessions:[...current.sessions,entry]};
   }else return {error:'Choose a valid study credit option.'};
  }
- const focusLog:FocusLogRecord={minutes:review.session.minutes,finishedAtMs:review.session.endAtMs!,finishedZone:review.finishZone,
+ const focusLog:FocusLogRecord={minutes:review.creditedMinutes,finishedAtMs:review.session.earlyEndAtMs??review.session.endAtMs!,finishedZone:review.finishZone,
+   ...(review.session.earlyEndAtMs!==undefined?{plannedMinutes:review.session.minutes}:{}),
    ...(studySessionId?{studySessionId,studyTopic:studyTopic??''}:{}),...(review.session.studyTarget?{plannedTargetId:review.session.studyTarget.id}:{}),...(learningTarget?{learningTarget}:{})};
- const entry={id:review.session.id,date:review.finishDay,note:`Focus session: ${review.session.minutes} min.`,focusLog};
+ const entry={id:review.session.id,date:review.finishDay,note:review.session.earlyEndAtMs!==undefined?`Focus session: ${review.creditedMinutes} of ${review.session.minutes} min (ended early).`:`Focus session: ${review.creditedMinutes} min.`,focusLog};
  return {cards:cards.map(c=>c===card?{...c,focusSession:undefined,...(plan?{studyPlan:plan}:{}),progress:[entry,...card.progress]}:c)};
 }

@@ -72,7 +72,19 @@ const baseline=[{id:'project',kind:'project',title:'Kotlin course',dueDate:'2027
    // Separate optional note remains possible, without additional learning evidence.
    await cardSection(page,'Practice');await b('Focus for 15 min').tap();await b('Pause focus').waitFor();await page.clock.fastForward(15*60_000);await b('Log focus session').tap();await r('Log focus only').waitFor();await b('Confirm focus log').tap();await b('Focus for 15 min').waitFor();
    saved=await stored();assert.equal(saved[0].progress.length,2);assert.equal(saved[0].progress[0].focusLog.learningTarget,undefined);assert.equal(saved[0].progress[1].focusLog.learningTarget.step.id,'practice');assert.deepEqual(saved[0].learningPath,before[0].learningPath);
-   if(w===430){owner=B;await page.evaluate(({authKey,a})=>localStorage.setItem(authKey,JSON.stringify(a)),{authKey,a:auth(B)});await page.reload();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();assert.equal(await t(picked).count(),0);owner=A;await page.evaluate(({authKey,a})=>localStorage.setItem(authKey,JSON.stringify(a)),{authKey,a:auth(A)});await page.reload();await openProjectCard(page,'Kotlin course',{section:'Records'});await t('Learning focus: '+picked+' · Asia/Karachi').waitFor();assert.deepEqual(await stored(),saved);}
+   // Early stop is not a completion; link only actual whole minutes to
+   // a ready learning step. This also tests the generic card timer.
+   await b('Focus for 15 min').tap();await b('Pause focus').waitFor();await page.clock.fastForward(4*60000+5000);
+   await b('End early').tap();await b('Review elapsed time').waitFor();await t('4 of 15 min').waitFor();
+   const early=await stored();assert.equal(early[0].progress.length,2);assert.deepEqual(early[0].learningPath,saved[0].learningPath);
+   await page.reload();await openProjectCard(page,'Kotlin course',{section:'Practice'});await b('Review elapsed time').tap();
+   await page.getByRole('heading',{name:'Review elapsed focus',exact:true}).waitFor();
+   await openChoices();await r('Record focus for Practice: '+picked).tap();await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/learning-focus-early-review-'+w+'.png'});
+   await b('Confirm focus log').tap();await b('Focus for 15 min').waitFor();
+   const prior=saved;saved=await stored();assert.equal(saved[0].progress.length,3);assert.deepEqual(saved[0].progress.slice(1),prior[0].progress);assert.deepEqual(saved[0].learningPath,prior[0].learningPath);
+   assert.equal(saved[0].progress[0].focusLog.minutes,4);assert.equal(saved[0].progress[0].focusLog.plannedMinutes,15);
+   assert.equal(saved[0].progress[0].focusLog.learningTarget.step.id,'practice');
+   if(w===430){owner=B;await page.evaluate(({authKey,a})=>localStorage.setItem(authKey,JSON.stringify(a)),{authKey,a:auth(B)});await page.reload();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();assert.equal(await t(picked).count(),0);owner=A;await page.evaluate(({authKey,a})=>localStorage.setItem(authKey,JSON.stringify(a)),{authKey,a:auth(A)});await page.reload();await openProjectCard(page,'Kotlin course',{section:'Records'});await page.getByTestId('progress-record-'+saved[0].progress[0].id).getByText('Learning focus: '+picked+' · Asia/Karachi',{exact:true}).waitFor();assert.equal(await t('Learning focus: '+picked+' · Asia/Karachi').count(),2);assert.deepEqual(await stored(),saved);}
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(ai,[]);
    console.log(w+'px project learning focus PASS: reviewed ready-only exact step evidence, no pre-save or completion/reward writes, peer conflict, note-only, reload, owner isolation, visual contrast.');
   }catch(error){console.error('Learning focus '+w+'px:',await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw error;}finally{await ctx.close();}

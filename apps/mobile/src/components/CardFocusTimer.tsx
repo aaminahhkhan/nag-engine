@@ -4,7 +4,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react
 import {AccessibilityInfo,AppState,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
-  focusDurations,focusRemainingMs,focusLogReview,focusMayCreditStudy,matchingFocusStudy,matchingFocusLearningSteps,learningKindLabels,formatProjectDate,studySessionClock,
+  focusDurations,focusRemainingMs,focusElapsedWholeMinutes,focusLogReview,focusMayCreditStudy,matchingFocusStudy,matchingFocusLearningSteps,learningKindLabels,formatProjectDate,studySessionClock,
   type FocusAction,type FocusLogReview,type FocusCredit,type FocusSession,type ProjectCard,type StudySession,
 } from '@foundation/core';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
@@ -66,8 +66,11 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   const lock=useRef(false),alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const remaining=session?focusRemainingMs(session,now):0;
+  const early=session?.earlyEndAtMs!==undefined;
+  const elapsed=session?focusElapsedWholeMinutes(session,now):0;
   const running=session?.endAtMs!=null&&remaining>0;
   const blocked=disabled||saving;
+  const endEarly=()=>{if(!session)return;void act({kind:'finish-early',id:session.id,zone,day:today,expected:{...session}});};
   useEffect(()=>{
     setNow(Date.now());setReview(null);setConfirmDiscard(false);setError('');setCreditOptionsOpen(false);
   },[session?.id]);
@@ -108,7 +111,7 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
     <Text style={[styles.choiceText,selected&&projectLayout&&styles.learningSelectedText]}>{selected?'✓ ':''}{label}</Text>
   </Pressable>;
   const primaryAction=(label:string,press:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} disabled={blocked} style={[styles.startPlanned,styles.focusPrimary,blocked&&styles.disabled]}><Text style={styles.primaryText}>{label}</Text></Pressable>;
-  const secondaryAction=(label:string,press:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={blocked} onPress={press} style={[styles.focusSecondary,blocked&&styles.disabled]}><Text style={styles.secondaryText}>{label}</Text></Pressable>;
+  const secondaryAction=(label:string,press:()=>void,inactive=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={blocked||inactive} onPress={press} style={[styles.focusSecondary,(blocked||inactive)&&styles.disabled]}><Text style={styles.secondaryText}>{label}</Text></Pressable>;
   if(!session)return <View style={[styles.panel,compactLayout&&styles.focusPanel,compactLayout&&styles.readyPanel]} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={[styles.title,focusedLayout&&styles.center]}>{focusedLayout?"Ready when you are":"Focus timer"}</Text>
     {anotherCardActive?<Text style={styles.copy}>A focus session is open on another card.</Text>:<>
@@ -139,11 +142,16 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
       credit:{kind:'learning',target} as FocusCredit,selected:chosen?.kind==='learning'&&JSON.stringify(chosen.target)===JSON.stringify(target)})),
   ]:[];
   const selectedOption=options.find(o=>o.selected);
+  const earlySummary=early&&<View style={styles.learningSummary}><Text style={styles.learningMinutes}>{elapsed} of {session!.minutes} min</Text><Text style={styles.learningCaption}>Ended early. Only active whole minutes are available to review.</Text></View>;
+  const earlyReview=early&&<View style={styles.learningSummary}><Text style={styles.learningMinutes}>{review?.creditedMinutes} of {session!.minutes} min</Text><Text style={styles.learningCaption}>{review&&formatProjectDate(review.finishDay)} · {review?.finishZone}</Text><Text style={styles.learningCaption}>{projectLayout?"Ended early. Your learning steps stay unchanged.":"Ended early. No planned study block is checked off."}</Text></View>;
+  const legacyPaused=session.endAtMs===null&&!early&&session.pausedAtMs===undefined;
+  const endEarlyAction=remaining>0&&(compactLayout?secondaryAction("End early",endEarly,elapsed<1||legacyPaused):<StudyAction label="End early" disabled={blocked||elapsed<1||legacyPaused} onPress={endEarly}/>);
   const focusedReview=review&&<View style={styles.focusCredit} testID="focus-log-review">
-    <Text accessibilityRole="header" style={styles.title}>Review completed focus</Text>
-    {projectLayout?<View style={styles.learningSummary}><Text style={styles.learningMinutes}>{review.session.minutes} min</Text><Text style={styles.learningCaption}>{formatProjectDate(review.finishDay)} · {review.finishZone}</Text><Text style={styles.learningCaption}>Completed timer, not proof of learning</Text></View>:<Text style={styles.copy}>{review.session.minutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>}
+    <Text accessibilityRole="header" style={styles.title}>{early?"Review elapsed focus":"Review completed focus"}</Text>
+    {earlyReview}
+    {!early&&(projectLayout?<View style={styles.learningSummary}><Text style={styles.learningMinutes}>{review.creditedMinutes} min</Text><Text style={styles.learningCaption}>{formatProjectDate(review.finishDay)} · {review.finishZone}</Text><Text style={styles.learningCaption}>{early?'Ended early · recorded time only':'Completed timer, not proof of learning'}</Text></View>:<Text style={styles.copy}>{review.creditedMinutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>)}
     <Text style={styles.copy}>{projectLayout?'Keep a focus note or link the time to a ready learning step. Nothing is logged until you confirm.':'Choose what you actually studied. Nothing is logged until you confirm.'}</Text>
-    {!!session.studyTarget&&!candidates.some(s=>JSON.stringify(s)===JSON.stringify(session.studyTarget))&&<Text style={styles.copy}>The original block is no longer an exact match. Check what you actually studied.</Text>}
+    {!!session.studyTarget&&!early&&!candidates.some(s=>JSON.stringify(s)===JSON.stringify(session.studyTarget))&&<Text style={styles.copy}>The original block is no longer an exact match. Check what you actually studied.</Text>}
     {!canCredit&&card.kind==='exam'&&<Text style={styles.copy}>The timer’s date or zone differs from the study calendar. Keep the focus note without changing study progress.</Text>}
     {selectedOption?<>{choice(selectedOption.label,true,selectedOption.credit,selectedOption.key)}</>:<Text style={styles.error}>The selected credit is no longer available. Choose another option.</Text>}
     {projectLayout&&<Text style={styles.copy}>{chosen?.kind==='learning'?'This keeps a dated time record for the exact step. It does not check the step off or award XP or Coins.':'A focus note does not change a learning step or award XP or Coins.'}</Text>}
@@ -157,24 +165,25 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   </View>;
   if(compactLayout)return <View style={[styles.panel,styles.focusPanel,review?styles.reviewPanel:remaining===0?styles.completePanel:running?styles.readyPanel:styles.pausedPanel]} testID={'focus-timer-'+card.id}>
     {review?focusedReview:<>
-      <Text accessibilityRole="header" style={[styles.title,styles.center]}>{remaining===0?'Focus complete':running?'Focus session running':'Focus session paused'}</Text>
+      <Text accessibilityRole="header" style={[styles.title,styles.center]}>{early?'Focus ended early':remaining===0?'Focus complete':running?'Focus session running':'Focus session paused'}</Text>
       {!!session.studyTarget&&<Text style={styles.focusTopic}>{session.studyTarget.topic||card.title}</Text>}
-      <FocusCountdown session={session} focused/>
+      {early?earlySummary:<FocusCountdown session={session} focused/>}
       {confirmDiscard?<><Text style={[styles.copy,styles.center]}>Discard this timer? No progress will be logged.</Text>{primaryAction('Confirm discard',()=>void act({kind:'discard',id:session.id}))}{secondaryAction('Keep session',()=>setConfirmDiscard(false))}</>:
-        <>{remaining===0?primaryAction('Log focus session',openReview):primaryAction(running?'Pause focus':'Resume focus',()=>void act({kind:running?'pause':'resume',id:session.id}))}{secondaryAction('Discard session',()=>setConfirmDiscard(true))}</>}
+        <>{remaining===0?primaryAction(early?'Review elapsed time':'Log focus session',openReview):primaryAction(running?'Pause focus':'Resume focus',()=>void act({kind:running?'pause':'resume',id:session.id}))}{remaining>0&&(legacyPaused||elapsed<1)?<Text style={[styles.copy,styles.center]}>{legacyPaused?'Resume this older paused timer before ending it early.':'End early is available after one active minute.'}</Text>:null}{endEarlyAction}{secondaryAction('Discard session',()=>setConfirmDiscard(true))}</>}
     </>}
     {!!error&&<Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
   </View>;
   return <View style={styles.panel} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={styles.title}>Focus timer</Text>
-    <Text accessibilityLiveRegion="polite" style={styles.copy}>{remaining===0?'Session ready to log':running?'Focus session running':'Focus session paused'}</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.copy}>{early?'Focus ended early':remaining===0?'Session ready to log':running?'Focus session running':'Focus session paused'}</Text>
     {!!session.studyTarget&&<Text style={styles.copy}>Planned block: {session.studyTarget.topic||card.title} · {session.minutes} min · {formatProjectDate(session.studyTarget.day)}</Text>}
-    <FocusCountdown session={session}/>
+    {early?earlySummary:<FocusCountdown session={session}/>}
     {review?<View style={styles.review} testID="focus-log-review">
-      <Text accessibilityRole="header" style={styles.title}>Review completed focus</Text>
-      <Text style={styles.copy}>{review.session.minutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>
+      <Text accessibilityRole="header" style={styles.title}>{early?"Review elapsed focus":"Review completed focus"}</Text>
+    {earlyReview}
+      {!early&&<Text style={styles.copy}>{review.creditedMinutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>}
       <Text style={styles.copy}>A timer alone doesn’t prove you studied. Choose what you actually did. Nothing is logged until you confirm.</Text>
-      {!!session.studyTarget&&!candidates.some(s=>JSON.stringify(s)===JSON.stringify(session.studyTarget))&&<Text style={styles.copy}>The original planned block is no longer an exact match. Check the actual study before you save.</Text>}
+      {!!session.studyTarget&&!early&&!candidates.some(s=>JSON.stringify(s)===JSON.stringify(session.studyTarget))&&<Text style={styles.copy}>The original planned block is no longer an exact match. Check the actual study before you save.</Text>}
       {choice('Log focus only',review.credit.kind==='note',{kind:'note'},'note')}
       {canCredit&&<>
         {candidates.length>0&&<Text style={styles.label}>Match a planned study block of the same length</Text>}
@@ -190,9 +199,10 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
         <StudyAction label="Cancel focus review" disabled={blocked} onPress={()=>{setReview(null);setError('');}}/>
       </View>
     </View>:<View style={styles.actions}>
-      {remaining===0?<StudyAction label="Log focus session" disabled={blocked} onPress={openReview}/>:
+      {remaining===0?<StudyAction label={early?"Review elapsed time":"Log focus session"} disabled={blocked} onPress={openReview}/>:
         <StudyAction label={running?'Pause focus':'Resume focus'} disabled={blocked}
           onPress={()=>void act({kind:running?'pause':'resume',id:session.id})}/>}
+      {!confirmDiscard&&remaining>0&&(legacyPaused||elapsed<1)&&<Text style={styles.copy}>{legacyPaused?'Resume this older paused timer before ending it early.':'End early is available after one active minute.'}</Text>}{!confirmDiscard&&endEarlyAction}
       {confirmDiscard?<>
         <Text style={styles.copy}>Discard this timer? No progress will be logged.</Text>
         <StudyAction label="Confirm discard" disabled={blocked} onPress={()=>void act({kind:'discard',id:session.id})}/>

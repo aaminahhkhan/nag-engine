@@ -1138,6 +1138,41 @@ def multi_day_study(review_free_study=False):
         ui.capture("native-study-check-cold");button("← Home");ui.find("0 Coins")
         print("PASS: installed exact reviewed study check undo/re-mark and cold readback, no additional reward.",flush=True)
 
+    if review_free_study:
+        # A real authored 3-minute block, real elapsed emulator minutes,
+        # not a seeded timer. An interrupted session must remain unchecked.
+        button("Agenda");button("Study");button("Open project cards",scroll=True)
+        button("Open card: Cedar study week",scroll=True);ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+        button("Study today",scroll=True);fill("Study minutes","3",clear=True);fill("Study topic","Cedar interrupted focus",clear=True)
+        ui.scroll_find("Show in Agenda")
+        if ui.find("Show in Agenda",checkable=True).get("checked")!="true":
+            button("Show in Agenda",scroll=True)
+        button("Add study session",scroll=True);ui.scroll_find("Cedar interrupted focus")
+        button("Open Agenda",scroll=True);button("Study")
+        button("Focus study: Cedar interrupted focus",scroll=True);ui.scroll_find("Study focus")
+        if focus_live_enabled=="1":
+            os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+100
+        try:
+            button("Start planned study focus",scroll=True)
+            time.sleep(65)
+            button("Pause focus",scroll=True);ui.scroll_find("Focus session paused")
+            button("End early",scroll=True)
+        finally:
+            os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
+        ui.scroll_find("Focus ended early");ui.scroll_find("1 of 3 min");ui.capture("native-focus-ended-early")
+        restart_online_owner("Fresh Cedar","native-early-focus-restart-offline-transport")
+        button("Agenda");button("Study");button("Focus study: Cedar interrupted focus",scroll=True)
+        button("Review elapsed time",scroll=True);ui.scroll_find("Review elapsed focus");ui.scroll_find("1 of 3 min")
+        checked("Log focus only",True)
+        button("Change how to log focus",scroll=True)
+        button("Record separate study time",scroll=True);checked("Record separate study time",True)
+        ui.capture("native-focus-early-review");button("Confirm focus log",scroll=True)
+        ui.scroll_find("Focus session saved. Separate study time was recorded.")
+        button("Return to study agenda",scroll=True);checked("Studied: Cedar interrupted focus",False)
+        ui.capture("native-focus-early-unchecked")
+        button("← Home");ui.find("0 Coins")
+        print("PASS: installed interrupted focus keeps one real active minute, original study block remains unchecked, no reward.",flush=True)
+
     # The normal signed-in route must prefill the existing project roadmap,
     # not just a fixture panel. No step is checked or written before review.
     button("Agenda");button("Study");button("Open project cards",scroll=True)

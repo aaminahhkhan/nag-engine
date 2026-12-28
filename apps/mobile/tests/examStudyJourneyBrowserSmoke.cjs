@@ -150,6 +150,33 @@ fs.mkdirSync(out,{recursive:true});
   const finalReturn=structuredClone(returnBaseline);finalReturn.studyPlan.sessions.find(s=>s.id==='return-fixture-first').day=today;
   assert.deepEqual(await card(),finalReturn);assert.deepEqual(await privateBytes(),privateBefore);
   await page.reload();await f('Message X').waitFor();assert.deepEqual(await card(),finalReturn);assert.equal(await returnChoice.count(),0);
+  // Ending one interrupted study timer keeps only explicitly reviewed active
+  // whole minutes. The current saved block stays unchecked, including after a
+  // cold restart. Waiting while paused cannot produce additional credit.
+  stage='partial focus';
+  await b('Agenda').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();
+  const partialTarget=finalReturn.studyPlan.sessions.find(s=>s.id==='return-fixture-first');
+  await b('Focus study: '+partialTarget.topic).tap();await b('Start planned study focus').tap();await b('Pause focus').waitFor();
+  assert.equal(await b('End early').isEnabled(),false);
+  await page.clock.fastForward(3*60000+5000);await b('Pause focus').tap();await b('Resume focus').waitFor();
+  const paused=(await card()).focusSession;
+  await page.clock.fastForward(10*60000);await b('End early').tap();await b('Review elapsed time').waitFor();
+  const ended=await card();assert.equal(ended.focusSession.remainingMs,paused.remainingMs);assert.equal(ended.focusSession.endAtMs,null);assert(Number.isFinite(ended.focusSession.earlyEndAtMs));assert.equal(ended.focusSession.earlyEndAtMs,paused.pausedAtMs);
+  assert.deepEqual(ended.progress,finalReturn.progress);assert.deepEqual(ended.studyPlan,finalReturn.studyPlan);
+  await t('3 of 20 min').waitFor();await checkpoint('17-focus-ended-early');
+  await page.reload();await b('Review elapsed time').waitFor();await b('Review elapsed time').tap();await heading('Review elapsed focus').waitFor();
+  const partialReview=page.getByTestId('focus-log-review');await partialReview.getByRole('radio',{name:'Log focus only',exact:true}).waitFor();
+  assert.deepEqual(await card(),ended);await b('Change how to log focus').tap();assert.equal(await partialReview.getByRole('radio',{name:/Credit planned:/}).count(),0);
+  await partialReview.getByRole('radio',{name:'Record separate study time',exact:true}).tap();await checkpoint('18-focus-partial-review');
+  await b('Cancel focus review').tap();assert.deepEqual(await card(),ended);await b('Review elapsed time').tap();
+  await b('Change how to log focus').tap();await partialReview.getByRole('radio',{name:'Record separate study time',exact:true}).tap();
+  await b('Confirm focus log').tap();await t('Focus session saved. Separate study time was recorded.').waitFor();
+  const savedPartial=await card();assert.equal(savedPartial.focusSession,undefined);
+  assert.deepEqual(savedPartial.studyPlan.sessions.slice(0,-1),finalReturn.studyPlan.sessions);
+  assert.deepEqual(savedPartial.studyPlan.sessions.at(-1),{id:'focus:'+ended.focusSession.id,day:today,completedOn:today,minutes:3,topic:'Focus study',complete:true,onAgenda:false,reminderTime:null});
+  assert.equal(savedPartial.progress[0].focusLog.minutes,3);assert.equal(savedPartial.progress[0].focusLog.plannedMinutes,20);assert.equal(savedPartial.progress[0].focusLog.finishedAtMs,ended.focusSession.earlyEndAtMs);
+  await b('Return to study agenda').tap();assert.equal(await page.getByRole('checkbox',{name:'Studied: '+partialTarget.topic,exact:true}).getAttribute('aria-checked'),'false');
+  await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();assert.deepEqual(await card(),savedPartial);await checkpoint('19-partial-focus-saved');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(bad,[]);assert(!rpc.some(r=>/reviewed_focus_reward_action|complete_occurrence|uncomplete_occurrence/.test(r.name)),'local focus and recall are not reward or task writes');console.log('EXAM JOURNEY PASS '+width);
  }catch(e){console.error('FAIL stage',stage,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,external,errors}));await page.screenshot({path:out+'/failure-'+width+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1;});
