@@ -2889,6 +2889,20 @@ def focused_first_plan():
     # Validate the authored widget text before leaving so input-method behavior is not confused with storage loss.
     assert ui.editable_input("First task").get("text")=="First plan Native QA"
     ui.capture("native-first-plan-before-header-leave")
+    # Optional initial commitment uses the actual protected-time store, not a second
+    # onboarding schedule. Saving it does not submit the unfinished first task.
+    button("Time");ui.scroll_find("Time you need to keep free")
+    ui.capture("native-first-plan-protected-choice");button("Set protected time",scroll=True)
+    ui.find("Your time");button("Add window")
+    button("Rest",scroll=True);fill("Window name","Native first plan rest",clear=True)
+    button("One time",scroll=True)
+    fill("Window start","23:00",clear=True);fill("Window minutes","20",clear=True)
+    button("Save window");ui.scroll_find("Native first plan rest")
+    ui.capture("native-first-plan-protected-saved");button("First plan")
+    assert ui.editable_input("First task").get("text")=="First plan Native QA"
+    button("Time");button("Set protected time",scroll=True);ui.scroll_find("Native first plan rest")
+    button("Remove Native first plan rest",scroll=True);button("Confirm remove window",scroll=True)
+    button("First plan");assert ui.editable_input("First task").get("text")=="First plan Native QA"
     # The normal header leave uses the actual saved draft, not a separate test hook.
     button("Home");ui.find("Agenda Birch");open_plan()
     assert ui.editable_input("First task").get("text")=="First plan Native QA"

@@ -116,7 +116,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'agenda-batch' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'progress' | 'help' | 'starter' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda-batch' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -139,6 +139,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/progress') return 'progress';
   if (hash === '#/help') return 'help';
   if (hash === '#/starter') return 'starter';
+  if (hash === '#/starter-protected') return 'starter-protected';
   if (hash === '#/cards' || path === '/cards') return 'cards';
   if (hash === '#/chat' || path === '/chat') return 'chat';
   if (hash === '#/agenda' || path === '/agenda') return 'agenda';
@@ -304,7 +305,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
+  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent});
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
@@ -774,6 +775,10 @@ function SignedInShell({
         memoryManageSeed?<MemoryManagementReview key={session.user.id} seed={memoryManageSeed} memory={memory} owner={session.user.id} day={data.todayDate} zone={data.timezone} registerLeave={registerMemoryLeave} onSaved={()=>memoryManageReply.current?.()} onBack={()=>{setMemoryManageSeed(undefined);setRouteRaw('chat');}}/>:
         <MemoryScreen key={session.user.id} memory={memory} today={data.todayDate} zone={data.timezone} draft={memoryDraft} initialRecall={memoryRecallSeed} ownerId={session.user.id} registerLeave={registerMemoryLeave}
           onHome={() => {setMemoryDraft(undefined);setMemoryRecallSeed(undefined);setRouteRaw('chat');}} />
+      ) : route === 'starter-protected' ? (
+        <ProtectedTimeScreen key={'starter-protected/'+session.user.id} firstPlan plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} owner={session.user.id}
+          profileReady={!!data.profile} dateReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable}
+          onBack={()=>setRoute('starter')}/>
       ) : route === 'protected' ? (
         chatProtectedDate?<ProtectedDateReview seed={chatProtectedDate} plan={protectedPlan} owner={session.user.id} today={data.todayDate} zone={data.timezone} ready={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable&&protectedPlan.ready&&!protectedPlan.error} fromChat onSaved={choice=>protectedDateReply.current?.(choice)} onBack={()=>{setChatProtectedDate(undefined);setRoute('chat');}}/>:
         chatProtectedDraft&&'drafts'in chatProtectedDraft?<ProtectedBatchReview seed={chatProtectedDraft} owner={session.user.id} today={data.todayDate} zone={data.timezone} plan={protectedPlan} ready={!!data.profile&&!data.calendarChanging&&!data.agendaUnavailable&&protectedPlan.ready&&!protectedPlan.error} onBack={()=>{setChatProtectedDraft(undefined);setRoute('chat');}}/>:
@@ -813,6 +818,7 @@ function SignedInShell({
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
       ) : route==='starter' ? (
         <StarterPlanScreen registerLeave={registerStarterLeave} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} plan={starter} today={data.todayDate} projects={projects} onSubmit={data.submitReviewedTaskBatch}
+          protectedCount={protectedPlan.ready&&!protectedPlan.error?protectedPlan.rows.length:null} onProtected={()=>setRoute('starter-protected')}
           taskError={data.error} dataReady={!!data.profile?.onboarded_at&&!data.loading} onHome={()=>setRoute('home')}
           onAgenda={()=>{setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
           onCards={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}/>

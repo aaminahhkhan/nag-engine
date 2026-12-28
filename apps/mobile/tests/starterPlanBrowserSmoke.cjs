@@ -148,6 +148,9 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
    }
    assert.deepEqual(tasks.find(t=>t.kind==='routine').routineDays,[1,3]);
    await page.getByText('✓ Saved in Cards',{exact:true}).waitFor();
+   await button('Set protected time').tap();await page.getByRole('heading',{name:'Your time',exact:true}).waitFor();
+   await page.getByRole('button',{name:'First plan',exact:true}).tap();await page.getByRole('heading',{name:'Your plan is saved',exact:true}).waitFor();
+   assert.equal(tasks.length,2);assert.equal(requests.length,w===390?2:1);
    await button('Open Agenda').tap();
    await page.getByRole('checkbox',{name:/Read a chapter/}).waitFor();
    await page.getByRole('checkbox',{name:/Review notes/}).waitFor();

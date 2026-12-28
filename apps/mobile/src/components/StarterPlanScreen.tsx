@@ -41,10 +41,10 @@ export function StarterInvite({pending,onOpen,onSkip,onFirstPromise}:{pending:bo
     {!pending&&<Pressable accessibilityRole="button" accessibilityLabel="Not now" onPress={onSkip} style={styles.inviteSecondary}><Text style={styles.inviteSecondaryText}>Not now</Text></Pressable>}</View>
  </View>;
 }
-type StarterSection='task'|'routine'|'goal';
+type StarterSection='task'|'routine'|'goal'|'time';
 type LeaveGuard=(next:()=>void)=>boolean;
-const starterSections=[{id:'task',label:'Task'},{id:'routine',label:'Routine'},{id:'goal',label:'Goal'}] as const;
-function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,registerLeave,dataReady}:{state:StarterState;today:string;save:ReturnType<typeof useStarterPlan>['save'];onReview:(draft:StarterDraft)=>Promise<boolean>;onClose:()=>void;error:string;stale:boolean;onReload:()=>void;registerLeave:(guard:LeaveGuard|null)=>void;dataReady:boolean}){
+const starterSections=[{id:'task',label:'Task'},{id:'routine',label:'Routine'},{id:'goal',label:'Goal'},{id:'time',label:'Time'}] as const;
+function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,registerLeave,dataReady,protectedCount,onProtected}:{state:StarterState;today:string;save:ReturnType<typeof useStarterPlan>['save'];onReview:(draft:StarterDraft)=>Promise<boolean>;onClose:()=>void;error:string;stale:boolean;onReload:()=>void;registerLeave:(guard:LeaveGuard|null)=>void;dataReady:boolean;protectedCount:number|null;onProtected:()=>void}){
  const buttons=usePaletteStyles(paletteBase_buttons),styles=usePaletteStyles(paletteBase_styles);
  const [draft,setDraft]=useState(state.draft),[busy,setBusy]=useState(false),[section,setSection]=useState<StarterSection>('task'),[leave,setLeave]=useState<(()=>void)|null>(null);
  const timer=useRef<ReturnType<typeof setTimeout>|null>(null),busyRef=useRef(false),lastDraft=useRef(draft),savedDraft=useRef(JSON.stringify(draft)),discard=useRef(false),alive=useRef(true);
@@ -84,7 +84,7 @@ function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,regis
   <Action label="Leave without saving latest changes" onPress={()=>{discard.current=true;savedDraft.current=JSON.stringify(lastDraft.current);const next=leave;setLeave(null);next();}}/>
  </View>;
  return <View style={styles.draftRoot} testID="starter-draft-form">
-  <View style={styles.hero}><View style={styles.portrait}><XPortrait size={48} testID="starter-x-portrait"/></View><View style={styles.heroCopy}><Text style={styles.eyebrow}>A SMALL START</Text><Text style={styles.heroText}>One thing at a time.</Text><Text style={styles.note}>Pick any of these. All three are optional.</Text></View></View>
+  <View style={styles.hero}><View style={styles.portrait}><XPortrait size={48} testID="starter-x-portrait"/></View><View style={styles.heroCopy}><Text style={styles.eyebrow}>A SMALL START</Text><Text style={styles.heroText}>One thing at a time.</Text><Text style={styles.note}>Start with what you need. Everything is optional.</Text></View></View>
   <FocusedSectionTabs sections={starterSections} selected={section} onSelect={setSection} label="First plan sections" disabled={busy}/>
   <ScrollView key={section} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    {!!stale&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Action label="Reload saved first plan" onPress={reloadSaved}/></View>}
@@ -111,6 +111,13 @@ function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,regis
     })}</View>
    </>}
   </View>}
+   {section==='time'&&<View style={styles.card} testID="starter-protected-choice">
+    <View style={[styles.sectionHead,styles.routineHead]}><QuestArtBadge id="rest" tone={meaning.care} inset/><Text accessibilityRole="header" style={[styles.sectionTitle,styles.routineInk]}>Time you need to keep free</Text></View>
+    <Text style={styles.copy}>Tell X when you have class, tuition, travel, meals or rest. These are commitments, not tasks to check off.</Text>
+    <Text style={styles.copy}>{protectedCount===null?'Checking your saved windows…':protectedCount===0?'No protected windows saved yet.':protectedCount+' protected '+(protectedCount===1?'window':'windows')+' already saved.'}</Text>
+    <Action label="Set protected time" primary disabled={busy||stale||!dataReady} onPress={onProtected}/>
+    <Text style={styles.copy}>You choose the times and repeat days. Your first-plan draft stays saved; no extra tasks or rewards are created.</Text>
+   </View>}
    {section==='goal'&&<View style={styles.card}>
    <View style={[styles.sectionHead,styles.goalHead]}><QuestArtBadge id="cards" tone={meaning.pending} inset/><Text accessibilityRole="header" style={[styles.sectionTitle,styles.goalInk]}>Something you’re working towards</Text></View>
    <Text style={styles.copy}>Optional exam or project card. Unknown deadlines can stay blank.</Text>
@@ -127,15 +134,15 @@ function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,regis
   <View style={styles.footer} testID="starter-draft-actions">
    {!stale&&!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
    <Text style={styles.note}>{[draft.task.trim()?'Task entered':'',draft.routine.trim()?'Routine entered':'',draft.goal.title.trim()?'Goal entered':''].filter(Boolean).join(' · ')||'Nothing is added until you review it.'}</Text>
-   <Action label="Review first plan" primary disabled={busy||stale||!dataReady} onPress={()=>void review()}/>
+   <Action label="Review first plan" primary={section!=='time'} disabled={busy||stale||!dataReady} onPress={()=>void review()}/>
    <Action label="Save draft & leave" disabled={busy||stale} onPress={()=>void leaveSaved()}/>
   </View>
  </View>;
 }
 
-export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,onAgenda,onCards,onFirstPromise,taskError,dataReady,registerLeave}:{
+export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,onAgenda,onCards,onFirstPromise,taskError,dataReady,registerLeave,protectedCount,onProtected}:{
  plan:ReturnType<typeof useStarterPlan>;today:string;projects:ReturnType<typeof useProjectCards>;
- onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;onHome:()=>void;onAgenda:()=>void;onCards:()=>void;onFirstPromise?:()=>void;taskError:string|null;dataReady:boolean;registerLeave?:(guard:LeaveGuard|null)=>void;
+ onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;onHome:()=>void;onAgenda:()=>void;onCards:()=>void;onFirstPromise?:()=>void;taskError:string|null;dataReady:boolean;protectedCount:number|null;onProtected:()=>void;registerLeave?:(guard:LeaveGuard|null)=>void;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -188,12 +195,12 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
  const restart=()=>{if(!plan.stale)void plan.save(emptyStarter(today),state?.stage??null);};
  return <View style={styles.root} testID="starter-plan-screen">
   <BlueHourHeader title="First plan" back={{label:'Home',onPress:onHome,disabled:saving}}/>
-  {plan.ready&&state?.stage==='draft'?<DraftForm dataReady={dataReady} key="draft" state={state} today={today} save={plan.save} onReview={preview} onClose={onHome} error={error||plan.error} stale={plan.stale} onReload={()=>{setError('');plan.reload();}} registerLeave={registerDraftLeave}/>:<>
+  {plan.ready&&state?.stage==='draft'?<DraftForm protectedCount={protectedCount} onProtected={onProtected} dataReady={dataReady} key="draft" state={state} today={today} save={plan.save} onReview={preview} onClose={onHome} error={error||plan.error} stale={plan.stale} onReload={()=>{setError('');plan.reload();}} registerLeave={registerDraftLeave}/>:<>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    <View style={styles.hero}><View style={styles.portrait}><XPortrait size={48} testID="starter-x-portrait"/></View>
     <View style={styles.heroCopy}><Text style={styles.eyebrow}>A SMALL START</Text><Text style={styles.heroText}>One thing at a time. Leave some room to breathe.</Text></View></View>
    {!dataReady?<Text style={styles.note}>Opening your current profile date…</Text>:!plan.ready?<><Text style={styles.note}>{plan.error||'Opening the saved plan…'}</Text>{!!plan.error&&<Action label="Retry opening plan" onPress={plan.reload}/>}</>
-   :!state||state.stage==='skipped'?<View style={styles.card}><Text style={styles.copy}>Choose a task, routine or goal. Nothing is added until you review and confirm.</Text><Action label="Start optional plan" primary disabled={plan.stale} onPress={restart}/></View>
+   :!state||state.stage==='skipped'?<View style={styles.card}><Text style={styles.copy}>Choose a task, routine, goal or time to protect. Nothing is added until you review and confirm.</Text><Action label="Start optional plan" primary disabled={plan.stale} onPress={restart}/></View>
    :state.review&&<>
     <View style={styles.card}>
      <Text accessibilityRole="header" style={styles.heading}>{state.stage==='done'?'Your plan is saved':'Review first plan'}</Text>
@@ -215,9 +222,9 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
       </View>
      </View>}
      {!!todayRows.length&&<Text style={styles.copy}>Today’s estimate: {knownMinutes} min{unknown?' + '+unknown+' without estimates':''}. Effort starts at 2/5 and can be edited in Agenda.</Text>}
-     <Text style={styles.copy}>Nothing here schedules an alarm, awards XP or Coins, or fills your rest time. Set times later in Agenda.</Text>
+     <Text style={styles.copy}>Nothing here schedules an alarm, awards XP or Coins, or fills your rest time. Protected windows are saved separately, before or after the first plan.</Text>
     </View>
-    {state.stage==='done'?<><Action label="Open Agenda" primary onPress={onAgenda}/><Action label="Open Cards" onPress={onCards}/>{onFirstPromise&&<View style={styles.card}><Text style={styles.heading}>A word to X?</Text><Text style={styles.copy}>Optional. Pick a promise you want to keep and review the exact check. You don’t need to make one.</Text><Action label="Make a first promise" onPress={onFirstPromise}/></View>}<Action label="Back to Home" onPress={onHome}/></>
+    {state.stage==='done'?<><Action label="Open Agenda" primary onPress={onAgenda}/><Action label="Open Cards" onPress={onCards}/><View style={[styles.card,styles.routineHead]}><Text style={[styles.heading,styles.routineInk]}>Make room for your real day</Text><Text style={[styles.copy,styles.routineInk]}>{protectedCount===null?"Your protected times are loading.":protectedCount===0?"Set class, work or rest hours whenever you’re ready.":protectedCount+" protected "+(protectedCount===1?"window":"windows")+" saved on this device."}</Text><Action label="Set protected time" onPress={onProtected}/></View>{onFirstPromise&&<View style={styles.card}><Text style={styles.heading}>A word to X?</Text><Text style={styles.copy}>Optional. Pick a promise you want to keep and review the exact check. You don’t need to make one.</Text><Action label="Make a first promise" onPress={onFirstPromise}/></View>}<Action label="Back to Home" onPress={onHome}/></>
     :<>
      {state.stage==='pending'&&<Text style={styles.note}>The exact request is saved. Retry it without duplicating tasks or the goal; confirmed sections are shown above.</Text>}
      {!plan.stale&&!!(error||plan.error||taskError)&&<Text accessibilityRole="alert" style={styles.error}>{error||plan.error||taskError}</Text>}

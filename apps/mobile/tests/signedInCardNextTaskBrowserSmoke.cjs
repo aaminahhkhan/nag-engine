@@ -6,7 +6,14 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-card-next-task';fs.mkdirSync(
 const errors=[],reads=[],writes=[],otherWrites=[],external=[];let step='login';
 const b=n=>page.getByRole('button',{name:n,exact:true}),f=n=>page.getByRole('textbox',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true}),dialog=()=>page.getByRole('dialog'),intro=()=>page.getByTestId('card-next-task-intro');
 const send=async msg=>{await f('Message X').waitFor();await f('Message X').fill(msg);await b('Send message').tap();};
-const login=async(email,name)=>{await f('Email').fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();await b('Chat with X').tap();};
+const login=async(email,name)=>{await f('Email').fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();await b('Chat with X').tap();
+ // A visible composer can mount before the account-specific Agenda and cards
+ // have loaded. Wait for the actual action's enabled state, not a fixed delay
+ // or a weaker acceptance of the honest unavailable reply.
+ await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();
+ await b('Plan a saved next step').waitFor();await page.waitForFunction(()=>document.querySelector('[aria-label="Plan a saved next step"]')?.getAttribute('aria-disabled')!=='true');
+ await b('Close quick actions').tap();
+};
 const modal=async(title,date,mins)=>{await intro().waitFor();assert.equal(await f('Task title').inputValue(),title);assert.equal(await f('Task title').isEditable(),false);assert.equal(await f('Task date').inputValue(),date);assert.equal(await f('Work time in minutes').inputValue(),mins);assert.equal(await f('Schedule time').inputValue(),'');assert.equal(await page.getByRole('radio',{name:'Routine',exact:true}).count(),0);};
 await page.clock.install({time:clock});page.on('pageerror',e=>errors.push(e.message));
 await ctx.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin===new URL(site).origin)return route.continue();if(u.origin!==fixture){external.push(u.origin);return route.abort();}

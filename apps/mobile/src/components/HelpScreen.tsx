@@ -19,7 +19,7 @@ const topics:readonly {id:Topic;label:string}[]=[
 const guides:Record<Topic,Guide>={
  plan:{title:'Make room for today',intro:'Pick one place to start. Plans are yours to review and change.',actions:[
   {label:'Agenda',description:'Today, routines, upcoming tasks and the timeline.',route:'agenda'},
-  {label:'First plan',description:'Set up a task, routine or goal at your own pace.',route:'starter'},
+  {label:'First plan',description:'Set up a task, routine, goal or protected time at your own pace.',route:'starter'},
   {label:'Protected time',description:'Keep appointments, sleep and rest clear of study plans.',route:'protected'},
   {label:'Water & sleep log',description:'Record actual water and sleep, or review your private 7-day history.',route:'care'},
   {label:'Health reminders',description:'Set your own medication and supplement reminders. No inferred doses.',route:'medications'},

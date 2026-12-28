@@ -2,7 +2,7 @@ import {cancelledProtectedDates,rescheduledProtectedDates,protectedDateCancelled
 import ProtectedDateReview from './ProtectedDateReview';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
-import {Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {protectedKinds,protectedLabels,protectedOccurrence,applyReviewedProtectedTime,unresolvedProtectedTimes,validProtectedTime,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,routineDaysLabel,type ProtectedKind,type ProtectedTime,resolveProtectedReminder,type ProtectedReminderTarget,type ChatProtectedTimeDraft,type ChatProtectedEditSeed,matchingProtectedEditWindows,protectedEditSelection,recentEarlyEnds,restoreReviewedEarlyEnd,type ProtectedEarlyEnd,profileDayKey} from '@foundation/core';
 import type {useProtectedTime} from '../lib/useProtectedTime';
@@ -19,8 +19,8 @@ const kindGroups=[
  {label:'Fixed commitments',kinds:protectedKinds.filter(k=>['appointment','class','work','travel'].includes(k))},
 ];
 
-export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialId,owner,notificationTarget,alertStatus='',profileReady=true,dateReady=true,chatDraft,chatEdit,onEditSaved}:{
- plan:ReturnType<typeof useProtectedTime>;today:string;timeZone:string;onBack:()=>void;initialId?:string;owner?:string;notificationTarget?:ProtectedReminderTarget;alertStatus?:string;profileReady?:boolean;dateReady?:boolean;chatDraft?:ChatProtectedTimeDraft;chatEdit?:ChatProtectedEditSeed;onEditSaved?:(title:string)=>void;
+export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialId,owner,notificationTarget,alertStatus='',profileReady=true,dateReady=true,chatDraft,chatEdit,onEditSaved,firstPlan=false}:{
+ plan:ReturnType<typeof useProtectedTime>;today:string;timeZone:string;onBack:()=>void;initialId?:string;owner?:string;notificationTarget?:ProtectedReminderTarget;alertStatus?:string;profileReady?:boolean;dateReady?:boolean;chatDraft?:ChatProtectedTimeDraft;chatEdit?:ChatProtectedEditSeed;onEditSaved?:(title:string)=>void;firstPlan?:boolean;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -52,11 +52,12 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
     setEditChecking(false);setEditVerified(valid);if(!valid){setError('The saved windows or calendar changed. Return to chat and ask again.');return;}if(editCandidates.length===1)chooseEdit(editCandidates[0]);
    })();return()=>{cancelled=true;};
  },[chatEdit]);
- const processedTarget=useRef(''),saveLock=useRef(false);const scope=useRef({today,timeZone});scope.current={today,timeZone};const [permissionPending,setPermissionPending]=useState(false);
+ const processedTarget=useRef(''),saveLock=useRef(false);const scope=useRef({today,timeZone,profileReady,dateReady});scope.current={today,timeZone,profileReady,dateReady};const [permissionPending,setPermissionPending]=useState(false);
  useEffect(()=>{if(restore&&!permissionPending&&(restore.rows!==plan.rows||restore.owner!==owner||restore.day!==today||restore.zone!==timeZone)){setRestore(null);setError('The saved window or calendar changed. Reopen the restore review.');}},[restore,permissionPending,plan.rows,owner,today,timeZone]);
  useEffect(()=>{if(!notificationTarget||!owner||!plan.ready||!profileReady)return;const id=JSON.stringify(notificationTarget);if(processedTarget.current===id)return;processedTarget.current=id;const row=resolveProtectedReminder(plan.rows,notificationTarget,owner,timeZone,new Date());if(row)start(row);else{setOpen(false);setError('This alert no longer matches a saved meal or water window.');}},[notificationTarget,owner,plan.ready,profileReady,timeZone]);
  const save=async()=>{
    if(saveLock.current)return;
+   if(firstPlan&&(!profileReady||!dateReady||!plan.ready)){setError('Your profile or saved schedule is unavailable. Reopen this window after it loads.');return;}
    if(chatEdit&&(!editing||!editVerified||!isChatEditCurrent()||!owner||!protectedEditSelection(chatEdit,editing,owner,today,timeZone))){setError('This saved window or calendar changed. Return to chat and ask again.');return;}
    if(chatDraft&&(chatDraft.zone!==timeZone||chatDraft.reviewedDay!==today||profileDayKey(new Date(),timeZone)!==today)){setError('Your profile date or timezone changed. Return to chat and open a fresh review.');return;}
    const entry:ProtectedTime={id:editing?.id??Crypto.randomUUID(),kind,title:title.trim()||protectedLabels[kind],day:day.trim(),time:time.trim(),minutes:Number(minutes),...((kind==='meal'||kind==='hydration')&&reminderEnabled?{reminderEnabled:true}:{}),...(days!==undefined?{days:[...days].sort((a,b)=>a-b)}:{}),...(editing?.earlyEnds?{earlyEnds:editing.earlyEnds}:{}),...(editing?.cancelledDates?{cancelledDates:editing.cancelledDates}:{}),...(editing?.rescheduledDates?{rescheduledDates:editing.rescheduledDates}:{})};
@@ -68,7 +69,7 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
    try{
    if(chatEdit&&(!await plan.verifyCurrent(chatEdit.rows)||!isChatEditCurrent())){setError('This saved window changed. Return to chat and ask again.');return;}
    if(entry.reminderEnabled&&!editing?.reminderEnabled&&Platform.OS!=='web')await requestNotificationPermissions().catch(()=>false);
-   const exactScope=()=>scope.current.today===today&&scope.current.timeZone===timeZone&&profileDayKey(new Date(),timeZone)===today&&(!chatDraft||chatDraft.zone===timeZone&&chatDraft.reviewedDay===today)&&isChatEditCurrent();
+   const exactScope=()=>mounted.current&&(!firstPlan||scope.current.profileReady&&scope.current.dateReady)&&scope.current.today===today&&scope.current.timeZone===timeZone&&profileDayKey(new Date(),timeZone)===today&&(!chatDraft||chatDraft.zone===timeZone&&chatDraft.reviewedDay===today)&&isChatEditCurrent();
    if(!exactScope()){setError(chatDraft?'Your profile date or timezone changed. Return to chat and open a fresh review.':'Your profile date or timezone changed. Reopen the window before saving.');return;}
    let changed=false;
    const ok=await plan.write(rows=>{
@@ -98,6 +99,8 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
  const editorVisible=open&&plan.ready&&isChatEditCurrent();
  const cancelEditor=()=>{setOpen(false);setError('');setLeaveReview(false);if(chatEdit)onBack();};
  const back=()=>{if(editorVisible){setLeaveReview(true);return;}onBack();};
+ // The optional setup returns to the same first-plan draft, including after a cold launch.
+ useEffect(()=>{if(!firstPlan||Platform.OS==='web')return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{if(!plan.saving&&!permissionPending){if(dateReview)setDateReview(null);else back();}return true;});return()=>sub.remove();},[firstPlan,plan.saving,permissionPending,dateReview,editorVisible,onBack]);
  const startDateReview=(row:ProtectedTime,action:ProtectedDateAction,date=today)=>{
    if(!owner||!profileReady||!dateReady||!plan.ready||plan.saving)return;
    setDateReview({owner,day:today,zone:timeZone,rows:plan.rows,request:{title:row.title,date,action,rowId:row.id}});
@@ -107,13 +110,13 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
  const radioLabel=(selected:boolean,choiceTone:{surface:string;ink:string;border:string}=semantics.plan)=>[styles.choiceLabel,selected&&{color:choiceTone.ink}];
  if(dateReview&&owner)return <ProtectedDateReview seed={dateReview} plan={plan} owner={owner} today={today} zone={timeZone} ready={profileReady&&dateReady&&plan.ready&&!plan.error} onBack={()=>setDateReview(null)}/>;
  return <View style={styles.root} testID="protected-time-screen">
-   <BlueHourHeader title="Protected time" back={{label:chatDraft||chatEdit?'Chat':'Agenda',onPress:back,disabled:plan.saving||permissionPending}}/>
+   <BlueHourHeader title={firstPlan?"Your time":"Protected time"} back={{label:firstPlan?'First plan':chatDraft||chatEdit?'Chat':'Agenda',onPress:back,disabled:plan.saving||permissionPending}}/>
    <ScrollView key={open?"editor":"windows"} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
      {!chatEdit&&!open&&<View style={styles.hero}>
        <Text style={styles.eyebrow}>YOUR TIME · {plan.ready?plan.rows.length+' SAVED':'LOADING'}</Text>
-       <Text accessibilityRole="header" style={styles.heroHeading}>Make room for life</Text>
+       <Text accessibilityRole="header" style={styles.heroHeading}>{firstPlan?"Protect the time you already need":"Make room for life"}</Text>
        <Text style={styles.heroCopy}>Keep meals, rest, class and other commitments free from extra work.</Text>
-       <Text style={styles.heroHint}>Times use {timeZone}. Saved on this device.</Text>
+       <Text style={styles.heroHint}>Times use {timeZone}. Saved on this device.</Text>{firstPlan&&<Text style={styles.heroHint}>Optional first-plan step. Save only the windows you choose, then return to your plan.</Text>}
        <Pressable accessibilityRole="button" accessibilityLabel={showDetails?'Hide protected time details':'About protected time'} accessibilityState={{expanded:showDetails}} onPress={()=>setShowDetails(v=>!v)} style={styles.details}><Text style={styles.detailLabel}>{showDetails?'−':'+'} How it works</Text></Pressable>
        {showDetails&&<Text style={styles.heroCopy}>Prayer breaks can be reviewed from the verified Agenda prayer window. No XP, Coins or checkmarks. Meal and water windows can optionally have a phone alert, off by default.</Text>}
      </View>}
@@ -163,11 +166,11 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
         <View style={styles.options}>{row.days?.length&&(row.kind==='class'||row.kind==='work')?<>{action('Cancel one date: '+row.title,()=>startDateReview(row,'cancel'),false,!profileReady||!dateReady||plan.saving||permissionPending||!!restore||!!remove)}{action('Move one time: '+row.title,()=>startDateReview(row,'move'),false,!profileReady||!dateReady||plan.saving||permissionPending||!!restore||!!remove)}</>:null}{row.kind!=='prayer'&&action('Edit '+row.title,()=>start(row),false,plan.saving||permissionPending||open||!!restore)}{action('Remove '+row.title,()=>{setError('');setRemove(row);},false,plan.saving||permissionPending||open||!!restore)}</View>}
      </View>)}
    </ScrollView>
-   {!chatEdit&&!open&&!remove&&!restore&&<View style={styles.dock} testID="protected-list-dock">{action('Add window',()=>start(),true,!plan.ready||plan.saving||permissionPending)}</View>}
+   {!chatEdit&&!open&&!remove&&!restore&&<View style={styles.dock} testID="protected-list-dock">{action('Add window',()=>start(),true,!plan.ready||plan.saving||permissionPending||firstPlan&&(!profileReady||!dateReady))}</View>}
    {editorVisible&&<View style={styles.dock} testID="protected-editor-dock">
      {!!error&&<Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
      {leaveReview?<><Text accessibilityRole="alert" style={styles.dockNotice}>Leave this window without saving?</Text><View style={styles.dockRow}>{action('Keep editing',()=>setLeaveReview(false),true,plan.saving||permissionPending,true)}{action('Discard and leave',()=>{setLeaveReview(false);onBack();},false,plan.saving||permissionPending,true)}</View></>:
-     <View style={styles.dockRow}>{action('Cancel',cancelEditor,false,plan.saving||permissionPending,true)}{action('Save window',()=>void save(),true,plan.saving||permissionPending,true)}</View>}
+     <View style={styles.dockRow}>{action('Cancel',cancelEditor,false,plan.saving||permissionPending,true)}{action('Save window',()=>void save(),true,plan.saving||permissionPending||firstPlan&&(!profileReady||!dateReady),true)}</View>}
    </View>}
  </View>;
 }
