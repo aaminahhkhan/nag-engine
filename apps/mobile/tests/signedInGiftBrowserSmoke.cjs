@@ -26,6 +26,10 @@ fs.mkdirSync(out,{recursive:true});
    await envelope.waitFor();
    const art=await envelope.boundingBox(), target=await roomGift.boundingBox();
    assert(art&&target&&target.width>=44&&target.height>=44);
+   const trophy=page.getByTestId('room-wall-trophy-first_steps');
+   await trophy.waitFor();
+   const base=await trophy.boundingBox();
+   assert(base&&art.x+art.width<=base.x,'The gift and earned trophy have separate shelf space');
    const center={x:art.x+art.width/2,y:art.y+art.height/2};
    assert(await roomGift.evaluate((node,{x,y})=>node.contains(document.elementFromPoint(x,y)),center),
     'The physical shelf envelope receives the touch');

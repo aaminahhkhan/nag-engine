@@ -566,7 +566,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         <View style={styles.giftSeal}/>
       </View>}
       {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
-        <View key={item.id} pointerEvents="none" style={[styles.trophy,{left: `${69 + 9 * index}%` }]}>
+        <View key={item.id} pointerEvents="none" testID={`room-wall-trophy-${item.id}`}
+          style={[styles.trophy,{left: `${75 + 7 * index}%` }]}>
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
           <View style={styles.trophyStand} />
         </View> : null)}

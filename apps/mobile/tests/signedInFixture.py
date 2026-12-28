@@ -951,9 +951,10 @@ class Handler(BaseHTTPRequestHandler):
                     reward["receipt_day"]=today
                     claimed=True
                     outcome="gift_claimed"
-            return self.respond({"owner_id":owner,"coins":a["state"]["coins"],"level":a["state"]["level"],"tasks":0,
+            return self.respond({"owner_id":owner,"coins":a["state"]["coins"],"level":a["state"]["level"],"tasks":3 if reward else 0,
                 "best_streak":a["state"]["streak_best"],"gift_day":reward["day"] if reward else 1,
-                "claimed_today":claimed,"room_open":bool(reward),"owned":[],"claimed":[],"equipped":None,
+                "claimed_today":claimed,"room_open":bool(reward),"owned":[],
+                "claimed":["first_steps"] if reward else [],"equipped":None,
                 "outcome":outcome,"gift_photo_pieces":reward["photo_pieces"] if reward else 0,
                 "gift_note_pages":reward["note_pages"] if reward else 0})
 
