@@ -901,6 +901,16 @@ def room_smoke():
     tap("Pick up the folded note")
     tap("Return unread")
     furniture_panel_back_smoke("‹ Home")
+    tap("More room actions")
+    tap("Decorate the room")
+    find("Make it yours")
+    if matching_node(ui_tree(), "‹ Home", exact=True, checkable=False) is not None:
+        raise AssertionError("Home was exposed behind the decoration panel")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("‹ Home")
+    find("More room actions")
+    if matching_node(ui_tree(), "Make it yours", exact=True, checkable=False) is not None:
+        raise AssertionError("Android Back left the decoration panel open")
     tap("Drawer")
     find("The drawer")
     tap("Inspect the future-letter envelope")
@@ -999,6 +1009,10 @@ def room_smoke():
     tap_room_panel("Back to drawer")
     tap("Back to room")
     tap("Desk")
+    find("Study with X")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("Desk")
+    tap("Desk")
     tap("Start 10 min")
     find("X is reading alongside you")
     # Let real native Image layout settle before recording the lap book.
@@ -1006,10 +1020,19 @@ def room_smoke():
     capture("room-focus-book-open")
     tap("Open desk timer")
     tap("Pause study")
+    find("Resume study")
+    tap("End study early")
+    find("End and bookmark")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("X is keeping your place in his book")
+    tap("Open desk timer")
+    find("Resume study")
+    if matching_node(ui_tree(), "End and bookmark", exact=True, checkable=False) is not None:
+        raise AssertionError("The reopened desk retained a dismissed stop confirmation")
     tap("Close")
     find("X is keeping your place in his book")
     capture("room-focus-book-paused")
-    print("PASS: native isolated X Room loaded and restored earned photo, physical hide-and-seek on both room sides, and running/paused desk reading poses")
+    print("PASS: native isolated X Room loaded and restored earned photo, physical hide-and-seek on both room sides, and Android Back for decoration and desk with the paused session preserved")
 
 
 def matching_editable_input(tree,label):

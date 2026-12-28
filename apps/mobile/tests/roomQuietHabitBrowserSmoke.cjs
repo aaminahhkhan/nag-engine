@@ -71,10 +71,27 @@ async function check(browser,w,h){
   await advance(6_000);assert.equal(await gaze.count(),0);assert.deepEqual(await rug.boundingBox(),standing);
   // A real user-controlled desk focus has the same visible open book, and
   // pausing keeps the original closed-book pose; no autonomous walk overrides it.
-  await b('Desk').tap();await b('Start 10 min').tap();await page.getByRole('img',{name:'X is reading alongside you',exact:true}).waitFor();await page.clock.runFor(150);await reading.waitFor();
+  const desk=page.getByRole('dialog',{name:'On the desk',exact:true});
+  await b('Desk').tap();
+  await desk.waitFor();
+  assert.equal(await b('‹ Home').count(),0,'Home stays outside the active Desk panel');
+  await page.keyboard.press('Escape');
+  await desk.waitFor({state:'hidden'});
+  await b('Desk').tap();
+  await b('Start 10 min').tap();await page.getByRole('img',{name:'X is reading alongside you',exact:true}).waitFor();await page.clock.runFor(150);await reading.waitFor();
   await advance(39_000);assert.equal(await reading.count(),1);assert.equal(await walk.count()+await gaze.count(),0);
   await page.screenshot({path:path.join(out,'focus-reading-'+w+'.png')});
-  await b('Open desk timer').tap();await b('Pause study').tap();await b('Resume study').waitFor();await b('Close').tap();assert.equal(await reading.count(),0);
+  await b('Open desk timer').tap();await b('Pause study').tap();await b('Resume study').waitFor();
+  const clock=desk.getByLabel(/^Time remaining /);
+  const pausedTime=await clock.innerText();
+  await b('End study early').tap();await b('End and bookmark').waitFor();
+  await page.keyboard.press('Escape');
+  await desk.waitFor({state:'hidden'});assert.equal(await reading.count(),0);
+  await page.clock.runFor(3000);
+  await b('Open desk timer').tap();await b('Resume study').waitFor();
+  assert.equal(await clock.innerText(),pausedTime,'Closing the panel preserves the exact paused time');
+  assert.equal(await b('End and bookmark').count(),0,'Reopening does not revive the dismissed stop confirmation');
+  await b('Close').tap();
   await b('Open desk timer').tap();await b('Resume study').tap();await b('Pause study').waitFor();await b('Close').tap();await page.clock.runFor(150);await reading.waitFor();assert.equal(await gaze.count(),0);
   console.log(w+'px quiet book/page, contextual poke, physical window gaze, interruption/reset, reading focus and reduced-motion policy PASS');
  }catch(e){console.error('stage:',await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:path.join(out,'failure-'+w+'.png')}).catch(()=>{});throw e;}

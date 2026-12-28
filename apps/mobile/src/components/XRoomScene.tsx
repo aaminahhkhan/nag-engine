@@ -101,7 +101,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const panelKind = detail === 'desk' || detail === 'decor' ? detail : null;
   const [deskReplaysOpen,setDeskReplaysOpen]=useState(false);
   const dismissPanel = useCallback(() => setDetail(null), []);
-  const panelRef = usePanelKeyboard(panelKind, dismissPanel);
   const [sideEye, setSideEye] = useState(false);
   // Stable callback prevents restarting the airplane's phase effects on every render.
   const [spot, setSpot] = useState<RestingSpot>('chair');
@@ -674,6 +673,19 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
+  const showChairFooter = !teaOpen && !duel && !activitiesOpen && !playingHideSeek
+    && !showPlane && !lettersOpen && !livingOpen;
+  const activeChairPanel = open && !crossing && showChairFooter ? panelKind : null;
+  const panelRef = usePanelKeyboard(activeChairPanel, dismissPanel);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !activeChairPanel) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismissPanel();
+      return true;
+    });
+    return () => back.remove();
+  }, [activeChairPanel, dismissPanel]);
+
   const showChairActions = open && !detail && !error && !leaving && !hasNote && !momentPlaying && !planeActive
     && !teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen;
   const chairActions = useRoomActionsKeyboard(showChairActions && roomToolsOpen && !crossing, setRoomToolsOpen);
@@ -740,7 +752,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !livingOpen && !windowReplay && !micReplay && !napReplay && !starInteraction && <View style={styles.top}>
+    {!activeChairPanel && !teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !livingOpen && !windowReplay && !micReplay && !napReplay && !starInteraction && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
@@ -863,7 +875,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         pose={spot} onLanded={onFlightLanding} furnitureShade={roomDuskOpacity(roomLiving.state,daylight)}
         onClose={()=>setPlaneActive(false)}/>}
 
-    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen && !livingOpen && <View style={styles.bottom}>
+    {showChairFooter && <View style={styles.bottom}>
       {!!error && <View style={styles.dialog}>
         <Text style={styles.subtitle}>Couldn’t load the room.</Text>{control('Try again',onRefresh,busy)}
       </View>}
@@ -900,7 +912,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
           </Pressable>
         </View>
       </View>}
-      {open && !!panelKind && <View ref={panelRef} style={[styles.dialog,panelKind==='desk'&&styles.deskDialog]}
+      {activeChairPanel && <View ref={panelRef} style={[styles.dialog,activeChairPanel==='desk'&&styles.deskDialog]}
         accessibilityViewIsModal onAccessibilityEscape={dismissPanel}
         aria-modal={Platform.OS === 'web' ? true : undefined}
         role={Platform.OS === 'web' ? 'dialog' : undefined} tabIndex={Platform.OS === 'web' ? -1 : undefined}

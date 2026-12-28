@@ -124,8 +124,13 @@ async function verify(browser, width, height) {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
-    await page.getByRole('dialog',{name:'Make it yours',exact:true}).waitFor();
+    const decorations=page.getByRole('dialog',{name:'Make it yours',exact:true});
+    await decorations.waitFor();
+    assert.equal(await button('‹ Home').count(),0,'Home stays outside the active Decor panel');
+    assert(await decorations.evaluate(node=>node.contains(document.activeElement)),
+      'Opening Decor keeps keyboard focus inside the active panel');
     await page.keyboard.press('Escape');
+    await decorations.waitFor({state:'hidden'});
     await focusId('room-actions-toggle');
 
     await button('Drawer').focus();
