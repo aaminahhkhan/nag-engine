@@ -269,6 +269,10 @@ async function checkFurnitureNavigation(browser, width, height) {
       await page.getByText('Touch an object', {exact: true}).waitFor();
       assert.equal(await button(escapeRoute).count(), 0, 'Background navigation is unavailable in the furniture panel');
       assert.equal(await toggle.count(), 0);
+      if (side === 'cupboard') {
+        assert.equal(await page.getByTestId('room-cupboard-navigation').count(), 0,
+          'The inactive cupboard controls are removed from the painted scene');
+      }
       const panel = page.getByRole('dialog', {name: 'Room object actions'});
       const before = await saved();
       await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Back to room');

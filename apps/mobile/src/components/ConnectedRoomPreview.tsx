@@ -298,7 +298,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
         <TravelingKettle/>
       </View>
     </Animated.View>}
-    {!duel&&!hideSeekActive&&<View style={styles.header}>
+    {!duel&&!hideSeekActive&&!interactionPaused&&<View testID="room-cupboard-navigation" style={styles.header}>
       {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty','‹ Chair','room-crossing-back')}
       {second&&open&&(!active||independentDeparture)&&toggle('Shut doors',()=>moveDoors(false),false,'Close cupboard doors','room-cupboard-close')}
       <Pressable ref={cupboardActions.trigger} accessibilityRole="button"
@@ -308,7 +308,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
         <Text style={styles.label}>{cupboardToolsOpen?'✕':'⋯'}</Text>
       </Pressable>
     </View>}
-    {second&&cupboardToolsOpen&&<View ref={cupboardActions.panel} nativeID="cupboard-room-actions" style={styles.cupboardMenu}>
+    {second&&cupboardToolsOpen&&!interactionPaused&&<View ref={cupboardActions.panel} nativeID="cupboard-room-actions" style={styles.cupboardMenu}>
       {toggle('Play with X',()=>{setCupboardToolsOpen(false);onPlay();})}
       {toggle('Letters',()=>{setCupboardToolsOpen(false);onLetters();})}
       {toggle('Furniture',()=>{setCupboardToolsOpen(false);onExplore();})}
