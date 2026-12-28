@@ -457,6 +457,13 @@ def reviewed_agenda_schedule():
     fill("Message X","What do I have tomorrow?",clear=True);button("Send message")
     ui.scroll_find("Your plan for "+tomorrow_label);button("Open Agenda timeline",scroll=True)
     ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("chat-exact-agenda-date")
+    # Source filter is view-only and remains within the selected exact profile day.
+    button("Filter timeline sources",scroll=True);ui.study_tap("Protected time",exact=True)
+    ui.scroll_find("Open Rest ·",exact=False);ui.capture("native-timeline-protected-filter")
+    button("Filter timeline sources",scroll=True);ui.study_tap("Prayer",exact=True)
+    ui.scroll_find("No matching entries");ui.capture("native-timeline-empty-source")
+    button("Clear source filter",scroll=True);ui.scroll_find("Open Rest ·",exact=False)
+
     button("Add task on selected date");ui.scroll_find("New task for "+tomorrow_label)
     tomorrow_iso=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
     assert ui.editable_input("Task date").get("text")==tomorrow_iso

@@ -444,7 +444,7 @@ export default function AgendaScreen({
               <Pressable accessibilityRole="button" onPress={onDismissDateCreation} accessibilityLabel="Dismiss saved task notice" style={[review.lightButton,styles.dateNoticeButton]}><Text style={review.actionText}>Dismiss</Text></Pressable>
             </View>
           </View>}
-          {blueHourReview && section==='Timeline' && <AgendaTimeline
+          {blueHourReview && section==='Timeline' && <AgendaTimeline key={timelineFocus?.date??'all'}
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers} focus={timelineFocus} onClearFocus={onClearTimelineFocus}
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
             projectError={projects.error} onRetryProjects={projects.retryLoad} onPlanPrayer={onPlanPrayer} canPlanPrayer={canPlanPrayer}

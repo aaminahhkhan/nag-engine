@@ -1,7 +1,8 @@
+import {useState} from 'react';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatProjectDate } from '@foundation/core';
-import { agendaTimeline, type TimelineEntry } from '@foundation/core';
+import { agendaTimeline, filterAgendaTimeline, timelineSources, type TimelineSourceFilter, type TimelineEntry } from '@foundation/core';
 import type { HomeTaskItem, PrayerOccurrenceItem, ProjectCard,ProtectedTime,NamedStudyBlock } from '@foundation/core';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -9,6 +10,10 @@ import { blueHourButtons as buttons } from '../theme/blueHourButtons';
 import { visualSemantics as semantic } from '../theme/visualSemantics';
 
 import {timelineEntryTone} from '../theme/timelineSemantics';
+
+const sourceLabels:Record<TimelineSourceFilter,string>={all:'All entries',task:'Tasks & routines',study:'Study',deadline:'Deadlines',personal:'Protected time',prayer:'Prayer','private-reminder':'Private reminders'};
+const filterOptions:TimelineSourceFilter[]=['all',...timelineSources];
+const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
 export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus}:{
@@ -22,8 +27,12 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
+  const [source,setSource]=useState<TimelineSourceFilter>('all');
+  const [filterOpen,setFilterOpen]=useState(false);
   const allEntries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders);
-  const entries=focus?(focus.valid?allEntries.filter(row=>row.day===focus.date):[]):allEntries;
+  const datedEntries=focus?(focus.valid?allEntries.filter(row=>row.day===focus.date):[]):allEntries;
+  const {visible:entries,counts}=filterAgendaTimeline(datedEntries,source);
+  const canFilter=!focus||focus.valid;
   return <View testID="agenda-timeline" style={styles.root}>
     <View style={styles.intro}>
       <Text accessibilityRole="header" style={styles.introHeading}>{focus?'Agenda for '+formatProjectDate(focus.date):'Today and ahead'}</Text>
@@ -35,6 +44,29 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
     {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.managementAction,styles.careAction]}><Text style={[review.actionText,styles.managementText,styles.careActionText]}>Manage protected time</Text></Pressable>}
     {!!onPrivateReminders&&<Pressable accessibilityRole="button" onPress={onPrivateReminders} style={[review.lightButton,styles.managementAction,styles.privateAction]}><Text style={[review.actionText,styles.managementText,styles.privateActionText]}>Private reminders</Text></Pressable>}
     </View>}
+    {canFilter&&<View style={styles.filterPanel} testID="timeline-source-filter">
+      <View style={styles.filterSummary}>
+        <View style={styles.filterSummaryText}>
+          <Text style={styles.filterHeading}>{sourceLabels[source]}</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.filterMeta}>{entries.length} of {counts.all} {ready?'scheduled':'loaded'} entries</Text>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Filter timeline sources" aria-expanded={filterOpen} accessibilityState={{expanded:filterOpen}}
+          onPress={()=>setFilterOpen(v=>!v)} style={[review.lightButton,styles.filterToggle]}>
+          <Text style={review.actionText}>{filterOpen?'Close filters':'Filter ›'}</Text>
+        </Pressable>
+      </View>
+      {filterOpen&&<View style={styles.filterChoices}>
+        {filterOptions.map(option=>{const tone=source!==option?sourceTones[option]:null;const ink=tone?{color:tone.ink}:undefined;return <Pressable key={option} accessibilityRole="radio" aria-checked={source===option} accessibilityState={{checked:source===option}}
+          accessibilityLabel={sourceLabels[option]} onPress={()=>{setSource(option);setFilterOpen(false);}}
+          style={[review.lightButton,styles.filterOption,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderBottomColor:tone.ink},source===option&&buttons.selected]}>
+          <Text style={[review.actionText,styles.filterOptionText,ink]}>{(source===option?'✓ ':'')+sourceLabels[option]}</Text>
+          <Text style={[styles.filterOptionCount,ink]}>{counts[option]}</Text>
+        </Pressable>})}
+      </View>}
+      {source!=='all'&&!filterOpen&&<Pressable accessibilityRole="button" onPress={()=>setSource('all')} style={styles.clearFilter}>
+        <Text style={styles.clearFilterText}>Clear source filter</Text>
+      </Pressable>}
+    </View>}
     {!!projectError&&<View style={review.panel}>
       <Text accessibilityLiveRegion="polite" style={review.body}>{projectError}</Text>
       {!!onRetryProjects&&<Pressable accessibilityRole="button" onPress={onRetryProjects} style={({pressed})=>[review.lightButton,styles.retry,pressed&&buttons.pressed]}>
@@ -42,8 +74,8 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
     </View>}
     {!ready && <Text accessibilityLiveRegion="polite" style={review.streamMeta}>Some plans are still loading or unavailable. This is not the complete timeline yet.</Text>}
     {ready && (!focus||focus.valid) && !entries.length && <View style={review.panel}>
-      <Text accessibilityRole="header" style={review.heading}>{focus?'No saved Agenda entries on this date':'No scheduled items'}</Text>
-      <Text style={review.body}>Add a task or link a study session from Cards.</Text>
+      <Text accessibilityRole="header" style={review.heading}>{source!=='all'?'No matching entries':focus?'No saved Agenda entries on this date':'No scheduled items'}</Text>
+      <Text style={review.body}>{source!=='all'?'Choose another source or clear the filter. Nothing was changed.':'Add a task or link a study session from Cards.'}</Text>
     </View>}
     {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=timelineEntryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
       {(index===0 || entries[index-1].day!==entry.day) &&
@@ -77,6 +109,15 @@ const styles=StyleSheet.create({
   intro:{paddingHorizontal:4,gap:3},introHeading:{color:blue.cream,fontSize:18,fontWeight:'800'},introCopy:{color:blue.cream,fontSize:13,lineHeight:18},
   actions:{flexDirection:'row',gap:8},focusClear:{alignSelf:'flex-start',minHeight:44,justifyContent:'center'},invalid:{color:blue.cream,fontWeight:'700',fontSize:13,lineHeight:18},
   managementAction:{flex:1,minWidth:0,minHeight:44,justifyContent:'center',paddingHorizontal:6,paddingVertical:4},managementText:{fontSize:13,textAlign:'center'},
+  filterPanel:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:10,padding:8,gap:6},
+  filterSummary:{flexDirection:'row',alignItems:'center',gap:8},
+  filterSummaryText:{flex:1,minWidth:0,gap:2},filterHeading:{color:blue.cream,fontSize:15,fontWeight:'800'},filterMeta:{color:blue.cream,fontSize:12,lineHeight:17},
+  filterToggle:{minHeight:44,paddingHorizontal:8},
+  filterChoices:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  filterOption:{width:'48%',minWidth:0,minHeight:49,paddingHorizontal:6,paddingVertical:5,gap:2},
+  filterOptionText:{fontSize:12,textAlign:'center'},filterOptionCount:{color:blue.cream,fontSize:12,fontWeight:'800'},
+  clearFilter:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:4},
+  clearFilterText:{color:semantic.secondaryLink,fontWeight:'700',fontSize:13},
   date:{color:blue.gold,fontSize:14,fontWeight:'800',paddingVertical:6},
   entry:{flexDirection:'row',alignItems:'center',minHeight:58,gap:5,padding:8,borderLeftWidth:4},
   taskEntry:{borderLeftColor:blue.violet},entryTitle:{fontSize:16,lineHeight:21},status:{fontSize:12,fontWeight:'800'},

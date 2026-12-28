@@ -25,6 +25,20 @@ export type TimelineEntry = {
   protectedId?:string;
 };
 
+/** Presentation-only filter over the same dated, sorted canonical projection.
+ * Counts are for the currently loaded date scope, not future/hidden records. */
+export const timelineSources = ['task','study','deadline','personal','prayer','private-reminder'] as const;
+export type TimelineSourceFilter = 'all' | TimelineEntry['source'];
+export function filterAgendaTimeline(rows:readonly TimelineEntry[],source:TimelineSourceFilter) {
+  const counts:Record<TimelineSourceFilter,number>={all:rows.length,task:0,study:0,deadline:0,personal:0,prayer:0,'private-reminder':0};
+  const visible:TimelineEntry[]=[];
+  for(const row of rows){
+    counts[row.source]++;
+    if(source==='all'||source===row.source)visible.push(row);
+  }
+  return {counts,visible};
+}
+
 const clock = (value: string | null | undefined): string | null =>
   value && /^([01]\d|2[0-3]):[0-5]\d(?:$|:)/.test(value) ? value.slice(0, 5) : null;
 
