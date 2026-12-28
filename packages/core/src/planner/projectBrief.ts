@@ -74,7 +74,7 @@ function dateItems(card:ProjectCard,query:ProjectBriefDate,timeZone:string):Proj
  return {deadline,study};
 }
 
-export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems};
+export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string;recordedOn?:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems};
 export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRequest,today:string,timeZone:string):ProjectBriefRow[]{
  if(!validProjectDate(today)||request.date&&!validReviewedTaskDate(request.date.day,today))return [];
  const source=request.deadlineReview?projectDeadlineReviewCards(cards,today,request.deadlineReview):request.important?importantProjectCards(cards):cards;
@@ -83,7 +83,7 @@ export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRe
    (!request.date||(!c.completed&&(request.date.scope!=='study'&&c.dueDate===request.date.day||request.date.scope!=='deadlines'&&c.studyPlan?.sessions.some(s=>s.day===request.date!.day)))))).map(card=>{
   const dueLabel=!card.dueDate?'No deadline saved':!validProjectDate(card.dueDate)?'Date needs review':formatProjectDate(card.dueDate)+(card.completed?'':card.dueDate<today?' · Date passed':card.dueDate===today?' · Today':'');
   const latest=[...card.progress].filter(p=>validProjectDate(p.date)&&p.date<=today).sort((a,b)=>b.date.localeCompare(a.date))[0];
-  const recentProgress=latest?{date:formatProjectDate(latest.date),note:latest.note}:null;
+  const recentProgress=latest?{date:formatProjectDate(latest.date),note:latest.note,...(latest.recordedOn?{recordedOn:formatProjectDate(latest.recordedOn)}:{})}:null;
   const next=nextStudyForChat([card],today);
   const chapters=card.chapters??[],reviewed=chapters.filter(c=>c.status==='reviewed').length;
   const sessions=card.studyPlan?.sessions??[],doneMinutes=sessions.filter(s=>s.complete&&(s.completedOn??s.day)<=today).reduce((sum,s)=>sum+s.minutes,0);

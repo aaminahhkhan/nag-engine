@@ -1490,7 +1490,23 @@ def project_chat_capture():
     button("Remove progress note: QA corrected note",scroll=True);button("Keep progress note",scroll=True);ui.scroll_find("QA corrected note")
     button("Remove progress note: QA corrected note",scroll=True);button("Confirm remove progress note",scroll=True)
     ui.scroll_find("Progress note removed. Focus and recall records are unchanged.");ui.scroll_find("Reviewed the report outline.")
+    # Use the actual profile UTC date, not the runner's assumed time.
+    note_today=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    note_yesterday=note_today-timedelta(days=1)
+    button("Log progress",scroll=True);button("Record an earlier day",scroll=True)
+    assert ui.editable_input("Date of progress note").get("text")==note_yesterday.isoformat()
+    fill_exact("Progress note","QA earlier project note")
+    ui.scroll_find(f"Dated {note_yesterday.day} {note_yesterday.strftime('%b %Y')} · recorded {note_today.day} {note_today.strftime('%b %Y')}.")
+    ui.capture("native-earlier-note-review")
+    button("Save progress",scroll=True);ui.scroll_find("QA earlier project note")
+    ui.scroll_find(f"Recorded later on {note_today.day} {note_today.strftime('%b %Y')} · Personal note")
+    ui.capture("native-earlier-note-saved")
     button("Chat");button("Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True)
+    button("Open card: Cedar QA",scroll=True);ui.study_card_section("Records")
+    ui.scroll_find("QA earlier project note");ui.scroll_find(f"Recorded later on {note_today.day} {note_today.strftime('%b %Y')} · Personal note")
+    ui.capture("native-earlier-note-cold");button("Home");ui.find("0 Coins")
+    print("PASS: installed historical authored progress note, actual entry date, cold readback, no reward.",flush=True)
     print("PASS: installed X project name, authored deadline and next step, reviewed deadline and next-step change, reviewed dated progress note, no reward.",flush=True)
     # User-authored HTTPS reference in the same actual saved card, not a
     # folder check or task completion. Never open the external resource here.
@@ -2671,12 +2687,20 @@ def evidence_phase(existing=False):
     sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
     ui.capture("evidence-signed-out-after-restart")
+    print("PASS: evidence phase, installed exam/project reviews, real folder and text pickers, reviewed metadata and note persistence, logout",flush=True)
+
+
+def engagement_phase():
+    # All five scenarios have separate fictional owners and sign out before
+    # the next one. Exact 9e3945e evidence passed the picker/card path and four
+    # of these five, but its 35-minute action timed out before the final case.
+    # Keep every real assertion and require this separate hosted partition.
     focused_task_plan_advice()
     focused_overdue_checkin()
     focused_gift_keepsakes()
     focused_plan_checkin()
     focused_late_completion_checkin()
-    print("PASS: evidence phase, installed exam/project reviews, real folder and text pickers, reviewed metadata and note persistence, logout",flush=True)
+    print("PASS: engagement phase, installed task advice, overdue, gifts and both timed Home check-ins",flush=True)
 
 
 
@@ -3652,7 +3676,7 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","learning","domain","domain-outcomes","evidence","care","reactions","reminders","planning-review"):
+    if phase not in ("all","account","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -3661,6 +3685,8 @@ def run():
         learning_phase(existing=phase=="all")
     if phase in ("all","evidence"):
         evidence_phase(existing=phase=="all")
+    if phase in ("all","engagement"):
+        engagement_phase()
     if phase in ("all","planning-review"):
         planning_review_phase(existing=phase=="all")
     if phase in ("all","domain"):

@@ -44,6 +44,14 @@ describe('explicit progress across several saved cards',()=>{
   expect(parseCardNotesRecap('Show my card notes this week')).toBe('week_to_date');
   expect(recapCardNotes(list,day,'week_to_date')).toMatchObject({count:1,start:'2026-12-21'});
  });
+ it('distinguishes a note dated yesterday from the actual day it was entered',()=>{
+  const notes=[{...a,progress:[{id:'manual',date:'2026-12-22',recordedOn:day,note:'My recollection'},{id:'ordinary',date:day,note:'Today'}]}];
+  expect(parseCardNotesRecap('Show my card notes for yesterday')).toBe('yesterday');
+  expect(recapCardNotes(notes,day,'yesterday')).toMatchObject({count:1,backfilled:1,notes:[{day:'2026-12-22',recordedOn:day}]});
+  expect(recapCardNotes(notes,day,'yesterday','recorded')).toMatchObject({count:0,backfilled:0});
+  expect(recapCardNotes(notes,day,'today','recorded')).toMatchObject({count:2,backfilled:1});
+  expect(recapCardNotes(notes,day,'today')).toMatchObject({count:1,backfilled:0});
+ });
  it('rejects stale second card, duplicate note, wrong owner/day/zone with no partial writes',()=>{
   const result=draft();if(!('review'in result))throw Error(result.error);
   const original=JSON.stringify(cards);

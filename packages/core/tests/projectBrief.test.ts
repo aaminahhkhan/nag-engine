@@ -12,6 +12,10 @@ describe('read-only exact project and exam overview',()=>{
   expect(projectBriefIntent('Show my deadlines')).toEqual({kind:'all',completed:false});
   for(const text of ['Add: show projects','Move my project FYP','when is my next exam','what was my study progress','delete project FYP'])expect(projectBriefIntent(text)).toBeNull();
  });
+ it('keeps the entry date visible when a latest note was authored later',()=>{
+  const c={...base,progress:[{id:'p',date:'2026-12-23',recordedOn:today,note:'Personal account'}]};
+  expect(projectBrief([c],{kind:'project'},today,'Asia/Karachi')).toMatchObject([{recentProgress:{date:'23 Dec 2026',recordedOn:'24 Dec 2026',note:'Personal account'}}]);
+ });
  it('uses exact names, separates kind, retains duplicates and never assumes progress from history',()=>{
   const cards=[base,exam,{...base,id:'c',dueDate:'',completed:true}];
   expect(projectBrief(cards,{kind:'all',title:' fyp '},today,'Asia/Karachi').map(c=>c.id)).toEqual(['b','a','c']);

@@ -9,7 +9,7 @@ const card:ProjectCard={id:'c',kind:'project',title:'Study',dueDate:'2027-01-01'
 const saved=(result:ReturnType<typeof applyProjectProgressChange>)=>{if('error'in result)throw Error(result.error);return result.card};
 describe('reviewed personal progress history',()=>{
  it('shares normalized duplicate, date and exact id validation for manual notes',()=>{
-  const add={kind:'add' as const,id:'new',day:today,note:'Another note'};
+  const add={kind:'add' as const,id:'new',day:today,recordedOn:today,note:'Another note'};
   expect(applyProjectProgressChange(card,{...add,note:'  Read the outline  '})).toHaveProperty('error');
   expect(applyProjectProgressChange(card,{...add,day:'2026-02-31'})).toHaveProperty('error');
   expect(applyProjectProgressChange(card,{...add,id:'f'})).toHaveProperty('error');
@@ -17,6 +17,21 @@ describe('reviewed personal progress history',()=>{
   expect(result.progress).toEqual([{id:'new',date:today,note:'Another note'},...card.progress]);
   expect(saved(applyProjectProgressChange(result,add))).toBe(result);
   expect(applyProjectProgressChange(result,{...add,note:'Different'})).toHaveProperty('error');
+ });
+ it('records an explicitly chosen earlier day and keeps the actual entry date, never future or unverified dates',()=>{
+  const add={kind:'add' as const,id:'backdated',day:'2026-12-24',recordedOn:today,note:'Read chapter yesterday'};
+  const result=saved(applyProjectProgressChange(card,add));
+  expect(result.progress[0]).toEqual({id:'backdated',date:'2026-12-24',recordedOn:today,note:'Read chapter yesterday'});
+  expect(result.progress.slice(1)).toEqual(card.progress);
+  expect(saved(applyProjectProgressChange(result,add))).toBe(result);
+  expect(applyProjectProgressChange(result,{...add,recordedOn:'2026-12-27'})).toHaveProperty('error');
+  expect(applyProjectProgressChange(card,{...add,day:'2026-12-27'})).toHaveProperty('error');
+  expect(applyProjectProgressChange(card,{...add,recordedOn:'2026-02-31'})).toHaveProperty('error');
+  expect(applyProjectProgressChange(result,{...add,id:'duplicate'})).toHaveProperty('error');
+  const authored=result.progress[0];
+  const corrected=saved(applyProjectProgressChange(result,{kind:'edit',original:authored,note:'Corrected account'}));
+  expect(corrected.progress[0]).toEqual({...authored,note:'Corrected account'});
+  expect(applyProjectProgressChange(result,{kind:'remove',original:{...authored,recordedOn:undefined}})).toHaveProperty('error');
  });
  it('edits and removes only exact plain notes, preserves date, other records and all fields',()=>{
   const updated=saved(applyProjectProgressChange(card,{kind:'edit',original:note,note:' Corrected '}));

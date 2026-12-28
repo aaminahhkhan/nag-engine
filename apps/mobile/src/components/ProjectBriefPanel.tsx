@@ -37,7 +37,7 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{r
     <Pressable accessibilityRole="button" accessibilityLabel={'Saved history for '+row.title+', card '+(index+1)} accessibilityState={{expanded:expanded===row.id}} style={s.history} onPress={()=>setExpanded(v=>v===row.id?null:row.id)}>
      <Text style={s.meta}>{row.progressCount} saved progress {row.progressCount===1?'entry':'entries'} {expanded===row.id?'−':'+'}</Text>
     </Pressable>
-    {expanded===row.id&&<Text style={s.copy}>{row.recentProgress?'Most recent: '+row.recentProgress.date+' · '+row.recentProgress.note:'No dated progress recorded yet.'}</Text>}
+    {expanded===row.id&&<Text style={s.copy}>{row.recentProgress?'Most recent: '+row.recentProgress.date+(row.recentProgress.recordedOn?' (entered '+row.recentProgress.recordedOn+')':'')+' · '+row.recentProgress.note:'No dated progress recorded yet.'}</Text>}
     </>}
     {action('Open '+row.title+' · card '+(index+1),()=>onOpen(row.id))}
    </View>)}

@@ -68,6 +68,24 @@ const baseline=[original,card('exam','Other exam','2027-02-03','Study',{kind:'ex
   assert.deepEqual(edited[0].progress[0],{...entry,note:'Corrected working note'});assert.deepEqual(edited[0].progress.slice(1),baseline[0].progress);
   await b('Remove progress note: Corrected working note').tap();await review.waitFor();await b('Keep progress note').tap();assert.deepEqual(await stored(),edited);
   await b('Remove progress note: Corrected working note').tap();await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/note-remove-'+w+'.png'});await b('Confirm remove progress note').tap();await t('Progress note removed. Focus and recall records are unchanged.').waitFor();assert.deepEqual(await stored(),baseline);
+  // Earlier authored progress has an explicit selected date and actual
+  // entry date, not an inferred completion or backdated timer.
+  await history.getByRole('button',{name:'Log progress',exact:true}).tap();await b('Record an earlier day').tap();
+  assert.equal(await f('Date of progress note').inputValue(),'2026-12-22');
+  await f('Progress note').fill('Earlier working note');await f('Date of progress note').fill('2026-12-24');
+  await t('Choose a real note date no later than today.').waitFor();assert.equal(await b('Save progress').isDisabled(),true);assert.deepEqual(await stored(),baseline);
+  await f('Date of progress note').fill('2026-02-31');assert.equal(await b('Save progress').isDisabled(),true);
+  await b('Use today instead').tap();assert.equal(await f('Date of progress note').count(),0);
+  await b('Record an earlier day').tap();await t('Dated 22 Dec 2026 · recorded 23 Dec 2026.').waitFor();
+  await page.getByTestId('progress-note-date').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/note-earlier-review-'+w+'.png'});
+  await b('Cancel note').tap();assert.deepEqual(await stored(),baseline);
+  await history.getByRole('button',{name:'Log progress',exact:true}).tap();await b('Record an earlier day').tap();await f('Progress note').fill('Earlier working note');
+  await b('Save progress').tap();await t('Progress note saved for 22 Dec 2026. No tasks or rewards changed.').waitFor();
+  const backdated=await stored(),back=backdated[0].progress[0];assert.deepEqual(back,{id:back.id,date:'2026-12-22',note:'Earlier working note',recordedOn:today});
+  assert.deepEqual(backdated[0].progress.slice(1),baseline[0].progress);assert.deepEqual(backdated[1],baseline[1]);
+  await page.reload();await b('Open card: Software testing').tap();await records.tap();await row(back.id).getByText('Recorded later on 23 Dec 2026 · Personal note',{exact:true}).waitFor();
+  await row(back.id).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/note-earlier-saved-'+w+'.png'});
+  await b('Remove progress note: Earlier working note').tap();await b('Confirm remove progress note').tap();await t('Progress note removed. Focus and recall records are unchanged.').waitFor();assert.deepEqual(await stored(),baseline);
   if(w===390){
    await b('Edit progress note: Read the outline').tap();await f('Edit saved progress note').fill('Old draft from first tab');
    const peer=await ctx.newPage();await peer.goto(site+'#/cards');const newest=await peer.evaluate(key=>{const cards=JSON.parse(localStorage.getItem(key));cards[0].progress.find(e=>e.id==='p').note='Newer peer note';localStorage.setItem(key,JSON.stringify(cards));return cards;},key);

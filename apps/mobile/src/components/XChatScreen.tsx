@@ -1326,12 +1326,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         const live=archiveLive.current;
         if(briefSerial.current!==serial||!live.active||live.ownerId!==owner||live.today!==day||live.timeZone!==zone)return;
         if(!ok||live.projects!==savedCards||live.historyProjects!==library||profileDayKey(new Date(),zone)!==day){say('The saved notes changed or couldn’t be checked. Open Cards to refresh them.');return;}
-        const recap=recapCardNotes(library,day,notesWindow);
+        const byEntryDay=/^what (?:did i|progress did i) (?:log|record)\b/i.test(trimmed);
+        const recap=recapCardNotes(library,day,notesWindow,byEntryDay?'recorded':'dated');
         if(!recap){say('I couldn’t verify those saved notes.');return;}
         const when=notesWindow==='today'?'today':notesWindow==='yesterday'?'yesterday':notesWindow==='week_to_date'?'this week so far':'in the past seven days';
         if(!recap.count){say('You haven’t logged any card notes '+when+'. That doesn’t mean you did nothing.');return;}
-        const lines=recap.notes.map(row=>row.title+(row.archived?' (archived)':'')+': '+(row.note.length>120?row.note.slice(0,117)+'…':row.note));
-        say('You recorded '+recap.count+' card note'+(recap.count===1?'':'s')+' '+when+'. '+lines.join(' · ')+(recap.count>lines.length?' · More in Cards.':'')+' These are your notes, not measured study time.');
+        const lines=recap.notes.map(row=>row.title+(row.archived?' (archived)':'')+(row.recordedOn?' (dated '+formatProjectDate(row.day)+', entered '+formatProjectDate(row.recordedOn)+')':'')+': '+(row.note.length>120?row.note.slice(0,117)+'…':row.note));
+        say((recap.backfilled&&!byEntryDay?'You have ':'You recorded ')+recap.count+' card note'+(recap.count===1?'':'s')+(recap.backfilled&&!byEntryDay?' dated':'')+' '+when+'.\n\n'+lines.join('\n')+(recap.count>lines.length?'\nMore in Cards.':'')+'\n\nThese are your notes, not measured study time.');
         setShowCardsLink(true);
       }).catch(()=>{if(briefSerial.current===serial&&archiveLive.current.active)say('I couldn’t check your saved notes right now.');});
       return;

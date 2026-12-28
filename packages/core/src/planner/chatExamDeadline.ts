@@ -175,7 +175,7 @@ export function applyChatCardProgress(seed:ChatCardProgressSeed,owner:string,tod
   // Chat still requires the exact reviewed card snapshot before appending.
   if(hasSameProgressNote(card,today,note))return {error:'This progress note is already saved for today.'};
   if(!id||card.progress.some(entry=>entry.id===id))return {error:'Could not create a unique note. Try again.'};
-  const result=applyProjectProgressChange(card,{kind:'add',id,day:today,note});
+  const result=applyProjectProgressChange(card,{kind:'add',id,day:today,recordedOn:today,note});
   if('error'in result)return result;
   return {cards:cards.map(item=>item.id===card.id?result.card:item)};
 }

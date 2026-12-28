@@ -47,6 +47,26 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  step='cold canonical card readback';
  await b('Home').tap();await b('Cards').tap();await b('Open card: QA progress Networks').tap();await page.getByRole('tab',{name:'Card records',exact:true}).tap();await page.getByTestId('project-progress-history').getByText('Reviewed chapter 3',{exact:true}).waitFor();await page.getByTestId('project-progress-history').getByText('Reviewed chapter 3',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/progress-saved-'+w+'.png'});
  await page.reload();await b('Open card: QA progress Networks').tap();await page.getByRole('tab',{name:'Card records',exact:true}).tap();await page.getByTestId('project-progress-history').getByText('Reviewed chapter 3',{exact:true}).waitFor();assert.deepEqual(await store(),actual);
+ step='explicit historical note and date-versus-entry recall';
+ const hist=page.getByTestId('project-progress-history');
+ await hist.getByRole('button',{name:'Log progress',exact:true}).tap();await b('Record an earlier day').tap();
+ await f('Progress note').fill('Finished a prior outline');await t('Dated 22 Dec 2026 · recorded 23 Dec 2026.').waitFor();
+ assert.deepEqual(await store(),actual);
+ await page.getByTestId('progress-note-date').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/earlier-note-review-'+w+'.png'});
+ await b('Save progress').tap();await t('Progress note saved for 22 Dec 2026. No tasks or rewards changed.').waitFor();
+ await hist.getByText('Recorded later on 23 Dec 2026 · Personal note',{exact:true}).waitFor();const dated=await store();
+ const latest=dated.find(c=>c.title==='QA progress Networks').progress[0];
+ assert.deepEqual(latest,{id:latest.id,date:'2026-12-22',recordedOn:'2026-12-23',note:'Finished a prior outline'});
+ assert.deepEqual(dated.map(c=>c.title==='QA progress Networks'?{...c,progress:c.progress.slice(1)}:c),actual);
+ await b('Home').tap();await b('Chat with X').tap();await f('Message X').waitFor();
+ await send('Show my card notes for yesterday');const datedRecap=page.getByText(/You have 1 card note dated yesterday/);await datedRecap.waitFor();
+ assert((await datedRecap.innerText()).includes('(dated 22 Dec 2026, entered 23 Dec 2026): Finished a prior outline'));
+ await datedRecap.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/earlier-note-chat-'+w+'.png'});
+ const earlierEmpty=page.getByText(/You haven’t logged any card notes yesterday/);const emptyBefore=await earlierEmpty.count();await send('What did I record on my cards yesterday?');await earlierEmpty.nth(emptyBefore).waitFor();
+ await send('What did I record on my cards today?');await page.getByText(/You recorded 3 card notes today/).waitFor();
+ assert.deepEqual(await store(),dated);
+ await b('Home').tap();await b('Cards').tap();await b('Open card: QA progress Networks').tap();await page.getByRole('tab',{name:'Card records',exact:true}).tap();
+ await b('Remove progress note: Finished a prior outline').tap();await b('Confirm remove progress note').tap();await t('Progress note removed. Focus and recall records are unchanged.').waitFor();assert.deepEqual(await store(),actual);
  await b('Home').tap();await b('Chat with X').tap();await f('Message X').waitFor();
  if(w===390){
   step='peer edits second card while review is open';await send('Log progress: exam QA progress Networks: Old draft A; project QA progress Portfolio: Old draft B');await panel.waitFor();
@@ -57,7 +77,12 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
   await b('Discard progress review').tap();await panel.waitFor({state:'hidden'});
  }
  if(w===430){
-  step='other owner cannot see prior notes';await b('Home').tap();await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await login('returning@example.invalid','Returning River');await send('Log progress: exam QA progress Networks: Other account; project QA progress Portfolio: Other account');await page.getByText(/couldn’t match “QA progress Networks”/).waitFor();assert.equal(await panel.count(),0);assert.deepEqual(await store(),actual);
+  step='other owner cannot see prior notes';await b('Home').tap();await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await login('returning@example.invalid','Returning River');
+  // Account transition can display the chat composer before the new owner's
+  // card library has hydrated. Prove the new, empty library via its real UI
+  // before requiring the precise missing-card refusal (not a loading refusal).
+  await b('Home').tap();await b('Cards').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();await b('Home').tap();await b('Chat with X').tap();
+  await send('Log progress: exam QA progress Networks: Other account; project QA progress Portfolio: Other account');await page.getByText(/couldn’t match “QA progress Networks”/).waitFor();assert.equal(await panel.count(),0);assert.deepEqual(await store(),actual);
  }
  assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(unexpected,[]);console.log('PASS: saved-card progress batch selected exact notes, duplicate whole-write refusal, cold readback '+w);
  }catch(e){console.error('FAILED at '+step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({errors,writes,external,unexpected}));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}

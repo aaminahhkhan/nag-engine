@@ -51,7 +51,8 @@ export default function ProjectProgressHistory({entries,saving,ready,otherDraftA
   {!!notice&&!review&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
   {review?<View testID="project-note-review" style={[styles.review,remove&&styles.removal]}>
    <Text accessibilityRole="header" style={[styles.heading,remove&&styles.dangerText]}>{remove?'Remove progress note?':'Edit progress note'}</Text>
-   <Text style={styles.copy}>Saved {formatProjectDate(review.date)} · Plain note</Text>
+   <Text style={styles.copy}>Dated {formatProjectDate(review.date)} · Plain note</Text>
+   {review.recordedOn&&<Text style={styles.copy}>Recorded later on {formatProjectDate(review.recordedOn)}. Your own note.</Text>}
    {remove?<><Text style={styles.note}>{review.note}</Text><Text style={styles.copy}>Only this note is removed. Study, focus, recall history and rewards stay unchanged.</Text></>:<>
      <Text style={styles.copy}>Correct the note without changing its original date.</Text>
      <TextInput accessibilityLabel="Edit saved progress note" value={draft!.note} editable={!blocked} onChangeText={note=>{setError('');setDraft(previous=>previous?{...previous,note}:null);}} maxLength={400} multiline style={styles.editor}/>
@@ -70,6 +71,7 @@ export default function ProjectProgressHistory({entries,saving,ready,otherDraftA
     return <View key={entry.id} testID={'progress-record-'+entry.id} style={[styles.entry,{borderLeftColor:tone.ink}]}>
      <View style={styles.entryHeading}><Text style={[styles.badge,{color:tone.ink,backgroundColor:tone.surface,borderColor:tone.border}]}>{labelFor(entry)}</Text><Text style={styles.date}>{formatProjectDate(entry.date)}</Text></View>
      <Text style={styles.note}>{entry.note}</Text>
+     {entry.recordedOn&&<Text style={styles.copy}>Recorded later on {formatProjectDate(entry.recordedOn)} · Personal note</Text>}
      {isManualProjectNote(entry)?<View style={styles.row}>
       {button('Edit progress note: '+entry.note,()=>{setNotice('');setError('');setDraft({original:entry,note:entry.note});setRemove(null);},{display:'Edit',grow:true})}
       {button('Remove progress note: '+entry.note,()=>{setNotice('');setError('');setRemove(entry);setDraft(null);},{display:'Remove',grow:true})}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
 import {Platform} from 'react-native';
-import { isFocusSession, validProjectArchive, applyProjectArchiveChange, mergeActiveProjectCards, validLearningPath, validProjectReferences, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, validPausedRevision, updateStudySession, type ProjectCard, type ProjectArchive, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, validProjectArchive, applyProjectArchiveChange, mergeActiveProjectCards, validLearningPath, validProjectReferences, validFocusLogRecord, restoreFileEvidence, validProjectDate, validProgressNoteProvenance, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, validPausedRevision, updateStudySession, type ProjectCard, type ProjectArchive, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
 function checkStudyDetails(card: ProjectCard,ownerId:string) {
   if(card.important!==undefined&&typeof card.important!=='boolean')return false;
@@ -20,7 +20,7 @@ function checkStudyDetails(card: ProjectCard,ownerId:string) {
       (s.completedOn!==undefined&&(typeof s.completedOn!=='string'||!validProjectDate(s.completedOn)))||
       (s.chapterId!==undefined&&!chapters.has(s.chapterId))||(s.studyMethod!==undefined&&!validChapterStudyMethod(s.studyMethod)))))return false;
   return card.progress.every(p=>p && typeof p.id==='string' && !!p.id && typeof p.date==='string' && validProjectDate(p.date) &&
-    typeof p.note==='string' && (p.revisionRound===undefined||validRevisionRound(p.revisionRound)&&p.id===p.revisionRound.id&&p.date===p.revisionRound.day) && (p.focusLog===undefined||validFocusLogRecord(p.focusLog))) && unique(card.progress);
+    typeof p.note==='string' && validProgressNoteProvenance(p) && (p.revisionRound===undefined||validRevisionRound(p.revisionRound)&&p.id===p.revisionRound.id&&p.date===p.revisionRound.day) && (p.focusLog===undefined||validFocusLogRecord(p.focusLog))) && unique(card.progress);
 }
 export function useProjectCards(userId: string, timeZone: string) {
   const key = `@lifequest/project-cards/v1/${userId}`;

@@ -6,18 +6,27 @@ export const projectProgressKind=(entry:ProjectProgress):ProjectProgressKind=>
  entry.revisionRound?'recall':entry.focusLog?'focus':'note';
 export const validProjectProgressNote=(note:unknown):note is string=>
  typeof note==='string'&&!!note.trim()&&note.trim().length<=400;
+/** Historical notes retain the real entry date. No timestamp or completion
+ * is inferred from the date the user chose for their own words. */
+export function validProjectProgressDate(day:string,recordedOn:string):boolean{
+ return validProjectDate(day)&&validProjectDate(recordedOn)&&day<=recordedOn;
+}
+export function validProgressNoteProvenance(entry:ProjectProgress):boolean{
+ return entry.recordedOn===undefined||(!entry.focusLog&&!entry.revisionRound&&
+  typeof entry.recordedOn==='string'&&validProjectProgressDate(entry.date,entry.recordedOn)&&entry.date<entry.recordedOn);
+}
 const noteKey=(value:string)=>value.trim().replace(/\s+/g,' ');
 export const isManualProjectNote=(entry:ProjectProgress):boolean=>
- !!entry&&typeof entry.id==='string'&&!!entry.id&&validProjectDate(entry.date)&&typeof entry.note==='string'&&!entry.focusLog&&!entry.revisionRound;
+ !!entry&&typeof entry.id==='string'&&!!entry.id&&validProjectDate(entry.date)&&typeof entry.note==='string'&&!entry.focusLog&&!entry.revisionRound&&validProgressNoteProvenance(entry);
 export function hasMatchingProjectNote(card:ProjectCard,day:string,note:string,exceptId?:string):boolean{
  return card.progress.some(entry=>entry.id!==exceptId&&entry.date===day&&isManualProjectNote(entry)&&noteKey(entry.note)===noteKey(note));
 }
 export type ProjectProgressChange=
- | {kind:'add';id:string;day:string;note:string}
+ | {kind:'add';id:string;day:string;recordedOn:string;note:string}
  | {kind:'edit';original:ProjectProgress;note:string}
  | {kind:'remove';original:ProjectProgress};
 export function sameManualProjectNote(first:ProjectProgress,second:ProjectProgress):boolean{
- return isManualProjectNote(first)&&isManualProjectNote(second)&&first.id===second.id&&first.date===second.date&&first.note===second.note;
+ return isManualProjectNote(first)&&isManualProjectNote(second)&&first.id===second.id&&first.date===second.date&&first.note===second.note&&first.recordedOn===second.recordedOn;
 }
 /** Only authored notes are mutable. Focus and recall evidence and all other
  * project fields remain exact. An edit cannot resurrect or overwrite a changed
@@ -26,11 +35,12 @@ export function applyProjectProgressChange(card:ProjectCard,change:ProjectProgre
  const rows=card.progress;
  if(!Array.isArray(rows)||new Set(rows.map(r=>r.id)).size!==rows.length)return {error:'The saved progress history could not be verified.'};
  if(change.kind==='add'){
-  if(!change.id||!validProjectDate(change.day)||!validProjectProgressNote(change.note))return {error:'Enter a progress note of up to 400 characters.'};
-  const saved={id:change.id,date:change.day,note:change.note.trim()};
+  if(!change.id||!validProjectProgressNote(change.note))return {error:'Enter a progress note of up to 400 characters.'};
+  if(!validProjectProgressDate(change.day,change.recordedOn))return {error:'Choose a real note date no later than today.'};
+  const saved:ProjectProgress={id:change.id,date:change.day,note:change.note.trim(),...(change.day<change.recordedOn?{recordedOn:change.recordedOn}:{})};
   const sameId=rows.find(r=>r.id===saved.id);
   if(sameId)return sameManualProjectNote(sameId,saved)?{card}:{error:'This note ID is already used. Open a fresh review.'};
-  if(hasMatchingProjectNote(card,saved.date,saved.note))return {error:'This progress note is already saved for today.'};
+  if(hasMatchingProjectNote(card,saved.date,saved.note))return {error:change.day===change.recordedOn?'This progress note is already saved for today.':'This progress note is already saved for the selected date.'};
   return {card:{...card,progress:[saved,...rows]}};
  }
  const original=change.original,current=rows.find(r=>r.id===original?.id);
