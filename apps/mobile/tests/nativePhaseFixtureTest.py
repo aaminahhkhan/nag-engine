@@ -189,6 +189,18 @@ class NativePhaseFixture(unittest.TestCase):
             smoke.fill('Note','x',dismiss=True)
             self.assertEqual([c.args for c in adb.call_args_list],[('shell','input','text','x'),('shell','dumpsys','input_method'),('shell','input','keyevent','KEYCODE_BACK')])
 
+    def test_study_tray_read_only_recovers_only_confirmed_missing_transport(self):
+        with patch.object(smoke.ui,"wait_either",return_value="River tray graphs"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.restore_study_tray_read_if_transport_lost()
+            repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",return_value="Saved plan unavailable"),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse",side_effect=AssertionError("Reverse still exists")),patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"Reverse still exists"):smoke.restore_study_tray_read_if_transport_lost()
+            button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",return_value="Saved plan unavailable"),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke.ui,"find") as find,patch.object(smoke,"button") as button:
+            smoke.restore_study_tray_read_if_transport_lost()
+            repair.assert_called_once_with();button.assert_called_once_with("Retry saved plan")
+            find.assert_any_call("Saved plan unavailable");find.assert_any_call("River tray graphs")
+
     def test_all_phase_routes(self):
         for phase,expected in [
             ("all",["setup_native","account_phase","learning_phase","evidence_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","planner_reminders_phase"]),
@@ -247,6 +259,7 @@ class NativePhaseFixture(unittest.TestCase):
             self.assertEqual(calls.count(required),1,required)
         self.assertNotIn("multi_day_study",calls)
         self.assertEqual(top_level_calls("learning_phase").count("multi_day_study"),1)
+        self.assertEqual(top_level_calls("planning_review_phase").count("native_local_conversation"),1)
         evidence=top_level_calls("evidence_phase")
         for required in ["relative_exam_review","native_folder_evidence","native_selected_text_evidence","project_chat_capture","focused_gift_keepsakes","focused_plan_checkin","focused_late_completion_checkin"]:
             self.assertEqual(evidence.count(required),1,required)

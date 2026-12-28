@@ -34,7 +34,7 @@ export default function LocalAISettings({state}:{state:ReturnType<typeof useLoca
   <Text style={styles.title}>Optional local AI</Text>
   <Text style={styles.copy}>{!state.ready?'Checking this device’s setting…':state.config?state.preconfigured?'Build-configured local model · approval before each message':'Local model configured · approval before each message':'Off · X works without AI'}</Text>
   {state.config&&<Text style={styles.copy} selectable>{state.config.model} · {state.config.origin}</Text>}
-  <Text style={styles.copy}>Free rule-based chat stays available. Connect your own trusted Ollama server on this device or local network. No API keys or cloud services. Use a downloaded model and disable Ollama cloud features on the server.</Text>
+  <Text style={styles.copy}>Free rule-based chat stays available. Optional local AI can talk, explain a topic, make a practice quiz or draft a task for review. Connect your own trusted Ollama server on this device or local network. No API keys or cloud services. Use a downloaded model and disable Ollama cloud features on the server.</Text>
   {!!state.error&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{state.error}</Text>}
   {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
   {!state.ready&&!state.saving&&!!state.error&&action('Reload local AI setting',state.reload)}

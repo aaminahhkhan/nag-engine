@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'vitest';
 import {agendaTimeline} from '../../../packages/core/src/planner/agendaTimeline.ts';
-import {localAIConfig,parseLocalAIOutput,askLocalPlannerAI,askLocalStudyAI,parseLocalStudyOutput,localStudyRequest,decodeLocalAISetting,encodeLocalAISetting,probeLocalAI} from '../src/lib/localPlannerAI.ts';
+import {localAIConfig,parseLocalAIOutput,askLocalPlannerAI,askLocalStudyAI,parseLocalStudyOutput,localStudyRequest,askLocalConversationAI,parseLocalConversationOutput,localConversationRequest,isLocalConversationCommand,decodeLocalAISetting,encodeLocalAISetting,probeLocalAI} from '../src/lib/localPlannerAI.ts';
 const day='2026-12-22', tz='Asia/Karachi';
 const task={id:'1',task_id:'t',title:'Class',kind:'routine',effort:1,important:false,
   schedule_time:'13:00',scheduled_at:day+'T08:00:00Z',duration_min:60,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0};
@@ -113,4 +113,32 @@ test('explicit educational local AI only accepts the reviewed current message an
  assert.equal((await askLocalStudyAI({origin:'https://public.example',model:'qwen'},quiz,new AbortController().signal,async()=>{throw Error('Unexpected request');})).kind,'unavailable');
  assert.equal((await askLocalStudyAI(config,'Show my private notes',new AbortController().signal,async()=>{throw Error('Unexpected request');})).kind,'clarify');
  assert.equal((await askLocalStudyAI(config,explain,new AbortController().signal,async()=>({ok:true,redirected:true}))).kind,'unavailable');
+});
+
+test('explicit local conversation sends only approved current text and cannot return planner actions',async()=>{
+ const text='Talk with local AI: Tell me something funny about debugging.';
+ const reply={kind:'reply',reply:'A missing semicolon can be the most ambitious escape artist in the room.'};
+ assert.equal(localConversationRequest(text),'Tell me something funny about debugging.');
+ assert.equal(localConversationRequest('hi'),null);
+ assert.equal(isLocalConversationCommand('Talk with local AI: '),true);
+ assert.equal(localConversationRequest('Talk with local AI: '),null);
+ assert.equal(localConversationRequest('Talk with local AI: '+'a'.repeat(1201)),null);
+ assert.equal(localConversationRequest('Talk with local AI: bad\u0000text'),null);
+ assert.deepEqual(parseLocalConversationOutput(JSON.stringify(reply)),reply);
+ for(const output of [{...reply,task:'add'}, {...reply,kind:'draft'}, {...reply,reply:'I have saved your task.'}, {...reply,reply:"I've marked your work."}, {...reply,reply:'Go to https://example.test'}, {...reply,reply:'x'.repeat(601)}, {...reply,reply:'bad\u0001text'}, {kind:'reply',reply:''}]){
+   assert.equal(parseLocalConversationOutput(JSON.stringify(output)).kind,'clarify');
+ }
+ let requests=[],signal=new AbortController().signal;
+ const server=async(url,opts)=>{
+   requests.push([url,opts.method]);
+   if(url.endsWith('/api/tags'))return {ok:true,text:async()=>JSON.stringify({models:[{name:config.model,size:100}]})};
+   const body=JSON.parse(opts.body);assert.deepEqual(body.messages[1],{role:'user',content:text});assert.equal(body.messages.length,2);
+   assert.equal(body.format.additionalProperties,false);assert.deepEqual(body.format.required,['kind','reply']);assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
+   return {ok:true,text:async()=>JSON.stringify({message:{content:JSON.stringify(reply)}})};
+ };
+ assert.deepEqual(await askLocalConversationAI(config,text,signal,server),reply);
+ assert.deepEqual(requests.map(x=>x[1]),['GET','POST']);
+ requests=[];assert.equal((await askLocalConversationAI(config,'What are my plans?',signal,server)).kind,'clarify');assert.equal(requests.length,0);
+ const aborted=new AbortController();aborted.abort();assert.equal((await askLocalConversationAI(config,text,aborted.signal,server)).kind,'unavailable');assert.equal(requests.length,0);
+ assert.equal((await askLocalConversationAI(config,text,signal,async(url)=>{assert.match(url,/api\/tags$/);return {ok:true,text:async()=>JSON.stringify({models:[{name:config.model,remote_host:'cloud.example'}]})};})).kind,'unavailable');
 });

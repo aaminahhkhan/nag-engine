@@ -19,6 +19,7 @@ class FixtureContract(unittest.TestCase):
         fixture.ACCOUNTS[fixture.EXISTING] = fixture.account(fixture.EXISTING, "Returning River")
         fixture.TOKENS.clear()
         fixture.REVOKED.clear()
+        fixture.LOCAL_CONVERSATION_POSTS=0
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), fixture.Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -47,6 +48,22 @@ class FixtureContract(unittest.TestCase):
                                    data={"email": email, "password": fixture.PASSWORD})
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
+
+    def test_local_conversation_fixture_requires_exact_fictional_message_and_no_credentials(self):
+        def raw(path,data=None,headers=None):
+            req=Request(f"http://127.0.0.1:{self.server.server_port}{path}",json.dumps(data).encode() if data is not None else None,{**(headers or {}),"Content-Type":"application/json"})
+            try:
+                with urlopen(req,timeout=4) as result:return result.status,json.load(result)
+            except HTTPError as err:return err.code,json.load(err)
+        self.assertEqual(raw("/api/tags")[1]["models"][0]["name"],fixture.LOCAL_CONVERSATION_MODEL)
+        body={"model":fixture.LOCAL_CONVERSATION_MODEL,"stream":False,"format":{"additionalProperties":False,"required":["kind","reply"]},"messages":[{"role":"system","content":"Fictional guidance"},{"role":"user","content":fixture.LOCAL_CONVERSATION_MESSAGE}],"options":{}}
+        self.assertEqual(raw("/api/chat",body,{"Authorization":"Bearer forbidden"})[0],403)
+        self.assertEqual(raw("/api/chat",body,{"apikey":fixture.KEY})[0],403)
+        self.assertEqual(raw("/api/chat",{**body,"messages":[*body["messages"],{"role":"user","content":"Extra context"}]})[0],400)
+        self.assertEqual(raw("/api/chat",{**body,"messages":[body["messages"][0],{"role":"user","content":"Unexpected data"}]})[0],400)
+        self.assertEqual(raw("/api/chat",body)[0],200)
+        self.assertEqual(self.call("/qa/local-conversation-count",data={},control="local-fixture-clock")[1],{"posts":1})
+        self.assertEqual(self.call("/qa/local-conversation-count",data={})[0],403)
 
     def test_named_promise_progress_is_owner_scoped_and_exact(self):
         token,owner=self.login(fixture.PROMISE_PROGRESS_USER)

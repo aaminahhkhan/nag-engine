@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, PROMISE_PROGRESS_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, PROMISE_PROGRESS_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT, LOCAL_CONVERSATION_MODEL, LOCAL_CONVERSATION_MESSAGE, LOCAL_CONVERSATION_REPLY
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -2450,6 +2450,37 @@ def evidence_phase(existing=False):
 
 
 
+def native_local_conversation():
+    # Test actual installed network and consent through the existing loopback
+    # adapter. This is a model-shaped fixture, not actual generative inference.
+    def count():
+        request=Request(f"http://127.0.0.1:{PORT}/qa/local-conversation-count",b"{}",{"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(request,timeout=5) as result:return json.load(result)["posts"]
+    before=count()
+    button("Settings");button("Optional local AI settings",scroll=True)
+    button("Set up local AI",scroll=True)
+    fill_exact("Local Ollama server URL",f"http://127.0.0.1:{PORT}")
+    fill_exact("Local Ollama model",LOCAL_CONVERSATION_MODEL)
+    button("Enable local AI on this device",scroll=True)
+    ui.scroll_find("Local AI configured. Each message still needs approval.")
+    button("Close settings");ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    ui.find("Rules · Local AI optional")
+    fill_chat_command(LOCAL_CONVERSATION_MESSAGE);button("Send message");assert_result_keyboard_closed()
+    ui.scroll_find("EXACT MESSAGE TO SEND");ui.scroll_find(LOCAL_CONVERSATION_MESSAGE);ui.capture("native-local-conversation-consent")
+    assert count()==before,"Native conversation sent text before approval"
+    button("Stay rule-based",scroll=True);assert count()==before
+    fill_chat_command(LOCAL_CONVERSATION_MESSAGE);button("Send message");button("Ask local AI",scroll=True)
+    ui.scroll_find("Local AI reply · unverified");ui.scroll_find(LOCAL_CONVERSATION_REPLY);ui.capture("native-local-conversation-reply")
+    assert count()==before+1,"Exactly one fictional generation accepted"
+    button("Close local AI reply",scroll=True);button("Home");ui.find("0 Coins")
+    button("Settings");button("Optional local AI settings",scroll=True);button("Turn off local AI",scroll=True)
+    ui.scroll_find("Local AI turned off. Rules are still available.");button("Close settings")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True);ui.find("Rules · No AI required")
+    fill_chat_command(LOCAL_CONVERSATION_MESSAGE);button("Send message");ui.scroll_find("Local AI is off or not configured.",exact=False)
+    assert count()==before+1;button("Home");ui.find("0 Coins")
+    print("PASS: native fictional local conversation consent/cancel, exact unauthenticated text, one reply, off/restart, no Coins.",flush=True)
+
+
 def planning_review_phase(existing=False):
     # The earlier evidence phase already consumed over 31 of its 35
     # available minutes. Independently run the unchanged mixed review
@@ -2597,6 +2628,7 @@ def planning_review_phase(existing=False):
         button("Close check-in");ui.find("Message X")
         button("Home");ui.find("0 Coins")
         print("PASS: installed actual opted-in project cue, date-only Not today survives restart without reward.",flush=True)
+    native_local_conversation()
     sign_out()
 
 
@@ -2947,6 +2979,20 @@ def care_phase():
     print("PASS: care phase, private care, memory, achievements, first plan and timing acknowledgments",flush=True)
 
 
+def restore_study_tray_read_if_transport_lost():
+    # c5d20bb real cold tray tap reached the original read-only modal's
+    # unavailable state and adb reported the exact listener missing. Restore
+    # only the isolated loopback connection, then use the visible read-only
+    # retry. Do not repeat the alarm, tap another reminder, or retry a write.
+    outcome=ui.wait_either(["River tray graphs","Saved plan unavailable"])
+    if outcome=="River tray graphs":return
+    ui.capture("study-tray-transport-refused")
+    restore_missing_fixture_reverse()
+    ui.find("Saved plan unavailable")
+    button("Retry saved plan")
+    ui.find("River tray graphs")
+
+
 def planner_reminders_phase():
     # Real OS alarms authored through the installed credential-authenticated
     # app, not an injected notification or a fixture navigation switch.
@@ -3114,6 +3160,7 @@ def planner_reminders_phase():
     button("Add study session",scroll=True);ui.scroll_find("Study session saved")
     button("Home");ui.find("Returning River")
     wait_and_tap("Time for your study session.","study-tray",study_at,cold=True)
+    restore_study_tray_read_if_transport_lost()
     ui.find("River tray graphs");ui.find("River tray exam");ui.find("Not studied yet")
     button("Review study focus");ui.find("Study focus")
     ui.scroll_find("River tray graphs");ui.scroll_find("Start planned study focus")

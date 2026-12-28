@@ -70,7 +70,7 @@ import DayCheckIn from './DayCheckIn';
 import EarlyDepartureReview from './EarlyDepartureReview';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
-import { askLocalPlannerAI,askLocalStudyAI,localStudyRequest,type LocalStudyQuiz, localAIConfig, canDraftToday, type LocalAIConfig } from '../lib/localPlannerAI';
+import { askLocalPlannerAI,askLocalStudyAI,localStudyRequest,askLocalConversationAI,localConversationRequest,isLocalConversationCommand,type LocalStudyQuiz, localAIConfig, canDraftToday, type LocalAIConfig } from '../lib/localPlannerAI';
 import {useDeviceChatHistory,type DeviceChatHistoryAction} from '../lib/useDeviceChatHistory';
 import {useChatVoiceHistory} from '../lib/useChatVoiceHistory';
 const defaultAIConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
@@ -171,7 +171,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   useEffect(()=>{socialSeed.current=null;return()=>{socialSeed.current=null;};},[ownerId,today,timeZone,active]);
   useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')socialSeed.current=null;});return()=>sub.remove();},[]);
   const [input, setInput] = useState('');
-  const history=useDeviceChatHistory(ownerId,messages,parseMemoryTopicIntent(input)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||parseMemoryTopicIntent(input))?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   const activeHistoryConfirm=historyConfirm&&historyConfirm.epoch===history.reviewEpoch&&
@@ -189,6 +189,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(await history.change(action,activeHistoryConfirm?.epoch)){setHistoryConfirm(null);setHistoryReviewNotice('');setHistoryCount(20);}
   };
   const [aiOffer,setAIOffer]=useState<string|null>(null);
+  const [localConversation,setLocalConversation]=useState<{message:string;reply:string}|null>(null);
   const [localQuiz,setLocalQuiz]=useState<LocalStudyQuiz|null>(null),[quizChoice,setQuizChoice]=useState<number|null>(null),[quizChecked,setQuizChecked]=useState(false);
   const [aiPending,setAIPending]=useState(false);
   const aiRequest=useRef<AbortController|null>(null);
@@ -1023,31 +1024,38 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     return()=>{cancelled=true;clearTimeout(timer);abort.abort();};
   },[statusCheck,saving,busy,agendaLoading,ownerId,today,timeZone,active]);
   const cancelAI=()=>{
-    aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
+    aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalConversation(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
   };
   useEffect(()=>{
-    aiRequest.current?.abort();aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
+    aiRequest.current?.abort();aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalConversation(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active,aiIdentity]);
   const useAI=async()=>{
-    if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
+    if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer)&&!localConversationRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
+    const conversationRequest=localConversationRequest(aiOffer);
+    if(conversationRequest&&(learningDraftLive.current.blocked||liveStudyStatus||archiveContext||breakRef.current))return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
     const identity=aiIdentity,message=aiOffer;setAIOffer(null);
     const studyRequest=localStudyRequest(message);
-    const result=studyRequest?await askLocalStudyAI(aiConfig,message,controller.signal):await askLocalPlannerAI(aiConfig,message,controller.signal);
+    const result=conversationRequest?await askLocalConversationAI(aiConfig,message,controller.signal):studyRequest?await askLocalStudyAI(aiConfig,message,controller.signal):await askLocalPlannerAI(aiConfig,message,controller.signal);
     if(aiRequest.current!==controller || controller.signal.aborted||latestAIIdentity.current!==identity)return;
     aiRequest.current=null;setAIPending(false);
     if(result.kind==='draft'){
       setDraft({title:result.title,duration:result.durationMinutes===null?'':String(result.durationMinutes),day:today});setShowError(false);
       say('Local AI suggested a task for today. Check the title and adjust the duration before saving. Nothing was added.');
+    }else if(result.kind==='reply'&&conversationRequest){
+      // Keep the exact exchange ephemeral: never add these words to X's
+      // saved conversation, its social seed, memories, or planner intents.
+      setLocalConversation({message:conversationRequest,reply:result.reply});startFollowing(true);
     }else if(result.kind==='explanation'){
       say('Local AI explanation (unverified; check against your course notes):\n'+result.explanation);
     }else if(result.kind==='quiz'){
       setLocalQuiz(result);setQuizChoice(null);setQuizChecked(false);say('Your local model drafted a practice question. Its answer is not verified against your course notes. Nothing is saved or scored in your account.');
     }else if(result.kind==='unavailable'){
       say('The local AI could not respond. You can still use every rule-based planner action without it. Nothing was saved.');
-    }else if(studyRequest)say('The local model did not return a valid explanation or practice question. Try again with a specific topic. Nothing was saved.');
+    }else if(conversationRequest)say('The local model did not return a valid conversational reply. Nothing was saved.');
+    else if(studyRequest)say('The local model did not return a valid explanation or practice question. Try again with a specific topic. Nothing was saved.');
     else say('Local AI could not identify one unscheduled task for today. Try “Add: task name” or use Agenda. Nothing was saved.');
   };
   const openMove = (move: ChatMoveSeed) => {
@@ -1237,6 +1245,25 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
+    if(isLocalConversationCommand(trimmed)){
+      // A reserved explicit mode; do not let its text travel through the
+      // planner, memory, history or normal intent parsers.
+      setMessages(previous=>[...previous,{from:'you',text:'Private local AI conversation request'}]);
+      const topic=localConversationRequest(trimmed),support=topic&&detectChatSupport(topic);
+      if(support){
+        cancelRestFollow();keepBreak(null);setBreakMenu(false);
+        say(support==='urgent'?'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.':'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
+        return;
+      }
+      if(!topic){say('Try “Talk with local AI: [your message]”. Nothing was sent.');return;}
+      if(!socialReady){say('Finish or close your current review first. Nothing was sent.');return;}
+      if(!aiConfig){say('Local AI is off or not configured. We can still talk with rules. Nothing was sent.');return;}
+      if(parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
+        say('Keep that request in the private planner or memory review instead. Nothing was sent.');return;
+      }
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      setAIOffer(trimmed);say('You can ask your local model to chat. Check the exact message before sending. Nothing is sent or saved to your planner.');return;
+    }
     const privateIntent=parseChatPrivateReminder(trimmed,today);
     const careIntent=parseChatDailyCare(trimmed,today,timeZone,new Date());
     const memoryTopic=parseMemoryTopicIntent(trimmed);
@@ -2605,7 +2632,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onManageMemory?[{label:'Review memory privacy',disabled:!memoryReady,action:()=>fillComposer('Forget memory: ','Enter the exact saved note to remove, or use “Pause memory in chat:” to keep it but switch off chat access. No changes until you confirm.')}]:[]),
       {label:'What did I promise?',action:()=>quickSubmit('What did I promise?')},
       {label:'Check promise progress',disabled:offlineAgenda||agendaLoading||busy,action:()=>fillComposer('Show promise progress: ','Enter the exact saved promise. X will show the recorded results without evaluating or changing it.')},
-      ...(aiConfig?[{label:'Ask local AI to explain',action:()=>fillComposer('Explain with local AI: ')},
+      ...(aiConfig?[{label:'Talk with local AI',action:()=>fillComposer('Talk with local AI: ')}, {label:'Ask local AI to explain',action:()=>fillComposer('Explain with local AI: ')},
         {label:'Practice with local AI',action:()=>fillComposer('Quiz me with local AI: ')}]:[]),
     ],note:aiConfig?'Local AI is optional. X asks before sending only your current message to the selected local model. Saved notes and account data stay here.':'Core chat and the planner work without AI.'},
   ];
@@ -2726,6 +2753,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>})()}
         {(aiOffer || aiPending) && <View style={styles.aiPanel} accessibilityLiveRegion="polite">
           <Text style={styles.draftInfo}>{aiPending?'Waiting for local AI…':'Send only your last message to '+(aiConfig?.model??'the selected model')+' at '+(aiConfig?.origin??'the local server')+'? Saved memory and account data stay here.'}</Text>
+          {!aiPending&&aiOffer&&localConversationRequest(aiOffer)&&<View testID="local-ai-conversation-consent" style={styles.localConversationMessage}>
+            <Text style={styles.localConversationKicker}>EXACT MESSAGE TO SEND</Text>
+            <Text selectable style={styles.localConversationCopy}>{aiOffer}</Text>
+            <Text style={styles.draftInfo}>For casual conversation only. This exchange stays out of LifeQuest’s saved chat and memory. A trusted server may keep its own logs.</Text>
+          </View>}
           <View style={styles.examples}>
             {!aiPending && <Pressable accessibilityRole="button" onPress={()=>void useAI()} style={styles.primary}>
               <Text style={styles.primaryText}>Ask local AI</Text>
@@ -2734,6 +2766,15 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
               <Text style={styles.linkText}>{aiPending?'Cancel AI request':'Stay rule-based'}</Text>
             </Pressable>
           </View>
+        </View>}
+        {!!localConversation&&<View style={styles.aiPanel} testID="local-ai-conversation">
+          <Text style={styles.localConversationKicker}>OPTIONAL MODEL · NOT X’S MEMORY</Text>
+          <Text accessibilityRole="header" style={styles.localConversationTitle}>Local AI reply · unverified</Text>
+          <View style={styles.localConversationMessage}><Text style={styles.localConversationKicker}>YOUR MESSAGE</Text><Text selectable style={styles.localConversationCopy}>{localConversation.message}</Text></View>
+          <View style={styles.localConversationReply}><Text selectable accessibilityLiveRegion="polite" style={styles.localConversationReplyText}>{localConversation.reply}</Text></View>
+          <Text style={styles.draftInfo}>Your words and reply are not kept in saved chat or memory. No plan or score changed. Another message starts without this exchange.</Text>
+          <Pressable accessibilityRole="button" onPress={()=>fillComposer('Talk with local AI: ')} style={styles.primary}><Text style={styles.primaryText}>Ask another message</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={()=>setLocalConversation(null)} style={styles.link}><Text style={styles.linkText}>Close local AI reply</Text></Pressable>
         </View>}
         {!!localQuiz&&<View style={styles.aiPanel} testID="local-ai-practice-question">
           <Text accessibilityRole="header" style={styles.draftInfo}>Local AI practice · unverified</Text>
@@ -2972,7 +3013,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
           {!historyBrowse&&<Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>}
           {!activeHistoryConfirm&&!historyBrowse&&<Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out.</Text>}
-          <Text accessibilityLiveRegion="polite" style={[styles.historyStatus,{backgroundColor:historyTone.surface,color:historyTone.ink,borderColor:historyTone.border}]}>{history.mode==='on'?(history.saving?'Saving on this device…':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
+          <Text accessibilityLiveRegion="polite" style={[styles.historyStatus,{backgroundColor:historyTone.surface,color:historyTone.ink,borderColor:historyTone.border}]}>{history.mode==='on'?(history.saving?'Saving on this device…':isLocalConversationCommand(input)?'History is on · Private AI draft not saved':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
           {history.mode==='on'&&!activeHistoryConfirm&&!historyBrowse&&history.summary&&<View testID="chat-saved-summary" style={styles.historySummary}><Text style={styles.historySummaryText}>{history.summary.messages} saved message{history.summary.messages===1?'':'s'} · {history.summary.hasDraft?'Saved draft':'No saved draft'}</Text></View>}
           {!!history.notice&&!historyBrowse&&<Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.notice}</Text>}
           {!!historyReviewNotice&&<Text accessibilityLiveRegion="polite" style={styles.historyReviewNotice}>{historyReviewNotice}</Text>}
@@ -3121,6 +3162,12 @@ const styles = StyleSheet.create({
   xText: { color: semantic.care.ink },
   x: { alignSelf: 'flex-start', backgroundColor: semantic.care.surface, borderWidth: 1, borderColor: semantic.care.border, borderBottomLeftRadius: 3 },
   aiPanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},
+  localConversationKicker:{fontSize:11,fontWeight:'800',letterSpacing:.6,color:semantic.plan.ink},
+  localConversationTitle:{fontSize:17,fontWeight:'800',color:blue.ink},
+  localConversationMessage:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:8,padding:10,gap:5},
+  localConversationCopy:{fontSize:14,lineHeight:20,color:semantic.plan.ink},
+  localConversationReply:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:8,padding:12},
+  localConversationReplyText:{fontSize:15,lineHeight:22,color:semantic.care.ink},
   draft: { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
   flex: { flex: 1, minWidth: 0 },

@@ -44,6 +44,12 @@ GIFT_USER = "gift@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
 PROMISE_PROGRESS_USER = "promise-progress@example.invalid"
 LOCK = threading.RLock()
+# Disposable native-only model-shaped endpoint; no real inference, no
+# account data, and only this exact fictional message can be accepted.
+LOCAL_CONVERSATION_MODEL="fixture-native-chat:1b"
+LOCAL_CONVERSATION_MESSAGE="Talk with local AI: Tell me a tiny joke about debugging."
+LOCAL_CONVERSATION_REPLY="I tried to debug a duck, but it kept asking for more breadcrumbs."
+LOCAL_CONVERSATION_POSTS=0
 
 
 # Optional frozen time for the whole-day browser fixture only. Existing
@@ -721,6 +727,27 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         if u.path == "/health" and self.command == "GET":
             return self.respond({"fixture": True})
+        if u.path in ("/api/tags","/api/chat"):
+            global LOCAL_CONVERSATION_POSTS
+            if u.query or self.headers.get("apikey") is not None or self.headers.get("Authorization") is not None:
+                return self.reject("No account credentials or query accepted by the fictional model",403)
+            if self.command=="GET" and u.path=="/api/tags":
+                return self.respond({"models":[{"name":LOCAL_CONVERSATION_MODEL,"size":400000000}]})
+            if self.command!="POST" or u.path!="/api/chat":
+                return self.reject("Unsupported fictional model operation",405)
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if not 1<=length<=16000:return self.reject("Invalid fictional model request",400)
+                data=json.loads(self.rfile.read(length))
+                messages=data.get("messages")
+                schema=data.get("format")
+                valid=isinstance(data,dict) and set(data)=={"model","stream","format","messages","options"} and data["model"]==LOCAL_CONVERSATION_MODEL and data["stream"] is False and isinstance(messages,list) and len(messages)==2 and isinstance(messages[0],dict) and set(messages[0])=={"role","content"} and messages[0]["role"]=="system" and isinstance(messages[0]["content"],str) and messages[1]=={"role":"user","content":LOCAL_CONVERSATION_MESSAGE} and isinstance(schema,dict) and schema.get("additionalProperties") is False and schema.get("required")==["kind","reply"]
+                if not valid:return self.reject("Only the exact unauthenticated fictional conversation is accepted",400)
+            except (ValueError,TypeError,AttributeError,KeyError):
+                return self.reject("Invalid fictional model request",400)
+            with LOCK:
+                LOCAL_CONVERSATION_POSTS+=1
+            return self.respond({"message":{"content":json.dumps({"kind":"reply","reply":LOCAL_CONVERSATION_REPLY})}})
         if self.headers.get("apikey") != KEY:
             return self.reject("Fixture key required", 401)
         try:
@@ -733,6 +760,10 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError):
             return self.reject("Invalid request")
         with LOCK:
+            if self.command=="POST" and u.path=="/qa/local-conversation-count":
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or b!={}:
+                    return self.reject("QA control required",403)
+                return self.respond({"posts":LOCAL_CONVERSATION_POSTS})
             # Test harness only: advance the synthetic focus clock, not the
             # app's device clock, other records, or a real service.
             if self.command == "POST" and u.path == "/qa/advance-focus":

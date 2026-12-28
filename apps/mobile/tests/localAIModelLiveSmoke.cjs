@@ -42,7 +42,7 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin),'Use only a disposable loopbac
     assert.equal(u.pathname,'/api/chat');
     const body=route.request().postDataJSON();assert.equal(body.model,model);
     assert.equal(body.messages.length,2);assert.equal(body.messages[0].role,'system');assert.equal(body.messages[1].role,'user');
-    assert(['Today please help me prepare the slides for 20 minutes','Today please help me review arrays','Explain with local AI: recursion','Quiz me with local AI: databases'].includes(body.messages[1].content));
+    assert(['Today please help me prepare the slides for 20 minutes','Today please help me review arrays','Explain with local AI: recursion','Quiz me with local AI: databases','Talk with local AI: Tell me a tiny joke about debugging.'].includes(body.messages[1].content));
     assert.equal(body.stream,false);assert.equal(typeof body.format,'object');assert.equal(route.request().headers().authorization,undefined);
     network.push([method,u.pathname]);
    }else if(method==='GET'){assert.equal(u.pathname,'/api/tags');assert.equal(route.request().postData(),null);network.push([method,u.pathname]);}
@@ -70,10 +70,13 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin),'Use only a disposable loopbac
   const choices=quiz.getByRole('radio');assert((await choices.count())>=2);
   await choices.first().tap();await b('Check local AI answer').tap();await quiz.getByText(/Model answer:/).waitFor();
   assert.equal(posts(),4);await page.screenshot({path:out+'/live-model-'+w+'.png'});
+  await b('Close practice question').tap();await send('Talk with local AI: Tell me a tiny joke about debugging.');assert.equal(posts(),4);await b('Ask local AI').tap();
+  const conversation=page.getByTestId('local-ai-conversation');await conversation.waitFor({timeout:35000});await conversation.getByText('Local AI reply · unverified',{exact:true}).waitFor();
+  assert.equal(posts(),5);await page.screenshot({path:out+'/live-conversation-'+w+'.png'});await b('Close local AI reply').tap();
   await page.goto(site);await page.reload();await b('Settings').tap();await openSettingsSection(page,'localAI');await b('Turn off local AI').tap();await t('Local AI turned off. Rules are still available.').waitFor();await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · No AI required').waitFor();
-  await f('Message X').fill('Quiz me with local AI: databases');await b('Send message').tap();await t('Local AI is off or not configured. You can still practise your own saved questions in Cards.').waitFor();assert.equal(posts(),4);
+  await f('Message X').fill('Quiz me with local AI: databases');await b('Send message').tap();await t('Local AI is off or not configured. You can still practise your own saved questions in Cards.').waitFor();assert.equal(posts(),5);
   assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
-  console.log('LIVE Ollama '+model+' '+w+'px: metadata probe, real consented draft '+draft+', explanation, quiz, no account writes PASS');
+  console.log('LIVE Ollama '+model+' '+w+'px: metadata probe, real consented draft '+draft+', explanation, quiz, explicit local conversation, no account writes PASS');
  }catch(e){console.error('Live model UI failure',w,await ctx.pages()[0]?.locator('body').innerText().catch(()=>''));throw e;}finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
