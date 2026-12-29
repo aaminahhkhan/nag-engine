@@ -19,7 +19,7 @@ function HistoryRowAction({label,accessibilityLabel,disabled,onPress}:{label:str
   style={({pressed})=>[styles.rowAction,disabled&&styles.disabled,pressed&&styles.rowActionPressed]}><Text style={styles.rowActionText}>{label}</Text></Pressable>;
 }
 type Review={row:PromiseHistoryRow;requestId:string;prayer?:PrayerEvidenceReview;olderVow?:true};
-export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refreshVersion=0,canCorrect=false,canCorrectPastVow=false,taskEvidence=false,canReviewTask=false,onAgendaHistory,prayerEvidence=false,canReviewPrayer=false,weekly=false,dailyStart,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;refreshVersion?:number;canCorrect?:boolean;canCorrectPastVow?:boolean;taskEvidence?:boolean;canReviewTask?:boolean;onAgendaHistory?:(date:string)=>void;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;dailyStart?:string;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
+export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,secondaryTrigger=false,refreshVersion=0,canCorrect=false,canCorrectPastVow=false,taskEvidence=false,canReviewTask=false,onAgendaHistory,prayerEvidence=false,canReviewPrayer=false,weekly=false,dailyStart,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;secondaryTrigger?:boolean;refreshVersion?:number;canCorrect?:boolean;canCorrectPastVow?:boolean;taskEvidence?:boolean;canReviewTask?:boolean;onAgendaHistory?:(date:string)=>void;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;dailyStart?:string;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [pageCursors,setPageCursors]=useState<PageCursor[]>([null]);
@@ -93,11 +93,13 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
   finally{if(token===generation.current){locked.current=false;setBusy(false);}}
  }
  const navigating=busy||!!review||!!taskComparison;
+ const toggleHistory=()=>{if(open){++generation.current;setOpen(false);setPageCursors([null]);setResult(null);setCorrections([]);setPrayerCorrections([]);clearReview();setCorrectionStatus('');setStatus('');}else void load([null]);};
  const oldest=result?.rows.at(-1)?.day;
  const canOlder=!!result?.more&&!!oldest;
  const week=result&&dailyStart&&pageCursors.length===1&&!weekly?promiseWeek(result.rows,corrections,prayerCorrections,day,zone,dailyStart):null;
  return <View style={styles.root} testID={'promise-history-'+promiseId}>
-  <StudyAction label={open?'Hide saved results':'View saved results'} accessibilityLabel={(open?'Hide saved results for ':'View saved results for ')+title} disabled={navigating} onPress={()=>{if(open){++generation.current;setOpen(false);setPageCursors([null]);setResult(null);setCorrections([]);setPrayerCorrections([]);clearReview();setCorrectionStatus('');setStatus('');}else void load([null]);}}/>
+  {secondaryTrigger?<Pressable accessibilityRole="button" accessibilityLabel={(open?'Hide saved results for ':'View saved results for ')+title} accessibilityState={{expanded:open,disabled:navigating}} aria-expanded={open} disabled={navigating} onPress={toggleHistory}
+   style={({pressed})=>[styles.historyLink,navigating&&styles.disabled,pressed&&styles.rowActionPressed]}><Text style={styles.historyLinkText}>{open?'Hide saved results':'View saved results'}</Text><Text accessible={false} style={styles.historyLinkText}>{open?'−':'+'}</Text></Pressable>:<StudyAction label={open?'Hide saved results':'View saved results'} accessibilityLabel={(open?'Hide saved results for ':'View saved results for ')+title} disabled={navigating} onPress={toggleHistory}/>}
   {open&&<View style={styles.panel}>
    <Text accessibilityRole="header" style={styles.heading}>Saved promise results</Text>
    <Text style={styles.copy}>These are recorded results, not a new evaluation. Missing dates are not assumed broken.</Text>
@@ -157,6 +159,7 @@ const styles=StyleSheet.create({root:{gap:6},panel:{backgroundColor:blue.paper,b
  range:{backgroundColor:'#e3e9f6',borderColor:'#9eafcd',borderWidth:1,borderRadius:10,padding:10,gap:4},
  pageTitle:{color:'#263a60',fontSize:12,fontWeight:'800'},rangeDate:{fontWeight:'700',color:'#263a60',fontSize:14,lineHeight:19},
  pageActions:{flexDirection:'row',gap:7,marginTop:4},pageButton:{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:5,backgroundColor:'#fff7e8',borderColor:blue.violet,borderWidth:1,borderRadius:9},pageButtonText:{fontWeight:'700',fontSize:14,color:blue.ink},primary:{backgroundColor:'#754363',borderColor:'#754363'},primaryText:{color:'#fff7e8',fontWeight:'800',fontSize:14},disabled:{opacity:0.45},
+ historyLink:{minHeight:44,minWidth:44,alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:6},historyLinkText:{color:blue.secondary,fontWeight:'700',fontSize:13},
  rowAction:{alignSelf:'flex-start',minHeight:44,minWidth:44,justifyContent:'center',paddingHorizontal:10,borderWidth:1,borderColor:blue.violet,borderRadius:7,backgroundColor:'#fff7e8'},rowActionPressed:{opacity:0.8},rowActionText:{fontSize:13,fontWeight:'700',color:blue.ink},
  row:{borderWidth:1,borderLeftWidth:4,borderRadius:8,padding:9,gap:3},kept:{backgroundColor:'#e3efe1',borderColor:'#a5bca4',borderLeftColor:'#477453'},broken:{backgroundColor:'#faeadb',borderColor:'#d9b0a0',borderLeftColor:'#a9624d'},keptInk:{color:'#25472f'},brokenInk:{color:'#713a2c'},
  corrected:{borderRadius:6,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#eee8f7',padding:8,gap:6}});

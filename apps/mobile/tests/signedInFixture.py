@@ -1171,6 +1171,21 @@ class Handler(BaseHTTPRequestHandler):
         if action=="get_lifequest_promise_capacity":
             if b!={"expected_owner":a["user"]["id"]}:return self.reject("Exact promise owner required",403)
             return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":sum(p["status"]=="active" for p in a["promises"].values()),"next_level":5})
+        if action=="reviewed_vow_checkin":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];day=now().astimezone(ZoneInfo(zone)).date().isoformat()
+            keys={"expected_owner","expected_zone","expected_day","p_promise_id","p_kept","p_client_event_id"}
+            if b.get("expected_owner")!=owner:return self.reject("Exact vow owner required",403)
+            if set(b)!=keys or b["expected_zone"]!=zone or b["expected_day"]!=day or type(b["p_kept"]) is not bool or not b["p_client_event_id"]:return self.reject("Exact vow check-in required",409)
+            p=a["promises"].get(b["p_promise_id"])
+            if "progress_results" not in a or not p or p["check_type"]!="vow" or p["status"]!="active":return self.reject("Active fixture vow required",409)
+            rows=a["progress_results"];prior=next((r for r in rows if r["promise_id"]==p["id"] and r["result_date"]==day),None)
+            if prior:return self.respond({"ok":True,"already_checked_in":True,"promise_id":p["id"],"result_date":day,"result":prior["result"],"trust_delta":0,"trust":a["state"]["trust"]})
+            already_earned=any(r["result_date"]==day and r["trust_delta"]>0 and a["promises"][r["promise_id"]]["check_type"]=="vow" for r in rows)
+            delta=int(b["p_kept"] and not already_earned)
+            a["state"]["trust"]+=delta
+            outcome="kept" if b["p_kept"] else "broken"
+            rows.append({"id":str(uuid.uuid4()),"user_id":owner,"promise_id":p["id"],"result_date":day,"result":outcome,"trust_delta":delta})
+            return self.respond({"ok":True,"already_checked_in":False,"promise_id":p["id"],"result_date":day,"result":outcome,"trust_delta":delta,"trust":a["state"]["trust"]})
         if action=="correct_older_vow_result":
             owner=a["user"]["id"];today=now().date().isoformat();r=a.get("older_vow_result")
             keys={"expected_owner","expected_zone","expected_day","expected_promise","expected_result_id","expected_source_day","expected_result","expected_delta","request_id"}

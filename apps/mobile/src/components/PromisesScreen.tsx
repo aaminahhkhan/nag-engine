@@ -145,6 +145,7 @@ export default function PromisesScreen({
 
   const activePromises = promises.filter((p) => p.status === 'active');
   const pastPromises = promises.filter((p) => p.status !== 'active');
+  const pendingVows=activePromises.filter(p=>p.check_type==='vow'&&p.today_result===null&&!vowFeedback[p.id]?.checkedInToday).length;
   useEffect(()=>{
     if(loading||initialViewReady.current)return;
     initialViewReady.current=true;
@@ -225,11 +226,12 @@ export default function PromisesScreen({
       <View style={styles.stage}>
         {panel('active',<>
       <View style={styles.summaryRow}>
-        <View style={styles.summaryHead}><QuestArtBadge id="promises" tone={semantic.care} inset/><Text style={styles.summaryTitle}>One day at a time.</Text></View>
-        <Text style={styles.summaryText}>
-          Today: {taskSummary??tasksDoneToday+'/'+tasksTotalToday+' tasks'} · {prayerSummary??prayersDoneToday+'/5 prayers'}
-        </Text>
-        <Text style={styles.summaryNote}>Make a promise you actually want to keep. Your saved results stay yours to review.</Text>
+        <View style={styles.summaryHead}><QuestArtBadge id="promises" tone={semantic.care} inset compact/><View style={styles.summaryInfo}>
+          <Text accessibilityRole="header" style={styles.summaryTitle}>Today’s promises</Text>
+          <Text style={styles.summaryText}>Today: {taskSummary??tasksDoneToday+'/'+tasksTotalToday+' tasks'} · {prayerSummary??prayersDoneToday+'/5 prayers'}</Text>
+        </View></View>
+        {!loading&&pendingVows>0&&<Text style={styles.summaryNote}>{pendingVows} personal {pendingVows===1?'check-in':'check-ins'} to record today. Be honest, not perfect.</Text>}
+        {!loading&&activePromises.length===0&&<Text style={styles.summaryNote}>Make a promise you actually want to keep.</Text>}
 
       </View>
 
@@ -260,9 +262,9 @@ export default function PromisesScreen({
                         disabled={busy||!!correctionReview||!!historicalReview||!!draft.review}
                         accessibilityLabel={'Review end promise: '+p.text}
                         onPress={() => {setEnding({id:p.id,text:p.text});}}
-                        style={[styles.endBtn,(busy||!!correctionReview||!!historicalReview||!!draft.review)&&styles.disabled]}
+                        style={({pressed})=>[styles.endReviewLink,(busy||!!correctionReview||!!historicalReview||!!draft.review)&&styles.disabled,pressed&&styles.secondaryPressed]}
                       >
-                        <Text style={styles.endBtnText}>End</Text>
+                        <Text style={styles.endReviewText}>End</Text>
                       </Pressable>
                     </View>
                     {p.check_type==='task_linked'&&taskRule.task_goal==='weekly'&&<WeeklyPromiseProgress owner={ownerId} id={p.id} day={today} zone={zone} rule={taskRule} refreshKey={String(tasksDoneToday)+'/'+String(tasksTotalToday)+'/'+String(loading)}/>}
@@ -274,6 +276,8 @@ export default function PromisesScreen({
                     {!!p.today_result&&<Text style={[styles.resultBadge,p.today_result==='kept'?styles.keptResult:styles.brokenResult]}>{p.today_corrected?'Corrected':'Saved'} result today: {p.today_result==='kept'?'Kept':'Broken'}</Text>}
                     {p.today_result===undefined&&<Text style={[styles.resultBadge,styles.pendingResult]}>Today's result couldn't be checked.</Text>}
                     {isVow && (
+                      <View style={styles.vowCheckin}>
+                      {!checkedToday&&p.today_result!==undefined&&<Text style={styles.vowPrompt}>How did today go?</Text>}
                       <View style={styles.vowActionsRow}>
                         <Pressable
                           accessibilityRole="button"
@@ -281,7 +285,7 @@ export default function PromisesScreen({
                           onPress={() => void handleVowCheckin(p.id, true)}
                           style={[
                             styles.vowKeptBtn,
-                            (busy || checkedToday || p.today_result===undefined) && styles.disabled,
+                            (busy || checkedToday || p.today_result===undefined || !!correctionReview || !!historicalReview || !!ending || !!draft.review) && styles.disabled,
                           ]}
                         >
                           <Text style={styles.vowKeptText}>Kept today</Text>
@@ -292,18 +296,19 @@ export default function PromisesScreen({
                           onPress={() => void handleVowCheckin(p.id, false)}
                           style={[
                             styles.vowBrokeBtn,
-                            (busy || checkedToday || p.today_result===undefined) && styles.disabled,
+                            (busy || checkedToday || p.today_result===undefined || !!correctionReview || !!historicalReview || !!ending || !!draft.review) && styles.disabled,
                           ]}
                         >
                           <Text style={styles.vowBrokeText}>Broke it</Text>
                         </Pressable>
+                      </View>
                       </View>
                     )}
                     {p.check_type==='streak'&&streakPromiseRule(p.params)&&<StreakPromiseProgress owner={ownerId} id={p.id} day={today} zone={zone} rule={streakPromiseRule(p.params)!} refreshKey={String(userState?.streak_current)+'/'+String(loading)}/>}
                     {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!historicalReview||!!(correctionReview&&correctionReview!==p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onOpenShelf={safeOpenProofShelf} onSaved={onReloadPromises}/>}
                     {p.check_type==='task_linked'&&(taskRule.task_goal==='selected'||taskRule.task_goal==='deadline')&&taskRule.task_kind==='one_off'&&<HistoricalOneOffPromisePanel owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={onReloadPromises}/>}
                     {(p.check_type==='prayer_linked'||p.check_type==='task_linked'&&!(('task_kind' in taskRule)&&taskRule.task_kind==='one_off'))&&<HistoricalRepeatingPromisePanel prayer={p.check_type==='prayer_linked'} owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={()=>{setHistoryRevision(prev=>({...prev,[p.id]:(prev[p.id]??0)+1}));onReloadPromises?.();}}/>}
-                    <PromiseHistoryPanel refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} dailyStart={dailyPromiseHistory(p.check_type,p.params)?p.starts_at:undefined} canCorrect={isVow&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                    <PromiseHistoryPanel secondaryTrigger refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} dailyStart={dailyPromiseHistory(p.check_type,p.params)?p.starts_at:undefined} canCorrect={isVow&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     {!!feedback && !p.today_corrected && (
                       <Text
                         style={[
@@ -490,11 +495,11 @@ const styles = StyleSheet.create({
   },
   errorText: { color: '#ffc2c8', fontSize: 12, flex: 1 },
   errorDismiss: { color: '#ffc2c8', fontWeight: '700', paddingLeft: 8 },
-  summaryRow: { backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:12,padding:12,gap:5 },
+  summaryRow: { backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:10,padding:10,gap:4 },
   eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1.2,fontWeight:'800'},
-  summaryHead:{flexDirection:'row',alignItems:'center',gap:8},summaryTitle:{flex:1,minWidth:0,color:semantic.care.ink,fontSize:21,fontWeight:'800'},
+  summaryHead:{flexDirection:'row',alignItems:'center',gap:8},summaryInfo:{flex:1,minWidth:0,gap:2},summaryTitle:{color:semantic.care.ink,fontSize:18,fontWeight:'800'},
   summaryText: { color: semantic.care.ink, fontSize: 13,fontWeight:'700' },
-  summaryNote:{color:semantic.care.ink,fontSize:13,lineHeight:18},
+  summaryNote:{color:semantic.care.ink,fontSize:12,lineHeight:17},
   formCard: {
     backgroundColor: blue.paper,
     borderWidth: 1,
@@ -553,6 +558,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  vowCheckin:{gap:5,backgroundColor:'#fffbf0',borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,padding:7},
+  vowPrompt:{fontSize:13,fontWeight:'700',color:blue.ink},
   vowActionsRow: {
     flexDirection: 'row',
     gap: 8,
@@ -567,7 +574,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   vowKeptText: { color:semantic.done.ink,fontWeight:'700', fontSize: 12 },
-  vowBrokeBtn: { ...buttonArt.danger,
+  vowBrokeBtn: { ...buttonArt.tile,backgroundColor:semantic.deadline.surface,borderColor:semantic.deadline.border,borderBottomColor:semantic.deadline.ink,
     flex: 1,
     minHeight:44,
     justifyContent:'center',
@@ -576,7 +583,7 @@ const styles = StyleSheet.create({
 
     alignItems: 'center',
   },
-  vowBrokeText: { ...buttonArt.dangerLabel, fontSize: 12 },
+  vowBrokeText: { color:semantic.deadline.ink,fontWeight:'700',fontSize:12 },
   vowFeedbackText: { color: blue.secondary, fontSize: 12 },
   vowFeedbackSuccess: { color: '#24634e', fontWeight: '600' },
   vowFeedbackError: { color: blue.ember, fontWeight: '600' },
@@ -595,6 +602,9 @@ const styles = StyleSheet.create({
   promiseInfo: { flex: 1, gap: 2 },
   promiseText: { color: blue.ink, fontSize: 16, fontWeight: '800' },
   meta: { color: blue.secondary, fontSize: 13,lineHeight:18 },
+  endReviewLink:{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',paddingHorizontal:8,borderRadius:6},
+  endReviewText:{color:semantic.deadline.ink,fontWeight:'700',fontSize:12,textDecorationLine:'underline'},
+  secondaryPressed:{backgroundColor:semantic.deadline.surface},
   endBtn: { ...buttonArt.danger,minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',
     paddingHorizontal: 10,
     paddingVertical: 6,
