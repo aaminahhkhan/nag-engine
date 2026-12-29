@@ -6,6 +6,7 @@ import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
+import {blueHourButtons as homeButtons} from '../theme/blueHourButtons';
 
 export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow,onOpenStudy,onReviewMissing,canReviewMissing }: {
   blueHourReview?: boolean;
@@ -56,9 +57,12 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
     message=conflict?'Time is set aside for '+conflict.title+'. Keep the gap free.':'Nothing fits around your scheduled tasks. Keep the gap free.';
   }
   if (result?.kind === 'no_fit') message = 'Nothing on today’s list fits. It’s okay to leave the time open.';
-  const pick = (minutes: number, rest = false) => {setHeldForFocus(null);setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes,restEndsAt:now.getTime()+Math.min(minutes,Math.max(0,restPreference))*60_000 });};
+  const pick = (minutes: number, rest = false) => {setDayOpen(false);setHeldForFocus(null);setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes,restEndsAt:now.getTime()+Math.min(minutes,Math.max(0,restPreference))*60_000 });};
+  const activeChoice=choice&&choice.until.getTime()>now.getTime()&&!dayOpen?choice:null;
+  const answerTone=result?.kind==='rest'||result?.kind==='rest_buffer'?'care':
+    result?.kind==='task'||result?.kind==='study'?'plan':'pending';
   return (
-    <View style={[styles.card, blueHourReview && review.panel]}>
+    <View testID="free-time-card" style={[styles.card, blueHourReview && review.panel]}>
       {blueHourReview && <Text style={review.eyebrow}>A MOMENT WITH X</Text>}
       <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>What fits right now?</Text>
       {result?.kind==='focus_in_progress'?<View style={styles.focusNotice} testID="free-time-focus-hold">
@@ -66,18 +70,22 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
         <Text accessibilityLiveRegion="polite" style={styles.focusText}>{message}</Text>
         <Text style={styles.focusHint}>Rest is still your choice. Choosing it won’t pause or finish the timer.</Text>
         <Pressable accessibilityRole="button" onPress={()=>pick(15,true)} style={[styles.studySecondaryAction,styles.studyRest,styles.focusRest]}><Text style={styles.studyRestText}>Rest</Text></Pressable>
-      </View>:<Text accessibilityLiveRegion="polite" style={[styles.caption, blueHourReview && review.body, !!message && styles.answer]}>
+      </View>:<Text accessibilityLiveRegion="polite" style={[styles.caption, blueHourReview && review.body, !!message && styles.answer,
+        blueHourReview&&!!message&&styles.answerCard,blueHourReview&&!!message&&(answerTone==='care'?styles.answerCare:answerTone==='plan'?styles.answerPlan:styles.answerPending)]}>
         {message ?? (!ready?'I can’t check all your commitments yet. You can still choose rest.':'Ask X to find a task or study block that fits, or use the gap to rest. Nothing on your schedule moves.')}
       </Text>}
       {result?.kind!=='study'&&result?.kind!=='focus_in_progress'&&<View style={styles.options}>
-        {[15, 25, 45].map((minutes) => (
-          <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Suggest work for ${minutes} minutes`}
-            disabled={!ready} accessibilityState={{disabled:!ready}} onPress={() => pick(minutes)} style={[styles.option, blueHourReview && review.lightButton]}>
-            <Text style={[styles.optionText, blueHourReview && review.actionText]}>{minutes} min</Text>
-          </Pressable>
-        ))}
-        <Pressable accessibilityRole="button" onPress={() => pick(15, true)} style={[styles.option, blueHourReview && review.lightButton]}>
-          <Text style={[styles.optionText, blueHourReview && review.actionText]}>Rest</Text>
+        {[15, 25, 45].map((minutes) => {
+          const selected=!!activeChoice&&!activeChoice.rest&&activeChoice.minutes===minutes;
+          return <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Suggest work for ${minutes} minutes`}
+            disabled={!ready} accessibilityState={{disabled:!ready,selected}} aria-pressed={selected} onPress={() => pick(minutes)} style={({pressed})=>[styles.option, blueHourReview && review.lightButton,blueHourReview&&styles.quickOption,
+              blueHourReview&&selected&&styles.quickSelected,!ready&&styles.optionDisabled,blueHourReview&&pressed&&homeButtons.pressed]}>
+            <Text style={[styles.optionText, blueHourReview && review.actionText]}>{minutes} min</Text>{blueHourReview&&selected&&<Text accessible={false} importantForAccessibility="no" style={styles.quickCheck}>✓</Text>}
+          </Pressable>;
+        })}
+        <Pressable accessibilityRole="button" accessibilityLabel="Rest" accessibilityState={{selected:!!activeChoice?.rest}} aria-pressed={!!activeChoice?.rest} onPress={() => pick(15, true)} style={({pressed})=>[styles.option,blueHourReview&&review.lightButton,blueHourReview&&styles.quickOption,blueHourReview&&styles.quickRest,
+          blueHourReview&&activeChoice?.rest&&styles.quickRestSelected,blueHourReview&&pressed&&styles.quickRestPressed]}>
+          <Text style={[styles.optionText,blueHourReview&&styles.quickRestLabel]}>Rest</Text>{blueHourReview&&activeChoice?.rest&&<Text accessible={false} importantForAccessibility="no" style={[styles.quickCheck,styles.quickRestCheck]}>✓</Text>}
         </Pressable>
       </View>}
       {!!message && (
@@ -105,8 +113,8 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
           {(result?.kind==='no_fit' || result?.kind==='next_commitment' || result?.kind==='missing_duration'||result?.kind==='unknown_commitment'||result?.kind==='study_clock_review') &&
             <View style={styles.options}>
               <Pressable accessibilityRole="button" onPress={()=>pick(choice?.minutes??15,true)}
-                style={[styles.option,blueHourReview&&review.lightButton]}>
-                <Text style={[styles.optionText,blueHourReview&&review.actionText]}>Keep this time free</Text>
+                style={[styles.option,blueHourReview&&review.lightButton,blueHourReview&&styles.quickRest]}>
+                <Text style={[styles.optionText,blueHourReview&&styles.quickRestLabel]}>Keep this time free</Text>
               </Pressable>
               {result.kind==='no_fit' && !!choice && choice.minutes<45 && <Pressable accessibilityRole="button"
                 onPress={()=>pick(choice.minutes<25?25:45)} style={[styles.option,blueHourReview&&review.lightButton]}>
@@ -121,11 +129,15 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
           </Pressable>}
         </View>
       )}
-      {result?.kind!=='study'&&!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[styles.clear,blueHourReview&&review.lightLink]}><Text style={[styles.optionText,blueHourReview&&review.actionText]}>Manage protected time</Text></Pressable>}
-      {result?.kind!=='study'&&ready&&dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
-        onPress={() => { setDayOpen(!dayOpen); setExtraRest(false);setWindowOpen(false);setWindowReview(null);setWindowStart('');setWindowEnd(''); }} style={[styles.clear, blueHourReview && review.lightLink]}>
-        <Text style={[styles.optionText, blueHourReview && review.actionText]}>{dayOpen ? 'Hide day preview' : 'Plan the rest of today'}</Text>
-      </Pressable>}
+      {result?.kind!=='study'&&(!!onProtectedTime||ready&&!!dayPlanner)&&<View style={blueHourReview?styles.longerPlanGroup:undefined}>
+        {blueHourReview&&<Text style={styles.longerPlanLabel}>LOOKING BEYOND THIS GAP</Text>}
+        {ready&&dayPlanner&&<Pressable accessibilityRole="button" accessibilityState={{expanded:dayOpen}}
+          onPress={() => { setChoice(null);setHeldForFocus(null);setDayOpen(!dayOpen);setExtraRest(false);setWindowOpen(false);setWindowReview(null);setWindowStart('');setWindowEnd(''); }}
+          style={({pressed})=>[styles.clear,blueHourReview&&review.lightLink,blueHourReview&&!dayOpen&&review.add,blueHourReview&&styles.longerAction,blueHourReview&&pressed&&homeButtons.pressed]}>
+          <Text style={[styles.optionText,blueHourReview&&review.actionText]}>{dayOpen?'Hide day preview':'Plan the rest of today'}</Text>
+        </Pressable>}
+        {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={({pressed})=>[styles.clear,blueHourReview&&review.lightLink,blueHourReview&&styles.protectedAction,blueHourReview&&pressed&&styles.protectedPressed]}><Text style={[styles.optionText,blueHourReview&&styles.protectedLabel]}>Manage protected time</Text></Pressable>}
+      </View>}
       {result?.kind!=='study'&&dayOpen&&ready&&dayPlanner&&<>
         <Pressable accessibilityRole="button" accessibilityState={{expanded:windowOpen}}
           onPress={()=>{setWindowOpen(!windowOpen);setWindowReview(null);}} style={[styles.clear,blueHourReview&&review.lightLink]}>
@@ -168,6 +180,22 @@ const styles = StyleSheet.create({
   },
   caption: { color: theme.colors.textSecondary, fontSize: theme.typography.size.sm },
   answer: { fontWeight: theme.typography.weight.semibold },
+  answerCard:{borderWidth:1,borderRadius:8,padding:9,overflow:'hidden'},
+  answerCare:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,color:semantic.care.ink},
+  answerPlan:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,color:semantic.plan.ink},
+  answerPending:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,color:semantic.pending.ink},
+  quickOption:{flexGrow:1,alignItems:'center',minWidth:52,paddingHorizontal:5},
+  quickSelected:{...homeButtons.selected},quickCheck:{position:'absolute',right:3,top:1,fontSize:10,lineHeight:12,fontWeight:'800',color:'#f2d293'},quickRestCheck:{color:semantic.care.ink},optionDisabled:{opacity:.48},
+  quickRest:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:'#7ca58e'},
+  quickRestSelected:{borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},
+  quickRestPressed:{borderBottomColor:semantic.care.border},
+  quickRestLabel:{fontWeight:'800',fontSize:14,textAlign:'center',color:semantic.care.ink},
+  longerPlanGroup:{borderTopWidth:1,borderTopColor:'#c3b1ad',paddingTop:8,gap:6},
+  longerPlanLabel:{color:semantic.plan.ink,fontSize:11,lineHeight:15,fontWeight:'800',letterSpacing:.6},
+  longerAction:{alignSelf:'stretch',alignItems:'center',paddingHorizontal:8},
+  protectedAction:{alignSelf:'stretch',backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:'#9fb5c8',alignItems:'center'},
+  protectedPressed:{borderBottomColor:semantic.plan.border},
+  protectedLabel:{fontSize:13,fontWeight:'700',color:semantic.plan.ink,textAlign:'center'},
   focusNotice:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:10,padding:10,gap:7},
   focusKicker:{color:semantic.care.ink,fontSize:11,fontWeight:'800',letterSpacing:.7},focusText:{color:semantic.care.ink,fontSize:14,lineHeight:20,fontWeight:'700'},focusHint:{color:semantic.care.ink,fontSize:12,lineHeight:17},focusRest:{flexGrow:0,alignSelf:'stretch'},
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },

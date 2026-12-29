@@ -2209,7 +2209,11 @@ def native_agenda_estimate_repair():
     # One real saved pending task with no estimate. The planner links to its
     # exact existing reviewed editor, never supplies a time or completes it.
     button("Agenda");checked("River private task",False)
-    button("Plan or rest",scroll=True);button("Suggest work for 25 minutes",scroll=True)
+    button("Plan or rest",scroll=True);ui.scroll_find("LOOKING BEYOND THIS GAP");ui.capture("native-free-time-hierarchy")
+    button("Rest",scroll=True);ui.scroll_find("Take a break. Your tasks will still be here.");ui.capture("native-free-time-rest")
+    button("Plan the rest of today",scroll=True);ui.scroll_find("No estimated minutes")
+    assert not ui.matching_node(ui.ui_tree(),"Take a break. Your tasks will still be here.",exact=True,checkable=False)
+    button("Suggest work for 25 minutes",scroll=True)
     button("Review tasks needing details",scroll=True);ui.scroll_find("Needs details");checked("River private task",False)
     ui.capture("native-agenda-needs-details-filter");button("Clear task filters",scroll=True)
     button("Plan or rest",scroll=True);button("Plan the rest of today",scroll=True)
