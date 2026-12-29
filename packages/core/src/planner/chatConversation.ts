@@ -30,7 +30,8 @@ export function conversationIntent(message:string):ConversationIntent|null {
  if(/^(i'm|im|i am|feeling) (so |really |very )?bored( right now)?$/.test(s)||/^(bored|boredd+|nothing to do)$/.test(s))return 'bored';
  if(/^(are you there|you there|hello\?? anyone|anyone there|x+|hey x are you there|still there)$/.test(s))return 'presence';
  if(/^(how are you|how'?s it going|what are you doing|what are you up to|what'?s up)( x)?$/.test(s))return 'ask_x';
- if(/^(wanna chat|let'?s talk|can we talk|can you talk|wanna talk|i just want to talk|i wanna talk|i just wanna talk|can i vent|can i tell you a story|just checking in|can i tell you something|wanna hear a story|listen|i have a story|tell you something|guess what)( right now)?$/.test(s))return 'small_talk';
+ if(/^(?:(?:can|may|could) i tell you (?:a|my) story|wanna hear (?:a|my) story|(?:i have|i've got) a story(?: to tell(?: you)?)?|i (?:want|wanna) (?:to )?tell you a story)(?: right now)?$/.test(s))return 'story_invite';
+ if(/^(wanna chat|let'?s talk|can we talk|can you talk|wanna talk|i just want to talk|i wanna talk|i just wanna talk|can i vent|just checking in|can i tell you something|listen|tell you something|guess what)( right now)?$/.test(s))return 'small_talk';
  if(/^(tell me (a joke|something funny)|make me laugh|say something funny|give me a joke)$/.test(s))return 'joke';
  if(/^(i did it|i passed|i won|good news|i'm (so |really )?happy|i am (so |really )?happy)$/.test(s))return 'good_news';
  if(/^(i failed|i messed up|i lost|bad news|i got rejected|that went badly|i got a bad grade)$/.test(s))return 'setback';

@@ -32,7 +32,7 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  await send('I passed my HCI exam',/great news|Nice!|Well done|look at you|worth being pleased|celebration|Congratulations|good news|Nice one/i);
  await send('I got low marks',/disappoint|Oof|sorry|frustrating|result is one piece|okay to be upset/i);
  await send('Can I tell you a story?',/Go on|What’s up|Talk away|What happened|listening|on your mind|interesting happen|go ahead|tell me/i);
- await send('Go on',/question|afternoon|dragon|chocolate|button|fictional place|Mondays|investigation|tiny thing/i);
+ await send('Go on',/telling me a story|your turn|let you finish|if there’s more/i);
  const first=await send('My day was rough',/long\?|a lot|rough day|complain|tiring|bothered|hardest|lecture|sounds tiring/i);
  const second=await send('My day was rough',/long\?|a lot|rough day|complain|tiring|bothered|hardest|lecture|sounds tiring/i);
  assert.notEqual(first,second);await send('Not right now',/leave it there|No problem|Fair enough|no more questions|No pressure|Another time/i);

@@ -1,18 +1,20 @@
 import {chatVoiceBank,type CasualIntent} from './chatVoiceBank';
+import {detectChatSupport} from './chatSupport';
 
 /** A short-lived conversational turn, not memory or a pending planner action.
  * No user text, saved history, inferred fact, date request or action is stored.
  * Only the immediately preceding authored response may enable short replies.
  */
-export type SocialContext='day'|'story'|'news'|'hard'|'people'|'work'|'repair'|'fun';
+export type SocialContext='day'|'story'|'news'|'hard'|'people'|'work'|'repair'|'fun'|'tale'|'tale-ended';
 export type SocialReplyIntent=
   'social_day_good'|'social_day_hard'|'social_day_plain'|'social_achievement'|
   'social_setback'|'social_people'|'social_miss'|'social_busy'|'social_amused'|
-  'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more';
+  'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more'|'story_ready'|'story_setup'|'story_continue'|'story_twist'|'story_presence'|'story_handoff'|'story_end'|'story_feedback';
 export const SOCIAL_TURN_MS=10*60_000;
 export type SocialScope={owner:string;day:string;zone:string};
 export type SocialSeed=SocialScope&{topic:SocialContext;line:string;openedAt:number};
 const contexts:Partial<Record<CasualIntent,SocialContext>>={
+  story_invite:'tale',story_ready:'tale',story_setup:'tale',story_continue:'tale',story_twist:'tale',story_presence:'tale',story_handoff:'tale',story_end:'tale-ended',
   greeting:'day',ask_x:'day',small_talk:'story',presence:'story',good_news:'news',setback:'hard',
   tired:'hard',low_mood:'hard',annoyed:'repair',frustrated:'repair',confused:'repair',stuck:'work',
   bored:'fun',joke:'fun',social_day_good:'day',social_day_hard:'hard',social_day_plain:'day',
@@ -37,11 +39,37 @@ function normalize(text:string){
     .replace(/\brn\b/g,'right now').replace(/(?:[.!?\s]|😭|😩|😫|😴|🥲|😂|😅|🙂|🙃|🥺|😔|😞|🙄|😒|👍|❤️|❤|✨|😎|🤔|😐)+$/u,'')
     .replace(/\s+/g,' ');
 }
+/** Explicit story cues need the live authored invitation and never become
+ * a planner operation. Recognize narrative turns, not their full meaning.
+ * Avoid swallowing direct user commands, bare confirmations or safety cues.
+ * Nothing from the tale is stored in the social seed. */
+export function storyReplyIntent(text:string,topic:SocialContext|null):SocialReplyIntent|null{
+ if((topic!=='tale'&&topic!=='tale-ended')||text.length>1500||/[;\n]/.test(text)||detectChatSupport(text))return null;
+ const s=normalize(text).replace(/^(?:okay|ok|well|right),?\s+/,'');
+ if(!s)return null;
+ // Exact social decline is not a directive to forget a saved memory.
+ if(topic==='tale'&&/^(?:not right now|not really|no thanks|maybe later|another time|i (?:don't|dont|do not) (?:want to talk(?: about it)?|feel like talking)|i'd rather not say|i would rather not say|forget it|never mind|nevermind)$/.test(s))return 'social_decline';
+ // A narrative conjunction may also introduce an actual user request. Do
+ // not absorb that request as a tale or imply that it has been handled.
+ if(/(?:^|[.!?]\s*|,\s*|\b(?:and|also)\s+)(?:(?:then|now|after that|also|and)\s+)*(?:please )?(?:add|create|delete|archive|move|reschedule|complete|mark|undo|cancel|set|save|remind|remember|forget|plan|open|i (?:need|have|want|must|should) to|what (?:should|can|do) i)\b/i.test(s))return null;
+ if(topic==='tale-ended'){
+  return /^(?:(?:was|is) (?:it|that) funny|did you (?:like|enjoy|get) (?:it|that|the story)|what do you think(?: of (?:it|the story))?|(?:you(?:'re| are) not|you didn't|you did not) (?:laugh|laughing|impressed)|that was fake|you don't find (?:it|that) funny|you(?:'re| are) not (?:even )?impressed(?: or (?:like )?laughing at it)?)$/.test(s)?'story_feedback':null;
+ }
+ if(/^(?:don'?t be surprised(?:,? okay)?|promise not to laugh|wait|hang on|hold on|there is more(?: to the story)?|there's more(?: to the story)?|but (?:wait|there is more|there's more))$/.test(s))return 'story_ready';
+ if(/^(?:are you (?:(?:even|still) )?(?:listening|hearing me|there)|you (?:hearing|listening)(?: me)?|hello|you there|are you hearing my story|are you even hearing my story|you aren't listening|you are not listening)$/.test(s))return 'story_presence';
+ if(/^(?:go on|tell me more|keep talking)$/.test(s))return 'story_handoff';
+ if(/^(?:the end|that'?s (?:the end|all(?: of it)?)|and that'?s (?:the end|all)|i'?m done (?:telling it|with the story))$/.test(s)||/(?:[.!?,]\s*|\s+and\s+|\s+)the end$/.test(s))return 'story_end';
+ if(/^(?:once upon a time|once there (?:was|were)|there (?:was|were) (?:a|an|this|two|three|some)\b|one day|it (?:all )?started|so there (?:was|were))\b/.test(s))return 'story_setup';
+ if(/^(?:(?:and |but |then |so )?suddenly\b|(?:and |but |then |so )?out of nowhere\b|(?:and |but |then |so )?to (?:his|her|their|everyone's) surprise\b)/.test(s)||/^(?:and |then |but |so ).{1,100}\bsuddenly\b/.test(s))return 'story_twist';
+ if(/^(?:and then|then|after that|afterwards|later|meanwhile|the next (?:day|morning|night)|so (?:he|she|they|the |it)|and (?:he|she|they|the |it)|but (?:he|she|they|the |it)|when (?:he|she|they|the |it)|he |she |they |(?:this|that) (?:guy|person|man|woman|girl|boy)\b|i (?:was|went|saw|heard|met|walked|found)\b|we (?:were|went|saw|heard|met|walked|found)\b|the (?:man|woman|boy|girl|guy|person|friend|king|queen|farmer|genie)\b)(?:\s|\b)/.test(s))return 'story_continue';
+ return null;
+}
 /** No broad sentiment guess, arbitrary story parsing, or generic yes/no.
  * Explicit whole social statements can stand alone. Short references are
  * interpreted only in a live conversation, after all planner commands.
  */
 export function socialReplyIntent(text:string,topic:SocialContext|null):SocialReplyIntent|null{
+  const story=storyReplyIntent(text,topic);if(story)return story;
   if(text.length>180||/[;\n]/.test(text))return null;
   const s=normalize(text);
   if(!s)return null;

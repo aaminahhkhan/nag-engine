@@ -4,9 +4,37 @@
  * These are written responses to explicit utterances, not invented memories.
  */
 export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease'|'stuck'|'low_mood'|'hesitant'|'pause'|'confused'|'frustrated'
-  |'social_day_good'|'social_day_hard'|'social_day_plain'|'social_achievement'|'social_setback'|'social_people'|'social_miss'|'social_busy'|'social_amused'|'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more';
+  |'social_day_good'|'social_day_hard'|'social_day_plain'|'social_achievement'|'social_setback'|'social_people'|'social_miss'|'social_busy'|'social_amused'|'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more'|'story_invite'|'story_ready'|'story_setup'|'story_continue'|'story_twist'|'story_presence'|'story_handoff'|'story_end'|'story_feedback';
 type VoiceSet={base:readonly string[];wary?:readonly string[];grudging?:readonly string[];reluctant?:readonly string[];mild?:readonly string[];strict?:readonly string[]};
 export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
+ story_invite:{
+  base:['Go on. Start wherever you like.','Okay, tell me the story.','I’m listening. What happened?','Oh? Go ahead.','Alright, your story first.','Tell me. No need to rush.'],
+  grudging:['You have my attention. Go on.'],reluctant:['Alright, pal. Tell me what happened.'],
+ },
+ story_ready:{
+  base:['Alright, I won’t interrupt.','Go on, I’ll wait for the ending.','Okay. You have the floor.','Take your time.','We’ll see. Go ahead.','No rush. Carry on.'],
+ },
+ story_setup:{
+  base:['Okay, and then?','Mm-hm. Go on.','What happened next?','Alright, keep going.','So that’s where it starts. Carry on.','I’m following.'],
+ },
+ story_continue:{
+  base:['And then?','Go on.','Okay, what happened after that?','Mm-hm.','Keep going.','Right. What happened next?','I’m following. Carry on.','Alright, I’m listening.'],
+ },
+ story_twist:{
+  base:['Wait, what happened next?','Oh? Go on.','And how did that turn out?','Okay, now I want to hear the ending.','Hold on, what happened after that?','Go on. I won’t guess the rest.'],
+ },
+ story_presence:{
+  base:['I’m here. Keep telling it.','Yes, go on.','Mm-hm. I’m listening.','Still here. Carry on.','You can keep going.','Sorry, go on. I won’t change the subject.'],
+ },
+ story_handoff:{
+  base:['You were telling me a story. Go on, if there’s more.','Your turn still. What happened next?','I’ll let you finish first.','If there’s more, keep going.'],
+ },
+ story_end:{
+  base:['Oh, that’s the end! Thanks for telling me.','Alright, you got to tell the whole thing.','And that’s your ending.','Thanks for telling me the story.','There we go. The end.'],
+ },
+ story_feedback:{
+  base:['I don’t want to fake a laugh. My offline replies can follow the storytelling cues, but not judge every punchline.','I can keep up with the turns, but I can’t honestly judge the whole story with these offline replies.','I won’t pretend I understood every detail. I’d rather give you an honest reaction than a random laugh.'],
+ },
  social_day_good:{
   base:['Oh, good. What was the best bit?','Nice. Anything in particular make it a good day?','I’m glad it went well.','That sounds lovely. What happened?','A good day! I’ll take that.','Lovely. Let it be a good day without finding something else to worry about.'],
   wary:['Good to hear. What went well?'],grudging:['Oh? Look at that. A decent day.'],reluctant:['Nice, pal. Tell me the best part.'],

@@ -13,7 +13,7 @@ import {parseChatProgressBatch,makeProgressBatchReview,parseCardNotesRecap,recap
 import ChatProgressBatchReview from './ChatProgressBatchReview';
 import {captureMixedPlan,type MixedPlanCapture} from '@foundation/core';
 import MixedPlanHub,{type MixedGroup,type MixedReviewOutcome} from './MixedPlanHub';
-import {makeSocialSeed,currentSocialTopic,socialReplyIntent,type SocialSeed,type ConversationIntent} from '@foundation/core';
+import {makeSocialSeed,currentSocialTopic,socialReplyIntent,storyReplyIntent,type SocialSeed,type ConversationIntent} from '@foundation/core';
 import {namedRevisionIntent,resolveNamedRevision,makeNamedRevisionSeed,verifyNamedRevisionSeed,studySlotDay,type NamedRevisionSeed} from '@foundation/core';
 import {learningScheduleIntent,learningScheduleMatches,makeLearningScheduleSeed,verifyLearningScheduleSeed,type LearningScheduleSeed,type LearningScheduleRequest} from '@foundation/core';
 import {cardNextTaskIntent,cardNextTaskMatches,makeCardNextTaskSeed,verifyCardNextTaskSeed,type CardNextTaskSeed,type CardNextTaskRequest} from '@foundation/core';
@@ -2256,12 +2256,23 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       }
       return;
     }
+    // A user-led story continues only from the immediately previous authored
+    // cue, on the same active account/calendar. Explicit planner/recall and
+    // support routes above still win; never turn a mixed request into a story.
+    const talePlanner=(socialTopic==='tale'||socialTopic==='tale-ended')?interpretPlannerMessage(trimmed):null;
+    const tale=socialReady&&!previousClock&&!previousReminder&&!aiOffer&&!aiPending&&!localConversation&&!localQuiz&&!restFollowUp&&!restSuggestionPending&&talePlanner?.kind==='clarify'&&!talePlanner.reason
+      ?storyReplyIntent(trimmed,socialTopic):null;
+    if(tale){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      setBreakMenu(false);saySocial(tale,recentReplies);return;
+    }
     const conversational=conversationIntent(trimmed);
     if(conversational){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(conversational==='today_plan'||conversational==='today_progress'){
         say(offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
       }else {
+        if(conversational==='story_invite'&&!socialReady){say('Your review is still open. Finish or close it first, then we can talk. Nothing changed.');return;}
         saySocial(conversational,recentReplies);
         if(conversational==='bored'&&!draft&&!workload&&!batchRows&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&!syllabus.review&&batchReady&&syllabus.loaded)setBreakMenu(true);
       }
@@ -2587,7 +2598,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       // All concrete planner/recall/AI/review routes above retain priority.
       // Only a bounded read-only social utterance at an idle conversation
       // can consume an immediately previous authored response.
-      const social=intent.kind==='clarify'&&!intent.reason&&socialReady?socialReplyIntent(trimmed,socialTopic):null;
+      const social=intent.kind==='clarify'&&!intent.reason&&socialReady?socialReplyIntent(trimmed,socialTopic==='tale'||socialTopic==='tale-ended'?null:socialTopic):null;
       if(social){setBreakMenu(false);saySocial(social,recentReplies);return;}
       const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
       const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
@@ -2874,6 +2885,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     {id:'x',label:'X & me',description:'Take a break, chat, or review what X knows.',tools:[
       {label:'X’s real name',keywords:["character name"],action:()=>quickSubmit('What’s your real name?')},
       {label:'Just listen',keywords:["vent talk feelings"],action:()=>quickSubmit('Just listen')},
+      {label:'Tell X a story',hint:'Start a casual story in Chat. For a private pause, choose Just listen.',keywords:['story storytelling joke anecdote'],action:()=>quickSubmit('Can I tell you a story?')},
       {label:'Play a game',keywords:["riddle truths fun break"],action:()=>quickSubmit('Play a game')},
       {label:'Tell me a joke',keywords:["funny humour"],action:()=>quickSubmit('Tell me a joke')},
       ...(onManageMemory?[{label:'Review memory privacy',hint:'Review the exact saved memory before changing it.',keywords:["remember forget note consent"],disabled:!memoryReady,action:()=>fillComposer('Forget memory: ','Enter the exact saved note to remove, or use “Pause memory in chat:” to keep it but switch off chat access. No changes until you confirm.')}]:[]),
