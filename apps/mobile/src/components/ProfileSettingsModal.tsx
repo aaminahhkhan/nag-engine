@@ -1,3 +1,5 @@
+import InAppQuietPauseControls,{type QuietPauseEntry} from './InAppQuietPauseControls';
+import type {useInAppQuietPause} from '../lib/useInAppQuietPause';
 import {reviewQuietHours} from '@foundation/core';
 import QuestArtBadge from './QuestArtBadge';
 import type {HomeQuestGlyphId} from './HomeQuestGlyph';
@@ -47,6 +49,7 @@ type ProfileSettingsModalProps = {
   profile: ProfileData;
   localAI?:ReturnType<typeof useLocalAISettings>;
   deviceAlerts?:ReturnType<typeof useDeviceAlertPreferences>;
+  quietPause?:ReturnType<typeof useInAppQuietPause>;quietPauseEntry?:QuietPauseEntry;
   prayersEnabled: boolean;
   busy: boolean;
   error: string | null;
@@ -69,7 +72,7 @@ const settingsGlyphs:Record<SettingsSection,HomeQuestGlyphId>={profile:'cards',c
 type LeaveSettings='close'|'privacy'|'timezone'|'signOut'|'dev';
 
 export default function ProfileSettingsModal({
-  profile,localAI,deviceAlerts,
+  profile,localAI,deviceAlerts,quietPause,quietPauseEntry,
   prayersEnabled,
   busy,
   error,
@@ -365,6 +368,7 @@ export default function ProfileSettingsModal({
               />
             </View>
 
+            {openSection==='reminders'&&visible&&quietPause&&<InAppQuietPauseControls quiet={quietPause} entry={quietPauseEntry} busy={busy}/>}
             {openSection==='reminders'&&visible&&<PhoneAlertStatus saved={profile.nags_enabled??true} draft={nagsEnabled} busy={busy}/>}
             {/* Intensity */}
             <View style={styles.field}>

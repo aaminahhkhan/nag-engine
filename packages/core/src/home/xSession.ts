@@ -1,3 +1,4 @@
+import {pokeDetector} from '../rules/detectors/pokeDetector';
 import {toggleLoopDetector} from '../rules/detectors/toggleLoopDetector';
 import {profileDayKey} from '../clock/profileDay';
 import {mergeEventHistory} from './eventHistory';
@@ -414,6 +415,7 @@ export class XSessionController {
   }
 
   public recordPoke(params: {
+    directOnly?:boolean;
     now: Date;
     screen: string;
     state: UserState;
@@ -430,6 +432,7 @@ export class XSessionController {
     taps: Date[];
     tapIds?:string[];
     reply?: boolean;
+    directOnly?:boolean;
     now: Date;
     screen: string;
     state: UserState;
@@ -454,6 +457,9 @@ export class XSessionController {
       events: this.events,
       state,
       now,
+      // A quiet in-app break still permits an explicitly requested poke
+      // response. Do not let an unrelated due task take the poke's slot.
+      ...(params.directOnly?{detectors:[pokeDetector]}:{}),
       context: {
         current_screen: screen,
         room_poke_boundary: this.roomPokeBoundary,

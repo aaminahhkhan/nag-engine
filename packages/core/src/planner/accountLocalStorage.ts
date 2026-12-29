@@ -4,7 +4,7 @@
 const ownerPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const root='@lifequest/';
 const kinds=new Set([
- 'agenda-readback','offline-agenda-draft','offline-status-intent','offline-move-intent','focus-reward-retry','agenda-schedule-retry','mixed-planning-windows','plan-advice-pacing','project-cards','project-card-recovery','planner-memory','day-reviews','day-review-recovery','daily-card-cue-dismissal','starter-plan','chat-task-review','chat-syllabus-review','desk-focus','onboarding-draft','protected-time','local-ai','device-alert-categories',
+ 'agenda-readback','offline-agenda-draft','offline-status-intent','offline-move-intent','focus-reward-retry','agenda-schedule-retry','mixed-planning-windows','plan-advice-pacing','project-cards','project-card-recovery','planner-memory','day-reviews','day-review-recovery','daily-card-cue-dismissal','starter-plan','chat-task-review','chat-syllabus-review','desk-focus','onboarding-draft','protected-time','local-ai','device-alert-categories','in-app-quiet-pause',
  'room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing',
  'falling-stars','paper-star-jar','medications','daily-care','chat-voice-history','device-chat-history','promise-creation-review','task-creation-review','one-off-edit-review','account-event-queue','shutdown-recovery','toggle-lock-recovery',
 ]);

@@ -370,6 +370,10 @@
       "timeout_seconds": 180
     },
     {
+      "name": "inAppQuietPauseBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
       "name": "safeCooldownBrowserSmoke.cjs",
       "timeout_seconds": 180
     },

@@ -1,3 +1,4 @@
+import {chatQuietPauseIntent,type QuietPauseMinutes} from '@foundation/core';
 import {taskSpotlightIntent,taskSpotlightRows,taskSpotlightScopeCurrent,type TaskSpotlightSeed} from '@foundation/core';
 import TaskSpotlightPanel from './TaskSpotlightPanel';
 import {parseMemoryManagement,makeMemoryManagementSeed,type MemoryManagementSeed} from '@foundation/core';
@@ -120,6 +121,7 @@ type ChatProps = {
   onHome: () => void;
   onAgenda: () => void;
   onTaskSpotlight?:(seed:TaskSpotlightSeed)=>boolean;
+  onQuietPause?:(minutes?:QuietPauseMinutes)=>boolean;
   onRecovery?:(day?:string,recent?:boolean)=>void;
   onFocusStudy?:(seed:StudyFocusSeed)=>void;onVerifyStudyOffer?:()=>Promise<boolean>;
   onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[],delay?:boolean,revision?:NamedRevisionSeed)=>void;
@@ -153,7 +155,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -1350,6 +1352,16 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       say('Here is a private review of the saved note. Choose what to change; I won’t repeat its words here.');
       onManageMemory(seed,()=>say(seed.request.action==='forget'?'Forgot the selected device note. Cloud copies and chat history are separate.':'Chat access is off for that device note. Your other notes and planner settings stayed the same.'));return;
+    }
+    const quietIntent=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?chatQuietPauseIntent(trimmed):null;
+    if(quietIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close the current review first. Nothing changed.');return;}
+      if(quietIntent.kind==='clarify'){say('You can pause my in-app nudges for 15, 30 or 60 minutes. Ask for one of those, or open X reminders in Settings.');return;}
+      if(!onQuietPause?.(quietIntent.minutes)){say('I can’t open the quiet break controls right now. No reminder settings changed.');return;}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      say('Take your time. You can choose or end a quiet break here. Your phone alerts and saved plans stay as they are.');
+      return;
     }
     const spotlightKind=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?taskSpotlightIntent(trimmed):null;
     if(spotlightKind){
@@ -2731,6 +2743,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'What’s left today?',keywords:["remaining tasks","what to do","daily summary"],action:()=>quickSubmit('What’s left today?')},
       ...(onWeeklyTimeline?[{label:'What’s due today?',keywords:["deadlines","upcoming exams","today due"],action:()=>quickSubmit('What’s due today?')}]:[]),
       {label:'I have 25 minutes free',keywords:["break","rest","available time","free minutes"],action:()=>quickSubmit('I have 25 minutes free')},
+      ...(onQuietPause?[{label:'Take a quiet break from X',hint:'Review an in-app nudge pause on this device.',keywords:["mute pause reminders quiet break rest"],action:()=>fillComposer('Pause X for 30 minutes','Choose a short in-app quiet break. Your phone alerts stay as they are.') }]:[]),
       ...(onAvailability?[{label:'Check open time',hint:'See the gaps in your verified plan.',keywords:["available availability","free schedule","calendar gap"],disabled:offlineAgenda||agendaLoading||busy||!protectedReady||!projectsReady||projectsSaving||!!taskError,action:()=>quickSubmit('When am I free today?')}]:[]),
       ...(onCareReview?[{label:'Water & sleep log',keywords:["health daily care","hydration","meals","food"],action:()=>quickSubmit('Open daily care')},{label:'Care history',keywords:["water sleep meal history","health log"],action:()=>quickSubmit('Show my water and sleep history')},{label:'Record water',hint:'Fill a measured drink log for review.',keywords:["hydrate hydration","drink ml"],action:()=>fillComposer('Log water: ','Enter the measured amount, date and time, for example 250 mL at 09:00 today.')},{label:'Record sleep',hint:'Fill a dated sleep entry for review.',keywords:["slept wake bedtime","nap"],action:()=>fillComposer('Log sleep: ','Enter both actual dates and times, for example yesterday 23:00 to today 07:00.')},{label:'Record meal',hint:'Fill a meal log for review.',keywords:["eat food breakfast lunch dinner snack"],action:()=>fillComposer('Log meal: ','Try “Log meal: Lunch at 1 pm today”. Review the actual meal and time before saving.')}]:[]),
       ...(onPrivateReminder?[{label:'Private reminders',hint:'Open your saved medication and supplement reminders.',keywords:["medicine medicines medication meds pills supplement tablets","dose"],action:()=>quickSubmit('Open private reminders')},{label:'Add private reminder',hint:'Choose what to remind you about and review its time.',keywords:["medicine medicines medication meds pills supplement tablets","dose alarm"],action:()=>quickSubmit('Add private reminder')}]:[]),

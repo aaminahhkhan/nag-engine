@@ -7,7 +7,7 @@ import * as Crypto from 'expo-crypto';
 import {
   buildBeatSchedule,
   validReviewedTaskCreation,parseReviewedTaskCreationReceipt,parseRoutineEditProjection,type RoutineEditProjection,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,
-  canShowInAppNag,
+  canShowInAppNag,quietPauseAllowsRule,
   CALM_RETURN_RULE,CALM_RETURN_WINDOW_MS,parseCalmReturnSnapshot,calmReturnMatchesCooldown,type CalmReturnTarget,
   nagTargetStillRelevant,OVERDUE_RULE,
   requiresPassiveNagClaim,makePassiveNagClaim,parsePassiveNagClaimReceipt,profileDayKey,
@@ -233,7 +233,7 @@ function toTaskContexts(items: HomeTaskItem[]): TaskContext[] {
 
 const isProtectedCareRule=(rule:string)=>rule===OVERDUE_RULE||isCareCheckInRule(rule)||isLateCompletionRule(rule)||isTimedCompletionRule(rule)||rule===CALM_RETURN_RULE;
 type RhythmProtection={rows:ProtectedTime[];ready:boolean;verifyCurrent:(rows:ProtectedTime[])=>Promise<boolean>};
-export function useLifeQuestData(session: Session, currentScreen: string, nagsSuspended=false,rhythmProtection?:RhythmProtection,taskPhoneAlert:boolean|null=true) {
+export function useLifeQuestData(session: Session, currentScreen: string, nagsSuspended=false,rhythmProtection?:RhythmProtection,taskPhoneAlert:boolean|null=true,inAppPaused=false) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [userState, setUserState] = useState<UserStateData | null>(null);
   const [occurrences, setOccurrences] = useState<HomeTaskItem[]>([]);
@@ -301,12 +301,12 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     scope:'',pending:null,excluded:new Map(),
   });
   const claimSurfaceEpoch=useRef(0);
-  const lastClaimSurface=useRef({screen:currentScreen,nagsSuspended,busy});
+  const lastClaimSurface=useRef({screen:currentScreen,nagsSuspended,inAppPaused,busy});
   if(lastClaimSurface.current.screen!==currentScreen||
-    (!lastClaimSurface.current.nagsSuspended&&nagsSuspended)||(!lastClaimSurface.current.busy&&busy)){
+    (!lastClaimSurface.current.nagsSuspended&&nagsSuspended)||(!lastClaimSurface.current.inAppPaused&&inAppPaused)||(!lastClaimSurface.current.busy&&busy)){
     claimSurfaceEpoch.current++;
   }
-  lastClaimSurface.current={screen:currentScreen,nagsSuspended,busy};
+  lastClaimSurface.current={screen:currentScreen,nagsSuspended,inAppPaused,busy};
   useEffect(() => {
     refreshOwnerMounted.current = true;
     return () => { refreshOwnerMounted.current = false;if(completionCueReadTimer.current!==null){clearTimeout(completionCueReadTimer.current);completionCueReadTimer.current=null;} };
@@ -318,7 +318,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     userState: null as UserStateData | null,
     occurrences: [] as HomeTaskItem[], upcomingOccurrences:[] as HomeTaskItem[],
     prayerOccurrences: [] as PrayerOccurrenceItem[],
-    screen: currentScreen,nagsSuspended,loading,busy,
+    screen: currentScreen,nagsSuspended,inAppPaused,loading,busy,
   });
 
   latestRef.current = {
@@ -326,7 +326,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     userState,
     occurrences,upcomingOccurrences,
     prayerOccurrences,
-    screen: currentScreen,nagsSuspended,loading,busy,
+    screen: currentScreen,nagsSuspended,inAppPaused,loading,busy,
   };
 
   const clearBeatTimers = useCallback(() => {
@@ -361,7 +361,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const presentNag = useCallback((nag:Nag|null,screen:string,overrideState?:EngineUserState,claim?:PassiveNagClaim)=>{
     if(!nag)return false;
     const now=getNow(),latest=latestRef.current,state=overrideState??toEngineState(latest.profile,latest.userState);
-    const visible=latest.screen===screen&&canShowInAppNag({state,screen,now,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:latest.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag});
+    const visible=latest.screen===screen&&canShowInAppNag({state,screen,now,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:latest.nagsSuspended,inAppPaused:latest.inAppPaused,cooldown:!!controllerRef.current.getCooldownUntil(now),nag});
     if(requiresPassiveNagClaim(nag.rule_id)&&(!claim||claim.owner_id!==session.user.id||claim.rule_id!==nag.rule_id||
       claim.reminder_key!==nag.reminder_key||claim.zone!==state.timezone||
       claim.day!==localDateForTimezone(claim.zone,now))){
@@ -401,7 +401,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const timer=setTimeout(()=>{
           if(activeNagRef.current?.nag!==nag)return;
           const data=latestRef.current,at=getNow(),currentState=toEngineState(data.profile,data.userState);
-          if(data.screen!==screen||!canShowInAppNag({state:currentState,screen,now:at,foreground:isAppForeground(),suspended:data.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})||
+          if(data.screen!==screen||!canShowInAppNag({state:currentState,screen,now:at,foreground:isAppForeground(),suspended:data.nagsSuspended,inAppPaused:data.inAppPaused,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})||
             !nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,currentState.timezone,currentState.evening_review_time,currentState.morning_review_time)){
             clearActiveNag();return;
           }
@@ -419,9 +419,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     const active=activeNagRef.current;
     if(!active)return;
     const now=getNow(),state=toEngineState(profile,userState);
-    if(active.screen!==currentScreen||(active.nag.rule_id===CALM_RETURN_RULE&&(!active.nag.calm_return_target||!calmReturnMatchesCooldown(active.nag.calm_return_target,state)))||(isProtectedCareRule(active.nag.rule_id)&&!rhythmLocallyAllowed(state,now,active.nag.rule_id))||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
+    if(active.screen!==currentScreen||(active.nag.rule_id===CALM_RETURN_RULE&&(!active.nag.calm_return_target||!calmReturnMatchesCooldown(active.nag.calm_return_target,state)))||(isProtectedCareRule(active.nag.rule_id)&&!rhythmLocallyAllowed(state,now,active.nag.rule_id))||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,inAppPaused,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
       !nagTargetStillRelevant(active.nag,toTaskContexts([...occurrences,...upcomingOccurrences]),prayerOccurrences,now,state.timezone,state.evening_review_time,state.morning_review_time))clearActiveNag();
-  },[currentScreen,nagsSuspended,profile,userState,occurrences,upcomingOccurrences,prayerOccurrences,nowTick,getNow,clearActiveNag,rhythmLocallyAllowed,rhythmProtection?.ready,rhythmProtection?.rows]);
+  },[currentScreen,nagsSuspended,inAppPaused,profile,userState,occurrences,upcomingOccurrences,prayerOccurrences,nowTick,getNow,clearActiveNag,rhythmLocallyAllowed,rhythmProtection?.ready,rhythmProtection?.rows]);
 
   const moveSnapshotReadyRef=useRef(false);
   const eveningFreshRef=useRef<string|null>(null);
@@ -443,7 +443,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       // G11: an in-app task reminder is temporarily held only while this
       // same signed-in foreground session is otherwise allowed to remind.
       // Off, quiet time, cooldown and background discard held phases.
-      if(!activeProfile?.onboarded_at||!canShowInAppNag({state,screen:'home',now,foreground,suspended:false,cooldown})){
+      if(!activeProfile?.onboarded_at||!canShowInAppNag({state,screen:'home',now,foreground,suspended:false,inAppPaused:latest.inAppPaused,cooldown})){
         heldTaskReminders.current=[];heldRequireRefresh.current=false;return;
       }
       if(!taskSnapshotReadyRef.current||(!overrideOccurrences&&(latest.loading||latest.busy))||!historyReadyRef.current)return;
@@ -471,7 +471,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       if(active&&(active.screen!==screen||!nagTargetStillRelevant(active.nag,
         toTaskContexts(overrideMoveTasks??[...activeOccurrences,...latest.upcomingOccurrences]),
         overridePrayers??latest.prayerOccurrences,now,zone,state.evening_review_time,state.morning_review_time)))clearActiveNag();
-      const protectedMoment=!canShowInAppNag({state,screen,now,foreground,suspended:latest.nagsSuspended,cooldown})||pendingBeatsCountRef.current>0;
+      const protectedMoment=!canShowInAppNag({state,screen,now,foreground,suspended:latest.nagsSuspended,inAppPaused:latest.inAppPaused,cooldown})||pendingBeatsCountRef.current>0;
       const history=controllerRef.current.getRuleHistory();
       heldTaskReminders.current=reconcileDeferredReminders(heldTaskReminders.current,tasks,now,zone,protectedMoment,history);
       if(protectedMoment){if(heldTaskReminders.current.length)heldRequireRefresh.current=true;return;}
@@ -556,7 +556,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             current.timezone===request.zone&&localDateForTimezone(request.zone,at)===request.day&&
             (nag.rule_id!==CALM_RETURN_RULE||!!nag.calm_return_target&&calmReturnMatchesCooldown(nag.calm_return_target,current))&&
             (!isProtectedCareRule(nag.rule_id)||rhythmLocallyAllowed(current,at,nag.rule_id))&&
-            canShowInAppNag({state:current,screen,now:at,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:data.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})&&
+            canShowInAppNag({state:current,screen,now:at,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:data.nagsSuspended,inAppPaused:data.inAppPaused,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})&&
             nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,request.zone,current.evening_review_time,current.morning_review_time);
         };
         void (async()=>{
@@ -1257,7 +1257,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     };
   }, [runDueTaskCheck,getNow,clearActiveNag,recordScreenSeen]);
 
-  useEffect(()=>{runDueTaskCheck();},[currentScreen,nagsSuspended,busy,runDueTaskCheck,rhythmProtection?.ready,rhythmProtection?.rows]);
+  useEffect(()=>{runDueTaskCheck();},[currentScreen,nagsSuspended,inAppPaused,busy,runDueTaskCheck,rhythmProtection?.ready,rhythmProtection?.rows]);
 
   // 1-second ticker whenever any task lock or shutdown cooldown is active so
   // countdowns tick live and auto-unlock the instant the timer expires.
@@ -1310,6 +1310,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         taps:taps.map(tap=>tap.at),tapIds:taps.map(tap=>tap.id),
         now,
         screen: currentScreen,
+        directOnly:latest.inAppPaused,
         state: toEngineState(latest.profile, latest.userState),
         tasks: toTaskContexts(latest.occurrences),
       });
@@ -2554,7 +2555,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     error,
     nagHistoryNotice:nagHistoryStatus==='partial'?'X is restoring recent activity. Automatic nags are held until history is ready.':nagHistoryStatus==='error'?'X could not restore recent activity. Automatic nags pause until reconnection; Agenda still works.':null,
     clearError: () => setError(null),
-    bubbles,
+    bubbles:inAppPaused?bubbles.filter(bubble=>quietPauseAllowsRule(bubble.ruleId)):bubbles,
     dismissBubbles,
     refreshData,
     reminderTaskSourceReady:()=>taskSnapshotReadyRef.current&&!calendarChangeRef.current&&refreshOwnerMounted.current,

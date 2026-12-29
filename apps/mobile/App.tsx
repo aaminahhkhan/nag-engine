@@ -1,3 +1,5 @@
+import {useInAppQuietPause} from './src/lib/useInAppQuietPause';
+import {InAppQuietPauseStrip,type QuietPauseEntry} from './src/components/InAppQuietPauseControls';
 import {taskSpotlightRows,taskSpotlightScopeCurrent,taskSpotlightSelection,type TaskSpotlightSeed} from '@foundation/core';
 import {homeDeadlinePreview,sameHomeDeadline,type HomeDeadlinePreview} from '@foundation/core';
 import {type MemoryManagementSeed} from '@foundation/core';
@@ -297,6 +299,7 @@ function SignedInShell({
   const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reminderSettingsEntry,setReminderSettingsEntry]=useState(false);
+  const [quietPauseEntry,setQuietPauseEntry]=useState<QuietPauseEntry|undefined>();
   const [plannerAlert,setPlannerAlert]=useState<PlannerReminderTarget|null>(null);
   const [agendaAlert,setAgendaAlert]=useState<TaskReminderTarget|null>(null);
   const [alertCheck,setAlertCheck]=useState<{target:PlannerReminderTarget;ok:boolean;cards?:readonly unknown[]}|null>(null);
@@ -319,7 +322,8 @@ function SignedInShell({
   const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const deviceAlerts=useDeviceAlertPreferences(session.user.id);
-  const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent},deviceAlerts.effective?.task??null);
+  const quietPause=useInAppQuietPause(session.user.id);
+  const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent},deviceAlerts.effective?.task??null,quietPause.suppress);
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
   const savedWindows=useMixedPlanningWindows(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
@@ -695,10 +699,13 @@ function SignedInShell({
       {!data.agendaUnavailable&&!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
-        <XChatScreen key={session.user.id} onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} dailyReviewRequest={dailyReviewRequest} onDailyReviewRequestHandled={()=>setDailyReviewRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} prayerSummary={prayerSummary} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewReviewedMove={(seed,reply)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,archive:seed.archive,reply})} routines={data.agendaUnavailable?[]:data.routines} onPreviewRoutineEdit={(seed,reply)=>{if(seed.owner!==session.user.id||seed.today!==data.todayDate||seed.zone!==data.timezone)return false;data.clearError();setChatRoutineEdit({seed,reply});setEditedTask(editableRoutineSource(seed.source));return true;}} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready&&!memory.error&&!memory.busy} onVerifyMemory={memory.verifyCurrent}
+        <XChatScreen key={session.user.id} onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive&&!quietPause.suppress} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} dailyReviewRequest={dailyReviewRequest} onDailyReviewRequestHandled={()=>setDailyReviewRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} prayerSummary={prayerSummary} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewReviewedMove={(seed,reply)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,archive:seed.archive,reply})} routines={data.agendaUnavailable?[]:data.routines} onPreviewRoutineEdit={(seed,reply)=>{if(seed.owner!==session.user.id||seed.today!==data.todayDate||seed.zone!==data.timezone)return false;data.clearError();setChatRoutineEdit({seed,reply});setEditedTask(editableRoutineSource(seed.source));return true;}} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready&&!memory.error&&!memory.busy} onVerifyMemory={memory.verifyCurrent}
           onMemory={note=>{setMemoryManageSeed(undefined);setMemoryDraft(undefined);setMemoryRecallSeed(note?{owner:session.user.id,day:data.todayDate,zone:data.timezone,note}:undefined);setRoute('memory');}}
           onManageMemory={(seed,reply)=>{memoryManageReply.current=reply;setMemoryDraft(undefined);setMemoryRecallSeed(undefined);setMemoryManageSeed(seed);setRoute('memory');}} onDraftMemory={draft=>{setMemoryManageSeed(undefined);setMemoryRecallSeed(undefined);setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} historyProjects={projects.allCards} onVerifyCards={projects.verifyCurrent} projectsReady={projects.ready&&!projects.error} projectsSaving={projects.saving} agendaLoading={data.loading} weekCalendarReady={data.calendarSnapshotReady} laterAdviceRevision={laterAdviceEpoch.current.version} onLaterAdvicePrivate={readLaterAdvicePrivate} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.agendaUnavailable?'Live Agenda is unavailable.':data.error} offlineAgenda={data.agendaUnavailable} onOfflineDrafts={()=>setRoute('offline-plan')} onParkDraft={parkChatDraft} onPromises={draft=>{setPromiseFromChat(true);setPromiseChatDraft(draft);setRoute('promises');}}
-          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onTaskSpotlight={seed=>{
+          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onQuietPause={minutes=>{
+            if(!data.profile?.onboarded_at||settingsOpen||appLocked)return false;
+            data.clearError();setQuietPauseEntry({minutes});setReminderSettingsEntry(true);setSettingsOpen(true);return true;
+          }} onTaskSpotlight={seed=>{
             if(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||data.error||!data.calendarSnapshotReady||!taskSpotlightScopeCurrent(seed,session.user.id,data.todayDate,data.timezone,new Date())||taskSpotlightRows(data.occurrences,data.todayDate,seed.kind,new Date())===null)return false;
             setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(false);setInitialRecovery(false);setRecoveryOrigin(null);setAgendaAlert(null);
             setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setAgendaTaskSpotlight(seed);setAgendaEntryVersion(n=>n+1);setRoute('agenda');return true;
@@ -1072,6 +1079,8 @@ function SignedInShell({
       {/* A delayed server cooldown must not move the existing route header
           underneath a touch. Keep this status at the stable bottom edge. */}
       {cooldownActive&&!appLocked&&<CooldownNotice remainingMs={data.cooldownRemainingMs}/> }
+      {!appLocked&&!settingsOpen&&['home','agenda','chat'].includes(route)&&<InAppQuietPauseStrip quiet={quietPause} busy={data.busy}
+        onReview={()=>{if(data.profile?.onboarded_at){data.clearError();setQuietPauseEntry({});setReminderSettingsEntry(true);setSettingsOpen(true);}}}/>}
 
       {!appLocked && moving && <TaskMoveForm blueHourReview={route === 'agenda'} key={moving.draft.task.id} task={moving.draft.task}
         today={moving.reviewDay} timezone={moving.reviewZone} busy={data.busy}
@@ -1209,16 +1218,17 @@ function SignedInShell({
         initialSection={reminderSettingsEntry?'reminders':'profile'}
         localAI={localAI}
         deviceAlerts={deviceAlerts}
+        quietPause={quietPause} quietPauseEntry={quietPauseEntry}
         visible={!prayerLocationOpen}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
         error={data.error}
-        onClose={() => { data.clearError(); setSettingsOpen(false);setReminderSettingsEntry(false); }}
+        onClose={() => { data.clearError(); setSettingsOpen(false);setReminderSettingsEntry(false);setQuietPauseEntry(undefined); }}
         onSave={data.updateProfileSettings}
         onSignOut={onSignOut}
-        onOpenPrivacy={()=>{setSettingsOpen(false);setReminderSettingsEntry(false);setRoute('privacy');}}
+        onOpenPrivacy={()=>{setSettingsOpen(false);setReminderSettingsEntry(false);setQuietPauseEntry(undefined);setRoute('privacy');}}
         onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}
-        onOpenTimezoneReview={()=>{setSettingsOpen(false);setReminderSettingsEntry(false);setRoute('timezone-review');}}
+        onOpenTimezoneReview={()=>{setSettingsOpen(false);setReminderSettingsEntry(false);setQuietPauseEntry(undefined);setRoute('timezone-review');}}
         onOpenDev={() => setRoute('dev')}
       />}
 

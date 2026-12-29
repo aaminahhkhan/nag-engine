@@ -130,6 +130,7 @@ export * from './planner/chatSavedTaskLookup';
 export * from './clock/profileDay';
 
 export * from './home/nagPresentation';
+export * from './planner/inAppQuietPause';
 export * from './home/passiveNagClaim';
 
 export * from './home/eventHistory';

@@ -1,3 +1,4 @@
+import {quietPauseAllowsRule} from '../planner/inAppQuietPause';
 import {DEFAULT_RULES_CONFIG} from '../rules/config';
 import {isQuietHours} from '../rules/engine';
 import type {Nag,PrayerContext,TaskContext,UserState} from '../rules/types';
@@ -18,9 +19,10 @@ import {prayerVisibleOnDay} from '../prayers/prayerSchedule';
 /** Shared start/continuation gate: no firing into a hidden modal, a background
  * app, a disabled/off-hours profile, or a protected screen. Direct pokes may
  * still get a quiet-hours response; an unsolicited timed nag cannot. */
-export function canShowInAppNag(input:{state:UserState;screen:string;now:Date;foreground:boolean;suspended:boolean;cooldown:boolean;nag?:Nag}):boolean{
- const {state,screen,now,foreground,suspended,cooldown,nag}=input;
+export function canShowInAppNag(input:{state:UserState;screen:string;now:Date;foreground:boolean;suspended:boolean;cooldown:boolean;inAppPaused?:boolean;nag?:Nag}):boolean{
+ const {state,screen,now,foreground,suspended,cooldown,inAppPaused,nag}=input;
  if(!foreground||suspended||cooldown||state.nags_enabled===false||DEFAULT_RULES_CONFIG.silenced_screens.includes(screen.toLowerCase()))return false;
+ if(inAppPaused&&!quietPauseAllowsRule(nag?.rule_id))return false;
  return !isQuietHours(now,state.quiet_hours,state.timezone)||!!nag?.rule_id.startsWith('A1_poke_');
 }
 
