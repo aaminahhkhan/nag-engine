@@ -98,3 +98,61 @@ it('removes only exact reviewed local proof bytes',async()=>{
 });
 
 it('recognizes and retires only the owning device local-AI setting',()=>{expect(accountOwnerForStorageKey(key('local-ai',A))).toBe(A);expect(accountKeysForDeletion(A,[key('local-ai',A),key('local-ai',B)])).toEqual([key('local-ai',A)]);});
+
+describe('preserve-and-recover an exact card library',()=>{
+ const source=key('project-cards',A),backup=key('project-card-recovery',A);
+ it('preserves exact bytes first, then replaces only the reviewed library',async()=>{
+  const {storage,values,raw}=fixture(),original='[ "broken" , {"title":"امتحان"} ]';
+  values.set(source,original);
+  expect(await storage.preserveAndRecoverProjectCards(A,original,'[{"title":"امتحان"}]')).toBe('recovered');
+  expect(values.get(backup)).toBe(original);expect(values.get(source)).toBe('[{"title":"امتحان"}]');
+  expect(raw.setItem.mock.calls).toEqual([[backup,original],[source,'[{"title":"امتحان"}]']]);
+  expect(values.get(key('project-cards',B))).toBe('private B');
+  expect(accountOwnerForStorageKey(backup)).toBe(A);
+  await storage.confirmRemoteDeletion(A);expect(values.has(backup)).toBe(false);expect(values.get(key('project-cards',B))).toBe('private B');
+ });
+ it('refuses a stale source or a different preserved original without overwriting either',async()=>{
+  const {storage,values,raw}=fixture();
+  expect(await storage.preserveAndRecoverProjectCards(A,'wrong source','replacement')).toBe('stale');
+  expect(values.has(backup)).toBe(false);
+  values.set(backup,'older original');
+  expect(await storage.preserveAndRecoverProjectCards(A,'private A','replacement')).toBe('retained-copy-exists');
+  expect(raw.setItem).not.toHaveBeenCalled();
+  expect(values.get(source)).toBe('private A');expect(values.get(backup)).toBe('older original');
+ });
+ it('cannot replace when preservation fails and can retry an interrupted replacement after exact preservation',async()=>{
+  const {storage,values,raw}=fixture();
+  raw.setItem.mockRejectedValueOnce(Error('backup write denied'));
+  await expect(storage.preserveAndRecoverProjectCards(A,'private A','replacement')).rejects.toThrow('backup write denied');
+  expect(values.get(source)).toBe('private A');expect(values.has(backup)).toBe(false);
+  raw.setItem.mockImplementationOnce(async(k,v)=>{values.set(k,v)}).mockRejectedValueOnce(Error('replacement denied'));
+  await expect(storage.preserveAndRecoverProjectCards(A,'private A','replacement')).rejects.toThrow('replacement denied');
+  expect(values.get(source)).toBe('private A');expect(values.get(backup)).toBe('private A');
+  expect(await storage.preserveAndRecoverProjectCards(A,'private A','replacement')).toBe('recovered');
+  expect(values.get(source)).toBe('replacement');expect(values.get(backup)).toBe('private A');
+ });
+ it('refuses a stale scope or account deletion overtaking the preserve step',async()=>{
+  const {storage,values,raw}=fixture();
+  expect(await storage.preserveAndRecoverProjectCards(A,'private A','replacement',()=>false)).toBe('stale');expect(values.has(backup)).toBe(false);
+  let start!:()=>void,release!:()=>void;
+  const began=new Promise<void>(resolve=>start=resolve),blocked=new Promise<void>(resolve=>release=resolve);
+  raw.setItem.mockImplementationOnce(async(k,v)=>{start();await blocked;values.set(k,v)});
+  const pending=storage.preserveAndRecoverProjectCards(A,'private A','replacement');
+  await began;const deletion=storage.confirmRemoteDeletion(A);release();
+  expect(await pending).toBe('stale');expect((await deletion).failed).toBe(false);
+  expect(values.has(backup)).toBe(false);expect(values.has(source)).toBe(false);expect(values.get(key('project-cards',B))).toBe('private B');
+ });
+ it('does not rewrite a changed source when another writer wins after preservation',async()=>{
+  const {storage,values,raw}=fixture();
+  raw.setItem.mockImplementationOnce(async(k,v)=>{values.set(k,v);values.set(source,'newer peer bytes')});
+  expect(await storage.preserveAndRecoverProjectCards(A,'private A','replacement')).toBe('stale');
+  expect(values.get(source)).toBe('newer peer bytes');expect(values.get(backup)).toBe('private A');
+ });
+});
+
+it('does not claim a verified recovery if the storage adapter fails exact replacement readback',async()=>{
+ const {storage,values,raw}=fixture(),source=key('project-cards',A),backup=key('project-card-recovery',A);
+ raw.setItem.mockImplementationOnce(async(k,v)=>{values.set(k,v)}).mockImplementationOnce(async(k)=>{values.set(k,'different replacement bytes')});
+ expect(await storage.preserveAndRecoverProjectCards(A,'private A','replacement')).toBe('unconfirmed');
+ expect(values.get(backup)).toBe('private A');expect(values.get(source)).toBe('different replacement bytes');
+});

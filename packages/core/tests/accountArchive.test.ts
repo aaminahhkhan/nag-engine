@@ -3,6 +3,12 @@ import {archiveDeviceKeys,archiveCloudTables,validateArchivePage,validateArchive
 
 describe('account privacy archive',()=>{
  const a='owner-a',b='owner-ab',key=(kind:string,owner:string)=>`@lifequest/${kind}/v1/${owner}`;
+ it('includes a preserved damaged library only in its exact owner plans export',()=>{
+  const retained=key('project-card-recovery',a),available=[retained,key('project-card-recovery',b),retained+'/extra',key('project-cards',a)];
+  expect(archiveDeviceKeys(a,'device-plans',available)).toEqual([retained,key('project-cards',a)].sort());
+  expect(archiveDeviceKeys(b,'device-plans',available)).toEqual([key('project-card-recovery',b)]);
+  expect(archiveDeviceKeys(a,'device-health',available)).toEqual([]);
+ });
  it('allows only selected exact current-account keys, never auth or similarly named owners',()=>{
   const available=[key('project-cards',a),key('project-cards',b),key('planner-memory',a),
    key('medications',a),key('daily-care',a),key('daily-care',b),key('project-cards',a)+'/extra',

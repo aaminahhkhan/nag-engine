@@ -1,38 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
 import {Platform} from 'react-native';
-import { isFocusSession, validProjectArchive, applyProjectArchiveChange, mergeActiveProjectCards, validLearningPath, validProjectReferences, validFocusLogRecord, restoreFileEvidence, validProjectDate, validProgressNoteProvenance, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, validPausedRevision, updateStudySession, type ProjectCard, type ProjectArchive, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { inspectProjectCardDocument, validProjectArchive, applyProjectArchiveChange, mergeActiveProjectCards, updateStudySession, type ProjectCard, type ProjectArchive, type StudySessionRef, type StudySessionChange, type ProjectCardRecoveryReview } from '@foundation/core';
 
-function checkStudyDetails(card: ProjectCard,ownerId:string) {
-  if(card.important!==undefined&&typeof card.important!=='boolean')return false;
-  if(card.pausedRevision!==undefined&&(!validPausedRevision(card.pausedRevision)||card.pausedRevision.ownerId!==ownerId||card.pausedRevision.cardId!==card.id))return false;
-  if(card.references!==undefined&&!validProjectReferences(card.references))return false;
-  if(card.learningPath!==undefined&&(!validLearningPath(card.learningPath)||card.kind!=='project'&&card.learningPath.length>0))return false;
-  const unique=(items:readonly {id:string}[])=>new Set(items.map(i=>i.id)).size===items.length;
-  if(card.chapters!==undefined && (!Array.isArray(card.chapters)||!card.chapters.every(validExamChapter)||!unique(card.chapters)))return false;
-  if(card.syllabusImports!==undefined&&(!Array.isArray(card.syllabusImports)||!card.syllabusImports.every(r=>validChapterImport(r)&&r.targetId===card.id)||!unique(card.syllabusImports)))return false;
-  const chapters=new Set((card.chapters??[]).map(c=>c.id));
-  if(card.revisionQuestions!==undefined && (!Array.isArray(card.revisionQuestions)||!card.revisionQuestions.every(validRevisionQuestion)||
-    !unique(card.revisionQuestions)||card.revisionQuestions.some(q=>q.chapterId!==undefined&&!chapters.has(q.chapterId))))return false;
-  if(card.studyPlan && (!Number.isInteger(card.studyPlan.targetMinutes)||card.studyPlan.targetMinutes<0||card.studyPlan.targetMinutes>2400||
-    !unique(card.studyPlan.sessions)||card.studyPlan.sessions.some(s=>typeof s.id!=='string'||!s.id||typeof s.topic!=='string'||s.topic.length>100||
-      typeof s.complete!=='boolean'||s.minutes<1||s.minutes>240||
-      (s.completedOn!==undefined&&(typeof s.completedOn!=='string'||!validProjectDate(s.completedOn)))||
-      (s.chapterId!==undefined&&!chapters.has(s.chapterId))||(s.studyMethod!==undefined&&!validChapterStudyMethod(s.studyMethod)))))return false;
-  return card.progress.every(p=>p && typeof p.id==='string' && !!p.id && typeof p.date==='string' && validProjectDate(p.date) &&
-    typeof p.note==='string' && validProgressNoteProvenance(p) && (p.revisionRound===undefined||validRevisionRound(p.revisionRound)&&p.id===p.revisionRound.id&&p.date===p.revisionRound.day) && (p.focusLog===undefined||validFocusLogRecord(p.focusLog))) && unique(card.progress);
-}
 export function useProjectCards(userId: string, timeZone: string) {
-  const key = `@lifequest/project-cards/v1/${userId}`;
+  const key = `@lifequest/project-cards/v1/${userId}`,backupKey=`@lifequest/project-card-recovery/v1/${userId}`;
   const [cards, setCards] = useState<ProjectCard[]>([]);
   const [allCards,setAllCards]=useState<ProjectCard[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [recovery,setRecovery]=useState<ProjectCardRecoveryReview|null>(null),[retainedCopy,setRetainedCopy]=useState<{bytes:string}|null>(null),[recoveryNotice,setRecoveryNotice]=useState('');
   const latest = useRef<ProjectCard[]>([]),activeLatest=useRef<ProjectCard[]>([]);
   const publish=useCallback((next:ProjectCard[])=>{latest.current=next;const active=next.filter(card=>!card.archived);activeLatest.current=active;setCards(active);setAllCards(next);},[]);
   const locked = useRef(false);
+  const recoveryRef=useRef<ProjectCardRecoveryReview|null>(null),copyRef=useRef<{bytes:string}|null>(null),copyGeneration=useRef(0);
+  const updateRecovery=useCallback((review:ProjectCardRecoveryReview|null)=>{recoveryRef.current=review;setRecovery(review);},[]);
+  const updateCopy=useCallback((bytes:string|null)=>{copyGeneration.current++;const value=bytes===null?null:{bytes};copyRef.current=value;setRetainedCopy(value);},[]);
   const savedBytes=useRef<string|null>(null);
   const openedKey=useRef<string|null>(null);
   const generation=useRef(0);
@@ -44,33 +29,28 @@ export function useProjectCards(userId: string, timeZone: string) {
     ++generation.current;openedKey.current=null;
     setReady(false);
     setError('');
+    updateRecovery(null);updateCopy(null);setRecoveryNotice('');
+    const copyVersion=copyGeneration.current;
+    void AsyncStorage.getItem(backupKey).then(raw=>{if(active&&copyGeneration.current===copyVersion)updateCopy(raw);}).catch(()=>{/* Recovery itself still verifies the exact retained bytes before any change. */});
     void AsyncStorage.getItem(key).then(raw => {
       if (!active) return;
-      const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-      if (!Array.isArray(parsed) || parsed.some(card => !card || typeof card.id !== 'string' ||
-        typeof card.title !== 'string' || typeof card.dueDate !== 'string' || !Array.isArray(card.progress) ||
-        (card.studyPlan !== undefined && (!card.studyPlan || !Number.isInteger(card.studyPlan.targetMinutes) ||
-          !Array.isArray(card.studyPlan.sessions) || card.studyPlan.sessions.some((item: { day?: string; minutes?: number; onAgenda?: boolean; plannedTime?:string|null; reminderTime?: string | null }) =>
-            !item || typeof item.day !== 'string' || !validProjectDate(item.day) || !Number.isInteger(item.minutes) ||
-              (item.onAgenda !== undefined && typeof item.onAgenda !== 'boolean') ||
-              (item.plannedTime != null && (typeof item.plannedTime!=='string'||!validReminderTime(item.plannedTime))) ||
-              (item.plannedTime && item.reminderTime && item.plannedTime!==item.reminderTime) ||
-              (item.reminderTime != null && (typeof item.reminderTime !== 'string' || !validReminderTime(item.reminderTime)))))))) {
-        throw new Error('Invalid saved cards');
+      const opened=inspectProjectCardDocument(raw,userId);
+      if(opened.kind==='recoverable'){
+        publish([]);updateRecovery(opened.review);
+        setError('Some saved cards could not be read. Review the readable cards before recovering anything.');
+        return;
       }
-      if (new Set((parsed as ProjectCard[]).map(c=>c.id)).size!==parsed.length||!(parsed as ProjectCard[]).every(c=>checkStudyDetails(c,userId)&&(c.archived===undefined||validProjectArchive(c.archived)&&!c.focusSession))) throw new Error('Invalid saved study details');
-      const cards = (parsed as ProjectCard[]).map(card=>({
-        ...card,
-        fileEvidence: restoreFileEvidence(card.fileEvidence),
-        focusSession: isFocusSession(card.focusSession) ? card.focusSession : undefined,
-      }));
-      savedBytes.current=raw;openedKey.current=key;publish(cards);
+      if(opened.kind==='unreadable'){
+        publish([]);setError('Could not open saved cards. Try again; nothing was overwritten.');
+        return;
+      }
+      savedBytes.current=raw;openedKey.current=key;publish(opened.cards);
       setReady(true);
     }).catch(() => {
-      if (active) setError('Could not open saved cards. Try again; nothing was overwritten.');
+      if (active){publish([]);setError('Could not open saved cards. Try again; nothing was overwritten.');}
     });
     return () => { active = false; ++generation.current;openedKey.current=null; };
-  }, [key, retry,publish]);
+  }, [key,backupKey,userId,retry,publish,updateRecovery,updateCopy]);
 
   const writeAll = useCallback(async (change: (before: ProjectCard[]) => ProjectCard[], guard:()=>boolean=()=>true) => {
     if (!ready || locked.current || openedKey.current!==key || !guard()) return false;
@@ -122,6 +102,55 @@ export function useProjectCards(userId: string, timeZone: string) {
     return false;
   },[key,ready]);
   const retryLoad = useCallback(() => setRetry(value => value + 1), []);
+  const recoverReadableCards=async(review:ProjectCardRecoveryReview,guard:()=>boolean=()=>true)=>{
+    if(locked.current||recoveryRef.current!==review||!guard())return false;
+    const version=generation.current;
+    const current=()=>mounted.current&&generation.current===version&&recoveryRef.current===review&&guard();
+    locked.current=true;setSaving(true);setRecoveryNotice('');
+    try{
+      // Recompute from the frozen original rather than trusting a UI-modified
+      // copy, and preserve the source bytes inside the account write queue.
+      const verified=inspectProjectCardDocument(review.raw,userId);
+      if(verified.kind!=='recoverable'||JSON.stringify(verified.review.cards)!==JSON.stringify(review.cards)||JSON.stringify(verified.review.rejected)!==JSON.stringify(review.rejected))return false;
+      const bytes=JSON.stringify(verified.review.cards);
+      const commit=()=>AsyncStorage.preserveAndRecoverProjectCards(userId,review.raw,bytes,current);
+      const result=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,commit):await commit();
+      if(result==='recovered'&&(!mounted.current||generation.current!==version||recoveryRef.current!==review))return false;
+      if(result!=='recovered'){
+        if(!current())return false;
+        // An interrupted repair may have saved its original successfully.
+        const preserved=await AsyncStorage.getItem(backupKey);
+        if(current()){updateCopy(preserved);setRecoveryNotice(result==='retained-copy-exists'?'A different original copy is already preserved. Export it first, then explicitly remove it before recovering this library.':result==='unconfirmed'?'The replacement could not be verified. Your preserved original stays available; reload the cards before trying again.':'The saved library or review changed. Nothing was overwritten; reload cards before trying again.');}
+        return false;
+      }
+      savedBytes.current=bytes;openedKey.current=key;publish(verified.review.cards);
+      updateCopy(review.raw);updateRecovery(null);setReady(true);setError('');
+      setRecoveryNotice('Readable cards recovered. The exact original remains preserved on this device.');
+      return true;
+    }catch{
+      if(current()){
+        // On failure, the original source never changes until preservation
+        // is confirmed. If the copy succeeded, expose it for export/retry.
+        try{const preserved=await AsyncStorage.getItem(backupKey);if(current())updateCopy(preserved);}catch{/* do not guess */}
+        if(current())setRecoveryNotice('Could not safely finish recovery. Nothing was intentionally overwritten; reload to check the saved library.');
+      }
+      return false;
+    }finally{locked.current=false;if(mounted.current)setSaving(false);}
+  };
+  const removeRetainedCopy=async(expected:{bytes:string},guard:()=>boolean=()=>true)=>{
+    if(locked.current||copyRef.current!==expected||!guard())return false;
+    const version=generation.current,current=()=>mounted.current&&generation.current===version&&copyRef.current===expected&&guard();
+    locked.current=true;setSaving(true);setRecoveryNotice('');
+    try{
+      const remove=()=>AsyncStorage.compareAndRemoveItem(backupKey,expected.bytes,current);
+      const removed=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,remove):await remove();
+      if(!current())return false;
+      if(removed){updateCopy(null);setRecoveryNotice('Preserved original removed. Your current cards are unchanged.');return true;}
+      setRecoveryNotice('The preserved copy changed. Reload before reviewing its removal.');return false;
+    }catch{if(current())setRecoveryNotice('Could not confirm removal. Reload before trying again.');return false;}
+    finally{locked.current=false;if(mounted.current)setSaving(false);}
+  };
+
   const changeStudy = useCallback(async (ref: StudySessionRef, change: StudySessionChange, today: string) => {
     let changed=false;
     const ok=await write(before=>{
@@ -132,5 +161,5 @@ export function useProjectCards(userId: string, timeZone: string) {
     if(ok&&!changed)setError('The study session is no longer editable as requested. Reopen its current plan.');
     return ok&&changed;
   }, [write, timeZone]);
-  return { ownerId:userId,cards,allCards,ready,timeZone,saving,error,write,verifyCurrent,retryLoad,changeStudy,changeArchive };
+  return { ownerId:userId,cards,allCards,ready,timeZone,saving,error,write,verifyCurrent,retryLoad,changeStudy,changeArchive,recovery,retainedCopy,recoveryNotice,recoverReadableCards,removeRetainedCopy };
 }

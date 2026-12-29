@@ -34,6 +34,7 @@ import ProjectProgressHistory from './ProjectProgressHistory';
 import ProjectReferenceLinks from './ProjectReferenceLinks';
 import FolderEvidenceReview from './FolderEvidenceReview';
 import {folderPickerAvailable} from './FolderMetadataPicker';
+import ProjectCardRecoveryPanel from './ProjectCardRecoveryPanel';
 import FocusedSectionTabs from './FocusedSectionTabs';
 
 type CardSection='overview'|'plan'|'practice'|'records';
@@ -391,9 +392,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       {!!focusCard&&!archivedCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label={calendarOpen?"Back to card calendar":"Show all cards"} secondary onPress={()=>askLeave(calendarOpen?'return to card calendar':'show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
       {ready && !dueQueueOpen && !editorOpen && !!focusCard && !shownCards.length && !archivedCard && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && (!deadlineReview||projects.reminderStatus.tone==='warning') && ((!archiveReview&&!archivedCard)||projects.reminderStatus.tone==='warning') && (!detailOpen||detailSection!=='plan'||shownCards[0]?.kind!=='exam'||shownCards[0]?.completed) && <StudyReminderNotice status={projects.reminderStatus}/>}
-      {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-      {!ready && <Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
-      {!ready && !!error && <Action label="Try again" onPress={retryLoad} />}
+      {!!error && (!projects.recovery||editorOpen||dueQueueOpen||calendarVisible) && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+      {!ready&&!projects.recovery&&<Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
+      {!ready&&!!error&&!projects.recovery&&<><Text style={styles.copy}>Your saved bytes have not been replaced. Export Plans and notes from Your data & privacy in Settings to keep a private copy.</Text><Action label="Try again" onPress={retryLoad} disabled={saving}/></>}
+      {(!!projects.recovery||!!projects.retainedCopy||!!projects.recoveryNotice)&&!editorOpen&&!detailOpen&&!dueQueueOpen&&!calendarVisible&&<ProjectCardRecoveryPanel projects={projects}/>}
       {folderOpen&&<Action label="Show all cards" secondary onPress={()=>askLeave('return to cards',openLibrary)} disabled={saving}/>}
       {calendarVisible&&<CardCalendarScreen projects={projects} today={today} profileReady={profileReady} choice={calendarChoice} onChoice={setCalendarChoice} onClose={()=>setCalendarOpen(false)} onOpen={id=>{setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection('plan');setRevealLearningPath(null);setRevealRevision(null);}}/>}
       {ready&&libraryOpen&&libraryFilter!=='archived'&&hasRecall&&<View style={styles.card}>
