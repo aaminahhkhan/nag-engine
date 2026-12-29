@@ -49,3 +49,30 @@ remain intact. No new task or reward is saved in the future checks.
 Native engagement test now opens an actual saved future class date
 and exercises the same review and cancellation, not a synthetic timer.
 Installed rerun and physical-owner acceptance remain open.
+
+## Extended exact later-date review
+
+The seven-day comparison remains the normal near-plan path. For a selected
+day seven to 365 days ahead, check the existing owner/date/zone-validated
+Later Agenda API for the target and up to two preceding date labels; near
+week boundary dates must also have a verified near snapshot. A complete
+single response is required (up to 20 one-off rows across the range). A
+truncated page, failed request or changed account/date is explicitly
+unchecked; cursor pages are not combined into a misleading total. The
+private selected-day reminder projection reuses the local redacted
+calendar helper and is verified after the saved-task read, with an epoch
+for changes even beyond the original week. No reminder identities, names,
+doses, instructions, or private calendar bytes are sent to the API.
+Reserved personal windows and timed study include previous-date
+continuations, invalid clocks fail closed, and DST uses exact instants.
+The summary labels Later plan and states that routine task occurrences
+outside the loaded week are not included. It describes the upper bound
+from the saved one-offs and local windows, **not actual availability**.
+
+The current saved-date example (fictional 7 Jan 2027): exact later
+one-off task (2 h), protected class (8 h) and redacted reminder minute
+are checked against a new 15 h draft. The known demand is 17 h, with at
+most 15 h 59 min unreserved. A dense date with 21 saved one-offs refuses
+the incomplete page. A peer-tab change of the far-only reminder
+withdraws the stale review. The original near, midnight/DST, review,
+pacing, account and no-write checks remain.

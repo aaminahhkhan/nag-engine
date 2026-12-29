@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
-import {planAdviceDrafts,planAdvicePastRange,planAdviceTitleKey,reviewTaskPlan,parseProgressHistory,parseSavedTaskLookup,profileDayKey,weeklyOverviewContainsDate,type PlanAdviceInput,type PlanAdviceReport,type HomeTaskItem,type PlanCapacitySources,type SavedTaskResult,type ProgressHistory} from '@foundation/core';
+import {planAdviceDrafts,planAdvicePastRange,planAdviceTitleKey,reviewTaskPlan,parseProgressHistory,parseSavedTaskLookup,profileDayKey,weeklyOverviewContainsDate,planAdviceLaterRange,planAdviceLaterTasks,parseLaterAgendaPage,laterAgendaOffset,type LaterAdvicePlan,type PlanAdviceInput,type PlanAdviceReport,type HomeTaskItem,type PlanCapacitySources,type SavedTaskResult,type ProgressHistory} from '@foundation/core';
 import {supabase} from './supabase';
 import {planAdviceAlreadyAcknowledged,rememberPlanAdviceAcknowledgement} from './planAdvicePacing';
 
-export type TaskAdviceContext=PlanCapacitySources & {tasks:readonly HomeTaskItem[];ready:boolean;weekReady?:boolean;verify?:()=>Promise<boolean>};
+export type LaterAdvicePrivateReader=(days:readonly string[])=>Promise<ReadonlyMap<string,PlanCapacitySources['privateReminders']>|null>;
+export type TaskAdviceContext=PlanCapacitySources & {tasks:readonly HomeTaskItem[];ready:boolean;weekReady?:boolean;laterRevision?:number;laterPrivate?:LaterAdvicePrivateReader;verify?:()=>Promise<boolean>};
 const validityMs=120_000,lookupTimeoutMs=4500;
 /** One bounded read per exact reviewed draft. Account, calendar, form and
  * loaded plan changes invalidate the snapshot, not the user's draft. A failed
@@ -11,7 +12,7 @@ const validityMs=120_000,lookupTimeoutMs=4500;
 export function useTaskPlanAdvice({owner,today,zone,active,revision,inputs,context}:{owner?:string;today:string;zone:string;active:boolean;revision:string;inputs:PlanAdviceInput[];context?:TaskAdviceContext}){
  const drafts=planAdviceDrafts(inputs,today);
  const enabled=!!owner&&active&&!!context&&!!drafts&&profileDayKey(new Date(),zone)===today;
- const rawKey=JSON.stringify([owner,today,zone,revision,active,context?.ready,context?.weekReady,context?.tasks.map(t=>[t.id,t.occurrence_date,t.status,t.duration_min,t.schedule_time,t.scheduled_at]),context?.protectedTimes,context?.cards.map(c=>[c.id,!!c.completed,!!c.archived,c.studyPlan?.sessions.map(s=>[s.id,s.day,s.minutes,s.complete,s.onAgenda,s.plannedTime,s.reminderTime])]),context?.privateReminders.map(r=>[r.starts_at,r.ends_at])]);
+ const rawKey=JSON.stringify([owner,today,zone,revision,active,context?.ready,context?.weekReady,context?.laterRevision,context?.tasks.map(t=>[t.id,t.occurrence_date,t.status,t.duration_min,t.schedule_time,t.scheduled_at]),context?.protectedTimes,context?.cards.map(c=>[c.id,!!c.completed,!!c.archived,c.studyPlan?.sessions.map(s=>[s.id,s.day,s.minutes,s.complete,s.onAgenda,s.plannedTime,s.reminderTime])]),context?.privateReminders.map(r=>[r.starts_at,r.ends_at])]);
  // Reopening identical text after a discard starts a new review. A previous
  // advisory can never stand in for the user's new confirmation.
  const incarnation=useRef({rawKey,number:0});
@@ -36,7 +37,7 @@ export function useTaskPlanAdvice({owner,today,zone,active,revision,inputs,conte
   const {key:startKey,owner:uid,today:day,zone:tz,drafts:rows,context:ctx}=start;const controller=new AbortController();
   const run={key:startKey,controller};pending.current=run;setPendingKey(startKey);setFailure(null);setState(null);
   const exact=()=>current(startKey)&&pending.current===run;
-  const local=(verified=false,progress?:ProgressHistory|null,past?:Map<string,SavedTaskResult|null>)=>reviewTaskPlan({drafts:rows,today:day,zone:tz,now:new Date(),tasks:ctx.tasks,verifiedPlan:verified?{protectedTimes:ctx.protectedTimes,cards:ctx.cards,privateReminders:ctx.privateReminders}:undefined,verifiedWeek:verified&&!!ctx.weekReady,progress,past});
+  const local=(verified=false,progress?:ProgressHistory|null,past?:Map<string,SavedTaskResult|null>,verifiedLater?:LaterAdvicePlan[])=>reviewTaskPlan({drafts:rows,today:day,zone:tz,now:new Date(),tasks:ctx.tasks,verifiedPlan:verified?{protectedTimes:ctx.protectedTimes,cards:ctx.cards,privateReminders:ctx.privateReminders}:undefined,verifiedWeek:verified&&!!ctx.weekReady,verifiedLater,progress,past});
   let timer:ReturnType<typeof setTimeout>|undefined;
   try{
    const load=async():Promise<PlanAdviceReport|null>=>{
@@ -57,11 +58,34 @@ export function useTaskPlanAdvice({owner,today,zone,active,revision,inputs,conte
       return [name,r.error?null:parseSavedTaskLookup(r.data,uid,day,tz,{title:row.title,...pastRange})] as const;
      }catch{return [name,null] as const;}
     }));
-    const verified=rows.some(row=>row.day===day||ctx.weekReady&&weeklyOverviewContainsDate(day,row.day))&&ctx.verify?ctx.verify().catch(()=>false):Promise.resolve(false);
-    const [progress,pastRows,waking]=await Promise.all([history,past,verified]);
+    const laterDates=ctx.laterPrivate?[...new Set(rows.map(row=>row.day))].filter(d=>{
+     const offset=laterAgendaOffset(day,d);return offset!==null&&(offset>=9||ctx.weekReady);
+    }):[];
+    const savedLater=Promise.all(laterDates.map(async target=>{
+     const range=planAdviceLaterRange(day,target);if(!range)return null;
+     try{
+      const result=await client.rpc('later_agenda_snapshot',{...args,start_day:range.start,end_day:range.end,after_day:null,after_id:null}).abortSignal(controller.signal);
+      if(result.error)return null;
+      const page=parseLaterAgendaPage(result.data,uid,day,tz,range,null);
+      const tasks=page?planAdviceLaterTasks(page,range):null;
+      return tasks?{day:target,tasks}:null;
+     }catch{return null;}
+    }));
+    const verified=rows.some(row=>row.day===day||ctx.weekReady&&weeklyOverviewContainsDate(day,row.day)||laterDates.includes(row.day))&&ctx.verify?ctx.verify().catch(()=>false):Promise.resolve(false);
+    const [progress,pastRows,waking,laterRows]=await Promise.all([history,past,verified,savedLater]);
+    const later:LaterAdvicePlan[]=[];
+    const resolved=laterRows.filter(row=>row!==null);
+    if(waking&&resolved.length&&ctx.laterPrivate&&exact()&&!controller.signal.aborted){
+     // The read-only server query contains only date bounds. The exact
+     // private reminder points are obtained locally after the date read;
+     // a changed private store or unavailable point leaves that day unchecked.
+     const points=await ctx.laterPrivate(resolved.map(row=>row.day)).catch(()=>null);
+     if(!exact()||controller.signal.aborted)return null;
+     for(const row of resolved){const privateReminders=points?.get(row.day);if(privateReminders)later.push({...row,privateReminders});}
+    }
     const after=await client.auth.getSession();
     if(!exact()||controller.signal.aborted||after.error||after.data.session?.user.id!==uid)return null;
-    const result=local(waking,progress,new Map(pastRows));
+    const result=local(waking,progress,new Map(pastRows),later);
     if(paced)result.weekPaced=true;
     else if(mode==='automatic'&&result.notes.some(n=>n.kind==='heavy')){
       // Another document could have acknowledged while this check ran.

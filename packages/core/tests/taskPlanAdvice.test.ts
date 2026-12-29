@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {planAdviceDrafts,planAdviceTitleKey,reviewTaskPlan,type PlanAdviceDraft} from '../src/planner/taskPlanAdvice';
+import {planAdviceDrafts,planAdviceTitleKey,reviewTaskPlan,planAdviceLaterRange,planAdviceLaterTasks,type PlanAdviceDraft} from '../src/planner/taskPlanAdvice';
 import {progressHistoryDays,type ProgressHistory} from '../src/planner/progressHistory';
 import type {SavedTaskResult,SavedTaskRow} from '../src/planner/chatSavedTaskLookup';
 import type {ProtectedTime} from '../src/planner/protectedTime';
@@ -155,5 +155,41 @@ describe('future saved-date capacity is an upper bound, not free time',()=>{
   expect(out.futureCapacities?.[0]).toMatchObject({day:target,availableMinutes:1380,reservedMinutes:0});
   const skipped=reviewTaskPlan({drafts:[{...draft,day:'2011-12-30',minutes:30}],today:'2011-12-29',zone:'Pacific/Apia',now:new Date('2011-12-29T22:00:00Z'),tasks:[],verifiedPlan:{protectedTimes:[],cards:[],privateReminders:[]},verifiedWeek:true});
   expect(skipped.futureRequested).toEqual(['2011-12-30']);expect(skipped.futureCapacities).toEqual([]);
+ });
+});
+
+describe('later advice reads one exact saved-one-off page and accounts for crossing dates',()=>{
+ it('bounds exact later date read to up to two preceding date labels; refuses partial page',()=>{
+  expect(planAdviceLaterRange(today,'2026-12-30')).toEqual({start:'2026-12-30',end:'2026-12-30'});
+  expect(planAdviceLaterRange(today,'2026-12-31')).toEqual({start:'2026-12-30',end:'2026-12-31'});
+  expect(planAdviceLaterRange(today,'2027-01-07')).toEqual({start:'2027-01-05',end:'2027-01-07'});
+  expect(planAdviceLaterRange(today,'2027-12-23')).toEqual({start:'2027-12-21',end:'2027-12-23'});
+  expect(planAdviceLaterRange(today,'2027-12-24')).toBeNull();
+  expect(planAdviceLaterTasks({rows:[],hasMore:true},{start:'2027-01-05',end:'2027-01-07'})).toBeNull();
+ });
+ it('combines only the exact later row and private point, not other dates or whole near week',()=>{
+  const day='2027-01-07',prior='2027-01-06';
+  const tasks=[{...pending,id:'carry',occurrence_date:prior,schedule_time:'23:00',scheduled_at:prior+'T23:00:00Z',duration_min:120},{...pending,id:'one-off',occurrence_date:day,duration_min:120}];
+  const out=reviewTaskPlan({drafts:[{...draft,day,minutes:900}],today,zone,now,tasks:[pending],verifiedPlan:{protectedTimes:[{id:'class',title:'Class',kind:'class',day,time:'08:00',minutes:480}],cards:[],privateReminders:[]},
+    verifiedLater:[{day,tasks,privateReminders:[{starts_at:day+'T19:00:00Z',ends_at:day+'T19:01:00Z'}]}]});
+  expect(out.futureCapacities).toEqual([{day,scope:'saved-one-offs',plannedMinutes:1020,availableMinutes:899,reservedMinutes:541,draftMinutes:900,taskMinutes:120,studyMinutes:0,unknownEstimates:0}]);
+  expect(out.notes).toContainEqual({kind:'future_capacity',...out.futureCapacities![0]});
+ });
+ it('refuses a later source that contains foreign dates, routine rows, or a non-redacted interval',()=>{
+  const day='2027-01-07',base={drafts:[{...draft,day,minutes:60}],today,zone,now,tasks:[],verifiedPlan:{protectedTimes:[],cards:[],privateReminders:[]}};
+  for(const source of [
+   {day,tasks:[{...pending,occurrence_date:'2027-01-04'}],privateReminders:[]},
+   {day,tasks:[{...pending,kind:'routine' as const,occurrence_date:day}],privateReminders:[]},
+   {day,tasks:[],privateReminders:[{starts_at:'2027-01-08T09:00:00Z',ends_at:'2027-01-08T09:01:00Z'}]},
+   {day,tasks:[],privateReminders:[{starts_at:day+'T09:00:00Z',ends_at:day+'T10:00:00Z'}]}
+  ])expect(reviewTaskPlan({...base,verifiedLater:[source]}).futureCapacities).toEqual([]);
+ });
+ it('preserves a prior two-date timed task crossing a shortened DST day',()=>{
+  const base='2027-03-13',target='2027-03-15';
+  const out=reviewTaskPlan({drafts:[{...draft,day:target,minutes:120}],today:base,zone:'America/New_York',now:new Date(base+'T17:00:00Z'),
+   tasks:[{...pending,occurrence_date:base,schedule_time:'23:30',scheduled_at:'2027-03-14T04:30:00Z',duration_min:1440}],verifiedPlan:{protectedTimes:[],cards:[],privateReminders:[]},verifiedWeek:true});
+  expect(out.futureCapacities?.[0]).toMatchObject({day:target,availableMinutes:1410,reservedMinutes:30});
+  const missing=reviewTaskPlan({drafts:[{...draft,day:target,minutes:120}],today:'2027-03-14',zone:'America/New_York',now:new Date('2027-03-14T15:00Z'),tasks:[],verifiedPlan:{protectedTimes:[],cards:[],privateReminders:[]},verifiedWeek:true});
+  expect(missing.futureCapacities).toEqual([]);
  });
 });

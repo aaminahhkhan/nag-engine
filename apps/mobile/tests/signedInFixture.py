@@ -222,6 +222,13 @@ def advice_account(email=ADVICE_USER):
         tid=add_task(a,name,date,duration=minutes)
         next(o for o in a["occurrences"].values() if o["task_id"]==tid).update(status="skipped",qa_corrected_status=corrected,qa_carried_on=carried)
     add_task(a,"Advice pending",today.isoformat(),duration=30)
+    if email==ADVICE_USER:
+        # Only the actual later-date advice account sees these saved rows.
+        # A dense date exceeds a single verified page; advice must not
+        # silently total only the first twenty entries.
+        add_task(a,"Advice later preparation",(today+timedelta(days=15)).isoformat(),duration=120)
+        for i in range(21):
+            add_task(a,"Advice dense later task "+str(i+1),(today+timedelta(days=20)).isoformat(),duration=15)
     return a
 
 

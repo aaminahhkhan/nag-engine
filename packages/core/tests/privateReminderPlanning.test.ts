@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {privateReminderPlanning,laterPrivateReminderDay,upcomingPrivateReminderBlocks,overlapsPrivateReminder,createMedicationReminder,emptyMedicationStore,
+import {privateReminderPlanning,laterPrivateReminderPlanning,laterPrivateReminderDay,upcomingPrivateReminderBlocks,overlapsPrivateReminder,createMedicationReminder,emptyMedicationStore,
   chooseFreeTimeTask,previewAgendaDay,agendaTimeline,weeklyOverview,proposeStudySlots,applyStudySlots,
   type MedicationReminder,type HomeTaskItem,type ProjectCard} from '../src';
 
@@ -47,6 +47,7 @@ describe('private fixed reminder planning',()=>{
    make('future',['16:20'],{startDate:'2027-01-02'}),make('paused',['16:00'],{active:false})]);
   const before=JSON.stringify(s);
   expect(laterPrivateReminderDay(s,today,date,zone)).toEqual({clocks:['04:30','16:15'],needsReview:false});
+  const redacted=laterPrivateReminderPlanning(s,today,date,zone)!;expect(redacted.needsReview).toBe(false);expect(redacted.points).toHaveLength(2);expect(redacted.points.every(p=>p.title==='Private reminder'&&Date.parse(p.ends_at)-Date.parse(p.starts_at)===60000)).toBe(true);expect(JSON.stringify(redacted)).not.toContain('redacted-id');
   expect(laterPrivateReminderDay(s,today,'2027-01-02',zone)).toEqual({clocks:['16:20'],needsReview:false});
   expect(laterPrivateReminderDay(s,today,today,zone)).toBeNull();
   expect(laterPrivateReminderDay(s,today,'2028-01-01',zone)).toBeNull();

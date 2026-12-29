@@ -8,7 +8,7 @@ const time=(mins:number)=>mins>=60?Math.floor(mins/60)+'h'+(mins%60?' '+mins%60+
 function wording(note:PlanAdviceNote){
  switch(note.kind){
   case 'long':return '“'+note.title+'” is '+time(note.minutes)+'. That’s a long stretch. Maybe break it into smaller pieces?';
-  case 'future_capacity':return 'On '+formatProjectDate(note.day)+', the known estimates add up to '+time(note.plannedMinutes)+', but at most '+time(note.availableMinutes)+' is unreserved in the saved day. Consider splitting the work across dates.';
+  case 'future_capacity':return 'On '+formatProjectDate(note.day)+', the known estimates add up to '+time(note.plannedMinutes)+', but at most '+time(note.availableMinutes)+(note.scope==='saved-one-offs'?' is unreserved by the checked one-off tasks and personal/study windows.':' is unreserved in the saved day.')+' Consider splitting the work across dates.';
   case 'capacity':return 'The known estimates for today add up to '+time(note.plannedMinutes)+', but at most '+time(note.availableMinutes)+' remains'+(note.reservedMinutes?' after your saved commitments':' before the profile day ends')+'. Maybe split it across days?';
   case 'heavy':return 'This would put '+note.planned+' saved tasks on today’s plan. You checked off '+note.recentDone+' across the previous seven closed days ('+(note.recentDone/7).toFixed(1)+' per day). That’s over twice the recent daily average.';
   case 'history':return note.consecutiveSkips&&note.consecutiveSkips>1?
@@ -50,12 +50,13 @@ export default function TaskPlanAdvicePanel({advisor}:{advisor:TaskPlanAdvisor})
   {!!report?.futureCapacities?.length&&<View testID="task-plan-future-capacity" style={s.budget}>
    <Text style={s.kicker}>SAVED FUTURE DATES</Text>
    {report.futureCapacities.map(day=><View key={day.day} testID={'task-plan-capacity-'+day.day} style={[s.metric,s.reserved]}>
-    <Text style={s.dateLabel}>{formatProjectDate(day.day)}</Text>
+    <Text style={s.dateLabel}>{formatProjectDate(day.day)}{day.scope==='saved-one-offs'?' · Later plan':''}</Text>
     <Text style={s.copy}>{time(day.plannedMinutes)} known work · {time(day.availableMinutes)} unreserved ceiling</Text>
     <Text style={s.subtle}>{time(day.draftMinutes)} new · {time(day.taskMinutes)} saved flexible tasks · {time(day.studyMinutes)} untimed study · {time(day.reservedMinutes)} reserved</Text>
     {!!day.unknownEstimates&&<Text style={s.subtle}>{day.unknownEstimates} item{day.unknownEstimates===1?'':'s'} without an estimate.</Text>}
    </View>)}
-   <Text style={s.subtle}>Only saved entries in the next seven profile dates count. Unreserved time is not confirmed availability; sleep, travel or ungenerated routines may need more time.</Text>
+   {!!report.futureCapacities.some(day=>day.scope==='saved-one-offs')&&<Text style={s.subtle}>Later dates check saved one-offs plus personal, study and private reminder windows. Routine tasks beyond the loaded week are not included.</Text>}
+   <Text style={s.subtle}>Unreserved time is not confirmed availability; sleep, travel or routines may need more time.</Text>
   </View>}
   {!!report?.futureRequested?.some(day=>!report.futureCapacities?.some(value=>value.day===day))&&<Text style={s.subtle}>Future time could not be checked for {report.futureRequested.filter(day=>!report.futureCapacities?.some(value=>value.day===day)).map(formatProjectDate).join(' · ')}.</Text>}
   {!!partial&&<Text style={s.subtle}>Some history or time details are unavailable. I won’t guess about them.</Text>}

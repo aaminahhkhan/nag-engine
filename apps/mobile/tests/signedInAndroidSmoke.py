@@ -3035,6 +3035,17 @@ def focused_task_plan_advice():
     ui.scroll_find("Unreserved time is not confirmed availability",exact=False);ui.capture("native-future-capacity")
     button("Close",scroll=True);ui.find(name);ui.find("0 Coins")
     print("PASS: installed future-date plan capacity from saved class window; draft canceled without reward.",flush=True)
+    future_later_day=(datetime.now(timezone.utc).date()+timedelta(days=15)).isoformat()
+    button("Chat with X",scroll=True)
+    fill_chat_command("Set aside time for class on "+future_later_day+" at 08:00 for 480 min");button("Send message")
+    ui.scroll_find("Review personal time");assert ui.editable_input("Window date").get("text")==future_later_day
+    button("Save window",scroll=True);ui.scroll_find("Saved “Class”. X will keep that time free.",exact=True)
+    button("Chat",scroll=True);ui.find("Message X");button("Home");ui.find(name)
+    button("Add task");fill_exact("Task title","Native later teaching preparation");fill_exact("Task date",future_later_day);fill_exact("Work time in minutes","1100")
+    button("Check plan with X",scroll=True);ui.scroll_find("unreserved by the checked one-off tasks and personal/study windows",exact=False)
+    ui.scroll_find("Routine tasks beyond the loaded week are not included.",exact=False);ui.capture("native-later-capacity")
+    button("Close",scroll=True);ui.find(name);ui.find("0 Coins")
+    print("PASS: installed later saved-date plan check, explicit routine coverage limit, draft canceled without reward.",flush=True)
     # Actual normal card and Agenda/Chat, not an injected timer. This short
     # independent engagement scenario reuses the existing fictional owner.
     button("Cards",scroll=True)

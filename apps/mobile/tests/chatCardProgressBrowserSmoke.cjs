@@ -14,7 +14,8 @@ const baseline=[original,card('dup1','Portfolio','2027-01-15','Draft'),card('dup
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
  const page=await ctx.newPage(),errors=[],writes=[],ai=[],taskLookups=[];
- let currentUser=user;
+ let currentUser=user,holdProfile=false,releaseProfile;
+ const profileGate=new Promise(resolve=>{releaseProfile=resolve});
  try{
   page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(today+'T10:00:00+05:00')});
   await page.addInitScript(({auth,key,baseline})=>{
@@ -27,7 +28,7 @@ const baseline=[original,card('dup1','Portfolio','2027-01-15','Draft'),card('dup
    if(method==='OPTIONS')return route.fulfill({status:200,headers});
    let data=[];
    if(u.pathname==='/auth/v1/user')data=currentUser;
-   if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:currentUser.id,display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+   if(u.pathname.endsWith('/rest/v1/profiles')){if(holdProfile)await profileGate;data={user_id:currentUser.id,display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};}
    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
    if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
@@ -128,8 +129,15 @@ Next discussion: testing scope.`;
   await b('Save progress').tap();await page.getByText(/Progress note saved for /).waitFor();await editor.waitFor({state:'detached'});await t('Practised MCQs').waitFor();const examSaved=await stored(),examEntry=examSaved.find(c=>c.id==='exam').progress[0];
   assert.equal(examEntry.note,'Practised MCQs');assert.deepEqual(examSaved.find(c=>c.id==='exam'),{...baseline.find(c=>c.id==='exam'),progress:[examEntry]});
   assert.deepEqual(examSaved.find(c=>c.id==='project'),savedProject);
-  await page.goto(site+'#/cards');await page.reload();await page.getByTestId('project-library-card-project').tap();
-  await page.getByRole('tab',{name:'Card records',exact:true}).tap();await t(authored).waitFor();assert.deepEqual(await stored(),examSaved);
+  await page.goto(site+'#/cards');if(w===390)holdProfile=true;await page.reload();
+  const exactProject=page.getByTestId('project-library-card-project');
+  if(w===390){
+   try{await exactProject.waitFor();assert(await exactProject.isDisabled(),'Rows must not respond during profile/calendar layout hydration');await t('Preparing saved cards…').waitFor();await page.screenshot({path:out+'/card-library-hydrating-'+w+'.png'});}
+   finally{holdProfile=false;releaseProfile();}
+  }
+  await exactProject.tap();await page.getByTestId('project-card-detail').filter({hasText:'Software testing'}).waitFor();
+  await page.getByTestId('project-card-detail').getByText('Project',{exact:true}).waitFor();
+  await page.getByRole('tab',{name:'Card records',exact:true}).tap();await t(authored).waitFor();assert.deepEqual(await stored(),examSaved);await t(authored).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/card-exact-reload-'+w+'.png'});
   // Existing manual path remains real and can add a separate note.
   await page.getByRole('tab',{name:'Card overview',exact:true}).tap();await b('Log progress').tap();await page.getByTestId('project-progress-editor').waitFor();
   await f('Progress note').fill('Manual follow-up');await b('Save progress').tap();await page.getByText(/Progress note saved for /).waitFor();await page.getByTestId('project-progress-editor').waitFor({state:'detached'});await t('Manual follow-up').waitFor();

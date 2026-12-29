@@ -15,7 +15,7 @@ const defaultFilters:readonly {id:ProjectLibraryFilter;label:string}[]=[{id:'all
 
 /** A concise library, not a duplicate detail editor. All actions and reviews
  * remain on the exact saved card after deliberate selection. */
-export default function ProjectCardLibrary({cards,today,disabled,onOpen,filter,query,onFilter,onQuery}:{cards:readonly ProjectCard[];today:string|null;disabled:boolean;onOpen:(id:string)=>void;filter:ProjectLibraryFilter;query:string;onFilter:(v:ProjectLibraryFilter)=>void;onQuery:(v:string)=>void}){
+export default function ProjectCardLibrary({cards,today,disabled,preparing=false,onOpen,filter,query,onFilter,onQuery}:{cards:readonly ProjectCard[];today:string|null;disabled:boolean;preparing?:boolean;onOpen:(id:string)=>void;filter:ProjectLibraryFilter;query:string;onFilter:(v:ProjectLibraryFilter)=>void;onQuery:(v:string)=>void}){
  const styles=usePaletteStyles(paletteBase);
  const important=useMemo(()=>importantProjectCards(cards),[cards]);
  const filters=defaultFilters.filter(f=>(f.id!=='archived'||filter==='archived'||cards.some(c=>c.archived))&&(f.id!=='important'||filter==='important'||important.length>0));
@@ -38,7 +38,7 @@ export default function ProjectCardLibrary({cards,today,disabled,onOpen,filter,q
   return sortProjectCards((filter==='attention'?attention:filter==='important'?important:cards).filter(c=>(filter==='archived'?!!c.archived:!c.archived&&(filter==='complete'?!!c.completed:!c.completed&&(filter==='all'||filter==='attention'||filter==='important'||c.kind===filter)))&&(!q||[c.title,c.nextStep].some(v=>v?.toLocaleLowerCase().includes(q)))));
  },[cards,attention,important,filter,query]);
  return <View style={styles.library} testID="project-card-library">
-   <View style={styles.header}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.headerCopy}><Text accessibilityRole="header" style={styles.heading}>Your cards</Text><Text style={styles.summary}>{counts.all} current · {counts.complete} completed{counts.archived?' · '+counts.archived+' archived':''}</Text></View></View>
+   <View style={styles.header}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.headerCopy}><Text accessibilityRole="header" style={styles.heading}>Your cards</Text><Text accessibilityLiveRegion="polite" style={styles.summary}>{preparing?'Preparing saved cards…':counts.all+' current · '+counts.complete+' completed'+(counts.archived?' · '+counts.archived+' archived':'')}</Text></View></View>
    <View style={styles.filters} accessibilityRole="radiogroup" accessibilityLabel="Filter cards">
     {filters.map(({id,label})=><Pressable key={id} ref={node=>{radioRefs.current[id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===id?0:-1,onKeyDown:(event:KeyEvent)=>radioKey(event,id)}:{})} disabled={disabled} accessibilityRole="radio" accessibilityLabel={(id==='exam'?'Exam':id==='project'?'Project':label)+' cards'} accessibilityState={{checked:filter===id,disabled}} aria-checked={filter===id} onPress={()=>onFilter(id)} style={({pressed})=>[styles.filter,filter===id&&[styles.selectedFilter,{backgroundColor:filterTone(id).surface,borderColor:filterTone(id).ink,borderBottomColor:filterTone(id).ink}],pressed&&buttonArt.pressed]}>
      <Text style={[styles.filterText,filter===id&&{color:filterTone(id).ink,fontWeight:'800'}]}>{label} {counts[id]}</Text>

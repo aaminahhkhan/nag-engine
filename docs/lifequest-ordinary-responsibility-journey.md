@@ -51,3 +51,12 @@ two-sentence exam/teaching message, checks both draft groups, discards
 them deliberately, and verifies zero Coins. Installed rerun and physical
 owner acceptance remain open. No production data, main, private preview,
 other repositories or paid AI were touched.
+
+A later exact regression run reached Chat before its Agenda/card snapshot
+finished loading. X refused the typed mixed message safely, but the visible
+Quick action could appear ready before the same check. The mixed-plan
+entry now shares the exact runtime readiness predicate (active account,
+saved-card and Agenda readiness, no pending save/load/error, current
+profile day). The genuine credential test waits for the actual enabled
+entry before sending the typed conversation, without bypassing the guard
+or writing any fictional task during loading.

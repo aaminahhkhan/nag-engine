@@ -14,6 +14,10 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  try{await page.clock.install({time:clock});await page.goto(site);await login('agenda@example.invalid','Agenda Birch');
  const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id),key='@lifequest/project-cards/v1/'+owner;
  const store=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'),key),base=await store();
+ // Wait for the same actual enabled mixed-plan entry as the user before
+ // issuing a typed command; loading refusal is not acceptance or a save.
+ await b('Quick actions').tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await b('Draft mixed plans').click({trial:true});await b('Close quick actions').tap();
+
  step='refuse entire invalid mixed list';
  await send('Add to my plans: task: Read notes tomorrow at 8 pm; exam: Networks');await page.getByText(/I won’t save part of a mixed list/).waitFor();assert.equal(await hub.count(),0);assert.deepEqual(writes,[]);assert.deepEqual(await store(),base);
  step='separate groups and require independent reviews';

@@ -73,13 +73,21 @@ export function overlapsPrivateReminder(points:readonly NamedStudyBlock[],day:st
  return points.some(point=>Date.parse(point.starts_at)<end&&Date.parse(point.ends_at)>start);
 }
 
+/** Redacted exact one-day reservation points for an explicitly selected
+ * later plan. Same local projection as the Later date view; never exposes
+ * reminder identity, name, dose or instructions. */
+export function laterPrivateReminderPlanning(store:MedicationStore,today:string,day:string,zone:string):{points:NamedStudyBlock[];needsReview:boolean}|null{
+ if(laterAgendaOffset(today,day)===null||!validLifeQuestTimezone(zone))return null;
+ return privateReminderRange(store,day,zone,1);
+}
+
 /** Explicit selected future date only. Return unique profile-clock labels
  * without name, dosage, instructions, identity, adherence or task duration.
  * An exact instant can map to the same local clock after a profile-zone fall
  * transition; label both instants using their offset rather than merge them. */
 export function laterPrivateReminderDay(store:MedicationStore,today:string,day:string,zone:string):{clocks:string[];needsReview:boolean}|null{
- if(laterAgendaOffset(today,day)===null||!validLifeQuestTimezone(zone))return null;
- const {points,needsReview}=privateReminderRange(store,day,zone,1);
+ const plan=laterPrivateReminderPlanning(store,today,day,zone);if(!plan)return null;
+ const {points,needsReview}=plan;
  const formatter=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  const values=points.map(p=>{
   const at=new Date(p.starts_at),clock=formatter.format(at);

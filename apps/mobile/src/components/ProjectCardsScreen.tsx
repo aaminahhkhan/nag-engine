@@ -60,8 +60,8 @@ function Action({ label, onPress, primary, disabled, danger=false, secondary=fal
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, profileReady=true, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;
+export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -344,6 +344,19 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const libraryOpen=!calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const detailOpen=ready&&!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&shownCards.length===1;
   const [libraryFilter,setLibraryFilter]=useState<ProjectLibraryFilter>('all'),[libraryQuery,setLibraryQuery]=useState('');
+  // Card rows can change height when the authenticated profile calendar
+  // first arrives (e.g. Calendar unavailable -> 40 days left). Keep direct
+  // row selection disabled through that transition and the layout frame.
+  // After an actual failed/offline load the local library remains readable.
+  const [librarySettled,setLibrarySettled]=useState(false);
+  useLayoutEffect(()=>{
+    setLibrarySettled(false);
+    if(!libraryOpen||!ready||libraryHydrating)return;
+    const frame=requestAnimationFrame(()=>setLibrarySettled(true));
+    return()=>cancelAnimationFrame(frame);
+  },[libraryOpen,ready,libraryHydrating,profileReady,today,projects.timeZone]);
+  const libraryInteractive=libraryOpen&&ready&&!libraryHydrating&&librarySettled&&!saving;
+
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null),libraryOffset=useRef(0),restoringOffset=useRef<number|null>(null);
   useLayoutEffect(()=>{if(deadlineReview)scroll.current?.scrollTo({y:0,animated:false});},[deadlineReview]);
   const viewKey=calendarVisible?'calendar':libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:archiveReview?'archive-review:'+archiveReview.original.id:archivedCard?'archived:'+archivedCard.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
@@ -428,7 +441,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </>}
       </>}
       {ready&&libraryOpen&&!!archiveNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{archiveNotice}</Text>}
-      {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={saving} onOpen={id=>{setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(cards.find(card=>card.id===id)?.focusSession?'practice':'overview');setRevealLearningPath(null);setRevealRevision(null);}}/>}
+      {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={!libraryInteractive} preparing={libraryHydrating||!librarySettled} onOpen={id=>{if(!libraryInteractive)return;setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(cards.find(card=>card.id===id)?.focusSession?'practice':'overview');setRevealLearningPath(null);setRevealRevision(null);}}/>}
       {archiveReview&&<ProjectArchivePanel key={archiveReview.original.id+'-'+archiveReview.action} card={archiveReview.original} mode={archiveReview.action} ready={ready&&profileReady} stale={archiveStale} saving={saving} onAction={()=>void confirmArchive()} onCancel={()=>{setArchiveReview(null);setValidation('');}}/>}
       {!archiveReview&&ready&&archivedCard&&<ProjectArchivePanel key={archivedCard.id} card={archivedCard} mode="view" ready={ready&&profileReady} saving={saving} onAction={()=>openArchiveReview(archivedCard,'restore')} onCancel={()=>{openLibrary();setCalendarOpen(false);setLibraryFilter('archived');}}/>}
       {!!roadmapNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{roadmapNotice}</Text>}

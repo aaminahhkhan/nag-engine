@@ -41,3 +41,29 @@ Acceptance group 43 / issue #7 item 42; continued from the one-time encrypted fo
 The native cleanup now reopens Android Keystore to verify that no alias under the exact deleted owner's prefix remains, and reads back the private retirement marker. If verification fails, canonical account cleanup reports incomplete and retries from its durable receipt instead of claiming removal. It never enumerates or modifies other owners' key material, except comparing alias prefixes.
 
 The dedicated native QA phase additionally creates a second pair with a pending list after the existing revoke/forget checks. It submits an incorrect password through the actual deletion screen, verifies the expected refusal and server pending receipt, cold-restarts, and successfully decrypts the original list (proving the active key was retained). It then leaves a second pending list and submits the exact disposable account credentials and confirmation; requires the app's successful local-cleanup message, rejection of the independent old session and login, and a separate owner's sign-in and empty paired status after restart. The loopback contract allows this destructive operation only for the disposable signup identity, matching exact account, password and confirmation. Its 110 fixture/partition checks pass, including rejection of wrong owner/password/confirmation, no other account deletion, old token rejection across a new signup, and independent-owner preservation. The actual hosted Android deletion path is queued, not yet verified; the real backend cascade was verified separately in PostgreSQL. No real account, preview or deployment is touched.
+
+## Installed Android evidence — 29 December 2026
+
+The exact **346859f5f06f942a144d185c0a8c01f657df20fa** isolated signed-in
+Android run 52465091166, folder-peer job 162312152858 passed. The log
+at 08:06 UTC confirms the independent Node AES-256-GCM paired sender,
+exact two-device code/approval, retained nonexportable Android Keystore
+key after a process cold restart, decryption of two separate lists,
+tamper and other-owner refusal, remote revoke and explicit local removal.
+Artifact 18127290419 contains the actual code comparison, first filename
+review, cold-restart review with the prior saved clue, and no paired
+connection after revoke; all four screenshots were inspected. The
+browser sender/real browser receiver were verified earlier independently.
+The subsequent 6cbaf09 exact confirmed-deletion/key retirement scenario
+compiled successfully but installed job 162353045789 remains queued.
+No claim of owner phone, actual Windows picker, live production service
+or full release verification; main and private preview remain unchanged.
+
+The exact `6cbaf09fd0b4bb1f5b2cadf12f9e5570dcf51ff6` installed
+folder-peer job 162353045789 in run 52468447259 subsequently **passed**
+at 08:57 UTC. The actual independent Android sender and receiver,
+password refusal retaining the key and pending list after cold restart,
+confirmed disposable-account deletion, old-session rejection and
+independent owner preservation all passed (artifact 18128409296).
+This closes the emulator scenario only; user-device and actual
+backend/Windows-picker acceptance remain open.

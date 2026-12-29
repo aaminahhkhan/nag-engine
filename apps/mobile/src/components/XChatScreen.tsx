@@ -42,7 +42,7 @@ import {useChatSyllabusReview} from '../lib/useChatSyllabusReview';
 import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabusStatusQuery,syllabusTargets,chapterStudySummary,type ChapterImport,type ChapterImportOutcome} from '@foundation/core';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import TaskPlanAdvicePanel from './TaskPlanAdvicePanel';
-import {useTaskPlanAdvice} from '../lib/useTaskPlanAdvice';
+import {useTaskPlanAdvice,type LaterAdvicePrivateReader} from '../lib/useTaskPlanAdvice';
 import DailyReviewPanel from './DailyReviewPanel';
 import WeeklyOverviewPanel from './WeeklyOverviewPanel';
 import ChatProjectArchivePanel from './ChatProjectArchivePanel';
@@ -109,7 +109,7 @@ type ChatProps = {
   onDraftMemory: (draft:MemoryCaptureReview) => void;
   memoryReady: boolean;
   projectsReady: boolean; projectsSaving?:boolean;
-  agendaLoading: boolean;weekCalendarReady?:boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onParkDraft?:(batch:ChatTaskBatch)=>Promise<boolean>;onPromises?:(draft?:string)=>void;
+  agendaLoading: boolean;weekCalendarReady?:boolean;laterAdviceRevision?:number;onLaterAdvicePrivate?:LaterAdvicePrivateReader;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onParkDraft?:(batch:ChatTaskBatch)=>Promise<boolean>;onPromises?:(draft?:string)=>void;
   today: string;
   timeZone: string;
   now: Date;
@@ -150,7 +150,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -300,7 +300,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const adviceRows=batchRows?batchRows.filter(row=>row.selected).map(row=>({title:row.title,day:row.day.trim(),duration:row.duration,kind:'one_off' as const})):
     draft?[{title:draft.title,day:draft.day,duration:draft.duration,kind:'one_off' as const}]:[];
   const taskAdvisor=useTaskPlanAdvice({owner:ownerId,today,zone:timeZone,active:active&&!frozenBatch&&!offlineAgenda&&batchReady,revision:JSON.stringify(batchRows??draft),inputs:adviceRows,
-    context:{tasks:[...tasks,...upcomingTasks],weekReady:weekCalendarReady,protectedTimes,cards:projects,privateReminders,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError&&protectedReady&&projectsReady&&!projectsSaving,verify:onVerifyStudyOffer}});
+    context:{tasks:[...tasks,...upcomingTasks],weekReady:weekCalendarReady,laterRevision:laterAdviceRevision,laterPrivate:onLaterAdvicePrivate,protectedTimes,cards:projects,privateReminders,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError&&protectedReady&&projectsReady&&!projectsSaving,verify:onVerifyStudyOffer}});
 
   const [batchError,setBatchError]=useState('');
   const [batchDismissConfirm,setBatchDismissConfirm]=useState(false);
@@ -993,6 +993,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   };
   const [chapterTarget,setChapterTarget]=useState<string|null>(null);
   const syllabus=useChatSyllabusReview(ownerId,projects,projectsReady&&!busy,onCaptureSyllabus,say,setChapterTarget);
+  // The visible entry and the typed mixed planner must agree on readiness.
+  // An early request must not silently create a partial plan while the
+  // signed-in Agenda or saved cards are still hydrating.
+  const mixedPlanReady=()=>active&&batchReady&&syllabus.loaded&&projectsReady&&!!historyProjects&&!projectsSaving&&!busy&&!agendaLoading&&!taskError&&profileDayKey(new Date(),timeZone)===today;
+
   const learningDraftLive=useRef({projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,blocked:false,input:''});
   learningDraftLive.current={projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,
     blocked:!!(liveProgress||mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||deadlineChoices||deadlineLock.current||routineReview||routineLock.current),input};
@@ -1400,7 +1405,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('Finish or close your current review first. Nothing was saved.');return;
       }
       if(combined.kind==='clarify'){say('I couldn’t separate every part. Try “Add to my plans: task: Read notes tomorrow; exam: Networks due Friday”. Send timed or repeating tasks separately. I won’t save part of a mixed list.');return;}
-      if(!active||!projectsReady||!historyProjects||projectsSaving||busy||agendaLoading||taskError||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your cards or calendar right now. Nothing was saved.');return;}
+      if(!mixedPlanReady()){say('I can’t verify your cards or calendar right now. Nothing was saved.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);setShowCardsLink(false);cancelRestFollow();setBreakMenu(false);
       revealNewTaskReview.current=true;
       setMixedPlan({...combined,owner:ownerId,day:today,zone:timeZone,active:null,taskResult:{kind:'pending'},cardResult:{kind:'pending'}});
@@ -2692,7 +2697,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onProtectedDate?[{label:'Move one protected window time',keywords:["reschedule class appointment"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('Move protected window: ','Enter the exact name | date | new 24-hour time, e.g. Tuition | tomorrow | 17:00. Restore regular time: Tuition | tomorrow will undo a one-date clock change.')}]:[]),
       ...(onProtectedDate?[{label:'Cancel one protected window date',keywords:["cancel class appointment"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('Cancel protected window: ','Enter the exact saved name and date, e.g. Tuition | tomorrow. To restore a cancelled date, use Restore protected window: with the same name and date.')}]:[]),
       {label:'Draft several tasks',keywords:["batch add multiple responsibilities"],disabled:!batchReady,action:()=>fillComposer('Add tasks: ','Try “Add tasks: Mark tests tomorrow, important, effort: 4; Read notes for 25 minutes”. You can review each one.')},
-      {label:'Draft mixed plans',keywords:["exam project task responsibilities"],disabled:!batchReady||!projectsReady||!!mixed,action:()=>fillComposer('Add to my plans: ','Try “Add to my plans: task: Review notes tomorrow; exam: Networks due Friday; project: Portfolio”. Review each group separately.')},
+      {label:'Draft mixed plans',keywords:["exam project task responsibilities"],disabled:!mixedPlanReady()||!!mixed,action:()=>fillComposer('Add to my plans: ','Try “Add to my plans: task: Review notes tomorrow; exam: Networks due Friday; project: Portfolio”. Review each group separately.')},
 
       ...(onAgendaBatch?[{label:'Plan several tasks',keywords:["allocate schedule time calendar"],action:()=>quickSubmit('Plan several tasks')}]:[]),
       ...(!offlineAgenda&&onOfflineDrafts?[{label:'Open saved task drafts',keywords:["offline local unsent drafts"],action:onOfflineDrafts}]:[]),

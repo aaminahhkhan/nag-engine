@@ -37,6 +37,7 @@ type AddTaskModalProps = {
   onReviewedCancel?:(request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>;
   onConflictMessage?:(request:ReviewedTaskCreation)=>string|undefined;
   onVerifyCreation?:(request:ReviewedTaskCreation,phase:'first'|'retry')=>Promise<CreationPrivateResult|null>;
+  onVerifyDraftSource?:()=>Promise<string|null>;
   task?: EditableTask | null;
   timeZone: string;
   today?:string;
@@ -54,7 +55,7 @@ type RoutineTemplate = (typeof routineTemplates)[number];
 
 export default function AddTaskModal({
   visible,adviceContext,remindersEnabled,
-  owner,onPrepareSeries,onReviewedSubmit,onReviewedStatus,onReviewedCancel,onVerifyCreation,onConflictMessage,initialDraft,initialAgendaDate,initialCalendarReview,onReviewedSaved,initialRoutineProposal,onReviewedSeriesSaved,
+  owner,onPrepareSeries,onReviewedSubmit,onReviewedStatus,onReviewedCancel,onVerifyCreation,onVerifyDraftSource,onConflictMessage,initialDraft,initialAgendaDate,initialCalendarReview,onReviewedSaved,initialRoutineProposal,onReviewedSeriesSaved,
   task,
   timeZone,
   today,
@@ -83,7 +84,8 @@ export default function AddTaskModal({
   const [localError, setLocalError] = useState<string | null>(null);
   const [preparing,setPreparing]=useState(false),prepLock=useRef(false),alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;}},[]);
-  const formIdentity=JSON.stringify({title,kind,routineDays,effort,scheduleTime,targetDay,duration,important,today,timeZone,owner});
+  const sourceIdentity=initialDraft?.learningSource?[initialDraft.learningSource.original.id,initialDraft.learningSource.step?.id??null,initialDraft.learningSource.day,initialDraft.learningSource.zone]:initialDraft?.cardNextSource?[initialDraft.cardNextSource.original.id,initialDraft.cardNextSource.nextTaskTitle,initialDraft.cardNextSource.day,initialDraft.cardNextSource.zone]:null;
+  const formIdentity=JSON.stringify({title,kind,routineDays,effort,scheduleTime,targetDay,duration,important,today,timeZone,owner,sourceIdentity});
   const latestForm=useRef(formIdentity);latestForm.current=formIdentity;
   const recovery=useReviewedTaskCreation(task&&!routineEdit?undefined:owner,onReviewedSubmit,{status:onReviewedStatus,cancel:onReviewedCancel,verify:onVerifyCreation,conflictMessage:onConflictMessage,today,zone:timeZone});
   const adviceDay=kind==='routine'&&validReviewedTaskDate(targetDay,clockReview.day??'')?
@@ -197,10 +199,27 @@ export default function AddTaskModal({
       if(!recovery.ready||!clockReview.day)return;
       if(!routineEdit&&!validReviewedTaskDate(targetDay,clockReview.day)){setLocalError('Choose a date from today through the next 365 days (YYYY-MM-DD).');return;}
       if(routineEdit&&(!task.routineRevision||!task.routineDays||task.routineStartDate===undefined)){setLocalError('Refresh Agenda to open an exact routine review.');return;}
+      // The source card is part of this draft, not ordinary advisory
+      // information. Validate it before an asynchronous plan check can be
+      // retired by a peer edit, leaving the user with an unexplained no-op.
+      const cardDerived=!!(initialDraft?.learningSource||initialDraft?.cardNextSource);
+      const checkDraftSource=async()=>{
+        if(!cardDerived)return true;
+        if(!onVerifyDraftSource){setLocalError('The saved card step cannot be verified. Close this draft and ask X again.');return false;}
+        prepLock.current=true;setPreparing(true);
+        try{
+          const problem=await onVerifyDraftSource();
+          if(!alive.current||latestForm.current!==formIdentity)return false;
+          if(problem){setLocalError(problem);return false;}return true;
+        }catch{if(alive.current&&latestForm.current===formIdentity)setLocalError('The saved card step could not be verified. Close this draft and ask X again.');return false;}
+        finally{prepLock.current=false;if(alive.current)setPreparing(false);}
+      };
+      if(cardDerived&&!await checkDraftSource())return;
       if(!task&&!template&&advisor.enabled){
         Keyboard.dismiss();
         const proceed=await advisor.beforeSave();
-        if(!proceed||!alive.current||latestForm.current!==formIdentity)return;
+        if(!alive.current||latestForm.current!==formIdentity)return;
+        if(!proceed){if(cardDerived)await checkDraftSource();return;}
       }
       let request:ReviewedTaskCreation={owner,id:Crypto.randomUUID(),day:clockReview.day,zone:clockReview.timeZone,
        task:{title:trimmed,kind,effort:parsedEffort,important,duration:durationMinutes,clock:time||null,days:kind==='routine'?selectedDays!:null,...(routineEdit?{series:{id:task.task_id,revision:task.routineRevision!,start:task.routineStartDate!,title:task.title,effort:task.effort,important:task.important,duration:task.duration_min??null,clock:originalClock??null,days:normalizeRoutineDays(task.routineDays)!}}:time?{conflict_policy:'check' as const}:{}),...(!routineEdit&&targetDay!==clockReview.day?{target_day:targetDay}:{}),...((initialDraft?.learningSource||initialDraft?.cardNextSource)?{distinct_title:true as const}:{})}};

@@ -17,7 +17,7 @@ fs.mkdirSync(out,{recursive:true});
   if(u.pathname.includes('/rpc/')){
    const args=route.request().postDataJSON();
    if(['save_reviewed_task_creation','create_chat_task_batch','complete_occurrence','uncomplete_occurrence','x_rewards_action'].includes(rpc))writes.push({rpc,args});
-   if(['chat_saved_task_lookup','progress_history_snapshot'].includes(rpc)){reads.push({rpc,args});if(w===430&&args.p_title==='Deferred draft'){delayStarted=true;await delayed;}}
+   if(['chat_saved_task_lookup','progress_history_snapshot','later_agenda_snapshot'].includes(rpc)){reads.push({rpc,args});if(w===430&&args.p_title==='Deferred draft'){delayStarted=true;await delayed;}}
   }
   return route.continue().catch(()=>{});
  });
@@ -92,6 +92,9 @@ fs.mkdirSync(out,{recursive:true});
    await send(command);await f('Window start').waitFor();assert.equal(await f('Window date').inputValue(),date(1));assert.equal(await f('Window start').inputValue(),start);
    await b('Save window').tap();await t('Saved “'+title+'”. X will keep that time free.').waitFor();await b('Chat').tap();await f('Message X').waitFor();
   }
+  await send('Set aside time for class on '+date(15)+' at 08:00 for 480 min');await f('Window start').waitFor();assert.equal(await f('Window date').inputValue(),date(15));await b('Save window').tap();await t('Saved “Class”. X will keep that time free.').waitFor();await b('Chat').tap();await f('Message X').waitFor();
+  const privateReceipt=t('Your private reminder is saved on this device. I won’t include its details in chat.'),priorPrivate=await privateReceipt.count();
+  await send('Private reminder: Fictional later capacity secret on '+date(15)+' at 7 pm');await f('Medication name').waitFor();await f('Dose as written').fill('private later dose');await f('Dose unit').fill('sample unit');await f('Medication instruction source').fill('Fictional label');await b('Save reminder').tap();await privateReceipt.nth(priorPrivate).waitFor();
   await b('Agenda').tap();await tapAdd();await f('Task title').fill('Tomorrow teaching preparation');await b('Tomorrow').tap();await f('Work time in minutes').fill('480');
   await panel().getByRole('button',{name:'Check plan with X',exact:true}).tap();
   const future=page.getByTestId('task-plan-capacity-'+date(1));await future.waitFor();
@@ -99,16 +102,35 @@ fs.mkdirSync(out,{recursive:true});
   await future.getByText(/8h new · .*18h reserved/).waitFor();
   await panel().getByText(/Unreserved time is not confirmed availability/).waitFor();
   assert.equal(writes.length,2);await future.scrollIntoViewIfNeeded();const futureKeep=await dialog().getByRole('button',{name:'Keep and add task',exact:true}).boundingBox();assert(futureKeep&&futureKeep.height>=44&&futureKeep.y+futureKeep.height<=h+1);await snap('future-capacity');await dialog().getByRole('button',{name:'Close',exact:true}).tap();await dialog().waitFor({state:'detached'});
-  await tapAdd();await f('Task title').fill('Later teaching preparation');await f('Task date').fill(date(15));await f('Work time in minutes').fill('60');
+  step='exact later saved-one-off page plus local future commitments';
+  await tapAdd();await f('Task title').fill('Later teaching preparation');await f('Task date').fill(date(15));await f('Work time in minutes').fill('900');
+  await panel().getByRole('button',{name:'Check plan with X',exact:true}).tap();
+  const far=page.getByTestId('task-plan-capacity-'+date(15));await far.getByText(/17h known work · 15h 59m unreserved ceiling/).waitFor();await far.getByText(/15h new · 2h saved flexible tasks · 0 min untimed study · 8h 1m reserved/).waitFor();
+  await panel().getByText(/Routine tasks beyond the loaded week are not included/).waitFor();await panel().getByText(/unreserved by the checked one-off tasks and personal\/study windows/).waitFor();
+  assert(reads.some(r=>r.rpc==='later_agenda_snapshot'&&r.args.expected_owner===owner&&r.args.start_day===date(13)&&r.args.end_day===date(15)&&r.args.after_id===null&&r.args.after_day===null));
+  assert(!requests.some(value=>/Fictional later capacity secret|private later dose/.test(value)));assert.equal(writes.length,2);
+  await far.scrollIntoViewIfNeeded();const farKeep=await dialog().getByRole('button',{name:'Keep and add task',exact:true}).boundingBox();assert(farKeep&&farKeep.height>=44&&farKeep.y+farKeep.height<=h+1);await snap('later-capacity');
+  await dialog().getByRole('button',{name:'Close',exact:true}).tap();await dialog().waitFor({state:'detached'});
+  step='truncated later page cannot establish capacity';await tapAdd();await f('Task title').fill('Dense later preparation');await f('Task date').fill(date(20));await f('Work time in minutes').fill('60');
   await panel().getByRole('button',{name:'Check plan with X',exact:true}).tap();await panel().getByText(/Future time could not be checked for/).waitFor();assert.equal(await page.getByTestId('task-plan-future-capacity').count(),0);assert.equal(writes.length,2);
+  assert(reads.some(r=>r.rpc==='later_agenda_snapshot'&&r.args.start_day===date(18)&&r.args.end_day===date(20)&&r.args.after_id===null));
   await dialog().getByRole('button',{name:'Close',exact:true}).tap();await dialog().waitFor({state:'detached'});await b('← Home').tap();
   step='independent dates in X batch';await b('Chat with X').tap();await f('Message X').waitFor();
   await send('Add tasks: Batch teaching on '+date(1)+' for 480 minutes; Batch study on '+date(2)+' for 20 minutes');await batch.waitFor();
   await batch.getByRole('button',{name:'Check plan with X',exact:true}).tap();await page.getByTestId('task-plan-capacity-'+date(1)).getByText(/8h new/).waitFor();await page.getByTestId('task-plan-capacity-'+date(2)).getByText(/20 min new/).waitFor();
   assert.equal(writes.length,2);await batch.getByRole('button',{name:'Discard task review',exact:true}).tap();await batch.waitFor({state:'detached'});await b('Home').tap();
+  if(w===430){
+   step='far-only private peer change retires the exact advisory';
+   await b('Agenda').tap();await tapAdd();await f('Task title').fill('Far peer review');await f('Task date').fill(date(15));await f('Work time in minutes').fill('900');
+   await panel().getByRole('button',{name:'Check plan with X',exact:true}).tap();await page.getByTestId('task-plan-capacity-'+date(15)).waitFor();
+   const key='@lifequest/medications/v1/'+owner,peer=await ctx.newPage();await peer.goto(site);
+   await peer.evaluate(key=>{const value=JSON.parse(localStorage.getItem(key)),item=value.reminders.find(r=>r.name==='Fictional later capacity secret');if(!item)throw Error('Missing exact fictional later reminder');item.times=['19:05'];localStorage.setItem(key,JSON.stringify(value));},key);
+   await page.getByTestId('task-plan-future-capacity').waitFor({state:'detached'});await peer.close();assert.equal(writes.length,2);
+   await dialog().getByRole('button',{name:'Close',exact:true}).tap();await dialog().waitFor({state:'detached'});await b('← Home').tap();
+  }
   step='separate owner does not see history; incomplete baseline is not a warning';
   await t('0 Coins').waitFor();await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await f('Email').fill('returning@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Returning River').waitFor();await b('Agenda').tap();await page.getByRole('checkbox',{name:/River private task/}).waitFor();await tapAdd();await f('Task title').fill('Write report');await f('Work time in minutes').fill('120');await panel().getByRole('button',{name:'Check plan with X',exact:true}).tap();await panel().getByText(/No confirmed concern/).waitFor();assert.equal(await panel().getByText(/marked skipped on|previous seven closed days/).count(),0);await panel().getByText(/Some history or time details are unavailable/).waitFor();
   assert.equal(writes.length,2);assert(reads.some(r=>r.rpc==='chat_saved_task_lookup'&&r.args.expected_owner!==owner&&r.args.p_title==='Write report'));assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log(w+'px signed-in plan advice: real overlapping class, tuition, rest and sleep, exact skipped history, closed-week heavy load, exact future date and multi-date capacity, out-of-range refusal, edit/cancel/keep, no premature write or rewards, distinct owner and stale guards PASS');
+  console.log(w+'px signed-in plan advice: real overlapping class, tuition, rest and sleep, exact skipped history, closed-week heavy load, exact near/later date and multi-date capacity, truncated-page refusal, edit/cancel/keep, no premature write or rewards, distinct owner and stale guards PASS');
  }catch(e){release();console.error('Failed stage',step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,errors,external,writes,reads}));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});
