@@ -52,14 +52,14 @@ function ordinaryCardMatches(review:OrdinaryCardReview,cards:readonly ProjectCar
 }
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
 
-function Action({ label, onPress, primary, disabled, danger=false, secondary=false }: {
-  label: string; onPress: () => void; primary?: boolean; disabled?: boolean; danger?:boolean; secondary?:boolean;
+function Action({ label, visibleLabel, compact=false, onPress, primary, disabled, danger=false, secondary=false }: {
+  label: string; visibleLabel?:string; compact?:boolean; onPress: () => void; primary?: boolean; disabled?: boolean; danger?:boolean; secondary?:boolean;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-    style={[styles.action, primary && styles.primary, secondary&&styles.secondaryAction, danger&&styles.dangerAction, disabled && styles.disabled]}>
-    <Text style={danger?styles.dangerText:primary?styles.primaryText:secondary?styles.secondaryText:styles.actionText}>{label}</Text>
+  return <Pressable accessibilityRole="button" accessibilityLabel={visibleLabel?label:undefined} disabled={disabled} onPress={onPress}
+    style={[styles.action,compact&&styles.libraryTool, primary && styles.primary, secondary&&styles.secondaryAction, danger&&styles.dangerAction, disabled && styles.disabled]}>
+    <Text style={[danger?styles.dangerText:primary?styles.primaryText:secondary?styles.secondaryText:styles.actionText,compact&&styles.libraryToolText]}>{visibleLabel??label}</Text>
   </Pressable>;
 }
 
@@ -129,6 +129,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const hasRecall=recallCards.length>0;
 
   const [revealLearningPath,setRevealLearningPath]=useState<string|null>(null);
+  const [revealSyllabus,setRevealSyllabus]=useState<string|null>(null);
   const [chatDeadline,setChatDeadline]=useState<ChatCardEditSeed|undefined>(()=>initialForm?initialEditSeed:undefined);
   const [editing, setEditing] = useState<CardEditing | null>(()=>
     initialForm&&initialEditSeed?{id:initialEditSeed.original.id,form:initialForm}:null);
@@ -406,7 +407,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     if(!leave||saving)return;
     const run=leave.run;setLeave(null);setEditing(null);setProgress(null);setChatDeadline(undefined);setChatRoadmap(undefined);setRevisionEditor(null);setArchiveReview(null);setValidation('');clearMoves();setDraftReset(n=>n+1);setChildDrafts(new Set());run();
   };
-  const openLibrary=()=>{setArchiveReview(null);setDetailSection('overview');setFocusCard(undefined);setProgressNotice('');setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
+  const openLibrary=()=>{setRevealSyllabus(null);setRevealLearningPath(null);setArchiveReview(null);setDetailSection('overview');setFocusCard(undefined);setProgressNotice('');setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
   const beginNew=()=>{setArchiveReview(null);setCalendarOpen(false);setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank},ordinary:openOrdinaryReview(null)});setProgress(null);setValidation('');};
   const openArchiveReview=(original:ProjectCard,action:'archive'|'restore')=>askLeave(action==='archive'?'archive this card':'restore this card',()=>{setValidation('');setArchiveReview({original,action,owner:projects.ownerId,day:today,zone:projects.timeZone});});
   const archiveGuard=(review:NonNullable<typeof archiveReview>)=>focusScope.current.owner===review.owner&&focusScope.current.today===review.day&&focusScope.current.zone===review.zone&&focusScope.current.profileReady&&profileDayKey(new Date(),review.zone)===review.day;
@@ -436,10 +437,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       <FolderEvidenceReview key={'folder-'+draftReset} projects={projects} today={today} onClose={()=>askLeave('close the folder review',openLibrary)}/>
     </View>:<ScrollView ref={scroll} scrollEventThrottle={16} onScroll={({nativeEvent})=>{if(libraryOpen&&restoringOffset.current===null)libraryOffset.current=nativeEvent.contentOffset.y;}} onContentSizeChange={()=>{if(restoringOffset.current!==null)scroll.current?.scrollTo({y:restoringOffset.current,animated:false});}} style={leave?styles.hidden:undefined} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {missedSeedPending&&<View style={styles.card}><Text accessibilityRole="header" style={styles.heading}>Checking saved recall results</Text><Text style={styles.copy}>Waiting for your saved cards and profile calendar. No practice has started.</Text></View>}
-      {libraryOpen&&libraryFilter!=='archived'&&<View style={styles.row}>
-      <Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/>
-      {ready&&<Action label="Open card calendar" secondary disabled={saving||!profileReady} onPress={()=>setCalendarOpen(true)}/>}
-      {ready&&(cards.length>0||folderPickerAvailable())&&<Action label="Check project files" secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
+      {libraryOpen&&libraryFilter!=='archived'&&<View style={styles.libraryTools} testID="card-library-tools">
+      <Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} visibleLabel={returnToLater?"Saved plan":returnToTimeline?"Timeline":"Agenda"} compact secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/>
+      {ready&&<Action label="Open card calendar" visibleLabel="Calendar" compact secondary disabled={saving||!profileReady} onPress={()=>setCalendarOpen(true)}/>}
+      {ready&&(cards.length>0||folderPickerAvailable())&&<Action label="Check project files" visibleLabel="File clues" compact secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
       {!!focusCard&&!archivedCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label={calendarOpen?"Back to card calendar":"Show all cards"} secondary onPress={()=>askLeave(calendarOpen?'return to card calendar':'show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
       {ready && !dueQueueOpen && !editorOpen && !!focusCard && !shownCards.length && !archivedCard && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && (!deadlineReview||projects.reminderStatus.tone==='warning') && ((!archiveReview&&!archivedCard)||projects.reminderStatus.tone==='warning') && (!detailOpen||detailSection!=='plan'||shownCards[0]?.kind!=='exam'||shownCards[0]?.completed) && <StudyReminderNotice status={projects.reminderStatus}/>}
@@ -476,7 +477,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </>}
       </>}
       {ready&&libraryOpen&&!!archiveNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{archiveNotice}</Text>}
-      {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={!libraryInteractive} preparing={libraryHydrating||!librarySettled} onOpen={id=>{if(!libraryInteractive)return;setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(cards.find(card=>card.id===id)?.focusSession?'practice':'overview');setRevealLearningPath(null);setRevealRevision(null);}}/>}
+      {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={!libraryInteractive} preparing={libraryHydrating||!librarySettled} onOpen={(id,match)=>{if(!libraryInteractive)return;const selected=cards.find(card=>card.id===id),chapter=match?.kind==='chapter',step=match?.kind==='learning-step';setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(selected?.focusSession?'practice':selected&&(chapter||step)?'plan':'overview');setRevealSyllabus(chapter?id:null);setRevealLearningPath(step?id:null);setRevealRevision(null);}}/>}
       {archiveReview&&<ProjectArchivePanel key={archiveReview.original.id+'-'+archiveReview.action} card={archiveReview.original} mode={archiveReview.action} ready={ready&&profileReady} stale={archiveStale} saving={saving} onAction={()=>void confirmArchive()} onCancel={()=>{setArchiveReview(null);setValidation('');}}/>}
       {!archiveReview&&ready&&archivedCard&&<ProjectArchivePanel key={archivedCard.id} card={archivedCard} mode="view" ready={ready&&profileReady} saving={saving} onAction={()=>openArchiveReview(archivedCard,'restore')} onCancel={()=>{openLibrary();setCalendarOpen(false);setLibraryFilter('archived');}}/>}
       {!!roadmapNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{roadmapNotice}</Text>}
@@ -684,7 +685,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           {card.focusSession?<Text style={styles.muted}>Log or discard the focus session before archiving.</Text>:<Action label="Archive card" secondary disabled={saving||!ready||!profileReady||childDrafts.size>0} onPress={()=>openArchiveReview(card,'archive')}/>}
         </View>}
         {detailSection==='plan'&&<>
-        {card.kind==='exam'&&<ExamSyllabus card={card} today={today} timeZone={projects.timeZone} saving={saving}
+        {card.kind==='exam'&&<ExamSyllabus card={card} initialOpen={revealSyllabus===card.id} today={today} timeZone={projects.timeZone} saving={saving}
           onSave={async(chapter,expected)=>{
             let blocker='',changed=false;
             const ok=await write(existing=>existing.map(item=>{
@@ -843,6 +844,7 @@ const styles = StyleSheet.create({
   input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,
     backgroundColor:theme.colors.surface,color:theme.colors.textPrimary,paddingHorizontal:10},
   multiline:{minHeight:74,paddingTop:8},
+  libraryTools:{flexDirection:'row',gap:5},libraryTool:{flex:1,minWidth:0,paddingHorizontal:4,alignItems:'center'},libraryToolText:{fontSize:12,textAlign:'center'},
   row:{flexDirection:'row',flexWrap:'wrap',gap:5},recallNav:{flexDirection:'row',gap:7},recallNavCell:{flex:1,minWidth:0},
   field:{gap:6},
   ordinaryFields:{gap:10},editorIdentity:{borderRadius:10,borderWidth:1,padding:10,gap:7},

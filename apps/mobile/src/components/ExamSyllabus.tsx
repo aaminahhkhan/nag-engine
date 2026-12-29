@@ -20,13 +20,13 @@ function Choice({label,active,onPress,disabled}:{label:string;active:boolean;onP
  return <Pressable accessibilityRole="radio" accessibilityLabel={label} aria-checked={active} accessibilityState={{checked:active,disabled}} disabled={disabled} onPress={onPress}
    style={[styles.choice,active&&styles.selected,disabled&&styles.disabled]}><Text style={styles.choiceLabel}>{active?'✓ ':''}{label}</Text></Pressable>;
 }
-export default function ExamSyllabus({card,today,timeZone,saving,onSave,onRemove,onPlan}:{card:ProjectCard;today:string;timeZone:string;saving:boolean;
+export default function ExamSyllabus({card,today,timeZone,saving,onSave,onRemove,onPlan,initialOpen=false}:{card:ProjectCard;initialOpen?:boolean;today:string;timeZone:string;saving:boolean;
   onSave:(chapter:ExamChapter,expected:ExamChapter|null)=>Promise<Outcome>;onRemove:(expected:ExamChapter)=>Promise<Outcome>;
   onPlan:(chapter:ExamChapter,sessionId:string,day:string,minutes:string,reviewDay:string,zone:string)=>Promise<Outcome>;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [open,setOpen]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[expected,setExpected]=useState<ExamChapter|null>(null),[prefs,setPrefs]=useState(false);
+ const [open,setOpen]=useState(initialOpen),[draft,setDraft]=useState<Draft|null>(null),[expected,setExpected]=useState<ExamChapter|null>(null),[prefs,setPrefs]=useState(false);
  const [plan,setPlan]=useState<{chapter:ExamChapter;id:string;day:string;minutes:string;reviewDay:string;zone:string}|null>(null);
  const [removing,setRemoving]=useState<ExamChapter|null>(null),[message,setMessage]=useState('');
  useProjectDraftGuard(open&&!!(draft||plan||removing));

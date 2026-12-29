@@ -1402,7 +1402,16 @@ def multi_day_study(review_free_study=False):
     button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");ui.study_card_section("Plan");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
     ui.scroll_find("Target: "+arrays_target_label);ui.scroll_find("Target: "+lists_target_label)
-    ui.capture("chat-roadmap-restored");button("Home");ui.find("0 Coins")
+    ui.capture("chat-roadmap-restored")
+    # The ordinary card library can now find a saved step by its own label,
+    # rather than requiring the owner to remember the project title.
+    button("Show all cards",scroll=True);fill_exact("Search cards","Arrays")
+    ui.scroll_find("1 matching card in this group")
+    ui.capture("native-roadmap-library-search");button("Open card: Cedar roadmap",scroll=True)
+    ui.scroll_find("Hide learning path");ui.scroll_find("Ready now (1)");ui.scroll_find("Arrays")
+    button("Show all cards",scroll=True);assert ui.editable_input("Search cards").get("text")=="Arrays"
+    button("Clear card search",scroll=True)
+    button("Home");ui.find("0 Coins")
     button("Chat with X",scroll=True);fill_chat_command("Show my project milestones");button("Send message")
     ui.scroll_find("Your saved roadmap targets:",exact=False);ui.scroll_find(arrays_target_label,exact=False);ui.scroll_find(lists_target_label,exact=False)
     ui.capture("native-learning-targets-recap");button("Home");ui.find("0 Coins")
@@ -1554,6 +1563,14 @@ def multi_day_study(review_free_study=False):
     ui.scroll_find("Saved 1 new card.",exact=False)
     fill_chat_command("Add chapters to Cedar revision exam: Networking / Subnetting / 30 min; Networking / Data rates / 25 min")
     button("Send message");assert_result_keyboard_closed();button("Go to syllabus review");ui.scroll_find("Review your syllabus");ui.capture("native-syllabus-compact");button("Add 2 selected chapters",scroll=True);ui.scroll_find("Saved 2 chapters",exact=False)
+    button("Open saved syllabus",scroll=True);button("Show all cards",scroll=True)
+    fill_exact("Search cards","Networking Data rates");ui.scroll_find("1 matching card in this group")
+    ui.capture("native-chapter-library-search");button("Open card: Cedar revision exam",scroll=True)
+    ui.scroll_find("Hide syllabus");button("Edit chapter: Data rates",scroll=True)
+    assert ui.editable_input("Chapter title").get("text")=="Data rates"
+    button("Cancel chapter edit",scroll=True);button("Show all cards",scroll=True)
+    assert ui.editable_input("Search cards").get("text")=="Networking Data rates"
+    button("Clear card search",scroll=True);button("Chat")
     fill_exact("Message X","Add recall cards to Cedar revision exam: Q: Addresses? | A: 32");button("Send message")
     button("Review recall cards",scroll=True);button("Recall batch Networking: Subnetting",scroll=True)
     button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved.",exact=False);button("Chat")

@@ -63,6 +63,9 @@ const seed=[
    }
    assert.equal(await b('Open card: Networks exam').getByRole('progressbar').count(),0,'No invented whole-course progress');
    assert.deepEqual(await saved(owner),seed);
+   const first=await b('Open card: Past exam').boundingBox(),second=await b('Open card: Today project').boundingBox();
+   assert(first&&first.y<h*.55&&first.y+first.height<h,'the first saved card is fully visible near the top of the library');
+   assert(second&&second.y<h*.8,'the next saved card is already within the initial viewport');
    await page.screenshot({path:out+'/library-'+w+'.png'});
    await b('Open card: Past exam').tap();await detail.getByText('1 day past deadline',{exact:true}).waitFor();await detail.getByText('1 of 2 chapters reviewed',{exact:true}).waitFor();
    await page.screenshot({path:out+'/past-detail-'+w+'.png'});
@@ -90,6 +93,30 @@ const seed=[
    await r('Project cards').tap();await b('Open card: Kotlin course').waitFor();assert.equal(await b('Open card: Networks exam').count(),0);
    await f('Search cards').fill('nothing');await lib.getByText('No matching cards. Try another search.',{exact:true}).waitFor();
    await f('Search cards').fill('collections');await b('Open card: Kotlin course').waitFor();await f('Search cards').fill('');
+   // Search authored subject/topic and roadmap labels, never private contents.
+   await r('Current cards').tap();await f('Search cards').fill('sets math');
+   await lib.getByText('1 matching card in this group',{exact:true}).waitFor();
+   await b('Open card: Past exam').getByTestId('library-match-past').getByText('Math · Sets',{exact:true}).waitFor();
+   assert.equal(await b('Open card: Networks exam').count(),0);
+   await page.screenshot({path:out+'/chapter-search-'+w+'.png'});
+   await b('Open card: Past exam').tap();await detail.waitFor();
+   await detail.getByRole('button',{name:'Hide syllabus',exact:true}).waitFor();
+   await detail.getByRole('button',{name:'Edit chapter: Sets',exact:true}).waitFor();
+   await b('Show all cards').tap();await lib.waitFor();assert.equal(await f('Search cards').inputValue(),'sets math');
+   await b('Clear card search').tap();await f('Search cards').fill('layout grid');
+   await lib.getByText('No matching cards. Try another search.',{exact:true}).waitFor();
+   await f('Search cards').fill('learn grid');await b('Open card: Today project').getByTestId('library-match-today').getByText('Learn grid',{exact:true}).waitFor();
+   await page.screenshot({path:out+'/roadmap-search-'+w+'.png'});
+   await b('Open card: Today project').tap();await detail.waitFor();
+   await detail.getByRole('button',{name:'Hide learning path',exact:true}).waitFor();
+   await detail.getByText('Learn grid',{exact:true}).waitFor();
+   await b('Show all cards').tap();await lib.waitFor();assert.equal(await f('Search cards').inputValue(),'learn grid');
+   await b('Clear card search').tap();assert.equal(await f('Search cards').inputValue(),'');
+   assert.deepEqual(await saved(owner),seed);
+   const utility=page.getByTestId('card-library-tools');
+   const controls=await utility.getByRole('button').all();
+   const boxes=await Promise.all(controls.map(v=>v.boundingBox()));
+   assert.equal(boxes.length,3);assert(boxes.every(v=>v&&v.height>=44&&v.x>=0&&v.x+v.width<=w&&v.y===boxes[0].y),'utility strip has a single row of reachable 44px controls');
    await r('Completed cards').tap();await b('Open card: Old worksheet').waitFor();await b('Open card: Old worksheet').getByTestId('quest-glyph-achievements').waitFor();assert.equal((await tone(b('Open card: Old worksheet'))).bg,'rgb(220, 235, 220)');assert.equal(await status(b('Open card: Old worksheet')).count(),0,'Completed card is not overdue');await page.screenshot({path:out+'/completed-'+w+'.png'});await b('Open card: Old worksheet').tap();await detail.waitFor();assert.equal(await lib.count(),0);await b('Reopen').waitFor();
    assert.equal(await detail.getByRole('heading',{name:'Old worksheet',exact:true}).count(),1);
    await b('Show all cards').tap();await lib.waitFor();assert.equal(await r('Completed cards').getAttribute('aria-checked'),'true');await r('Current cards').tap();await b('Open card: Networks exam').tap();await detail.getByRole('heading',{name:'Networks exam',exact:true}).waitFor();await detail.getByTestId('quest-glyph-cards').waitFor();assert.equal(await b('Open learning path').count(),0);
