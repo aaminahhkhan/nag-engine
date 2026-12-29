@@ -708,6 +708,61 @@ async function assertPlaneLift(page) {
     'The lifted plane joins the carried plane without a jump');
 }
 
+async function checkInterruptedPlane(browser,width,height,interruptRelease) {
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'no-preference'});
+  page.setDefaultTimeout(9000);
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const key='@lifequest/room-activities/v1/offline-room-preview';
+  const readSave=()=>page.evaluate(key=>localStorage.getItem(key),key);
+  const held=button('Throw folded airplane into room');
+  const flight=page.getByTestId('plane-in-flight');
+  const pickup=button('Pick up airplane from the floor');
+  try {
+    await page.clock.install();
+    await page.goto(url);
+    await button("Fold paper airplane on X's desk").tap();
+    await button('Fold the paper').tap();
+    await held.waitFor();
+    await button('Aim: Balanced').tap();
+    const before=await readSave();
+    await page.evaluate(interruptRelease=>{
+      const selector=interruptRelease?'[data-testid="x-releases-plane"]':'[data-testid="plane-in-flight"]';
+      const observer=new MutationObserver(()=>{
+        if(!document.querySelector(selector))return;
+        observer.disconnect();
+        Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-testid']});
+    },interruptRelease);
+    await held.tap();
+    await page.waitForFunction(()=>document.visibilityState==='hidden');
+    await page.clock.runFor(3_000);
+    assert.equal(await readSave(),before,'A hidden throw never saves a landing');
+    assert.equal(await pickup.count(),0,'No plane lands while the room is hidden');
+    await page.evaluate(()=>{
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.getByText('X held on to the plane. Throw again when you’re ready.',{exact:true}).waitFor();
+    await button('Aim: High arc').waitFor();
+    await held.waitFor();
+    await page.clock.runFor(3_000);
+    assert.equal(await flight.count(),0,'Returning to the room does not automatically rethrow');
+    assert.equal(await readSave(),before);
+    await held.tap();
+    await flight.waitFor();
+    await pickup.waitFor();
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.airplaneBest>0,key);
+    const landed=await readSave();
+    await page.reload();
+    assert.equal(await readSave(),landed,'Only the explicit foreground throw earns a persistent landing');
+    console.log(`PASS: ${width}px ${interruptRelease?'release':'flight'} interruption retains the held plane and aim with no hidden landing`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkPlaneTableShot(browser,width,height,reduceMotion) {
   const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,
     reducedMotion:reduceMotion?'reduce':'no-preference'});
@@ -1336,6 +1391,9 @@ async function checkRainZoomLayout(browser,width,height) {
       await checkPlaneLandingVisibility(browser,w,h,true,false);
       await checkPlaneLandingVisibility(browser,w,h,true,false,true);
     }
+    await checkInterruptedPlane(browser,320,640,true);
+    await checkInterruptedPlane(browser,390,844,false);
+    await checkInterruptedPlane(browser,430,900,false);
     await checkPausedStars(browser,320,640,false);
     await checkPausedStars(browser,390,844,false);
     await checkPausedStars(browser,430,900,true);

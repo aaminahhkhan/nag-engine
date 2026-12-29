@@ -36,6 +36,7 @@ The recent core helpers and RoomActivities were scaffolding, **not a finished UX
 - On throw, airplane visibly **flies across the room** with multiple successive animation frames, a plausible arc and changing rotation. It moves relative to the room and objects, not a separate panel.
 - Proper depth: airplane may travel in front of X or behind furniture as appropriate. It lands on a real room surface or floor, not at a text-only endpoint. If it hits another prop, acknowledge it.
 - X looks at its flight and reacts to landing (small pose/micro-expression and dialogue); replay picks up or refolds the plane.
+- If the room backgrounds before landing, return to X holding the folded plane with the selected aim intact. A new throw requires an explicit action, and the interrupted throw does not record a landing or update the keepsake.
 - Validate actual appearance on 360px phone and desktop. Record short capture/screenshots of launch, mid-flight and landing. **Fails if only `Landing score` is shown.**
 
 ### B. Rock-paper-scissors

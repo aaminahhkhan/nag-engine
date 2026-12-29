@@ -907,6 +907,19 @@ def room_plane_aim_smoke():
     tap("Fold the paper")
     left, top, right, bottom = visible_bounds(find("Throw folded airplane into room"))
     x, y = (left + right) // 2, (top + bottom) // 2
+    # Press Home during flight and stay away longer than a complete throw.
+    adb("shell", f"input tap {x} {y}; sleep 0.4; input keyevent KEYCODE_HOME")
+    if foreground_package(adb("shell", "dumpsys", "window").decode(errors="replace")) == PACKAGE:
+        raise AssertionError("Home did not background the plane throw")
+    time.sleep(2.5)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+        "-f", "0x10000000", "-n", f"{PACKAGE}/.MainActivity")
+    find("X held on to the plane. Throw again when you’re ready.")
+    find("Aim: Balanced")
+    capture("room-plane-held-after-android-home")
+    left, top, right, bottom = visible_bounds(find("Throw folded airplane into room"))
+    x, y = (left + right) // 2, (top + bottom) // 2
+    print("PASS: Android Home interrupts the flight and returns to the same held plane and aim")
     # A single shell dispatches Back during the committed throw, before a
     # full UI hierarchy dump could outlast the 2.3-second flight.
     adb("shell", f"input tap {x} {y}; sleep 0.4; input keyevent KEYCODE_BACK")

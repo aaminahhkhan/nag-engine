@@ -10,6 +10,7 @@ import OutfittedX from './XOutfitLayer';
 import { roomPoseLayout } from './roomPoseLayout';
 import { foregroundArtCrop } from './roomCrossing';
 import { roomDuskColor } from './RoomAtmosphereOverlay';
+import { observeRoomForeground, readRoomForeground } from './roomForeground';
 
 type Phase = 'paper' | 'rise' | 'approach' | 'folding' | 'folded' | 'release' | 'flying' | 'landed' | 'retrieve' | 'lift' | 'carry' | 'return' | 'sit';
 const chairArt=require('../../assets/room-props/x-attic-chair.png');
@@ -127,6 +128,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const [angle,setAngle]=useState<number>(aimPresets[0].angle);
   const [tableShot,setTableShot]=useState(false);
   const [throwCount,setThrowCount]=useState(0);
+  const [interrupted,setInterrupted]=useState(false);
   const landedRef=useRef(onLanded);
   landedRef.current=onLanded;
   const progress=useRef(new Animated.Value(0)).current;
@@ -200,8 +202,9 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       `${(point.top+height)*100/Math.max(1,size.height)}%`)});
   const requestThrow=useRef<(power?:number,angle?:number)=>void>(()=>{});
   requestThrow.current=(nextPower,nextAngle)=>{
-    if(phase!=='folded'||launching.current||exitRequested.current)return;
+    if(phase!=='folded'||launching.current||exitRequested.current||!readRoomForeground())return;
     launching.current=true;
+    setInterrupted(false);
     setPower(nextPower ?? aim.power);
     setAngle(nextAngle ?? aim.angle);
     setTableShot(nextPower===undefined&&aim.table);
@@ -258,16 +261,6 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     lift.start(({finished})=>{if(finished)setPhase('carry');});
     return ()=>lift.stop();
   },[lifting,liftProgress,web]);
-  useEffect(()=>{
-    if(phase!=='release')return;
-    const timer=setTimeout(()=>{
-      // Rotation can resize the room before its layout callback. Sample the
-      // same frame as the actor so the trajectory leaves the visible wrist.
-      refreshWebRoomSize();
-      setPhase('flying');
-    },180);
-    return ()=>clearTimeout(timer);
-  },[phase,refreshWebRoomSize]);
   // Observe the original native down before the child Pressable becomes
   // responder. Gesture deltas from a later responder grant lose that distance.
   const nativeFlick:ViewProps={
@@ -378,29 +371,57 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const rotation=progress.interpolate({inputRange,
     outputRange:path.map(p=>p.rotation+'deg'),extrapolate:'clamp'});
   useEffect(()=>{
-    if(phase!=='flying'||!roomMeasured)return;
-    // Progress belongs to the throw, not the viewport. Layout changes
-    // reproject the path above without restarting the animation or score.
+    if((phase!=='release'&&phase!=='flying')||!roomMeasured)return;
     let active=true;
-    progress.stopAnimation();
-    progress.setValue(0);
-    if(reduceMotion){
-      progress.setValue(1);
+    let stop=()=>{};
+    const interrupt=()=>{
+      if(!active||exitRequested.current)return;
+      active=false;
+      stop();
+      launching.current=false;
+      setInterrupted(true);
+      setPhase('folded');
+    };
+    const unsubscribe=observeRoomForeground(foreground=>{if(!foreground)interrupt();});
+    const ready=()=>{
+      if(!active||exitRequested.current)return false;
+      if(readRoomForeground())return true;
+      interrupt();
+      return false;
+    };
+    const finish=()=>{
+      if(!ready())return;
+      active=false;
       setPhase('landed');
       setThrowCount(n=>n+1);
       if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
-      return;
+    };
+    if(ready()){
+      if(phase==='release'){
+        const timer=setTimeout(()=>{
+          if(!ready())return;
+          // Sample the rendered wrist even if rotation's layout callback is late.
+          refreshWebRoomSize();
+          setPhase('flying');
+        },180);
+        stop=()=>clearTimeout(timer);
+      }else{
+        // A resize reprojects the path while preserving the same throw.
+        progress.stopAnimation();
+        progress.setValue(0);
+        if(reduceMotion){
+          progress.setValue(1);
+          finish();
+        }else{
+          const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
+            easing:Easing.linear,useNativeDriver:!web,isInteraction:false});
+          stop=()=>movement.stop();
+          movement.start(({finished})=>{if(finished)finish();});
+        }
+      }
     }
-    const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
-      easing:Easing.linear,useNativeDriver:!web,isInteraction:false});
-    movement.start(({finished})=>{
-      if(!active||!finished)return;
-      setPhase('landed');
-      setThrowCount(n=>n+1);
-      if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
-    });
-    return ()=>{active=false;movement.stop();};
-  },[phase,progress,reduceMotion,roomMeasured,power,angle,tableShot,web]);
+    return ()=>{active=false;unsubscribe();stop();};
+  },[phase,progress,reduceMotion,roomMeasured,power,angle,tableShot,web,refreshWebRoomSize]);
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const retry=()=>{
     if(phase!=='landed'||exitRequested.current)return;
@@ -431,7 +452,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     : phase==='folding'
     ? 'X is folding the paper at his desk.'
     : phase==='folded'
-    ? 'X: “Pick an aim, or flick the plane from my hand.”'
+    ? interrupted ? 'X held on to the plane. Throw again when you’re ready.'
+      : 'X: “Pick an aim, or flick the plane from my hand.”'
     : phase==='release'
     ? 'X takes aim.'
     : phase==='flying'
