@@ -3275,6 +3275,18 @@ def planning_review_phase(existing=False):
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True);button("Open card: Cedar mixed report",scroll=True)
     ui.scroll_find("Cedar mixed report");button("Home");ui.find("0 Coins")
     print("PASS: installed mixed plan independent card save/task discard and cold card readback, no reward.",flush=True)
+    # Natural speech is not an explicit typed-list command. Exercise the
+    # ordinary sentences in the installed app, then discard both drafts.
+    button("Chat with X",scroll=True)
+    fill_chat_command("My Cedar practice exam is tomorrow. I need to prepare the Grade 10 test for 25 minutes");button("Send message")
+    button("Go to mixed plan review");ui.find("A place for each plan")
+    ui.scroll_find("1 task to review");ui.scroll_find("1 card to review")
+    ui.scroll_find("prepare the Grade 10 test",exact=False);ui.scroll_find("Cedar practice exam",exact=False)
+    ui.capture("native-mixed-natural-responsibilities")
+    button("Close mixed review",scroll=True);button("Discard remaining drafts",scroll=True)
+    ui.find("Message X")
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed ordinary mixed exam and teaching sentences, separate review and discard.",flush=True)
     # Author another saved exam and project via the real review, then record
     # notes on two existing named cards without moving tasks or crediting time.
     button("Chat with X",scroll=True)

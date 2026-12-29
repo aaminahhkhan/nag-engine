@@ -9,9 +9,14 @@ const cardStart=/^(?:(?:my |i have ).*\b(?:exam|exams|final|finals|project)\b|(?
  * silently save a subset, infer an appointment, or promote a task to a card. */
 export function captureMixedPlan(input:string,today:string):MixedPlanCapture|null{
  const text=input.trim(),prefix=/^(?:please )?(?:add to my plans|add mixed plans|plan these)\s*:\s*/i.exec(text);
- const clauses=(prefix?text.slice(prefix[0].length):text).split(/;|\r?\n/).map(x=>x.trim());
+ // Ordinary sentences and independently authored first-person clauses
+ // can form the same review. Preserve bare "and" inside task or card names;
+ // never use punctuation splitting on the explicit typed-list grammar.
+ const clauses=(prefix?text.slice(prefix[0].length).split(/;|\r?\n/):
+  text.split(/;|\r?\n|[.!]\s+(?=[A-Z])|(?:,?\s+and\s+)(?=(?:i (?:need to |have to |have )|my ))/i))
+  .map(x=>x.trim());
  if(!prefix&&!(clauses.some(x=>taskStart.test(x))&&clauses.some(x=>cardStart.test(x))))return null;
- if(!validProjectDate(today)||text.length>2400||clauses.length<2||clauses.length>8||clauses.some(x=>!x))return {kind:'clarify'};
+ if(!validProjectDate(today)||text.length>2400||clauses.length<2||clauses.length>8||clauses.some(x=>!x||(!prefix&&x.includes('?'))))return {kind:'clarify'};
  const tasks:ChatTaskBatchRow[]=[],cards:CardBatchRow[]=[];
  for(const clause of clauses){
   const task=prefix?/^task\s*:\s*(.+)$/i.exec(clause):taskStart.exec(clause);

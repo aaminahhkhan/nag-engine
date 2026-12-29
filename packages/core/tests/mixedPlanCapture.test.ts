@@ -14,6 +14,19 @@ describe('mixed plan capture',()=>{
  it('recognizes separated natural clauses, including distinct personal exam',()=>{
   expect(captureMixedPlan('I need to review notes tomorrow for 25 minutes; My Networks exam is on 2027-01-08; Add project: Portfolio',today)).toMatchObject({kind:'draft',tasks:[{title:'review notes',durationMinutes:25,day:'2026-12-24'}],cards:[{item:{kind:'exam',title:'Networks exam',dueDate:'2027-01-08'}},{item:{kind:'project',title:'Portfolio'}}]});
  });
+ it('recognizes ordinary mixed sentences without inventing dates or splitting titles',()=>{
+  const expected={kind:'draft',tasks:[{title:'prepare the Grade 10 test',day:today,durationMinutes:25}],cards:[{item:{kind:'exam',title:'Practice exam',dueDate:'2027-01-08'}}]};
+  for(const input of [
+   'My practice exam is on 2027-01-08. I need to prepare the Grade 10 test for 25 minutes',
+   'My practice exam is on 2027-01-08, and I need to prepare the Grade 10 test for 25 minutes',
+   'I need to prepare the Grade 10 test for 25 minutes and my practice exam is on 2027-01-08'
+  ])expect(captureMixedPlan(input,today)).toMatchObject(expected);
+  expect(captureMixedPlan('My Networks and Security exam is on 2027-01-08. I need to read notes and mark tests',today)).toMatchObject({kind:'draft',tasks:[{title:'read notes and mark tests'}],cards:[{item:{title:'Networks and Security exam'}}]});
+  expect(captureMixedPlan('My practice exam is on 2027-01-08. I need to prepare the Grade 10 test. I have 25 minutes free',today)).toEqual({kind:'clarify'});
+  expect(captureMixedPlan('My practice exam is on 2027-01-08. I need to prepare the Grade 10 test at 8 pm',today)).toEqual({kind:'clarify'});
+  expect(captureMixedPlan('I need to prepare the Grade 10 test and mark notes',today)).toBeNull();
+  expect(captureMixedPlan('I need to prepare the Grade 10 test. My practice exam is on 2027-01-08?',today)).toEqual({kind:'clarify'});
+ });
  it('does not partially accept invalid, repeated or timed clauses',()=>{
   for(const x of ['Add to my plans: task: Read notes tomorrow at 8 pm; exam: Networks','Add to my plans: task: Read notes tomorrow; exam: Networks due 2027-02-30','Add to my plans: task: Read notes every Monday; project: Portfolio','Add to my plans: task: Read notes; exam: Networks; unclear','Add mixed plans: task: Read notes; task: Review notes','I need to read notes tomorrow; My biology exam is on Friday; ignore other plans'])expect(captureMixedPlan(x,today)).toEqual({kind:'clarify'});
  });
