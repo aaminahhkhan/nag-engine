@@ -1,8 +1,8 @@
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ViewProps, type ViewStyle } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Animated, BackHandler, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ViewProps, type ViewStyle } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS, type WardrobeItemId } from '@foundation/core';
 
 import WalkingRoomSprite from './WalkingRoomSprite';
@@ -100,16 +100,29 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   closeRef.current=onClose;
   const exitRequested=useRef(false);
   const leftOnFloor=useRef(false);
-  const requestClose=()=>{
+  const requestClose=useCallback(()=>{
     if(exitRequested.current)return;
+    if(phase==='release'||phase==='flying'){
+      // A released airplane still has to reach its real landing.
+      exitRequested.current=true;
+      return;
+    }
     if(phase==='paper'||reduceMotion){onClose();return;}
     exitRequested.current=true;
     // Finish the current route before starting back from the desk.
     if(phase==='rise'||phase==='approach'||phase==='retrieve'||phase==='lift'||phase==='carry')return;
     leftOnFloor.current=phase==='landed';
     setPhase('return');
-  };
+  },[phase,reduceMotion,onClose]);
   const panel = usePanelKeyboard('paper-airplane', requestClose);
+  useEffect(()=>{
+    if(Platform.OS!=='android')return;
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{
+      requestClose();
+      return true;
+    });
+    return ()=>back.remove();
+  },[requestClose]);
   const heldPlane=useRef<ComponentRef<typeof Pressable>>(null);
   const nativeTouch=useRef<{id:number;x:number;y:number}|null>(null);
   const [size,setSize]=useState({width:0,height:0});
@@ -353,20 +366,23 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     let active=true;
     progress.stopAnimation();
     progress.setValue(0);
-    if(reduceMotion){
-      progress.setValue(1);
-      setPhase('landed');
+    const finishLanding=()=>{
+      leftOnFloor.current=exitRequested.current;
       setThrowCount(n=>n+1);
       if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
+      if(!exitRequested.current)setPhase('landed');
+      else if(reduceMotion)closeRef.current();
+      else setPhase('return');
+    };
+    if(reduceMotion){
+      progress.setValue(1);
+      finishLanding();
       return;
     }
     const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
       easing:Easing.linear,useNativeDriver:!web,isInteraction:false});
     movement.start(({finished})=>{
-      if(!active||!finished)return;
-      setPhase('landed');
-      setThrowCount(n=>n+1);
-      if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
+      if(active&&finished)finishLanding();
     });
     return ()=>{active=false;movement.stop();};
   },[phase,progress,reduceMotion,roomMeasured,power,angle,tableShot,web]);

@@ -816,6 +816,10 @@ def room_plane_aim_smoke():
     opener = "Fold paper airplane on X's desk"
     pickup = "Pick up airplane from the floor"
     tap(opener)
+    find("Fold the paper")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find(opener)
+    tap(opener)
     tap("Fold the paper")
     tap("Aim: Balanced")
     find("Aim: High arc")
@@ -873,7 +877,16 @@ def room_plane_aim_smoke():
     find("Throw folded airplane into room")
     tap("‹ Back")
     find(opener)
-    print("PASS: native airplane aim, vertical drag ignored, full physical flick, side table landing and pickup")
+    tap(opener)
+    tap("Fold the paper")
+    left, top, right, bottom = visible_bounds(find("Throw folded airplane into room"))
+    x, y = (left + right) // 2, (top + bottom) // 2
+    # A single shell dispatches Back during the committed throw, before a
+    # full UI hierarchy dump could outlast the 2.3-second flight.
+    adb("shell", f"input tap {x} {y}; sleep 0.4; input keyevent KEYCODE_BACK")
+    find(opener)
+    find("X’s room")
+    print("PASS: native airplane aim, physical flick, side-table pickup and Android Back before folding and during a throw")
 
 
 def furniture_panel_back_smoke(return_control):

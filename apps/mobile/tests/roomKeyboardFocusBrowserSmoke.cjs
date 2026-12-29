@@ -77,11 +77,37 @@ async function verifyPlaneAiming(page, width) {
     key.includes('/room-activities/v1/') && JSON.parse(localStorage.getItem(key)).airplaneBest===98));
 }
 
+async function verifyFlightExit(page, opener) {
+  const plane=page.getByRole('dialog',{name:'Paper airplane',exact:true});
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  await plane.getByRole('button',{name:'Fold the paper',exact:true}).focus();
+  await page.keyboard.press('Enter');
+  const held=plane.getByRole('button',{name:'Throw folded airplane into room',exact:true});
+  await held.focus();
+  await page.keyboard.press('Enter');
+  const inFlight=plane.getByRole('img',{name:"Paper airplane flying across X's room",exact:true});
+  await inFlight.waitFor();
+  await page.keyboard.press('Escape');
+  assert(await inFlight.isVisible(),'Escape must leave the released plane in flight');
+  const returning=plane.getByTestId('x-walks-back-from-plane');
+  await returning.waitFor();
+  assert(await plane.getByTestId('plane-waits-on-floor').isVisible(),
+    'The plane must be visible at its landing while X walks back');
+  assert.equal(await plane.getByRole('button',{name:'Pick up airplane from the floor',exact:true}).count(),0,
+    'A committed exit must not allow another pickup');
+  await opener.waitFor();
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-plane-opener');
+}
+
 async function verifyDesktopPlane(browser) {
   const page = await browser.newPage({viewport:{width:1280,height:900}});
   try {
     await page.goto(process.env.LIFEQUEST_QA_URL ?? 'http://127.0.0.1:8765/');
     const opener=page.getByRole('button',{name:"Fold paper airplane on X's desk",exact:true});
+    await verifyFlightExit(page,opener);
+    await page.waitForFunction(()=>Object.keys(localStorage).some(key=>
+      key.includes('/room-activities/v1/') && JSON.parse(localStorage.getItem(key)).airplaneBest===90));
     await opener.focus();
     await page.keyboard.press('Enter');
     await verifyPlaneAiming(page,1280);
@@ -90,7 +116,7 @@ async function verifyDesktopPlane(browser) {
     assert(await page.evaluate(()=>Object.keys(localStorage).some(key=>
       key.includes('/room-activities/v1/') && JSON.parse(localStorage.getItem(key)).airplaneBest===98)),
     'The exact best landing remains after a cold room return');
-    console.log('PASS: desktop airplane keyboard aim, physical landing and persisted best');
+    console.log('PASS: desktop mid-flight Escape completes and records the landing, restores focus, and keeps the best after reload');
   } finally {
     await page.close();
   }
@@ -203,6 +229,7 @@ async function verify(browser, width, height) {
     await page.keyboard.press('Enter');
     await button('‹ Back').click();
     await focusId('room-plane-opener');
+    if(width===320||width===390)await verifyFlightExit(page,plane);
 
     const kettle = button('Kettle on the side table');
     await kettle.focus();
