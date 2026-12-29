@@ -104,6 +104,10 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    for(const tile of await calendar.locator('[data-testid^="progress-calendar-date-"]').all()){
     const rect=await tile.boundingBox();assert(rect&&rect.width>=44&&rect.height>=44&&rect.x>=0&&rect.x+rect.width<=w);
    }
+   const keyboardReads=requests.length;await date(today).focus();await page.keyboard.press('ArrowLeft');
+   assert.equal(await date('2026-12-22').getAttribute('aria-checked'),'true');assert.equal(await date('2026-12-22').evaluate(el=>el===document.activeElement),true);
+   await selected.getByText('3 checked, 1 left open, 1 skipped',{exact:true}).waitFor();await selected.getByText('25 min study logged',{exact:true}).waitFor();
+   assert.equal(requests.length,keyboardReads,'keyboard selection reads the same verified snapshot');
    await date('2026-12-22').tap();assert.equal(await date('2026-12-22').getAttribute('aria-checked'),'true');
    await selected.getByText('3 checked, 1 left open, 1 skipped',{exact:true}).waitFor();
    await selected.getByText('25 min study logged',{exact:true}).waitFor();
@@ -128,6 +132,9 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    await r('30 days').tap();await date(today).waitFor();
    for(let i=0;i<4;i++)await b('Earlier activity dates').tap();
    await date('2026-11-24').waitFor();assert.equal(await calendar.locator('[data-testid^="progress-calendar-date-"]').count(),2);assert.equal(await b('Earlier activity dates').isDisabled(),true);
+   const firstPage=calendar.getByRole('radiogroup',{name:'Activity dates'}).getByRole('radio');const partialReads=requests.length;
+   await firstPage.last().focus();await page.keyboard.press('ArrowRight');assert.equal(await firstPage.first().getAttribute('aria-checked'),'true');assert.equal(await firstPage.first().evaluate(el=>el===document.activeElement),true);
+   await page.keyboard.press('End');assert.equal(await firstPage.last().getAttribute('aria-checked'),'true');assert.equal(requests.length,partialReads);
    await r('7 days').tap();await date(today).waitFor();await calendar.scrollIntoViewIfNeeded();
    await b('See today in day by day').tap();await page.getByTestId('progress-day-'+today).waitFor();assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');await choose('Overview');
 

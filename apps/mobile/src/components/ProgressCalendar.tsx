@@ -1,4 +1,5 @@
-import {Pressable,StyleSheet,Text,View} from 'react-native';
+import {useRef,type ComponentRef} from 'react';
+import {Platform,Pressable,StyleSheet,Text,View,type ViewProps} from 'react-native';
 import {formatProjectDate,type LocalProgress,type ProgressDay} from '@foundation/core';
 import QuestArtBadge from './QuestArtBadge';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -22,6 +23,7 @@ type Props={
  * Unlogged minutes are not represented as an assertion of no study. */
 export default function ProgressCalendar({days,localByDay,studyReady,today,selectedDate,onSelectDate,onOpenDay,onToday}:Props){
  const s=usePaletteStyles(styles),b=usePaletteStyles(buttons);
+ const dateRefs=useRef<Record<string,ComponentRef<typeof Pressable>|null>>({});
  const selection=selectedDate&&days.some(d=>d.day===selectedDate)?selectedDate:today;
  const pageSize=7;
  const index=Math.max(0,days.findIndex(row=>row.day===selection));
@@ -34,6 +36,18 @@ export default function ProgressCalendar({days,localByDay,studyReady,today,selec
  const maxStudy=Math.max(1,...days.map(d=>localByDay.get(d.day)?.studyMinutes??0));
  const taskLabel=(d:ProgressDay)=>d.done+d.pending+d.skipped?d.done+' checked, '+d.pending+' left open, '+d.skipped+' skipped':'No saved Agenda entries';
  const studyLabel=(d:ProgressDay)=>!studyReady?'Study records unavailable':(localByDay.get(d.day)?.studyMinutes??0)>0?localByDay.get(d.day)!.studyMinutes+' min study logged':'No study minutes logged';
+ type KeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
+ const dateKeyDown=(event:KeyEvent,day:string)=>{
+  if(!('key' in event))return;
+  const at=week.findIndex(row=>row.day===day),key=event.key;
+  if(at<0)return;
+  // A radio group has one tab stop. Arrow keys move among the displayed
+  // dates; the explicit earlier/later buttons handle paging.
+  const next=key==='ArrowRight'||key==='ArrowDown'?(at+1)%week.length:key==='ArrowLeft'||key==='ArrowUp'?(at+week.length-1)%week.length:key==='Home'?0:key==='End'?week.length-1:key===' '||key==='Spacebar'||key==='Enter'?at:-1;
+  if(next<0)return;event.preventDefault();event.stopPropagation();
+  const target=week[next].day;onSelectDate(target);
+  (dateRefs.current[target] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});
+ };
  const movePage=(direction:-1|1)=>{
   const next=direction===-1?from-1:Math.min(days.length-1,end+pageSize-1);
   if(next>=0&&next<days.length)onSelectDate(days[next].day);
@@ -49,7 +63,7 @@ export default function ProgressCalendar({days,localByDay,studyReady,today,selec
   <View style={s.grid} accessibilityRole="radiogroup" accessibilityLabel="Activity dates">
    {week.map(d=>{
     const chosen=d.day===selected.day,minutes=studyReady?localByDay.get(d.day)?.studyMinutes??0:0;
-    return <Pressable key={d.day} accessibilityRole="radio" accessibilityLabel={formatProjectDate(d.day)+': '+taskLabel(d)+'; '+studyLabel(d)} accessibilityState={{checked:chosen}} aria-checked={chosen} testID={'progress-calendar-date-'+d.day} onPress={()=>onSelectDate(d.day)} style={({pressed})=>[s.day,chosen&&s.chosen,pressed&&b.pressed]}>
+    return <Pressable key={d.day} ref={node=>{if(node)dateRefs.current[d.day]=node;else delete dateRefs.current[d.day];}} accessibilityRole="radio" accessibilityLabel={formatProjectDate(d.day)+': '+taskLabel(d)+'; '+studyLabel(d)} accessibilityState={{checked:chosen}} aria-checked={chosen} testID={'progress-calendar-date-'+d.day} {...(Platform.OS==='web'?{tabIndex:chosen?0:-1,onKeyDown:(event:KeyEvent)=>dateKeyDown(event,d.day)}:{})} onPress={()=>onSelectDate(d.day)} style={({pressed})=>[s.day,chosen&&s.chosen,pressed&&b.pressed]}>
      <Text style={[s.dayLabel,chosen&&s.chosenLabel]}>{d.day===today?'Today':formatProjectDate(d.day).replace(/ \d{4}$/,'')}</Text>
      <View accessible={false} importantForAccessibility="no" style={s.track}>
       {!!d.done&&<View style={[s.checked,{width:d.done/maxTasks*100+'%'} as const]}/>}
