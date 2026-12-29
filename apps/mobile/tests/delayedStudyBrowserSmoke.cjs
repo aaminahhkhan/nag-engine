@@ -62,7 +62,7 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  const send=async value=>{await f('Message X').fill(value);await b('Send message').tap()};
  await page.goto(site+'#/chat');await f('Message X').waitFor();
  await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role=button]')).some(el=>el.getAttribute('aria-label')==='Study delayed'&&el.getAttribute('aria-disabled')!=='true'));await b('Close quick actions').tap();const before=await bytes();
- await send(w===320?"I'm late leaving class":"Class is running late. I'm free from 4:20 pm to 7:40 pm");
+ await send(w===320?"I'm late leaving tuition":w===390?"Class is running late. I'm free from 4:20 pm to 7:40 pm":"Tuition is running late. I'm free from 4:20 pm to 7:40 pm");
  await t('Review delayed study').waitFor();assert.equal(reads.length,0);
  const choose=page.getByRole('radio',{name:'Move Arrays from 16:10',exact:true});await choose.waitFor();
  assert.equal(await page.getByRole('radio').count(),1);

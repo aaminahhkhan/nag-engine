@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {earlyDepartureCandidates,applyReviewedEarlyDeparture,recentEarlyEnds,restoreReviewedEarlyEnd,protectedOccurrence,protectedTimeBlocks,agendaTimeline,validProtectedTime,decodeProtectedTimes,planDayCheckIn,privateTaskWindowCheck,type ProtectedTime,type EarlyDepartureSeed} from '../src';
+import {earlyDepartureCandidates,departureChoices,applyReviewedEarlyDeparture,recentEarlyEnds,restoreReviewedEarlyEnd,protectedOccurrence,protectedTimeBlocks,agendaTimeline,validProtectedTime,decodeProtectedTimes,planDayCheckIn,privateTaskWindowCheck,type ProtectedTime,type EarlyDepartureSeed} from '../src';
 import {emptyMedicationStore} from '../src/planner/medication';
 const today='2026-12-24',zone='Asia/Karachi',owner='fictional-owner';
 const at=Date.parse(today+'T12:00:30+05:00');
@@ -15,6 +15,16 @@ describe('review one actual early departure',()=>{
   expect(earlyDepartureCandidates(rows,today,zone,Date.parse(today+'T08:00+05:00'))).toEqual([]);
   expect(earlyDepartureCandidates(rows,'2026-12-25',zone,at)).toEqual([]);
   expect(earlyDepartureCandidates(rows,today,'invalid-zone',at)).toEqual([]);
+ });
+ it('narrows a named departure to relevant candidates without mutating any saved windows',()=>{
+  const concurrent=[university,{...tuition,time:'11:00',minutes:120},{...tuition,id:'work',title:'Other work',time:'11:30',minutes:90},{...university,id:'tutorial',title:'Evening tuition',time:'11:00',minutes:100}];
+  const candidates=earlyDepartureCandidates(concurrent,today,zone,at);
+  expect(departureChoices(candidates,'tuition').map(c=>c.source.id).sort()).toEqual(['tuition','tutorial']);
+  expect(departureChoices(candidates,'academy')).toEqual([]);
+  expect(departureChoices(candidates,'university').map(c=>c.source.id).sort()).toEqual(['tutorial','uni']);
+  expect(departureChoices(candidates,'work').map(c=>c.source.id).sort()).toEqual(['tuition','work']);
+  expect(departureChoices(candidates)).toEqual(candidates);
+  expect(concurrent.every(row=>!row.earlyEnds)).toBe(true);
  });
  it('shortens only the exact occurrence and retains regular times, storage, and accurate timeline',()=>{
   const seed=setup(),next=save(seed)!;expect(next).not.toBe(seed.rows);expect(next[1]).toBe(tuition);expect(next[2]).toBe(rest);

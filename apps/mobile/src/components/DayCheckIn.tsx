@@ -92,7 +92,7 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks,cards
     <Text style={styles.note}>Protect travel and rest first. Enter 0 if you need no time. X only suggests work if you ask.</Text>
     {departureReview}
     {stage === 'leaving' && estimate('travel','Travel home','Travel minutes',meaning.plan)}
-    {!!restPreference && <Text style={styles.note}>Your usual rest time is filled in. Change it if today is different.</Text>}
+    {!!restPreference && rest===String(restPreference) && <Text style={styles.note}>Your usual rest time is filled in. Change it if today is different.</Text>}
     {estimate('rest','Rest','Rest minutes',meaning.care)}
     {estimate('window','Free time after rest','Free minutes after rest',meaning.pending)}
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}

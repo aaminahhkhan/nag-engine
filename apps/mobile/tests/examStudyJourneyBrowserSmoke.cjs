@@ -91,7 +91,7 @@ fs.mkdirSync(out,{recursive:true});
   const privateKeys=['@lifequest/protected-time/v1/'+owner,'@lifequest/medications/v1/'+owner];
   const privateBytes=()=>page.evaluate(keys=>keys.map(k=>localStorage.getItem(k)),privateKeys);const privateBefore=await privateBytes(),beforeDelay=await card();
   const affected=beforeDelay.studyPlan.sessions.find(s=>s.id===boundary.id),snapshotCount=rpc.filter(r=>r.name==='study_slot_snapshot').length;
-  await send("Class is running late. I'm free from 6:10 pm to 8 pm");await heading('Review delayed study').waitFor();assert.equal(rpc.filter(r=>r.name==='study_slot_snapshot').length,snapshotCount);
+  await send(width===390?"Tuition is running late. I'm free from 6:10 pm to 8 pm":"Class is running late. I'm free from 6:10 pm to 8 pm");await heading('Review delayed study').waitFor();assert.equal(rpc.filter(r=>r.name==='study_slot_snapshot').length,snapshotCount);
   const choice=page.getByRole('radio',{name:'Move '+affected.topic+' from '+affected.plannedTime,exact:true});await choice.tap();
   assert.equal(await page.getByTestId('delayed-study-choices').getByRole('radio').count(),1);
   await b('Review study times').tap();const delayed=page.getByTestId('study-slot-review');await delayed.getByRole('checkbox',{name:'Choose '+affected.topic+' at 18:41',exact:true}).waitFor();

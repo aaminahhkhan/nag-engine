@@ -1,19 +1,19 @@
 import {useEffect,useRef,useState} from 'react';
 import {StyleSheet,Text,View} from 'react-native';
-import {earlyDepartureCandidates,type EarlyDepartureSeed,type ProtectedTime} from '@foundation/core';
+import {earlyDepartureCandidates,departureChoices,type EarlyDepartureSeed,type ProtectedTime,type ReportedDeparturePlace} from '@foundation/core';
 import {StudyAction} from './StudySessionForm';
 import {theme} from '../theme/theme';
 
 /** Only shown after an actual leaving check-in. One explicit, exact review;
  * never ends another window, changes the recurrence, or marks a task done. */
-export default function EarlyDepartureReview({owner,day,zone,at,rows,ready,active,onSave,onSaved}: {
- owner:string;day:string;zone:string;at:number;rows:ProtectedTime[];ready:boolean;active:boolean;
+export default function EarlyDepartureReview({owner,day,zone,at,place,rows,ready,active,onSave,onSaved}: {
+ owner:string;day:string;zone:string;at:number;place?:ReportedDeparturePlace;rows:ProtectedTime[];ready:boolean;active:boolean;
  onSave:(seed:EarlyDepartureSeed,guard:()=>boolean)=>Promise<boolean>;onSaved:(title:string)=>void;
 }){
  const [selected,setSelected]=useState<EarlyDepartureSeed|null>(null),[saving,setSaving]=useState(false),[error,setError]=useState('');
  const alive=useRef(true),lock=useRef(false),scope=useRef({owner,day,zone,at,rows,active});scope.current={owner,day,zone,at,rows,active};
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
- const candidates=ready?earlyDepartureCandidates(rows,day,zone,at):[];
+ const candidates=ready?departureChoices(earlyDepartureCandidates(rows,day,zone,at),place):[];
  const stillCurrent=(seed:EarlyDepartureSeed)=>alive.current&&scope.current.active&&scope.current.owner===seed.owner&&scope.current.day===seed.day&&scope.current.zone===seed.zone&&scope.current.at===seed.checkedInAt&&scope.current.rows===seed.rows;
  const stamp=(value:string)=>new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
  const save=async()=>{

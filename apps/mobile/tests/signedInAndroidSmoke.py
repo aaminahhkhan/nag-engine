@@ -540,12 +540,15 @@ def reviewed_agenda_schedule():
     active_now=datetime.now(timezone.utc);active_clock=active_now.strftime("%H:%M");active_day=active_now.date().isoformat()
     fill("Message X",f"Protect time for university today at {active_clock} for 90 minutes",clear=True);button("Send message")
     ui.scroll_find("Review personal time");button("Save window",scroll=True);button("Chat",scroll=True);ui.find("Message X")
-    fill("Message X","I am leaving uni right now",clear=True);button("Send message")
+    fill_chat_command("I am leaving uni right now. 10 minutes travel and 15 minutes rest and 25 minutes free after rest");button("Send message")
     ui.scroll_find("Leaving a saved window early?");ui.study_tap("Review early finish: University",exact=False)
     ui.scroll_find("Review early finish");ui.capture("leaving-early-protected-review")
     button("Keep original time",scroll=True);ui.scroll_find("Leaving a saved window early?")
     ui.study_tap("Review early finish: University",exact=False);button("Confirm early finish",scroll=True)
     ui.scroll_find("Saved your early finish for “University” for this date only.",exact=False);ui.capture("leaving-early-protected-saved")
+    for label,expected in (("Travel minutes","10"),("Rest minutes","15"),("Free minutes after rest","25")):
+        assert ui.editable_input(label).get("text")==expected
+    ui.capture("native-authored-travel-rest-estimates")
     button("Cancel check-in",scroll=True);ui.scroll_find("Closed your check-in. Your confirmed early finish stays saved.")
     button("Agenda");button("Timeline");button("Manage protected time",scroll=True)
     button("Review restore for "+active_day,scroll=True);ui.scroll_find("Restore the original finish for this date?",exact=False)

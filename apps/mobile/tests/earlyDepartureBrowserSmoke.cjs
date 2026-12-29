@@ -47,6 +47,8 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    const estimates=async()=>{await field('Travel minutes').fill('10');await field('Rest minutes').fill('10');await field('Free minutes after rest').fill('90');await btn('See what fits').tap();};
    await page.goto(site+'#/chat');await field('Message X').waitFor();
    await send('I might leave uni early today');await page.getByText('Nothing moves for a maybe.',{exact:false}).waitFor();assert.equal(await panel.count(),0);assert.deepEqual(await read(),baseRows);await btn('Keep my plan').tap();
+   await send('I might leave tuition early today');await btn('Leaving now').tap();await page.getByRole('heading',{name:'Leaving check-in',exact:true}).waitFor();assert.equal(await panel.count(),0,'Confirming tentative departure retains the reported place');assert.deepEqual(await read(),baseRows);await btn('Cancel check-in').tap();
+   await send('I just left tuition. 15 minutes to get home, 5 minutes rest and 60 minutes free after rest');await page.getByRole('heading',{name:'Leaving check-in',exact:true}).waitFor();assert.equal(await panel.count(),0);assert.equal(await field('Travel minutes').inputValue(),'15');assert.equal(await field('Rest minutes').inputValue(),'5');assert.equal(await field('Free minutes after rest').inputValue(),'60');assert.deepEqual(await read(),baseRows);await btn('Cancel check-in').tap();
    await leaving();assert.equal(await panel.getByRole('button',{name:/^Review early finish:/}).count(),1);assert.equal(await panel.getByText('Other account private',{exact:true}).count(),0);
    await choose();await panel.getByText(/Future days keep their usual times/).waitFor();assert.deepEqual(await read(),baseRows);await btn('Keep original time').tap();assert.deepEqual(await read(),baseRows);
    if(w===320){await estimates();await page.getByText(/University.*conflicts with that plan/).waitFor();assert.deepEqual(await read(),baseRows);await leaving();}
@@ -61,7 +63,22 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await page.reload();await field('Message X').waitFor();await btn('Agenda').tap();await page.getByRole('tab',{name:'Timeline',exact:true}).tap();await page.getByText(/Protected · Class \/ university · ended early \(this date only\)/).waitFor();await page.getByRole('button',{name:'Open University · Protected · Class / university',exact:true}).waitFor();
    await page.screenshot({path:out+'/departure-timeline-'+w+'.png'});assert.deepEqual(await read(),current);
    {await page.getByRole('button',{name:/Open University · Protected · Class \/ university · ended early/}).tap();await page.getByTestId('protected-time-editor').waitFor();await btn('Cancel').tap();await btn('Review restore for '+today).tap();await page.getByText(/This could overlap later plans/).waitFor();await page.screenshot({path:out+'/departure-restore-'+w+'.png'});await btn('Keep early finish').tap();assert.deepEqual(await read(),current);await btn('Review restore for '+today).tap();await btn('Restore original finish').tap();await page.getByText('Original finish restored for '+today+'. No tasks or reminders were moved.',{exact:true}).waitFor();assert.deepEqual(await read(),before);}
-   assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(B))).entries[0].title,'Other account private');assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log(w+'px leaving early: tentative/cancel, exact one-date save, stale guard, actual free-time suggestion, future recurrence, reload, exact restore review/cancel/save PASS');
+   // Now the actual Tuition occurrence is active. It is the only candidate
+   // for the named report, and still needs an independent confirmation.
+   await page.clock.setFixedTime(new Date(today+'T18:00:00+05:00'));
+   await page.goto(site+'#/chat');await field('Message X').waitFor();
+   await send('I just left tuition. 10 minutes to get home, 15 minutes rest and 25 minutes free after rest');await panel.waitFor();
+   assert.equal(await panel.getByRole('button',{name:/^Review early finish:/}).count(),1);
+   await panel.getByRole('button',{name:/^Review early finish: Tuition/}).tap();await panel.getByRole('heading',{name:'Review early finish',exact:true}).waitFor();assert.deepEqual(await read(),before);
+   await btn('Keep original time').tap();assert.deepEqual(await read(),before);
+   await page.screenshot({path:out+'/tuition-prefill-'+w+'.png'});
+   await panel.getByRole('button',{name:/^Review early finish: Tuition/}).tap();await btn('Confirm early finish').tap();await page.getByText(/Saved your early finish for “Tuition” for this date only/).waitFor();
+   const tuitionSaved=await read(),tuitionProof=tuitionSaved[1].earlyEnds?.[0];
+   assert.deepEqual(tuitionSaved[0],before[0]);assert.deepEqual(tuitionSaved[2],before[2]);assert.deepEqual({...tuitionSaved[1],earlyEnds:undefined},{...before[1],earlyEnds:undefined});assert.equal(tuitionSaved[1].earlyEnds.length,1);
+   assert.equal(tuitionProof.date,today);assert.equal(tuitionProof.kind,'work');assert.equal(tuitionProof.clock,'17:30');assert.equal(tuitionProof.plannedMinutes,60);assert.equal(tuitionProof.zone,'Asia/Karachi');assert.equal(tuitionProof.elapsedMs,30*60000);
+   await btn('Cancel check-in').tap();assert.deepEqual(await read(),tuitionSaved);
+   await page.reload();await field('Message X').waitFor();assert.deepEqual(await read(),tuitionSaved);
+   assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(B))).entries[0].title,'Other account private');assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log(w+'px leaving early: tentative/cancel, exact one-date save, stale guard, actual free-time suggestion, future recurrence, reload, exact restore review/cancel/save, isolated tuition finish PASS');
   }catch(e){console.error('Observed page errors',errors);await page.screenshot({path:out+'/departure-failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

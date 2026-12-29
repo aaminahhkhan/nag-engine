@@ -65,7 +65,7 @@ import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
-import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
+import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,type ReportedDeparturePlace,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,ambiguousTaskClockChoice,taskClockChoiceReply,type TaskClockChoice,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -217,7 +217,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const closeRoutineReview=()=>{++routineSerial.current;routineLock.current=false;setRoutineReview(null);setRoutineOpening(false);};
   useEffect(()=>{closeRoutineReview();return()=>{++routineSerial.current;routineLock.current=false;};},[moveIdentity]);
   const checkInSerial=useRef(0);
-  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;instance:number;values:CheckInValues;previewNonce:number;released?:boolean} | null>(null);
+  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; place?:ReportedDeparturePlace; at: number;instance:number;values:CheckInValues;previewNonce:number;released?:boolean} | null>(null);
   const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
     () => ({ day: today, ids: new Set() }),
   );
@@ -2492,8 +2492,16 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('Let’s move only what fits. How much time can you spare over the next few days? I’ll show you the moves before saving anything.');
       }
     } else if (intent.kind === 'day_check_in') {
-      setCheckIn({stage:intent.stage, at:Date.now(),instance:++checkInSerial.current,values:{travel:intent.stage==='home'?'0':'',rest:restPreference?String(restPreference):'',window:''},previewNonce:0});
-      say(intent.stage === 'tentative' ? 'Let’s keep your plan until you know.' :
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving){
+        say('Finish or close your current review first. Your saved plan is unchanged.');return;
+      }
+      const values:CheckInValues={travel:intent.stage==='home'?'0':'',rest:restPreference?String(restPreference):'',window:'',...intent.estimates};
+      setCheckIn({stage:intent.stage,place:intent.place, at:Date.now(),instance:++checkInSerial.current,values,previewNonce:0});
+      const authored=intent.estimates;
+      if(authored){
+        const missing=[...(intent.stage==='leaving'&&!values.travel?['travel']:[]),...(!values.rest?['rest']:[]),...(!values.window?['free time after rest']:[])];
+        say(missing.length?'I filled in the estimates you gave me. Add '+missing.join(' and ')+' below, then check what fits. Nothing moved.':'Got it. I filled in the estimates you gave me. Check them below, then see what fits. Nothing moved.');
+      }else say(intent.stage === 'tentative' ? 'Let’s keep your plan until you know.' :
         intent.stage === 'home' ? 'You’re home. Want to leave room to rest first?' : 'How long to get home, and how much time do you want to rest?');
     } else if (intent.kind === 'draft') {
       if (draft) {
@@ -3147,11 +3155,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>}
         {checkIn && <DayCheckIn key={checkIn.instance} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
           protectedChanged={checkIn.released}
-          departureReview={checkIn.stage==='leaving'&&onEarlyDeparture?<EarlyDepartureReview key={checkIn.instance} owner={ownerId} day={today} zone={timeZone} at={checkIn.at} rows={protectedTimes} ready={protectedReady&&!busy&&!agendaLoading&&!taskError} active={active} onSave={onEarlyDeparture} onSaved={title=>{setCheckIn(current=>current?.instance===checkIn.instance?{...current,released:true}:current);say('Saved your early finish for “'+title+'” for this date only. Future days stay the same. Let’s leave time for getting home and resting.');}}/>:undefined}
+          departureReview={checkIn.stage==='leaving'&&onEarlyDeparture?<EarlyDepartureReview key={checkIn.instance} owner={ownerId} day={today} zone={timeZone} at={checkIn.at} place={checkIn.place} rows={protectedTimes} ready={protectedReady&&!busy&&!agendaLoading&&!taskError} active={active} onSave={onEarlyDeparture} onSaved={title=>{setCheckIn(current=>current?.instance===checkIn.instance?{...current,released:true}:current);say('Saved your early finish for “'+title+'” for this date only. Future days stay the same. Let’s leave time for getting home and resting.');}}/>:undefined}
           onValues={patch=>setCheckIn(current=>current?{...current,values:{...current.values,...patch}}:null)}
           tasks={tasks} cards={projects} timeZone={timeZone} ready={projectsReady && !projectsSaving && protectedReady && !offlineAgenda && !agendaLoading && !busy && !taskError}
           studyBlocks={protectedBlocks} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
-          onLeaving={() => submit('Leaving now')}
+          onLeaving={() => submit(checkIn.place?'Leaving '+checkIn.place+' now':'Leaving now')}
           onClose={() => {setCheckIn(null); say(checkIn.released?'Closed your check-in. Your confirmed early finish stays saved.':'Kept your plan as it is.');}}
           onResult={(text, id) => {
             if (id) setRecentCheckInSuggestions(previous => previous.day > today ? previous : {

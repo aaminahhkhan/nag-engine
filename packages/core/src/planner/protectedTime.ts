@@ -194,6 +194,15 @@ export function earlyDepartureCandidates(rows:readonly ProtectedTime[],day:strin
  }
  return candidates.sort((a,b)=>a.plannedEndsAt.localeCompare(b.plannedEndsAt)||a.source.id.localeCompare(b.source.id));
 }
+export type ReportedDeparturePlace='class'|'lecture'|'uni'|'university'|'school'|'work'|'tuition'|'academy';
+/** A reported place narrows the choices; it is not evidence that any
+ * particular saved occurrence ended. Never shorten an unrelated window. */
+export function departureChoices(candidates:readonly EarlyDepartureCandidate[],place?:ReportedDeparturePlace):EarlyDepartureCandidate[]{
+ if(!place)return [...candidates];
+ if(place==='tuition'||place==='academy')return candidates.filter(c=>new RegExp('(?:^|[^a-z])'+place+'(?:$|[^a-z])','i').test(c.source.title));
+ if(place==='work')return candidates.filter(c=>c.source.kind==='work');
+ return candidates.filter(c=>c.source.kind==='class');
+}
 export function applyReviewedEarlyDeparture(rows:ProtectedTime[],seed:EarlyDepartureSeed,owner:string,day:string,zone:string,now:number):ProtectedTime[]|null{
  if(seed.owner!==owner||seed.day!==day||seed.zone!==zone||profileDayKey(new Date(now),zone)!==day||!Number.isFinite(now)||now<seed.checkedInAt||now-seed.checkedInAt>30*60000||rows!==seed.rows)return null;
  const exact=earlyDepartureCandidates(rows,day,zone,seed.checkedInAt).find(c=>JSON.stringify(c)===JSON.stringify(seed.candidate));

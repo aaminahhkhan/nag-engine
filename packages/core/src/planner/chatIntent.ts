@@ -3,7 +3,8 @@ import {parseChatStudyWindows,parseChatAgendaWindows,type ChatStudyWindowDraft} 
 import {CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,normalizeChatDuration,normalizeChatClockRange,splitChatDuration,containsUnresolvedChatSchedule} from './chatTimeWords';
 import type {StudySlotWindow} from './studySlots';
 import { parseTaskMoveRequest, parseOneOffTaskEditRequest, type ChatTaskMoveRequest } from './taskMove';
-import type { CheckInStage } from './dayCheckIn';
+import {parseCheckInFollowUp, type CheckInStage, type CheckInValues} from './dayCheckIn';
+import type {ReportedDeparturePlace} from './protectedTime';
 import { draftMemoryFromChat, draftMemoryBatchFromChat, type MemoryDraft, type MemoryScope } from './memory';
 
 export type PlannerChatIntent =
@@ -27,7 +28,7 @@ export type PlannerChatIntent =
   | { kind:'study_slots_batch'; drafts:ChatStudyWindowDraft[] }
   | { kind:'agenda_batch_windows'; drafts:ChatStudyWindowDraft[]|null }
   | { kind: 'move_task'; request: ChatTaskMoveRequest }
-  | { kind: 'day_check_in'; stage: CheckInStage }
+  | { kind: 'day_check_in'; stage: CheckInStage; place?:ReportedDeparturePlace; estimates?: Partial<CheckInValues> }
   | { kind: 'file_clue'; project: string }
   | { kind:'file_folder_review' }
   | { kind: 'clarify'; reason?:'window_clock'|'move_clock'|'free_window'|'task_edit' };
@@ -60,6 +61,58 @@ function parseFreeWindow(text:string):AvailabilityIntent|null{
  return clarifyFree();
 }
 
+/** A current report may be followed by authored estimates in the same
+ * message. They are merely editable review inputs. Only an entire, explicitly
+ * labeled suffix is accepted; a generic free window is NOT an estimate of
+ * later time after travel and rest. */
+function parseDepartureReport(message:string,location:string):Extract<PlannerChatIntent,{kind:'day_check_in'}>|null {
+ const text=message.replace(/[’‘]/g,"'").replace(/\brn\b/gi,'right now');
+ const tentative=new RegExp("^(?:i might|i may|maybe i'll) leave (?:("+location+") )?early(?: today)?$",'i');
+ const tentativeMatch=tentative.exec(text);
+ if(tentativeMatch)return {kind:'day_check_in',stage:'tentative',...(tentativeMatch[1]?{place:tentativeMatch[1].toLowerCase() as ReportedDeparturePlace}:{})};
+ const leavingNow=new RegExp("^(?:(?:i am|i'm|im) )?leaving(?: ("+location+"))?(?: early)?(?: (?:right )?now)?$",'i');
+ const justLeft=new RegExp("^i (?:just left|left|just got out of|got out of) ("+location+")(?: early)?(?: (?:just |right )?now)?$",'i');
+ const headingHome=/^i(?: am|'m|m) (?:heading|on my way) home(?: (?:right )?now)?$/i;
+ const homeNow=new RegExp("^(?:(?:(?:i am|i'm|im) )?home (?:right )?now|(?:i )?(?:just got home|got home early|(?:just )?got home from "+location+")(?: (?:right )?now)?)$",'i');
+ const pieces=text.split(/[.!?;]\s+/);
+ const first=pieces.shift()??'';
+ const suffix=pieces.join('; ');
+ // A second clause explicitly dating the report is not a current status.
+ if(/^(?:yesterday|tomorrow|last (?:night|week)|next (?:week|month))$/i.test(suffix))return null;
+ function placeFor(status:string):ReportedDeparturePlace|undefined {
+  return (leavingNow.exec(status)?.[1]??justLeft.exec(status)?.[1])?.toLowerCase() as ReportedDeparturePlace|undefined;
+ }
+ function result(stage:'leaving'|'home',estimatesText:string,place?:ReportedDeparturePlace):Extract<PlannerChatIntent,{kind:'day_check_in'}>{
+  const scoped=place?{place}:{};
+  const parsed=parseCheckInFollowUp(estimatesText,stage);
+  if(parsed?.kind==='values'){
+   // The initial report is outside the already-labeled review. Require an
+   // explicit after-rest window, otherwise don't assume when "free" means.
+   if(parsed.values.window!==undefined&&!/\b(?:free(?: time)? after rest|work window)\b/i.test(estimatesText))return {kind:'day_check_in',stage,...scoped};
+   return {kind:'day_check_in',stage,...scoped,estimates:parsed.values};
+  }
+  return {kind:'day_check_in',stage,...scoped};
+ }
+ if(homeNow.test(first))return result('home',suffix);
+ if(leavingNow.test(first)||justLeft.test(first)||headingHome.test(first))return result('leaving',suffix,placeFor(first));
+ const comma=/^([^,]+),\s*(.+)$/.exec(first);
+ if(comma&&(leavingNow.test(comma[1])||justLeft.test(comma[1])||headingHome.test(comma[1])||homeNow.test(comma[1]))){
+  const stage=homeNow.test(comma[1])?'home':'leaving';
+  const rest=comma[2];
+  if(stage==='leaving'&&headingHome.test(rest))return result(stage,suffix,placeFor(comma[1]));
+  const full=[rest,suffix].filter(Boolean).join('; ');
+  const parsed=parseCheckInFollowUp(full,stage);
+  if(parsed?.kind==='values'||parsed?.kind==='clarify'&&/\b(?:travel|rest|minutes? to get home|free time)\b/i.test(full))return result(stage,full,placeFor(comma[1]));
+  // Preserve the existing advisory recognition for explicit current free
+  // time, but never treat it as after-rest availability.
+  if(stage==='leaving'&&parseFreeWindow(rest)?.kind==='free_time')return result(stage,'',placeFor(comma[1]));
+  return null;
+ }
+ const linked=first.split(/,? and /i);
+ if(linked.length===2&&(leavingNow.test(linked[0])||justLeft.test(linked[0]))&&headingHome.test(linked[1]))return result('leaving',suffix,placeFor(linked[0]));
+ return null;
+}
+
 export function interpretPlannerMessage(text: string): PlannerChatIntent {
   const message = text.trim().replace(/\s+/g, ' ');
   const batch=draftMemoryBatchFromChat(text);
@@ -69,8 +122,8 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (/^what do you remember about me[.?!]?$/i.test(message)) return {kind:'recall_memory',scope:'all'};
   const update = message.replace(/[.!?]+$/, '');
   // Explicit delay only. A class running late is not evidence of spare time.
-  const location="(?:class|uni(?:versity)?|work)";
-  const delayClause="(?:(?:i am|i'm|i’m|im|i will be|i'll be|i’ll be) (?:leaving "+location+" late|(?:running )?late (?:leaving|getting out of) "+location+")|(?:my )?(?:class|lecture|work) (?:is running late|ran late|is going to finish late)|i (?:will leave|may leave) "+location+" late|(?:please )?(?:reschedule|move) (?:my )?delayed study(?: session)?)";
+  const location="(?:class|uni(?:versity)?|work|tuition|academy|school|lecture)";
+  const delayClause="(?:(?:i am|i'm|i’m|im|i will be|i'll be|i’ll be) (?:leaving "+location+" late|(?:running )?late (?:leaving|getting out of) "+location+")|(?:my )?(?:class|lecture|work|tuition|academy|school) (?:is running late|ran late|is going to finish late)|i (?:will leave|may leave) "+location+" late|(?:please )?(?:reschedule|move) (?:my )?delayed study(?: session)?)";
   // A future date must be explicit, never inferred from being late.
   const tomorrowDelay=new RegExp("^(?:(?:please )?(?:reschedule|move) (?:my )?delayed study(?: session)? (?:to )?tomorrow|"+delayClause+"(?: today)?[.,;] ?(?:i(?: am|'m|’m) free|i will be free|i'll be free|i’ll be free) tomorrow)(?: from ("+CHAT_CLOCK_SOURCE+") to ("+CHAT_CLOCK_SOURCE+"))?[.!?]?$","i").exec(message);
   if(tomorrowDelay){
@@ -81,31 +134,10 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if(delay){const window=delay[1]?normalizeChatClockRange(delay[1],delay[2]):null;return window?{kind:'study_delay',window}:{kind:'study_delay'};}
   // Reported finish/delay estimates are not travel or rest estimates. Ask for
   // an actual free window even when the user provides a class end clock.
-  if(new RegExp("^"+delayClause+"(?: today)?(?:[,.;] ?| )(?:(?:i(?: am|'m|’m) free|i will be free|i'll be free|i’ll be free) from .+|(?:i will leave|i'll leave|i’ll leave|class ends|class will end) at .+|by .+)$","i").test(update))return {kind:'study_delay'};
+  if(new RegExp("^"+delayClause+"(?: today)?(?:[,.;] ?| )(?:(?:i(?: am|'m|’m) free|i will be free|i'll be free|i’ll be free) from .+|(?:i will leave|i'll leave|i’ll leave|class ends|class will end|tuition ends|tuition will end) at .+|by .+)$","i").test(update))return {kind:'study_delay'};
 
-  if (/^(?:i might|i may|maybe i'll|maybe i’ll) leave (?:(?:uni(?:versity)?|class|work) )?early(?: today)?$/i.test(update)) {
-    return {kind:'day_check_in',stage:'tentative'};
-  }
-  // A clear travel status can lead into a second sentence about time or energy.
-  // Keep the check-in advisory: don't infer that stated free time is after travel/rest.
-  const leavingClause = update.split(/[.!?]\s+/, 1)[0];
-  const leavingNow = /^(?:(?:i am|i'm|i’m) )?leaving(?: (?:uni(?:versity)?|class|work))?(?: early)?(?: (?:right )?now)?$/i;
-  const justLeft = /^i (?:just left|left) (?:uni(?:versity)?|class|work)(?: early)?(?: (?:just )?now)?$/i;
-  const headingHome = /^i(?: am|'m|’m) (?:heading|on my way) home(?: (?:right )?now)?$/i;
-  const commaDeparture=/^([^,]+),\s*(.+)$/.exec(leavingClause);
-  const commaAvailability=commaDeparture?parseFreeWindow(commaDeparture[2]):null;
-  if ([leavingNow, justLeft].some(pattern =>
-    pattern.test(leavingClause) ||
-    (headingHome.test(leavingClause.split(/,? and /i)[1] ?? '') &&
-      pattern.test(leavingClause.split(/,? and /i)[0])) ||
-    (!!commaDeparture&&pattern.test(commaDeparture[1])&&
-      (headingHome.test(commaDeparture[2])||commaAvailability?.kind==='free_time'))
-  ) || headingHome.test(leavingClause)) {
-    return {kind:'day_check_in',stage:'leaving'};
-  }
-  if (/^(?:(?:i am|i'm|i’m) )?(?:home now|just got home|got home early)$/i.test(update)) {
-    return {kind:'day_check_in',stage:'home'};
-  }
+  const tripStatus = parseDepartureReport(update, location);
+  if(tripStatus)return tripStatus;
   if (/^(?:help me catch up(?: on (?:my )?(?:study|studying|missed study sessions))?|catch up on (?:my )?study|reschedule (?:my )?missed study(?: sessions)?|i(?: am|'m|’m) behind on (?:my )?(?:study|studying))[.!?]?$/i.test(message)) {
     return {kind:'study_catch_up'};
   }

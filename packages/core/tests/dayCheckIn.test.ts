@@ -8,8 +8,8 @@ const base = {checkedInAt:start,now:start,travel:30,rest:20,window:60};
 
 describe('leaving-early check-in',()=>{
   it('distinguishes tentative intentions, leaving and actually being home',()=>{
-    expect(interpretPlannerMessage('I might leave uni early today')).toEqual({kind:'day_check_in',stage:'tentative'});
-    expect(interpretPlannerMessage('I am leaving uni right now!')).toEqual({kind:'day_check_in',stage:'leaving'});
+    expect(interpretPlannerMessage('I might leave uni early today')).toEqual({kind:'day_check_in',stage:'tentative',place:'uni'});
+    expect(interpretPlannerMessage('I am leaving uni right now!')).toEqual({kind:'day_check_in',stage:'leaving',place:'uni'});
     expect(interpretPlannerMessage('I’m home now.')).toEqual({kind:'day_check_in',stage:'home'});
     expect(interpretPlannerMessage('Could we leave early tomorrow?').kind).not.toBe('day_check_in');
   });
@@ -21,7 +21,7 @@ describe('leaving-early check-in',()=>{
     'I just left class.',
     'I’m on my way home now. I need to rest.',
   ])('offers the same advisory check-in for %s', (message) => {
-    expect(interpretPlannerMessage(message)).toEqual({kind:'day_check_in',stage:'leaving'});
+    expect(interpretPlannerMessage(message)).toMatchObject({kind:'day_check_in',stage:'leaving'});
   });
   it.each([
     'I left uni early yesterday.',
@@ -34,6 +34,35 @@ describe('leaving-early check-in',()=>{
     'I just left uni early, I have to make a test.',
   ])('does not assume travel from %s', (message) => {
     expect(interpretPlannerMessage(message).kind).not.toBe('day_check_in');
+  });
+  it('understands tuition and class reports without assuming arrival, ending a commitment, or starting work',()=>{
+    for(const [message,place] of [["I'm leaving tuition rn","tuition"],["I just got out of tuition early","tuition"],["I left school right now","school"],["I’m heading home now",undefined]]){
+      expect(interpretPlannerMessage(message!),message).toEqual({kind:'day_check_in',stage:'leaving',...(place?{place}:{})});
+    }
+    expect(interpretPlannerMessage("I might leave tuition early today")).toEqual({kind:'day_check_in',stage:'tentative',place:'tuition'});
+    expect(interpretPlannerMessage("I just got home from tuition")).toEqual({kind:'day_check_in',stage:'home'});
+    expect(interpretPlannerMessage("My tuition is running late")).toEqual({kind:'study_delay'});
+    expect(interpretPlannerMessage("I am leaving tuition late. I am free tomorrow from 7 am to 10 am")).toEqual({kind:'study_delay',window:{start:'07:00',end:'10:00',dayOffset:1}});
+    for(const message of ["I just left tuition yesterday","I’m leaving tuition tomorrow","I left tuition early, yesterday","I didn't leave tuition","I need to leave tuition at 6 pm"]){
+      expect(interpretPlannerMessage(message).kind,message).not.toBe('day_check_in');
+    }
+  });
+  it('prefills wholly labeled same-message estimates while ignoring ambiguous or contradictory availability',()=>{
+    expect(interpretPlannerMessage("I just left tuition. 20 minutes to get home, 15 minutes rest and 30 minutes free after rest"))
+      .toEqual({kind:'day_check_in',stage:'leaving',place:'tuition',estimates:{travel:'20',rest:'15',window:'30'}});
+    expect(interpretPlannerMessage("I’m home now. Rest 0 minutes, then 30 minutes free after rest"))
+      .toEqual({kind:'day_check_in',stage:'home',estimates:{rest:'0',window:'30'}});
+    expect(interpretPlannerMessage("I’m leaving class, 20 minutes to get home and 15 minutes rest"))
+      .toEqual({kind:'day_check_in',stage:'leaving',place:'class',estimates:{travel:'20',rest:'15'}});
+    for(const message of [
+      'I just left tuition. 20 minutes to get home, 15 minutes rest and 30 minutes free',
+      'I just left tuition. 20 minutes to get home, 15 minutes rest and 30 minutes free after rest tomorrow',
+      'I just left tuition. 20 minutes to get home and 999 minutes rest',
+      'I just left tuition. 20 minutes to get home and 10 minutes travel',
+      'I just left tuition. 20 minutes to get home and 15 minutes rest and do my homework',
+      'I just left tuition. 20',
+    ])expect(interpretPlannerMessage(message),message).toEqual({kind:'day_check_in',stage:'leaving',place:'tuition'});
+    expect(interpretPlannerMessage('I’m home now. Travel 20 minutes and 15 minutes rest')).toEqual({kind:'day_check_in',stage:'home'});
   });
   it('validates estimates instead of silently treating a blank as zero',()=>{
     expect(parseCheckInMinutes('',240)).toBeNull();
