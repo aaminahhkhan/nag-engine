@@ -2,7 +2,7 @@ import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Animated, BackHandler, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ViewProps, type ViewStyle } from 'react-native';
+import { Animated, AppState, BackHandler, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ViewProps, type ViewStyle } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS, type WardrobeItemId } from '@foundation/core';
 
 import WalkingRoomSprite from './WalkingRoomSprite';
@@ -146,6 +146,19 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const roomMeasured=size.width>0&&size.height>0;
   const startFolding=()=>setPhase(reduceMotion?'folded':fromChair?'rise':'approach');
   const launching=useRef(false);
+  const interruptThrow=useCallback(()=>{
+    if(!launching.current||exitRequested.current)return;
+    launching.current=false;
+    setInterrupted(true);
+    setPhase('folded');
+  },[]);
+  useEffect(()=>{
+    // Keep this subscription across the release-to-flight handoff. Android
+    // can take window focus away before the activity background event arrives.
+    const unobserve=observeRoomForeground(foreground=>{if(!foreground)interruptThrow();});
+    const blur=Platform.OS==='android'?AppState.addEventListener('blur',interruptThrow):null;
+    return ()=>{blur?.remove();unobserve();};
+  },[interruptThrow]);
   const height=Math.min(size.width*.245*112/80,size.height*.216);
   const width=height*80/112;
   const atDesk={left:deskFoot.x*size.width-width/2,top:deskFoot.y*size.height-height,width,height};
@@ -374,24 +387,16 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     if((phase!=='release'&&phase!=='flying')||!roomMeasured)return;
     let active=true;
     let stop=()=>{};
-    const interrupt=()=>{
-      if(!active||exitRequested.current)return;
-      active=false;
-      stop();
-      launching.current=false;
-      setInterrupted(true);
-      setPhase('folded');
-    };
-    const unsubscribe=observeRoomForeground(foreground=>{if(!foreground)interrupt();});
     const ready=()=>{
-      if(!active||exitRequested.current)return false;
+      if(!active||!launching.current||exitRequested.current)return false;
       if(readRoomForeground())return true;
-      interrupt();
+      interruptThrow();
       return false;
     };
     const finish=()=>{
       if(!ready())return;
       active=false;
+      launching.current=false;
       setPhase('landed');
       setThrowCount(n=>n+1);
       if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
@@ -420,8 +425,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
         }
       }
     }
-    return ()=>{active=false;unsubscribe();stop();};
-  },[phase,progress,reduceMotion,roomMeasured,power,angle,tableShot,web,refreshWebRoomSize]);
+    return ()=>{active=false;stop();};
+  },[phase,progress,reduceMotion,roomMeasured,power,angle,tableShot,web,refreshWebRoomSize,interruptThrow]);
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const retry=()=>{
     if(phase!=='landed'||exitRequested.current)return;

@@ -905,21 +905,40 @@ def room_plane_aim_smoke():
     find(opener)
     tap(opener)
     tap("Fold the paper")
+    tap("Aim: Balanced")
+    find("Aim: High arc")
     left, top, right, bottom = visible_bounds(find("Throw folded airplane into room"))
     x, y = (left + right) // 2, (top + bottom) // 2
-    # Press Home during flight and stay away longer than a complete throw.
-    adb("shell", f"input tap {x} {y}; sleep 0.4; input keyevent KEYCODE_HOME")
-    if foreground_package(adb("shell", "dumpsys", "window").decode(errors="replace")) == PACKAGE:
-        raise AssertionError("Home did not background the plane throw")
+    # Observe device uptime around real inputs. A late Home on a loaded
+    # runner would test leaving a landed plane, so report it separately.
+    timings = adb("shell",
+        f"cat /proc/uptime; input tap {x} {y}; sleep 0.25; input keyevent KEYCODE_HOME; cat /proc/uptime"
+    ).decode().splitlines()
+    assert len(timings) == 2, f"Missing Android tap/Home timing evidence: {timings!r}"
+    tap_to_home = float(timings[1].split()[0]) - float(timings[0].split()[0])
+    window_dump = adb("shell", "dumpsys", "window").decode(errors="replace")
+    foreground = foreground_package(window_dump)
+    print(f"Airplane tap/Home duration {tap_to_home:.2f}s, foreground {foreground!r}", flush=True)
+    assert 0 <= tap_to_home < 2.3, "Home input did not finish before the flight duration"
+    assert foreground in ("com.google.android.apps.nexuslauncher", "com.android.launcher3"), (
+        f"Home did not expose the Android launcher: {foreground!r}"
+    )
     time.sleep(2.5)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
         "-f", "0x10000000", "-n", f"{PACKAGE}/.MainActivity")
     find("X held on to the plane. Throw again when you’re ready.")
-    find("Aim: Balanced")
+    find("Aim: High arc")
     capture("room-plane-held-after-android-home")
+    tap("Throw folded airplane into room")
+    replay_plane = find(pickup)
+    replay_left, _, replay_right, _ = visible_bounds(replay_plane)
+    assert abs((replay_left + replay_right) / 2 - far_x) <= 2, (
+        "The fresh throw must land at the previously selected high-arc position"
+    )
+    touch(replay_plane)
     left, top, right, bottom = visible_bounds(find("Throw folded airplane into room"))
     x, y = (left + right) // 2, (top + bottom) // 2
-    print("PASS: Android Home interrupts the flight and returns to the same held plane and aim")
+    print("PASS: Android Home interrupts the throw and a new throw can land after returning")
     # A single shell dispatches Back during the committed throw, before a
     # full UI hierarchy dump could outlast the 2.3-second flight.
     adb("shell", f"input tap {x} {y}; sleep 0.4; input keyevent KEYCODE_BACK")
