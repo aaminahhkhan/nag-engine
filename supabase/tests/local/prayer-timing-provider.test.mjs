@@ -31,6 +31,9 @@ test('explicit future preview requires unchanged enabled saved location, exact o
  const now=new Date(day+'T11:00:00Z');
  const body={future_preview:true,date:'2027-01-01',expected_owner:owner,expected_today:day,expected_zone:zone,expected_location:{...loc}};
  assert(futurePreviewAllowed(body,owner,zone,loc,now));
+ const phone={...body,date:'2026-12-24',phone_preview:true};assert(futurePreviewAllowed(phone,owner,zone,loc,now));
+ for(const bad of [{...phone,date:'2026-12-25'},{...phone,date:day},{...phone,phone_preview:false},{...phone,future_preview:false},{...phone,expected_owner:'other'},{...phone,expected_location:{...loc,school:0}}])assert.equal(futurePreviewAllowed(bad,owner,zone,loc,now),false);
+ assert.equal(futurePreviewAllowed({...body,date:phone.date},owner,zone,loc,now),false);
  for(const bad of [{...body,expected_owner:'other'},{...body,expected_zone:'UTC'},{...body,expected_today:'2026-12-24'},{...body,date:day},{...body,date:'2028-01-01'},{...body,lat:31.45},{...body,expected_location:{...loc,school:0}}])
   assert.equal(futurePreviewAllowed(bad,owner,zone,loc,now),false);
  for(const changed of [{...loc,enabled:false},{...loc,timezone_review_required:true},{...loc,effective_date:'2027-01-02'}])
@@ -73,5 +76,9 @@ test('actual future edge handler refuses stale location before provider/cache an
   for(const url of providerUrls){assert.equal(url.searchParams.get('latitude'),'31.45');assert.equal(url.searchParams.get('longitude'),'73.14');assert.deepEqual([...url.searchParams.keys()].sort(),['latitude','longitude','method','school']);}
   assert(!Object.hasOwn(upserts[0],'user_id'));assert.equal(upserts[0].occurrence_date,target);
   const cached=await handler(req(body));assert.equal(cached.status,200);assert.equal((await cached.json()).cached,true);assert.equal(providerUrls.length,2);assert.equal(upserts.length,1);
+  cache=null;const next=new Date(Date.parse(today+'T00:00Z')+86400000).toISOString().slice(0,10),phone={...body,date:next,phone_preview:true};
+  for(const b of [{...phone,date:target},{...phone,future_preview:false},{...phone,expected_location:{...loc,method:2}}])assert.equal((await handler(req(b))).status,409);
+  assert.equal(providerUrls.length,2);const phoneReply=await handler(req(phone));assert.equal(phoneReply.status,200);assert.equal((await phoneReply.json()).date,next);
+  assert.equal(providerUrls.length,4);assert.equal(upserts.length,2);assert.equal(upserts[1].occurrence_date,next);
  }finally{hooks.deregister();globalThis.Deno=original.Deno;globalThis.fetch=original.fetch;globalThis.__lqPrayerTestClient=original.make;}
 });

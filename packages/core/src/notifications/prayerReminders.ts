@@ -3,6 +3,7 @@ import {validLifeQuestTimezone} from '../planner/onboarding';
 import {PRAYER_ORDER,type PrayerOccurrenceItem,type PrayerName} from '../prayers/prayerSchedule';
 import {validReminderTime} from './studyReminders';
 
+export type PrayerReminderWindow=Pick<PrayerOccurrenceItem,'id'|'prayer'|'occurrence_date'|'window_start'|'window_end'|'status'>;
 export type PrayerReminderTarget={owner:string;occurrenceId:string;day:string;zone:string;prayer:PrayerName;atMs:number};
 export type PrayerReminderItem={id:string;at:Date;target:PrayerReminderTarget};
 export const prayerReminderIdentifier=(t:PrayerReminderTarget)=>'lq-prayer:'+JSON.stringify([t.owner,t.occurrenceId,t.day,t.zone,t.prayer,t.atMs]);
@@ -20,14 +21,21 @@ export function parsePrayerReminderTarget(raw:unknown):PrayerReminderTarget|null
 
 /** Today only, sourced exclusively from the server-verified complete canonical
  * prayer day. No approximation, historical catch-up or future-day repeat. */
-export function computePrayerReminderPlan(rows:readonly PrayerOccurrenceItem[],owner:string,now:Date,settings:{
+export function computePrayerReminderPlan(rows:readonly PrayerReminderWindow[],owner:string,now:Date,settings:{
  enabled:boolean;verified:boolean;day:string;zone:string;quietStart?:string|null;quietEnd?:string|null
 }){
+ return computePrayerPlanForDate(rows,owner,now,settings,0);
+}
+
+/** The caller must supply an independently reviewed, exact next-day plan. */
+export function computePrayerPlanForDate(rows:readonly PrayerReminderWindow[],owner:string,now:Date,settings:{enabled:boolean;verified:boolean;day:string;zone:string;quietStart?:string|null;quietEnd?:string|null},offset:0|1){
  const items:PrayerReminderItem[]=[];let quietCount=0;
  const result=(state:'off'|'unverified'|'ready')=>({state,items,quietCount});
  if(!settings.enabled)return result('off');
  const {zone,day,quietStart,quietEnd}=settings;
- if(!settings.verified||!validId(owner)||!validLifeQuestTimezone(zone)||profileDayKey(now,zone)!==day||
+ const profileToday=validLifeQuestTimezone(zone)?profileDayKey(now,zone):null;
+ const expected=profileToday?new Date(Date.parse(profileToday+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10):null;
+ if(!settings.verified||!validId(owner)||!profileToday||expected!==day||
    (!!quietStart!==!!quietEnd)||(quietStart&&!validReminderTime(quietStart))||(quietEnd&&!validReminderTime(quietEnd)))return result('unverified');
  const today=rows.filter(r=>r.occurrence_date===day);
  if(today.length!==5||new Set(today.map(r=>r.id)).size!==5||PRAYER_ORDER.some(p=>today.filter(r=>r.prayer===p).length!==1))return result('unverified');

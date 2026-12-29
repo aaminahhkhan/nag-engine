@@ -928,7 +928,10 @@ class Handler(BaseHTTPRequestHandler):
                 try: selected=calendar_date.fromisoformat(b.get("date"))
                 except (ValueError,TypeError):return self.reject("Invalid date",400)
                 current=now().astimezone(ZoneInfo(zone)).date()
-                if email!=PRAYER_USER or set(b)!={"date","expected_owner","expected_zone","expected_today","future_preview","expected_location"} or b["future_preview"] is not True or b["expected_zone"]!=zone or b["expected_today"]!=current.isoformat() or b["expected_location"]!=loc or not loc or loc.get("enabled") is False or loc.get("timezone_review_required") or not current+timedelta(days=7)<=selected<=current+timedelta(days=365):
+                phone="phone_preview" in b
+                expected={"date","expected_owner","expected_zone","expected_today","future_preview","expected_location"}|({"phone_preview"} if phone else set())
+                bounded=(phone and os.environ.get("LIFEQUEST_QA_TOMORROW_PRAYER")=="1" and b.get("phone_preview") is True and selected==current+timedelta(days=1)) or (not phone and current+timedelta(days=7)<=selected<=current+timedelta(days=365))
+                if email!=PRAYER_USER or set(b)!=expected or b["future_preview"] is not True or b["expected_owner"]!=owner or b["expected_zone"]!=zone or b["expected_today"]!=current.isoformat() or b["expected_location"]!=loc or not loc or loc.get("enabled") is False or loc.get("timezone_review_required") or not bounded:
                     return self.reject("Exact future prayer preview required",409)
                 return self.respond({"date":selected.isoformat(),"lat_rounded":loc["lat"],"lng_rounded":loc["lng"],"method":loc["method"],"school":loc["school"],"times":{"TimeZone":zone,"Fajr":"05:00","Sunrise":"06:30","Dhuhr":"12:00","Asr":"15:00","Maghrib":"18:00","Isha":"19:30","NextFajr":"05:00"},"cached":True})
             if not u.path.startswith("/rest/v1/"):

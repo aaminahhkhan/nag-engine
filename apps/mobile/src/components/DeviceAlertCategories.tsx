@@ -1,3 +1,5 @@
+import TomorrowPrayerReview from './TomorrowPrayerReview';
+import type {useTomorrowPrayerReview} from '../lib/useTomorrowPrayerReview';
 import {useState} from 'react';
 import {Pressable,StyleSheet,Switch,Text,View} from 'react-native';
 import {deviceAlertCategories,type DeviceAlertCategory} from '@foundation/core';
@@ -10,10 +12,10 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 const info:Record<DeviceAlertCategory,{title:string;detail:string}>={
  task:{title:'Task phone alerts',detail:'Scheduled starts and check-ins.'},
  study:{title:'Study phone alerts',detail:'Your chosen study-session alarms.'},
- prayer:{title:'Prayer start phone alerts',detail:'Today’s verified starts only. No automatic marking.'},
+ prayer:{title:'Prayer start phone alerts',detail:'Verified starts today, and optionally a reviewed tomorrow. No automatic marking.'},
  care:{title:'Meal & water phone alerts',detail:'Your explicitly requested care-window alarms.'},
 };
-export default function DeviceAlertCategories({settings,savedGlobal,busy,prayerPhoneStatus}:{prayerPhoneStatus?:string;settings:ReturnType<typeof useDeviceAlertPreferences>;savedGlobal:boolean;busy:boolean}){
+export default function DeviceAlertCategories({settings,savedGlobal,busy,prayerPhoneStatus,tomorrowPrayer}:{prayerPhoneStatus?:string;tomorrowPrayer?:ReturnType<typeof useTomorrowPrayerReview>;settings:ReturnType<typeof useDeviceAlertPreferences>;savedGlobal:boolean;busy:boolean}){
  const styles=usePaletteStyles(base),[reset,setReset]=useState(false);
  const preferences=settings.preferences;
  const count=preferences?deviceAlertCategories.filter(k=>preferences[k]).length:null;
@@ -26,6 +28,7 @@ export default function DeviceAlertCategories({settings,savedGlobal,busy,prayerP
     <Switch accessibilityLabel={info[k].title} value={preferences[k]} accessibilityState={{checked:preferences[k],disabled:busy||settings.saving}} aria-checked={preferences[k]} disabled={busy||settings.saving} onValueChange={()=>void settings.save(k)}
       thumbColor={preferences[k]?blue.gold:blue.cream} trackColor={{false:blue.paperBorder,true:blue.violet}} style={styles.switch}/></View>
     {k==='prayer'&&!!prayerPhoneStatus&&<Text testID="prayer-phone-alert-status" accessibilityLiveRegion="polite" style={styles.prayerStatus}>{prayerPhoneStatus}</Text>}
+    {k==='prayer'&&tomorrowPrayer&&(preferences.prayer||tomorrowPrayer.hasStored)&&<TomorrowPrayerReview review={tomorrowPrayer} busy={busy||settings.saving}/>}
    </View>)}
    {!!settings.error&&<><Text accessibilityRole="alert" style={styles.warning}>{settings.error}</Text>{!preferences&&<Text style={styles.copy}>LifeQuest will not plan new task, study, prayer or meal/water alerts until these choices are verified. Medication reminders are unaffected.</Text>}<Pressable accessibilityRole="button" disabled={busy||settings.saving} style={styles.secondary} onPress={settings.reload}><Text style={styles.label}>Check categories again</Text></Pressable></>}
    {settings.canReset&&!reset&&<Pressable accessibilityRole="button" disabled={busy||settings.saving} style={styles.secondary} onPress={()=>setReset(true)}><Text style={styles.label}>Reset to all paused</Text></Pressable>}

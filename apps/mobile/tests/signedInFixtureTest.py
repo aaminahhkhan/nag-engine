@@ -919,6 +919,26 @@ class FixtureContract(unittest.TestCase):
         self.assertIsNone(occurrence["scheduled_at"])
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
 
+    def test_tomorrow_prayer_provider_fixture_requires_own_explicit_one_day_preview(self):
+        fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
+        token,owner=self.login(fixture.PRAYER_USER)
+        other,_=self.login(fixture.EXISTING)
+        loc=fixture.ACCOUNTS[fixture.PRAYER_USER]["profile"]["prayer_location"]
+        today=fixture.now().date()
+        day=(today+fixture.timedelta(days=1)).isoformat()
+        body={"date":day,"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"future_preview":True,"phone_preview":True,"expected_location":loc}
+        with patch.dict(os.environ,{"LIFEQUEST_QA_TOMORROW_PRAYER":"0"}):
+            self.assertEqual(self.call("/functions/v1/prayer-times",token,body,"POST")[0],409)
+        with patch.dict(os.environ,{"LIFEQUEST_QA_TOMORROW_PRAYER":"1"}):
+            for bad in [{**body,"date":(today+fixture.timedelta(days=2)).isoformat()},{**body,"phone_preview":False}]:
+                self.assertEqual(self.call("/functions/v1/prayer-times",token,bad,"POST")[0],409)
+            self.assertEqual(self.call("/functions/v1/prayer-times",token,{**body,"expected_owner":"other"},"POST")[0],403)
+            self.assertEqual(self.call("/functions/v1/prayer-times",other,body,"POST")[0],403)
+            status,reply=self.call("/functions/v1/prayer-times",token,body,"POST")
+            self.assertEqual(status,200);self.assertEqual(reply["date"],day)
+            self.assertEqual(self.call("/rest/v1/prayer_occurrences?user_id=eq."+owner+"&occurrence_date=eq."+day,token)[1],[])
+            self.assertEqual(fixture.ACCOUNTS[fixture.PRAYER_USER]["state"]["coins"],0)
+
     def test_future_prayer_preview_requires_exact_owner_location_and_never_creates_rows(self):
         fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
         token,owner=self.login(fixture.PRAYER_USER)

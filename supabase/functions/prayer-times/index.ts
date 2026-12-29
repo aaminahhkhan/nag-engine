@@ -85,7 +85,7 @@ Deno.serve(async (req) => {
   if(profileErr||!profileRow?.timezone)return jsonResponse({error:'Profile timezone is not available'},400);
   const timezone=String(profileRow.timezone);
   if(Object.hasOwn(body,'expected_zone')&&body.expected_zone!==timezone)return jsonResponse({error:'Profile timezone changed'},409);
-  if(Object.hasOwn(body,'future_preview')&&!futurePreviewAllowed(body,user.id,timezone,profileRow.prayer_location))return jsonResponse({error:'Future prayer preview needs the exact enabled saved location and calendar'},409);
+  if((Object.hasOwn(body,'future_preview')||Object.hasOwn(body,'phone_preview'))&&!futurePreviewAllowed(body,user.id,timezone,profileRow.prayer_location))return jsonResponse({error:'Future prayer preview needs the exact enabled saved location and calendar'},409);
   const fields=['lat','lng','method','school'];
   const preview=fields.some(key=>Object.hasOwn(body,key));
   const loc=preview?body:{method:1,school:1,...profileRow.prayer_location};

@@ -57,6 +57,9 @@ export function futurePreviewAllowed(body:Record<string,unknown>,owner:string,ti
  }catch{return false;}
  if(body.expected_today!==today||!validDate(today))return false;
  const offset=(Date.parse(body.date+'T00:00Z')-Date.parse(today+'T00:00Z'))/86400000;
- return Number.isInteger(offset)&&offset>=7&&offset<=365&&
+ // The phone review is a distinct, explicit one-day request, never a wider
+ // or automatic provider forecast. The existing Later preview is unchanged.
+ const phone=Object.hasOwn(body,'phone_preview');
+ return Number.isInteger(offset)&&(phone?body.phone_preview===true&&offset===1:offset>=7&&offset<=365)&&
     (loc.effective_date===undefined||typeof loc.effective_date==='string'&&validDate(loc.effective_date)&&loc.effective_date<=body.date);
 }

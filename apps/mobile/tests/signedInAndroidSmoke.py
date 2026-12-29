@@ -789,14 +789,14 @@ def prayer_break():
               if datetime.fromisoformat(r["window_start"])>instant+timedelta(minutes=3)]
     def prayer_pending(at,dump):
         return bool(re.search(r"RTC_WAKEUP[^\n]*origWhen "+str(int(at.timestamp()*1000))+r"\b[^\n]*"+re.escape(ui.PACKAGE)+r"\}",dump))
-    def prayer_alarms(wanted):
+    def prayer_alarms(wanted,expected=upcoming,stage=""):
         deadline=time.monotonic()+35
         while time.monotonic()<deadline:
             dump=ui.adb("shell","dumpsys","alarm").decode(errors="replace")
-            if all(prayer_pending(at,dump)==wanted for at in upcoming):
-                (ui.OUTPUT/("prayer-phone-"+("armed" if wanted else "paused")+".txt")).write_text(dump);return
+            if all(prayer_pending(at,dump)==wanted for at in expected):
+                (ui.OUTPUT/("prayer-phone-"+stage+("armed" if wanted else "paused")+".txt")).write_text(dump);return
             time.sleep(.4)
-        raise AssertionError("Exact prayer phone alarm state not observed")
+        raise AssertionError("Exact prayer phone alarm state not observed "+stage)
     prayer_alarms(True);ui.capture("prayer-phone-saved-plan")
     button("Reminder settings",scroll=True);button("Review pending Android alerts",scroll=True)
     ui.scroll_find("Pending phone alerts")
@@ -808,6 +808,25 @@ def prayer_break():
         ui.scroll_find(f"{at.day} {at.strftime('%b %Y')} · {at.strftime('%H:%M')}")
     ui.capture("prayer-phone-actual-queue")
     button("Close pending alert review",scroll=True);button("Phone alert categories",scroll=True)
+    # The explicit tomorrow review uses the fictional provider's exact
+    # next-day windows, with no new provider call on cold restoration.
+    tomorrow=instant.date()+timedelta(days=1)
+    tomorrow_starts=[datetime.fromisoformat(r["window_start"]) for r in prayer_day_rows("qa-owner",tomorrow)]
+    prayer_alarms(False,tomorrow_starts,"tomorrow-before-")
+    button("Review tomorrow prayer times",scroll=True);ui.scroll_find("Calculated timetable · review before saving")
+    ui.scroll_find("5 allowed starts · 0 held by quiet hours",exact=False);ui.capture("tomorrow-prayer-preview")
+    prayer_alarms(False,tomorrow_starts,"tomorrow-reviewed-not-saved-")
+    button("Confirm tomorrow prayer alerts",scroll=True);ui.scroll_find("Tomorrow reviewed on this device")
+    prayer_alarms(True,tomorrow_starts,"tomorrow-");ui.capture("tomorrow-prayer-approved")
+    button("Close settings");ui.launch_clean_qa();ui.find("Prayer Willow");prayer_categories()
+    ui.scroll_find("Tomorrow reviewed on this device");prayer_alarms(True,tomorrow_starts,"tomorrow-reloaded-")
+    button("Reminder settings",scroll=True);button("Review pending Android alerts",scroll=True)
+    ui.scroll_find(f"{tomorrow_starts[0].day} {tomorrow_starts[0].strftime('%b %Y')} · {tomorrow_starts[0].strftime('%H:%M')}")
+    ui.capture("tomorrow-prayer-pending-android")
+    button("Close pending alert review",scroll=True);button("Phone alert categories",scroll=True)
+    button("Remove tomorrow prayer review",scroll=True);ui.scroll_find("Tomorrow’s saved review was removed.",exact=False)
+    prayer_alarms(False,tomorrow_starts,"tomorrow-removed-");prayer_alarms(True)
+    print("PASS: installed tomorrow one-shot prayer preview/confirm, five exact Android requests, cold restore and independent removal.",flush=True)
     ui.touch(prayer_switch("Prayer start phone alerts"));ui.wait_scrolled_either(["3 of 4 selected on this device"],min_height=15)
     prayer_alarms(False)
     button("Reminder settings",scroll=True);ui.touch(prayer_switch("X reminders"));ui.wait_scrolled_either(["Draft: Off · Save changes to apply."],min_height=15)

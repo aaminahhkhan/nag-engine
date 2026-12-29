@@ -21,7 +21,7 @@ type DeviceGroup=Extract<ArchiveGroup,`device-${string}`>;
 type CloudGroup=Extract<ArchiveGroup,`cloud-${string}`>;
 
 const devicePrefixes:Record<Exclude<DeviceGroup,'device-photos'>,readonly string[]>={
- 'device-plans':['offline-agenda-draft','offline-move-intent','mixed-planning-windows','plan-advice-pacing','project-cards','project-card-recovery','planner-memory','day-reviews','day-review-recovery','daily-card-cue-dismissal','starter-plan','chat-task-review','chat-syllabus-review','promise-creation-review','task-creation-review','one-off-edit-review','desk-focus','onboarding-draft','protected-time','local-ai','device-alert-categories','in-app-quiet-pause'],
+ 'device-plans':['offline-agenda-draft','offline-move-intent','mixed-planning-windows','plan-advice-pacing','project-cards','project-card-recovery','planner-memory','day-reviews','day-review-recovery','daily-card-cue-dismissal','starter-plan','chat-task-review','chat-syllabus-review','promise-creation-review','task-creation-review','one-off-edit-review','desk-focus','onboarding-draft','protected-time','local-ai','device-alert-categories','tomorrow-prayer-alerts','in-app-quiet-pause'],
  'device-chat':['device-chat-history'],
  'device-room':['room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing','falling-stars','paper-star-jar'],
  'device-health':['medications','daily-care'],

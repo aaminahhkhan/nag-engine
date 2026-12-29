@@ -543,3 +543,19 @@ it('independently reconciles exact prayer starts without permission prompts or t
  await syncPrayerReminders([item],()=>current);expect(phone.records.has(item.id)).toBe(false);
  phone.platform.OS='web';phone.read.mockClear();await syncPrayerReminders([item]);expect(phone.read).not.toHaveBeenCalled();
 });
+
+it('combines current and reviewed tomorrow prayer requests and removes only advance alarms',async()=>{
+ const at=new Date('2026-12-08T13:00:00Z'),next=new Date('2026-12-09T05:00:00Z');
+ const target={owner:'owner-a',occurrenceId:'canonical-one',day:'2026-12-08',zone:'UTC',prayer:'asr' as const,atMs:+at};
+ const future={owner:'owner-a',occurrenceId:'reviewed-fajr',day:'2026-12-09',zone:'UTC',prayer:'fajr' as const,atMs:+next};
+ const todayItem={target,at,id:prayerReminderIdentifier(target)},advanceItem={target:future,at:next,id:prayerReminderIdentifier(future)};
+ await syncPrayerReminders([todayItem,advanceItem]);expect(phone.schedule).toHaveBeenCalledTimes(2);
+ for(const item of [todayItem,advanceItem]){
+  const req=phone.records.get(item.id)!;
+  const nativeRecord={...req,trigger:{type:'date',repeats:false,value:+item.at,channelId:'task-reminders'}};phone.records.set(item.id,nativeRecord);
+ }
+ const read=await readAndroidPhoneQueue('owner-a');expect(read?.items).toEqual([{category:'prayer',kind:'prayer',atMs:+at},{category:'prayer',kind:'prayer',atMs:+next}]);
+ await syncPrayerReminders([todayItem]);expect(phone.cancel).toHaveBeenCalledExactlyOnceWith(advanceItem.id);expect(phone.records.has(todayItem.id)).toBe(true);expect(phone.records.has(advanceItem.id)).toBe(false);expect(phone.schedule).toHaveBeenCalledTimes(2);
+ await confirmPausedPhoneCategories(['prayer'],()=>true);expect(phone.records.has(todayItem.id)).toBe(false);
+ expect(phone.request).not.toHaveBeenCalled();
+});

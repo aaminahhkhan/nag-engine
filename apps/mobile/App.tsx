@@ -100,6 +100,7 @@ import DailyCareScreen from './src/components/DailyCareScreen';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
 import ProtectedBatchReview from './src/components/ProtectedBatchReview';
+import {useTomorrowPrayerReview} from './src/lib/useTomorrowPrayerReview';
 import {usePrayerPhoneAlerts} from './src/lib/usePrayerPhoneAlerts';
 import {useProtectedReminders} from './src/lib/useProtectedReminders';
 import {useDeviceAlertPreferences} from './src/lib/useDeviceAlertPreferences';
@@ -444,9 +445,13 @@ function SignedInShell({
   const memory = usePlannerMemory(session.user.id,data.todayDate,data.timezone);
   const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile, data.profile?.legacy_medication_zone??data.profile?.timezone??data.timezone);
   const starter=useStarterPlan(session.user.id);
+  const prayerPhoneEnabled=!!data.profile?.onboarded_at&&data.profile.nags_enabled!==false&&data.prayersEnabled&&data.hasPrayerLocation;
+  const tomorrowPrayerContext={owner:session.user.id,today:data.todayDate,zone:data.timezone,location:data.profile?.prayer_location??null,
+    quietStart:data.profile?.quiet_hours_start?.slice(0,5),quietEnd:data.profile?.quiet_hours_end?.slice(0,5)};
+  const tomorrowPrayer=useTomorrowPrayerReview({...tomorrowPrayerContext,ready:data.prayerReminderSourceReady,enabled:prayerPhoneEnabled,selection:deviceAlerts.effective?.prayer??null});
   const prayerPhoneStatus=usePrayerPhoneAlerts({owner:session.user.id,rows:data.prayerOccurrences,day:data.todayDate,zone:data.timezone,
-    selection:deviceAlerts.effective?.prayer??null,enabled:!!data.profile?.onboarded_at&&data.profile.nags_enabled!==false&&data.prayersEnabled&&data.hasPrayerLocation,
-    verified:data.prayerReminderSourceReady,quietStart:data.profile?.quiet_hours_start?.slice(0,5),quietEnd:data.profile?.quiet_hours_end?.slice(0,5)});
+    selection:deviceAlerts.effective?.prayer??null,enabled:prayerPhoneEnabled,
+    verified:data.prayerReminderSourceReady,quietStart:data.profile?.quiet_hours_start?.slice(0,5),quietEnd:data.profile?.quiet_hours_end?.slice(0,5),advanceReady:tomorrowPrayer.ready,advance:tomorrowPrayer.approved?{receipt:tomorrowPrayer.approved,context:tomorrowPrayerContext}:undefined});
   const protectedAlertStatus=useProtectedReminders(session.user.id,protectedPlan,data.calendarChanging?null:data.profile,deviceAlerts.effective?.care??null);
   const medicationPlan=useMemo(()=>privateReminderPlanning(medications.store,data.todayDate,data.timezone),[medications.store,data.todayDate,data.timezone]);
   const medicationPlanReady=medications.ready&&!medications.error&&!medications.saving&&!medicationPlan.needsReview;
@@ -1224,7 +1229,7 @@ function SignedInShell({
         owner={session.user.id}
         initialSection={reminderSettingsEntry?'reminders':'profile'}
         localAI={localAI}
-        deviceAlerts={deviceAlerts} prayerPhoneStatus={prayerPhoneStatus}
+        deviceAlerts={deviceAlerts} prayerPhoneStatus={prayerPhoneStatus} tomorrowPrayer={tomorrowPrayer}
         quietPause={quietPause} quietPauseEntry={quietPauseEntry}
         visible={!prayerLocationOpen}
         prayersEnabled={data.prayersEnabled}
