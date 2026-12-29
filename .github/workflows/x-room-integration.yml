@@ -158,6 +158,14 @@ jobs:
           python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/lifequest-web >/tmp/lifequest-server.log 2>&1 &
           server_pid=$!
           trap 'kill $server_pid' EXIT
+          # Every offline fixture must use the single server above. Some
+          # browser suites default to the signed-in QA port (8766).
+          export LIFEQUEST_QA_URL=http://127.0.0.1:8765/
+          for attempt in {1..30}; do
+            if curl -fsS "$LIFEQUEST_QA_URL" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS "$LIFEQUEST_QA_URL" >/dev/null
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomRainPointerBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualReviewBrowserSmoke.cjs
@@ -174,7 +182,7 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaAppearanceBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dayCheckInBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/selectedUsageBrowserSmoke.cjs
-          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/androidPhoneQueuePreviewBrowserSmoke.cjs
+          LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots/pending-phone-alerts NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/androidPhoneQueuePreviewBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/studyCardsQABrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/deadlineReviewBrowserSmoke.cjs

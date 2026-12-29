@@ -2,6 +2,7 @@
 import csv
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -51,6 +52,21 @@ class PhaseTests(unittest.TestCase):
         self.assertEqual({s["name"]: s["timeout_seconds"] for s in scripts}["profileSettingsPeerBrowserSmoke.cjs"], 270)
         self.assertLessEqual(max(len(phase.partition(i)) for i in range(count)) -
                              min(len(phase.partition(i)) for i in range(count)), 1)
+
+    def test_offline_browser_suites_share_the_launched_server(self):
+        workflow = Path(__file__).resolve().parents[3] / ".github/workflows/x-room-integration.yml"
+        step = workflow.read_text().split("      - name: Test card revision and X Room interactions at phone viewports\n", 1)[1].split("\n      - name:", 1)[0]
+        port = re.search(r"python3 -m http\.server (\d+) --bind 127\.0\.0\.1", step)
+        self.assertIsNotNone(port, "Offline QA must launch its isolated loopback server")
+        expected = "http://127.0.0.1:" + port.group(1) + "/"
+        assignment = "export LIFEQUEST_QA_URL=" + expected
+        self.assertIn(assignment, step)
+        first_script = step.index("node apps/mobile/tests/")
+        self.assertLess(step.index(assignment), first_script)
+        self.assertLess(step.index('curl -fsS "$LIFEQUEST_QA_URL"'), first_script)
+        routes = re.findall(r"LIFEQUEST_QA_URL=(http://127\.0\.0\.1:\d+/)", step)
+        self.assertTrue(routes and all(route == expected for route in routes))
+        self.assertIn("node apps/mobile/tests/androidPhoneQueuePreviewBrowserSmoke.cjs", step)
 
     def test_missing_script(self):
         p = self.ledger()
