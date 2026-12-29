@@ -1704,3 +1704,5 @@ Final real credential export index-06a2fe4513907e56896108231185f78b.js SHA256 bc
 **29 Dec — reviewed tomorrow prayer alerts (issue #7 47/58):** [Exact owner workflow, scope and checks](lifequest-reviewed-tomorrow-prayer-alerts.md). Explicit next-day consent and local one-shot review; no automatic forecast, marking, or reward. Physical delivery/release still pending.
 
 **29 Dec — authored recall file import:** [Exact workflow, tests and privacy](lifequest-authored-recall-file-import.md). Explicit local mixed flashcard/MCQ preview and selected save; installed/physical acceptance pending.
+
+**29 Dec onward:** [Acceptance evidence continuation](LIFEQUEST_ACCEPTANCE_EVIDENCE_CONTINUATION.md). All prior evidence above is retained; all 62 release groups remain open.

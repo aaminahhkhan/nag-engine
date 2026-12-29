@@ -2783,6 +2783,34 @@ def account_phase():
     print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery and logout", flush=True)
 
 
+def native_teaching_preparation():
+    # Explicit local preparation example, no student, alarm or reward writes.
+    ui.find("Fresh Cedar")
+    button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("New card");button("Project",scroll=True);fill("Card name","Cedar teaching preparation",clear=True);button("Save card",scroll=True)
+    ui.scroll_find("Cedar teaching preparation");ui.study_card_section("Plan")
+    button("Build learning path",scroll=True);button("Add several learning steps",scroll=True)
+    fill("Learning roadmap text","Milestone: My own plan",clear=True);button("Teaching preparation examples",scroll=True)
+    button("Student test preparation",scroll=True);ui.scroll_find("Replace your unsaved roadmap text?")
+    button("Keep my draft",scroll=True);assert ui.editable_input("Learning roadmap text").get("text")=="Milestone: My own plan"
+    button("Student test preparation",scroll=True);button("Use example instead",scroll=True)
+    ui.scroll_find("Student test preparation example loaded. Edit it for your class.")
+    button("Review learning steps",scroll=True);ui.scroll_find("Review learning roadmap")
+    ui.scroll_find("Include Prepare final test copies");checked("Include Prepare final test copies",True);button("Include Prepare final test copies",scroll=True)
+    checked("Include Prepare final test copies",False);button("Require each selected step in order",scroll=True)
+    ui.scroll_find("3 selected · no tasks or reminders yet");ui.capture("native-teaching-prep-reviewed")
+    button("Save selected learning steps",scroll=True);ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("Open card: Cedar teaching preparation",scroll=True);ui.study_card_section("Plan");button("Open learning path",scroll=True)
+    ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (2)");ui.scroll_find("Check marks and answer key");ui.capture("native-teaching-prep-restored")
+    button("Home");ui.find("0 Coins");button("Chat with X",scroll=True)
+    fill_chat_command("Plan lesson notes preparation for project Cedar teaching preparation");button("Send message")
+    ui.scroll_find("Teaching preparation from X");button("Review learning steps",scroll=True);ui.scroll_find("Draft notes and examples")
+    button("Cancel learning roadmap",scroll=True);ui.scroll_find("Roadmap closed. Nothing was saved.")
+    button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed reviewed teaching examples, explicit draft replacement, chosen prerequisite chain, cold restore and exact X note preparation cancellation.",flush=True)
+
+
 def chat_tools_phase(existing=False):
     # c7c16c7 ran beyond the exact account 35-minute limit during the
     # final history opt-out, after offline and quick actions passed.
@@ -2792,6 +2820,7 @@ def chat_tools_phase(existing=False):
     else:
         fresh_cedar()
     quick_chat_tools()
+    native_teaching_preparation()
     sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
     ui.capture("chat-tools-signed-out-after-restart")

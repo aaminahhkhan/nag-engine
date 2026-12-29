@@ -177,6 +177,7 @@ export * from './planner/chatProtectedTime';
 export * from './planner/learningPath';
 export * from './planner/learningRoadmap';
 export * from './planner/chatLearningRoadmap';
+export * from './planner/teachingPreparation';
 
 export * from './planner/progressHistory';
 
