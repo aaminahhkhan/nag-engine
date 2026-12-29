@@ -948,7 +948,6 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
     if(rotate) await delayPlaneLayout(page,framePaddingChanges);
     const button=name=>page.getByRole('button',{name,exact:true});
     const floor=button('Pick up airplane from the floor');
-    const again=button('Pick it up and try again');
     const reaction=page.getByText('X: “It actually flew. Do you want it back?”',{exact:true});
     await page.goto(url);
     await button("Fold paper airplane on X's desk").tap();
@@ -967,9 +966,15 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
       await page.waitForFunction(shortSide=>document.querySelector('[data-testid="room-plane-dialog"]')
         .getBoundingClientRect().height<=shortSide,width);
     }
-    const [prop,dialogue,action]=await Promise.all([floor.boundingBox(),reaction.boundingBox(),again.boundingBox()]);
-    const room=await page.getByTestId('room-plane-dialog').boundingBox();
-    assert(prop&&dialogue&&action&&room);
+    // Read the room, actor and controls in the same rendered frame.
+    const {prop,dialogue,action,room,actor,back}=await reaction.evaluate(text=>{
+      const scene=text.closest('[data-testid="room-plane-dialog"]');
+      const rect=node=>node.getBoundingClientRect().toJSON();
+      return {prop:rect(scene.querySelector('[data-testid="plane-waits-on-floor"]')),
+        dialogue:rect(text),action:rect(scene.querySelector('[data-testid="plane-next-action"]')),
+        room:rect(scene),actor:rect(scene.querySelector('[data-testid="x-holds-plane"]')),
+        back:rect(scene.querySelector('[aria-label="‹ Back"]'))};
+    });
     const overlaps=(a,b)=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
     assert(!overlaps(prop,dialogue)&&!overlaps(prop,action),
       'Speech and the alternate action must leave the actual plane visible: '+JSON.stringify({prop,dialogue,action}));
@@ -977,8 +982,10 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
     const target={x:prop.x+prop.width/2,y:prop.y+prop.height-4};
     assert(await floor.evaluate((node,{x,y})=>node.contains(document.elementFromPoint(x,y)),target),
       'The lower part of the plane must receive a real finger tap');
-    assert(dialogue.y>=room.y&&dialogue.y+dialogue.height<=room.y+room.height,
-      'The landing reaction stays visible while the room layout catches up');
+    assert(dialogue.y>=room.y&&dialogue.bottom<=room.bottom&&dialogue.x>=room.x&&dialogue.right<=room.right,
+      'The landing reaction stays visible while the room layout catches up: '+JSON.stringify({dialogue,room}));
+    assert(!overlaps(dialogue,actor)&&!overlaps(dialogue,back),
+      'The landing line leaves X’s reaction and Back visible: '+JSON.stringify({dialogue,actor,back}));
     if(process.env.LIFEQUEST_LANDING_SHOTS) {
       await page.screenshot({path:join(process.env.LIFEQUEST_LANDING_SHOTS,
         `landing-${width}${rotate?'-rotated':''}${reduceMotion?'':'-animated'}.png`)});
@@ -987,10 +994,9 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
     assert(Math.abs(after.x-before.x)<.005&&Math.abs(after.y-before.y)<.005,
       'The landing stays in the same part of the room: '+JSON.stringify({before,after}));
     if(!reduceMotion){
-      const actor=await page.getByTestId('x-holds-plane').boundingBox();
-      assert(actor&&Math.abs(actor.x+actor.width/2-(room.x+room.width*.5))<1&&
-        Math.abs(actor.y+actor.height-(room.y+room.height*.694))<1,
-      'X stays at the desk before pickup, even while the layout callback is delayed');
+      assert(Math.abs(actor.x+actor.width/2-(room.x+room.width*.5))<1&&
+        Math.abs(actor.bottom-(room.y+room.height*.694))<1,
+      'X stays at the desk before pickup, even while the layout callback is delayed: '+JSON.stringify({actor,room}));
     }
     if(returnFromDesk){
       await page.evaluate(()=>{

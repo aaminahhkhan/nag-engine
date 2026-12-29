@@ -566,9 +566,11 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {button('‹ Back',requestClose)}
       <Text style={styles.title}>PAPER AIRPLANE</Text>
     </View>
-    {landed&&<View pointerEvents="none"
-      style={[styles.landingReaction,{bottom:`${(1-atDesk.top/size.height)*100}%`}]}>
-      <Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>
+    {landed&&<View pointerEvents="none" style={[styles.landingReaction,{
+      right:deskAnchor.left,bottom:`${(1-deskFoot.y)*100}%`,
+      marginRight:width/2+8,marginBottom:height*.38,
+    }]}>
+      <Text accessibilityLiveRegion="polite" style={[styles.speech,styles.landingSpeech]}>{status}</Text>
     </View>}
     <View pointerEvents="box-none" style={[styles.bottomRow,landed&&styles.landingDock,
       size.height<=360&&styles.compactDock]}>
@@ -595,7 +597,8 @@ const styles=StyleSheet.create({
   title:{fontSize:11,letterSpacing:2,fontWeight:'900',color:'#f9e5b8',
     paddingHorizontal:6,paddingVertical:6,backgroundColor:'#25212ad9',borderRadius:4},
   bottomRow:{position:'absolute',zIndex:11,bottom:68,left:10,right:10,alignItems:'center',gap:6},
-  landingReaction:{position:'absolute',left:10,width:'48%',maxWidth:220,marginBottom:8},
+  landingReaction:{position:'absolute',left:10,alignItems:'flex-end'},
+  landingSpeech:{width:'100%',maxWidth:190},
   landingDock:{bottom:12},
   compactDock:{bottom:12,right:'48%',alignItems:'flex-start'},
   aimRow:{flexDirection:'row',alignItems:'stretch',justifyContent:'center',gap:6},
