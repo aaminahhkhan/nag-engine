@@ -828,6 +828,116 @@ async function checkPlaneFlick(browser, width, height, touch) {
   }
 }
 
+async function delayPlaneLayout(page,holdViewportResize=false) {
+  await page.addInitScript(holdViewportResize=>{
+    const Original=window.ResizeObserver;
+    let paused=false;
+    let latestLayout;
+    let latestViewportResize;
+    if(holdViewportResize){
+      const viewport=window.visualViewport;
+      const addListener=viewport.addEventListener.bind(viewport);
+      viewport.addEventListener=(type,listener,options)=>{
+        addListener(type,type==='resize'?event=>{
+          if(paused) latestViewportResize=()=>listener.call(viewport,event);
+          else listener.call(viewport,event);
+        }:listener,options);
+      };
+    }
+    window.pausePlaneLayout=()=>{paused=true;};
+    window.releaseViewportResize=()=>{latestViewportResize?.();latestViewportResize=undefined;};
+    window.releasePlaneLayout=()=>{
+      paused=false;
+      latestLayout?.();
+      latestLayout=undefined;
+    };
+    window.ResizeObserver=class extends Original{
+      constructor(callback){
+        super((entries,observer)=>{
+          const isPlane=entries.some(entry=>entry.target.getAttribute('data-testid')==='room-plane-dialog');
+          if(paused&&isPlane)latestLayout=()=>callback(entries,observer);
+          else callback(entries,observer);
+        });
+      }
+    };
+  },holdViewportResize);
+}
+
+async function checkRotatedPlaneApproach(browser,width,height,reduceMotion) {
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,
+    reducedMotion:reduceMotion?'reduce':'no-preference'});
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const held=button('Throw folded airplane into room');
+  const dialog=page.getByTestId('room-plane-dialog');
+  try {
+    await delayPlaneLayout(page);
+    await page.goto(url);
+    await button("Fold paper airplane on X's desk").tap();
+    const paper=button('Fold the paper');
+    await paper.waitFor();
+    await page.evaluate(()=>{
+      const scene=document.querySelector('[data-testid="room-plane-dialog"]');
+      const observer=new MutationObserver(()=>{
+        const node=scene.querySelector('[data-testid="x-walks-to-paper"]');
+        if(!node)return;
+        observer.disconnect();
+        const room=scene.getBoundingClientRect();
+        const actor=node.getBoundingClientRect();
+        window.planeApproachFoot={
+          x:(actor.x+actor.width/2-room.x)/room.width,
+          y:(actor.bottom-room.y)/room.height,
+        };
+      });
+      observer.observe(scene,{subtree:true,childList:true});
+      window.pausePlaneLayout();
+    });
+    await page.setViewportSize({width:height,height:width});
+    await page.waitForFunction(shortSide=>document.querySelector('[data-testid="room-plane-dialog"]')
+      .getBoundingClientRect().height<=shortSide,width);
+    await paper.tap();
+    if(!reduceMotion){
+      await page.waitForFunction(()=>window.planeApproachFoot);
+      const foot=await page.evaluate(()=>window.planeApproachFoot);
+      assert(Math.abs(foot.x-.815)<.005&&Math.abs(foot.y-.68)<.005,
+        'The first approach frame starts by the chair after rotation: '+JSON.stringify(foot));
+    }
+    await held.waitFor();
+    const checkHand=async()=>{
+      const {foot,x,y,w,h,hits}=await held.evaluate(plane=>{
+        const dialog=plane.closest('[data-testid="room-plane-dialog"]');
+        const frame=dialog.getBoundingClientRect();
+        const actor=dialog.querySelector('[data-testid="x-holds-plane"]').getBoundingClientRect();
+        const prop=plane.getBoundingClientRect();
+        const centerX=prop.left+prop.width/2;
+        const centerY=prop.top+prop.height/2;
+        return {foot:{x:(actor.left+actor.width/2-frame.left)/frame.width,y:(actor.bottom-frame.top)/frame.height},
+          x:Math.abs(centerX-(actor.left+actor.width*73/80)),
+          y:Math.abs(centerY-(actor.top+actor.height*53/112)),
+          w:prop.width,h:prop.height,hits:plane.contains(document.elementFromPoint(centerX,centerY))};
+      });
+      assert(Math.abs(foot.x-.5)<.005&&Math.abs(foot.y-.694)<.005,
+        'X stands at the desk before and after layout catches up: '+JSON.stringify(foot));
+      assert(x<1&&y<1&&w>=44&&h>=44&&hits,'The real folded plane is reachable in X’s hand: '+JSON.stringify({x,y,w,h,hits}));
+    };
+    await checkHand();
+    const actor=page.getByTestId('x-holds-plane');
+    const beforeLayout=await actor.boundingBox();
+    assert(beforeLayout);
+    await page.evaluate(()=>window.releasePlaneLayout());
+    await page.waitForFunction(previousWidth=>Math.abs(document.querySelector('[data-testid="x-holds-plane"]')
+      .getBoundingClientRect().width-previousWidth)>1,beforeLayout.width);
+    await checkHand();
+    await held.tap();
+    await button('Pick up airplane from the floor').waitFor();
+    await button('‹ Back').tap();
+    await dialog.waitFor({state:'detached'});
+    await page.getByTestId('x-chair').waitFor();
+    console.log(`PASS: ${width}px rotated ${reduceMotion?'reduced':'animated'} approach, desk handoff and throw`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMotion=true,returnFromDesk=false) {
   const framePaddingChanges=rotate&&!reduceMotion&&!returnFromDesk&&height>824;
   const page=await browser.newPage({
@@ -835,38 +945,7 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
   });
   page.setDefaultTimeout(8000);
   try {
-    if(rotate) await page.addInitScript(holdViewportResize=>{
-      const Original=window.ResizeObserver;
-      let paused=false;
-      let latestLayout;
-      let latestViewportResize;
-      if(holdViewportResize){
-        const viewport=window.visualViewport;
-        const addListener=viewport.addEventListener.bind(viewport);
-        viewport.addEventListener=(type,listener,options)=>{
-          addListener(type,type==='resize'?event=>{
-            if(paused) latestViewportResize=()=>listener.call(viewport,event);
-            else listener.call(viewport,event);
-          }:listener,options);
-        };
-      }
-      window.pausePlaneLayout=()=>{paused=true;};
-      window.releaseViewportResize=()=>{latestViewportResize?.();latestViewportResize=undefined;};
-      window.releasePlaneLayout=()=>{
-        paused=false;
-        latestLayout?.();
-        latestLayout=undefined;
-      };
-      window.ResizeObserver=class extends Original{
-        constructor(callback){
-          super((entries,observer)=>{
-            const isPlane=entries.some(entry=>entry.target.getAttribute('data-testid')==='room-plane-dialog');
-            if(paused&&isPlane)latestLayout=()=>callback(entries,observer);
-            else callback(entries,observer);
-          });
-        }
-      };
-    },framePaddingChanges);
+    if(rotate) await delayPlaneLayout(page,framePaddingChanges);
     const button=name=>page.getByRole('button',{name,exact:true});
     const floor=button('Pick up airplane from the floor');
     const again=button('Pick it up and try again');
@@ -1122,6 +1201,9 @@ async function checkRainZoomLayout(browser,width,height) {
   try {
     for (const [width,height] of [[320,640],[390,844],[430,900]]) {
       for (const reduceMotion of [false,true]) await checkPlaneApproach(browser,width,height,reduceMotion);
+    }
+    for(const [width,height] of [[320,640],[390,844],[430,900]]) {
+      for(const reduceMotion of [false,true])await checkRotatedPlaneApproach(browser,width,height,reduceMotion);
     }
     for(const [width,height,reduceMotion] of [[320,640,false],[390,844,false],[430,900,true],[640,320,false]]) {
       await checkPlaneTableShot(browser,width,height,reduceMotion);

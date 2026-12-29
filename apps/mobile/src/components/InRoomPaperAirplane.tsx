@@ -174,7 +174,11 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const rugRoute=!fromChair&&(phase==='approach'||returning);
   const facing=phase==='retrieve'||returning&&routeEnd.left>=routeStart.left?1:-1;
   const web = Platform.OS === 'web';
-  const worldWalk=web&&(returning||phase==='retrieve'||phase==='carry');
+  const deskAnchor={left:`${deskFoot.x*100}%` as const,top:`${deskFoot.y*100}%` as const};
+  // Keep the paper attached to the rendered wrist while the layout event catches up.
+  const paperAtWrist=(halfWidth:number,halfHeight:number)=>web
+    ? {...deskAnchor,marginLeft:(holdWrist.x-.5)*width-halfWidth,marginTop:(holdWrist.y-1)*height-halfHeight}
+    : {left:held.x*size.width-halfWidth,top:held.y*size.height-halfHeight};
   const walkScale=rugRoute
     ? routeProgress.interpolate({inputRange:[0,1],outputRange:returning?[1,idleSize.width/width]:[idleSize.width/width,1]})
     : 1;
@@ -466,7 +470,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {walking && roomMeasured && <Animated.View
         testID={returning?'x-walks-back-from-plane':phase==='approach'?'x-walks-to-paper'
           :phase==='retrieve'?'x-walks-to-landed-plane':'x-carries-plane-back'}
-        pointerEvents="none" style={[styles.actor,worldWalk
+        pointerEvents="none" style={[styles.actor,web
           // The route follows the visible frame while its layout callback catches up.
           ? {left:walkLeft,top:walkTop,width,height,marginLeft:-width/2,marginTop:-height,transform:[{scale:walkScale}]}
           : [routeStart,{transform:[
@@ -505,8 +509,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
         testID={phase==='release'||phase==='flying'?'x-releases-plane':'x-holds-plane'}
         source={phase==='landed'?idleArt:phase==='release'||phase==='flying'?releaseArt:holdArt}
         outfit={outfit} pose={phase==='landed'?'standing':'plane'} resizeMode="stretch"
-        style={[styles.actor,web&&phase==='landed'
-          ? {left:`${deskFoot.x*100}%`,top:`${deskFoot.y*100}%`,width,height,marginLeft:-width/2,marginTop:-height}
+        style={[styles.actor,web
+          ? {...deskAnchor,width,height,marginLeft:-width/2,marginTop:-height}
           : atDesk]}>
         {landed?<AirplaneExpression landed glance={1}/>
           :phase==='flying'&&!reduceMotion?<AirplaneExpression landed={false} glance={flightGlance}/>:null}
@@ -515,15 +519,14 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
         onPress={startFolding} style={styles.deskPaper}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Pressable>}
-      {phase==='folding' && <Animated.View pointerEvents="none" style={[styles.deskPaper,{left:held.x*size.width-27,top:held.y*size.height-22,
+      {phase==='folding' && <Animated.View pointerEvents="none" style={[styles.deskPaper,paperAtWrist(27,22),{
         transform:[{scaleX:foldProgress.interpolate({inputRange:[0,.6,1],outputRange:[1,.3,.65]})},
           {rotate:foldProgress.interpolate({inputRange:[0,1],outputRange:['-16deg','-3deg']})}],
       }]}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Animated.View>}
       {phase==='folded' && <View pointerEvents="box-none"
-        {...(web?{}:nativeFlick)} style={[styles.planeTrigger,
-          {left:held.x*size.width-26,top:held.y*size.height-22.5}]}>
+        {...(web?{}:nativeFlick)} style={[styles.planeTrigger,paperAtWrist(26,22.5)]}>
         <Pressable ref={heldPlane} accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
           onPress={()=>requestThrow.current()} style={styles.planePress}>
           <PaperPlane/>
