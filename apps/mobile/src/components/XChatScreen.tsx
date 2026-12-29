@@ -300,7 +300,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const adviceRows=batchRows?batchRows.filter(row=>row.selected).map(row=>({title:row.title,day:row.day.trim(),duration:row.duration,kind:'one_off' as const})):
     draft?[{title:draft.title,day:draft.day,duration:draft.duration,kind:'one_off' as const}]:[];
   const taskAdvisor=useTaskPlanAdvice({owner:ownerId,today,zone:timeZone,active:active&&!frozenBatch&&!offlineAgenda&&batchReady,revision:JSON.stringify(batchRows??draft),inputs:adviceRows,
-    context:{tasks,protectedTimes,cards:projects,privateReminders,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError&&protectedReady&&projectsReady&&!projectsSaving,verify:onVerifyStudyOffer}});
+    context:{tasks:[...tasks,...upcomingTasks],weekReady:weekCalendarReady,protectedTimes,cards:projects,privateReminders,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError&&protectedReady&&projectsReady&&!projectsSaving,verify:onVerifyStudyOffer}});
 
   const [batchError,setBatchError]=useState('');
   const [batchDismissConfirm,setBatchDismissConfirm]=useState(false);

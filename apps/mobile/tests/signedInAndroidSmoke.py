@@ -3021,6 +3021,20 @@ def focused_task_plan_advice():
     button("Discard offline drafts",scroll=True);ui.scroll_find("Local draft closed.",exact=False)
     button("Home");ui.find("0 Coins")
     print("PASS: installed exact comparable skipped record, closed-week heavy advice discard/keep, one daily acknowledgement across cold restart, parked-draft C2 and no Coins.",flush=True)
+    # A separate actual future date now checks its saved calendar rather
+    # than applying today's remaining minutes or pretending the date is free.
+    button("Chat with X",scroll=True)
+    future_capacity_day=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
+    fill_chat_command("Set aside time for class on "+future_capacity_day+" at 08:00 for 480 min");button("Send message")
+    ui.scroll_find("Review personal time");assert ui.editable_input("Window date").get("text")==future_capacity_day;button("Save window",scroll=True);ui.scroll_find("Saved “Class”. X will keep that time free.",exact=True)
+    button("Chat",scroll=True);ui.find("Message X");button("Home");ui.find(name)
+    button("Add task");fill_exact("Task title","Native future teaching preparation")
+    fill_exact("Task date",future_capacity_day);fill_exact("Work time in minutes","1100")
+    button("Check plan with X",scroll=True)
+    ui.scroll_find("unreserved in the saved day",exact=False);ui.scroll_find("SAVED FUTURE DATES")
+    ui.scroll_find("Unreserved time is not confirmed availability",exact=False);ui.capture("native-future-capacity")
+    button("Close",scroll=True);ui.find(name);ui.find("0 Coins")
+    print("PASS: installed future-date plan capacity from saved class window; draft canceled without reward.",flush=True)
     # Actual normal card and Agenda/Chat, not an injected timer. This short
     # independent engagement scenario reuses the existing fictional owner.
     button("Cards",scroll=True)

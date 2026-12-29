@@ -115,3 +115,45 @@ describe('whole-life capacity from verified calendar, not just sleep',()=>{
   }
  });
 });
+
+describe('future saved-date capacity is an upper bound, not free time',()=>{
+ const next='2026-12-24',far='2027-01-20';
+ const newWork={...draft,day:next,minutes:480};
+ const another={...draft,title:'Another task',day:next,minutes:120};
+ const nextTask={...pending,id:'next',task_id:'next',occurrence_date:next,duration_min:45};
+ const crossing={...pending,id:'cross',task_id:'cross',occurrence_date:today,duration_min:120,schedule_time:'23:00',scheduled_at:today+'T23:00:00Z'};
+ const fixed={...nextTask,id:'fixed',task_id:'fixed',duration_min:120,schedule_time:'08:00',scheduled_at:next+'T08:00:00Z'};
+ const windows:ProtectedTime[]=[
+  {id:'overnight',title:'Sleep',kind:'sleep',day:today,time:'22:00',minutes:480},
+  {id:'class',title:'Campus',kind:'class',day:next,time:'09:00',minutes:360},
+  {id:'work',title:'Tuition',kind:'work',day:next,time:'14:00',minutes:360},
+  {id:'rest',title:'Rest',kind:'rest',day:next,time:'20:00',minutes:60}
+ ];
+ const card:ProjectCard={id:'exam',title:'Exam',kind:'exam',dueDate:'2026-12-25',nextStep:'',progress:[],studyPlan:{targetMinutes:100,sessions:[
+  {id:'timed',day:next,topic:'Timed',minutes:60,plannedTime:'21:00',onAgenda:false,complete:false},
+  {id:'untimed',day:next,topic:'Open',minutes:30,onAgenda:true,complete:false},
+  {id:'not-on-agenda',day:next,topic:'Not booked',minutes:90,onAgenda:false,complete:false}
+ ]}};
+ const input={drafts:[newWork,another,{...draft,day:far,minutes:30}],today,zone,now,tasks:[pending,nextTask,crossing,fixed],verifiedPlan:{protectedTimes:windows,cards:[card],privateReminders:[{starts_at:next+'T06:30:00Z',ends_at:next+'T06:31:00Z'}]}};
+ it('unions saved actual future intervals and compares all selected estimates on exactly that date',()=>{
+  const out=reviewTaskPlan({...input,verifiedWeek:true});
+  // 00–06 sleep, private minute, 08–22 fixed/class/work/rest/study = 1201 reserved.
+  expect(out.futureRequested).toEqual([next,far]);
+  expect(out.futureCapacities).toEqual([{day:next,plannedMinutes:675,availableMinutes:239,reservedMinutes:1201,draftMinutes:600,taskMinutes:45,studyMinutes:30,unknownEstimates:0}]);
+  expect(out.notes).toContainEqual({kind:'future_capacity',...out.futureCapacities![0]});
+  expect(out.capacityChecked).toBe(false);expect(out.weekChecked).toBe(false);
+ });
+ it('does not claim a future capacity when the week is incomplete or the clock cannot be resolved',()=>{
+  for(const out of [reviewTaskPlan(input),reviewTaskPlan({...input,verifiedWeek:true,tasks:[...input.tasks,{...fixed,id:'bad',scheduled_at:null}]}),reviewTaskPlan({...input,verifiedWeek:true,tasks:[...input.tasks,{...fixed,id:'mismatched',scheduled_at:next+'T09:00:00Z'}]})]){
+   expect(out.futureRequested).toEqual([next,far]);expect(out.futureCapacities).toEqual([]);
+   expect(out.notes.some(n=>n.kind==='future_capacity')).toBe(false);
+  }
+ });
+ it('honors the shorter actual spring-forward profile day; refuses invalid midnight',()=>{
+  const day='2027-03-13',target='2027-03-14';
+  const out=reviewTaskPlan({drafts:[{...draft,day:target,minutes:1440}],today:day,zone:'America/New_York',now:new Date(day+'T17:00:00Z'),tasks:[],verifiedPlan:{protectedTimes:[],cards:[],privateReminders:[]},verifiedWeek:true});
+  expect(out.futureCapacities?.[0]).toMatchObject({day:target,availableMinutes:1380,reservedMinutes:0});
+  const skipped=reviewTaskPlan({drafts:[{...draft,day:'2011-12-30',minutes:30}],today:'2011-12-29',zone:'Pacific/Apia',now:new Date('2011-12-29T22:00:00Z'),tasks:[],verifiedPlan:{protectedTimes:[],cards:[],privateReminders:[]},verifiedWeek:true});
+  expect(skipped.futureRequested).toEqual(['2011-12-30']);expect(skipped.futureCapacities).toEqual([]);
+ });
+});
