@@ -97,7 +97,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const initialFileSeed=initialDeadlineSeed&&'fileReview'in initialDeadlineSeed?initialDeadlineSeed:undefined;
   const initialFileCard=ready&&profileReady?verifyChatCardFileSeed(initialFileSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const initialProgressSeed=initialDeadlineSeed&&'progressNote'in initialDeadlineSeed?initialDeadlineSeed:undefined;
-  const initialEditSeed=initialDeadlineSeed&&('deadline'in initialDeadlineSeed||'nextStep'in initialDeadlineSeed)?initialDeadlineSeed:undefined;
+  const initialEditSeed=initialDeadlineSeed&&('deadline'in initialDeadlineSeed||'nextStep'in initialDeadlineSeed||'checkInOn'in initialDeadlineSeed)?initialDeadlineSeed:undefined;
   const initialProgress=ready?verifyChatCardProgressSeed(initialProgressSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const initialForm=ready?verifyChatCardReviewSeed(initialEditSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const initialRoadmapText=ready?verifyChatLearningRoadmapSeed(initialRoadmapSeed,projects.ownerId,today,projects.timeZone,cards):null;
@@ -126,7 +126,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     initialForm&&initialEditSeed?{id:initialEditSeed.original.id,form:initialForm}:null);
   const deadlineKind=chatDeadline?.original.kind??'exam';
   const nextStepOnly=!!chatDeadline&&'nextStep'in chatDeadline;
-  const projectDateOnly=!!chatDeadline&&!nextStepOnly&&deadlineKind==='project';
+  const checkInOnly=!!chatDeadline&&'checkInOn'in chatDeadline;
+  const projectDateOnly=!!chatDeadline&&!nextStepOnly&&!checkInOnly&&deadlineKind==='project';
   const chatDeadlineStale=!!chatDeadline&&(!ready||!verifyChatCardReviewSeed(chatDeadline,projects.ownerId,today,projects.timeZone,cards));
   const ordinaryReview=editing?.ordinary;
   const ordinaryCalendarCurrent=(review:OrdinaryCardReview)=>focusScope.current.profileReady&&
@@ -179,7 +180,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       setValidation('Choose an X check-in date from today through the next 365 days, or clear it.');return;
     }
     // The only editable field of a Chat deadline draft is the date. Keep exact authored strings.
-    const value=seed?{...result.value,title:seed.original.title,kind:seed.original.kind,...('nextStep'in seed?{dueDate:seed.original.dueDate}:{nextStep:seed.original.nextStep})}:result.value;
+    const value=seed?{...result.value,title:seed.original.title,kind:seed.original.kind,...('checkInOn'in seed?{dueDate:seed.original.dueDate,nextStep:seed.original.nextStep}:'nextStep'in seed?{dueDate:seed.original.dueDate}:{nextStep:seed.original.nextStep})}:result.value;
+    if(seed&&'checkInOn'in seed&&(value.checkInOn===undefined||!validProjectCheckInChange(value.checkInOn,seed.original.checkInOn,today)||editing.form.title!==seed.original.title||editing.form.kind!==seed.original.kind||editing.form.dueDate!==seed.original.dueDate||editing.form.nextStep!==seed.original.nextStep)){
+      setValidation('Choose a valid follow-up date from today through the next 365 days, or clear it. Other card details stay unchanged.');return;
+    }
     if(seed&&'deadline'in seed&&(!validProjectDate(value.dueDate)||value.dueDate<today||editing.form.title!==seed.original.title||editing.form.kind!==seed.original.kind||editing.form.nextStep!==seed.original.nextStep)){
       setValidation('Choose a real '+deadlineKind+' date today or later. Other card details stay unchanged.');return;
     }
@@ -464,12 +468,20 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           onClose={()=>{setChatRoadmap(undefined);setRoadmapNotice('Roadmap closed. Nothing was saved.');}}
           onSave={async review=>{const result=await saveLearningRoadmap(review);if(result.ok){setFocusCard(review.original.id);setDetailSection('plan');setRevealLearningPath(review.original.id);setChatRoadmap(undefined);setRoadmapNotice('Learning roadmap saved. No tasks or rewards were added.');}return result;}}/>
       </View>}
-      {editing && <View style={styles.card} testID={nextStepOnly?'card-next-step-review':projectDateOnly?'project-date-review':ordinaryReview?'ordinary-card-editor':undefined}>
+      {editing && <View style={styles.card} testID={checkInOnly?'card-check-in-review':nextStepOnly?'card-next-step-review':projectDateOnly?'project-date-review':ordinaryReview?'ordinary-card-editor':undefined}>
         {!deadlineReview&&<>
-        <Text accessibilityRole="header" style={styles.heading}>{nextStepOnly?'Review next step from Chat':chatDeadline?'Review '+deadlineKind+' date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
-        {chatDeadline&&<Text style={styles.muted}>Current date: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. {nextStepOnly?'Only the next step can change.':projectDateOnly?'Only the project date can change.':'Only the exam date and reviewed study moves can change.'}</Text>}
+        <Text accessibilityRole="header" style={styles.heading}>{checkInOnly?'Review check-in from Chat':nextStepOnly?'Review next step from Chat':chatDeadline?'Review '+deadlineKind+' date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
+        {chatDeadline&&!checkInOnly&&<Text style={styles.muted}>Current date: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. {nextStepOnly?'Only the next step can change.':projectDateOnly?'Only the project date can change.':'Only the exam date and reviewed study moves can change.'}</Text>}
         {chatDeadlineStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved {deadlineKind} or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
-        {ordinaryReview?<View style={styles.ordinaryFields}>
+        {checkInOnly&&chatDeadline?<View style={styles.ordinaryFields}>
+          <View style={[styles.editorIdentity,deadlineKind==='exam'?styles.examHero:styles.projectHero]}>
+            <Text style={styles.label}>{deadlineKind==='exam'?'EXAM':'PROJECT'}</Text>
+            <Text style={styles.heading}>{chatDeadline.original.title}</Text>
+            <Text style={styles.muted}>Current check-in: {chatDeadline.original.checkInOn?formatProjectDate(chatDeadline.original.checkInOn):'Not set'}</Text>
+            <Text style={styles.muted}>Deadline: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. Only the check-in date can change.</Text>
+          </View>
+          <ProjectCheckInField initialOpen value={editing.form.checkInOn} today={today} disabled={saving||chatDeadlineStale||!profileReady} onChange={checkInOn=>updateForm({checkInOn})}/>
+        </View>:ordinaryReview?<View style={styles.ordinaryFields}>
           <View style={[styles.editorIdentity,editing.form.kind==='exam'?styles.examHero:styles.projectHero]}>
             <View style={styles.detailHeadingRow}><QuestArtBadge id={editing.form.kind==='exam'?'cards':'plan'} tone={editing.form.kind==='exam'?semantic.plan:semantic.care}/><View style={styles.detailHeadingCopy}><Text style={styles.label}>{editing.form.kind==='exam'?'EXAM':'PROJECT'}</Text><Text style={styles.copy}>{editing.form.kind==='exam'?'Prepare for an exam':'Work toward a goal'}</Text></View></View>
             <View style={styles.editorTypeRow}>
@@ -553,7 +565,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </View>}
         {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
         {!deadlineReview&&<View style={ordinaryReview?styles.editorFooter:styles.row}>
-          <Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={() => void saveCard()} />
+          <Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':checkInOnly?(editing.form.checkInOn?'Save check-in date':'Clear check-in date'):nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={() => void saveCard()} />
           {!ordinaryStale&&<Action label="Cancel" disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />}
         </View>}
       </View>}

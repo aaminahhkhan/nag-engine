@@ -36,3 +36,23 @@ Verification is recorded in the acceptance register. Android installed
 scenario has been extended using the genuine existing X day review and
 card editor. Physical phone, signed-in production and owner acceptance
 remain open.
+
+## Chat date-only follow-up review
+
+The same private card field can be edited from ordinary explicit messages:
+`Ask me about my Portfolio update tomorrow`, `Check in on project Portfolio
+update on Friday`, `Set X check-in for exam Networks on 4 January 2027`,
+or `Clear check-in for my project Portfolio update`. A named card can
+be unqualified, or explicitly project/exam. If more than one active
+exact card matches, choose the actual row with its kind, deadline and
+current check-in before opening a draft. No guessed dates, mixed commands,
+clocks, recurrence, or automatic edits. A quoted literal card name can
+contain otherwise ambiguous words. The stored card, account, calendar
+and complete local data are checked again before opening and saving.
+
+The focused editor shows the previous check-in and actual deadline,
+with only the new follow-up date editable. A clear action is explicitly
+labelled, cancel leaves the card byte-for-byte unchanged, a stale peer or
+midnight refuses, and previous next step, progress and due date remain
+intact. The existing opted-in local daily review is still the only
+prompt surface; no phone alarm, AI model, task or purchase.

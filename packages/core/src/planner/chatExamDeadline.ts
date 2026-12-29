@@ -1,6 +1,6 @@
 import {applyProjectProgressChange,hasMatchingProjectNote,validProjectProgressNote} from './projectProgress';
-import { CHAT_WEEKDAY_SOURCE, resolveChatTaskDay, normalizeChatNamedDate } from './chatTimeWords';
-import { validProjectDate, type ProjectCard, type ProjectInput } from './projects';
+import { CHAT_WEEKDAY_SOURCE, CHAT_DAY_SOURCE, containsUnresolvedChatSchedule, resolveChatTaskDay, normalizeChatNamedDate } from './chatTimeWords';
+import { validProjectDate, validProjectCheckInChange, type ProjectCard, type ProjectInput } from './projects';
 
 export type ChatExamDeadlineRequest = {title:string;literalTitle:string;deadline:string};
 export type ChatExamDeadlineIntent = {kind:'review';request:ChatExamDeadlineRequest}|{kind:'clarify'};
@@ -99,8 +99,39 @@ export function parseChatCardNextStep(message:string):ChatCardNextStepIntent|nul
   if(!title||title.length>100||!nextStep||nextStep.length>200||/[\r\n]/.test(text))return {kind:'clarify'};
   return {kind:'review',request:{cardKind,title,literalTitle:explicit||quoted?title:name,nextStep}};
 }
+// A chosen follow-up is a date-only, opt-in check-in, distinct from the
+// card's deadline and from an OS reminder. Only explicit language is accepted.
+export type ChatCardCheckInRequest={title:string;literalTitle:string;cardKind?:ProjectInput['kind'];checkInOn:string};
+export type ChatCardCheckInIntent={kind:'review';request:ChatCardCheckInRequest}|{kind:'clarify'};
+const checkInDateSuffix=new RegExp('\\s+('+CHAT_DAY_SOURCE+')$','i');
+function checkInName(raw:string):Pick<ChatCardCheckInRequest,'title'|'literalTitle'|'cardKind'>|null{
+ const name=raw.trim(),explicit=/^(exam|project)\s+(.+)$/i.exec(name),suffix=/^(.+)\s+(exam|project)$/i.exec(name);
+ const cardKind=(explicit?.[1]??suffix?.[2])?.toLowerCase() as ProjectInput['kind']|undefined;
+ const literal=(explicit?.[2]??suffix?.[1]??name).trim(),quoted=/^["“](.+)["”]$/.exec(literal),title=(quoted?.[1]??literal).trim();
+ if(!title||title.length>100||/^(?:exam|project)$/i.test(title)||/[\r\n]/.test(title)||(!quoted&&(/["“”]/.test(title)||containsUnresolvedChatSchedule(title)||/\b(?:and then|plus|also|or)\b/i.test(title))))return null;
+ return {title,literalTitle:explicit||quoted?title:name,...(cardKind?{cardKind}:{})};
+}
+export function parseChatCardCheckIn(message:string,today:string):ChatCardCheckInIntent|null{
+ const text=message.trim().replace(/[.!?]+$/,'');
+ const clear=/^(?:please )?(?:clear|remove|cancel) (?:my )?(?:X )?check[ -]?in (?:for|on|about) (?:my )?/i.exec(text);
+ const set=/^(?:please )?(?:(?:check[ -]?in (?:on|about)|ask me about)|(?:set|move|reschedule) (?:my )?(?:X )?check[ -]?in (?:for|on|about)) (?:my )?/i.exec(text);
+ if(!clear&&!set)return null;
+ if(/[\r\n]/.test(text)||!validProjectDate(today))return {kind:'clarify'};
+ const body=text.slice((clear??set)![0].length).trim();
+ if(clear){const name=checkInName(body);return name?{kind:'review',request:{...name,checkInOn:''}}:{kind:'clarify'};}
+ const date=checkInDateSuffix.exec(body);
+ if(!date)return {kind:'clarify'};
+ const checkInOn=resolveChatTaskDay(date[1],today),name=checkInName(body.slice(0,date.index));
+ return checkInOn&&name&&validProjectCheckInChange(checkInOn,undefined,today)?{kind:'review',request:{...name,checkInOn}}:{kind:'clarify'};
+}
+export function chatCardCheckInMatches(cards:readonly ProjectCard[],request:ChatCardCheckInRequest):ProjectCard[]{
+ const names=new Set([key(request.title),key(request.literalTitle)]),counts=new Map<string,number>();
+ for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
+ return cards.filter(card=>!card.archived&&!card.completed&&(!request.cardKind||card.kind===request.cardKind)&&names.has(key(card.title))&&counts.get(card.id)===1);
+}
+export type ChatCardCheckInSeed=ExactCardReviewScope&{checkInOn:string};
 export type ChatCardNextStepSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{nextStep:string};
-export type ChatCardEditSeed=ChatCardDeadlineSeed|ChatCardNextStepSeed;
+export type ChatCardEditSeed=ChatCardDeadlineSeed|ChatCardNextStepSeed|ChatCardCheckInSeed;
 export type ChatCardProgressSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{progressNote:string};
 export type ChatCardFileSeed=ExactCardReviewScope & {fileReview:true};
 export type ChatCardReviewSeed=ChatCardEditSeed|ChatCardProgressSeed|ChatCardFileSeed;
@@ -125,6 +156,11 @@ export function verifyChatCardFileSeed(seed:ChatCardFileSeed|undefined,owner:str
 export function verifyChatCardReviewSeed(seed:ChatCardEditSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
   if(!seed)return null;
   if('deadline'in seed)return verifyChatCardDeadlineSeed(seed,owner,today,zone,cards);
+  if('checkInOn'in seed){
+    if(typeof seed.checkInOn!=='string'||!validProjectCheckInChange(seed.checkInOn,undefined,today))return null;
+    const card=exactActiveCard(seed,owner,today,zone,cards);
+    return card&&!card.archived?{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep,checkInOn:seed.checkInOn}:null;
+  }
   if(typeof seed.nextStep!=='string'||!seed.nextStep.trim()||seed.nextStep.length>200||/[\r\n]/.test(seed.nextStep))return null;
   const card=exactActiveCard(seed,owner,today,zone,cards);
   return card?{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:seed.nextStep}:null;
