@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {weeklyOverview,outstandingDaySections,weeklyOverviewContainsDate,reopenDatedTimelineFocus,weeklyOverviewIntent,datedOverviewIntent,type HomeTaskItem,type ProjectCard,type ProtectedTime} from '../src';
+import {weeklyOverview,dayWorkload,weeklyWorkloadIntent,outstandingDaySections,weeklyOverviewContainsDate,reopenDatedTimelineFocus,weeklyOverviewIntent,datedOverviewIntent,type HomeTaskItem,type ProjectCard,type ProtectedTime} from '../src';
 const today='2026-12-23',zone='Asia/Karachi';
 const task=(id:string,day:string,status:HomeTaskItem['status']='pending'):HomeTaskItem=>({id,task_id:id,title:id,kind:'one_off',effort:2,important:false,occurrence_date:day,status,xp_awarded:0,coins_awarded:0});
 const plan:ProjectCard={id:'course',kind:'project',title:'Kotlin',dueDate:'2026-12-25',nextStep:'Learn basics',progress:[],studyPlan:{targetMinutes:30,sessions:[
@@ -100,5 +100,21 @@ describe('explicit dated Timeline re-open',()=>{
   for(const date of ['2026-12-23','2026-12-30','tomorrow',''])expect(reopenDatedTimelineFocus({...previous,date},scope,now)).toBeNull();
   expect(reopenDatedTimelineFocus(previous,{owner:'A',today:previous.today,zone:previous.zone,ready:true},new Date('2026-12-23T23:59:00Z'))).toBeNull();
   expect(reopenDatedTimelineFocus(undefined,scope,now)).toBeNull();
+ });
+});
+
+describe('read-only weekly workload',()=>{
+ it('routes only explicit workload reads, never a schedule mutation',()=>{
+  for(const text of ['Show my weekly workload','How busy is my week?', 'How much work do I have this week?', 'What is my workload this week?'])expect(weeklyWorkloadIntent(text)).toBe(true);
+  for(const text of ['Plan my weekly workload','Move my workload this week','How busy is next week?', 'I have a busy week','Add a task this week'])expect(weeklyWorkloadIntent(text)).toBe(false);
+ });
+ it('sums only known open tasks and study; flags unknown estimates independently of deadlines, fixed time and completed rows',()=>{
+  const tasks=[{...task('Known',today),duration_min:25},{...task('Unknown',today),duration_min:null},{...task('Invalid',today),duration_min:0},{...task('Finished',today,'done'),duration_min:60},{...task('Skipped',today,'skipped'),duration_min:10}];
+  const cards=[{...plan,dueDate:today}];
+  const before=JSON.stringify([tasks,cards,fixed]);
+  const result=weeklyOverview(tasks,cards,[fixed],today,zone).map(dayWorkload);
+  expect(result[0]).toEqual({day:today,taskMinutes:25,studyMinutes:30,unknownCount:2,openCount:4});
+  expect(result[1]).toEqual({day:'2026-12-24',taskMinutes:0,studyMinutes:0,unknownCount:0,openCount:0});
+  expect(JSON.stringify([tasks,cards,fixed])).toBe(before);
  });
 });

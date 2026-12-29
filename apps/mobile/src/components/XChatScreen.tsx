@@ -55,7 +55,7 @@ import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchS
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
 import {projectBrief,projectBriefIntent,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
-import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
+import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
@@ -63,7 +63,7 @@ import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} fr
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
-import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
@@ -109,7 +109,7 @@ type ChatProps = {
   onDraftMemory: (draft:MemoryCaptureReview) => void;
   memoryReady: boolean;
   projectsReady: boolean; projectsSaving?:boolean;
-  agendaLoading: boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onParkDraft?:(batch:ChatTaskBatch)=>Promise<boolean>;onPromises?:(draft?:string)=>void;
+  agendaLoading: boolean;weekCalendarReady?:boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onParkDraft?:(batch:ChatTaskBatch)=>Promise<boolean>;onPromises?:(draft?:string)=>void;
   today: string;
   timeZone: string;
   now: Date;
@@ -150,7 +150,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -485,12 +485,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   useEffect(()=>{keepHistoryChoice(null);return()=>{historyChoiceRef.current=null;};},[moveIdentity]);
   useEffect(()=>{if(!historyChoice)return;const timer=setTimeout(()=>{if(historyChoiceRef.current===historyChoice)keepHistoryChoice(null);},Math.max(0,HISTORY_CHOICE_MS-(Date.now()-historyChoice.openedAt)));return()=>clearTimeout(timer);},[historyChoice]);
   useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')keepHistoryChoice(null);});return()=>sub.remove();},[]);
-  const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string;outstanding?:true}|null>(null);
-  const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError||!!weekContext.outstanding&&projectsSaving);
+  const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string;outstanding?:true;workloadMap?:true}|null>(null);
+  const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError||!!(weekContext.outstanding||weekContext.workloadMap)&&projectsSaving||!!weekContext.workloadMap&&!weekCalendarReady);
   const dueReadReady=active&&!!ownerId&&!offlineAgenda&&projectsReady&&!projectsSaving&&protectedReady&&!agendaLoading&&!busy&&!taskError;
-  const dueReadLive=useRef({ready:dueReadReady,ownerId,today,timeZone});
-  dueReadLive.current={ready:dueReadReady,ownerId,today,timeZone};
-  const dueReadCurrent=()=>{const live=dueReadLive.current;return live.ready&&live.ownerId===ownerId&&live.today===today&&live.timeZone===timeZone&&profileDayKey(new Date(),timeZone)===today;};
+  const dueReadLive=useRef({ready:dueReadReady,weekCalendarReady,ownerId,today,timeZone});
+  dueReadLive.current={ready:dueReadReady,weekCalendarReady,ownerId,today,timeZone};
+  const dueReadCurrent=(forWorkload=false)=>{const live=dueReadLive.current;return live.ready&&(!forWorkload||live.weekCalendarReady)&&live.ownerId===ownerId&&live.today===today&&live.timeZone===timeZone&&profileDayKey(new Date(),timeZone)===today;};
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
     [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone,privateReminders]);
   type ArchiveContext={owner:string;day:string;zone:string;openedAt:number;request:ChatArchiveRequest;cards:ProjectCard[];activeCards:ProjectCard[];rows:ProjectCard[]};
@@ -1756,13 +1756,26 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setWeekContext({owner:ownerId,day:today,zone:timeZone,selectedDay:datedRead.day});
       say('Here’s what you have saved for '+formatProjectDate(datedRead.day)+'. Take a look before deciding what else fits.');return;
     }
-    if(weeklyOverviewIntent(trimmed)){
+    const workloadRead=weeklyWorkloadIntent(trimmed);
+    if(workloadRead||weeklyOverviewIntent(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded||
+        workloadRead&&(frozenBatch||syllabus.saving||routineReview||deadlineChoices)){
         say('Finish or close the current review first. Nothing changed.');return;
       }
       if(offlineAgenda||profileDayKey(new Date(Date.now()),timeZone)!==today||!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify the whole week yet. Refresh your Agenda or cards, then ask again.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      if(workloadRead){
+        if(!dueReadCurrent(true)||!onVerifyStudyOffer){say('I can’t check your saved workload yet. Refresh Agenda and Cards, then ask again.');return;}
+        if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+        const serial=briefSerial.current;
+        void onVerifyStudyOffer().catch(()=>false).then(ok=>{
+          if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;
+          if(!ok||!dueReadCurrent(true)){say('Your saved plan changed or couldn’t load. Refresh Agenda and Cards before asking again.');return;}
+          setWeekContext({owner:ownerId,day:today,zone:timeZone,workloadMap:true});
+          say('Here’s the work you’ve actually estimated for the next seven days. Some things may still need an estimate. This isn’t a guess at your free time.');
+        });return;
+      }
       setWeekContext({owner:ownerId,day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
     }
     const deadlineReviewBrief=projectDeadlineReviewIntent(trimmed);
@@ -2657,7 +2670,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onPrivateReminder?[{label:'Private reminders',hint:'Open your saved medication and supplement reminders.',keywords:["medicine medicines medication meds pills supplement tablets","dose"],action:()=>quickSubmit('Open private reminders')},{label:'Add private reminder',hint:'Choose what to remind you about and review its time.',keywords:["medicine medicines medication meds pills supplement tablets","dose alarm"],action:()=>quickSubmit('Add private reminder')}]:[]),
       {label:'Leaving uni now',keywords:["university college class","travel commute home early"],action:()=>quickSubmit('Leaving uni now')},
       ...(onRecovery?[{label:'Review yesterday',keywords:["missed tasks","unfinished previous day"],action:()=>quickSubmit('Review yesterday')}]:[]),
-      ...(onWeeklyTimeline?[{label:'Show my week',keywords:["weekly calendar timeline","schedule commitments"],action:()=>quickSubmit('Show my week')}]:[]),
+      ...(onWeeklyTimeline?[{label:'Show my week',keywords:["weekly calendar timeline","schedule commitments"],action:()=>quickSubmit('Show my week')},{label:'Weekly workload',hint:'Compare saved task and study estimates.',keywords:['busy packed time effort week'],disabled:!dueReadReady||!weekCalendarReady,action:()=>quickSubmit('Show my weekly workload')}]:[]),
       ...(onLaterAgenda?[{label:'Show my later tasks',keywords:["future date upcoming agenda","long horizon"],action:()=>quickSubmit('Show my later tasks')}]:[]),
     ]},
     {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
@@ -2722,10 +2735,42 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     ],note:aiConfig?'Local AI is optional. X asks before sending only your current message to the selected local model. Saved notes and account data stay here.':'Core chat and the planner work without AI.'},
   ];
 
+  const workloadFocused=!!weekContext?.workloadMap;
+  function closeWeekPanel(){
+    if(weekContext?.outstanding||weekContext?.workloadMap)++briefSerial.current;
+    setWeekContext(null);
+    if(workloadFocused)startFollowing(true);
+  }
+  useEffect(()=>{
+    if(!workloadFocused||!active)return;
+    composerRef.current?.blur();Keyboard.dismiss();
+    if(Platform.OS==='web'){
+      const frame=requestAnimationFrame(()=>document.querySelector<HTMLElement>('[aria-label="Close workload map"]')?.focus());
+      const handle=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();++briefSerial.current;setWeekContext(null);startFollowing(true);}};
+      document.addEventListener('keydown',handle);
+      return()=>{cancelAnimationFrame(frame);document.removeEventListener('keydown',handle);};
+    }
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{++briefSerial.current;setWeekContext(null);startFollowing(true);return true;});
+    return()=>back.remove();
+  },[workloadFocused,active]);
+  const renderWeekPanel=()=>weekContext&&<WeeklyOverviewPanel key={(weekContext.selectedDay??'week')+(weekContext.outstanding?'-due':weekContext.workloadMap?'-workload':'')} days={weekRows} selectedDay={weekContext.selectedDay} outstanding={weekContext.outstanding} workloadMap={weekContext.workloadMap}
+          zone={weekContext.zone} stale={weekStale}
+          onClose={closeWeekPanel} onTimeline={date=>{
+            if(weekStale||date&&!weekRows.some(row=>row.day===date))return;
+            const open=()=>{if(!date||!onWeeklyTimeline)setWeekContext(null);if(onWeeklyTimeline)onWeeklyTimeline(date);else onAgenda();};
+            if(!weekContext.outstanding&&!weekContext.workloadMap){open();return;}
+            const serial=++briefSerial.current;
+            void onVerifyStudyOffer?.().catch(()=>false).then(ok=>{if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;if(ok&&dueReadCurrent(!!weekContext.workloadMap))open();else {setWeekContext(null);say('Your saved day changed. Refresh it before opening Agenda.');}});
+          }} onCards={()=>{
+            if(weekStale)return;
+            if(!weekContext.outstanding&&!weekContext.workloadMap){setWeekContext(null);onCards();return;}
+            const serial=++briefSerial.current;
+            void onVerifyStudyOffer?.().catch(()=>false).then(ok=>{if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;if(ok&&dueReadCurrent(!!weekContext.workloadMap)){setWeekContext(null);onCards();}else {setWeekContext(null);say('Your saved day changed. Refresh it before opening Cards.');}});
+          }}/>;
   if(listeningActive)return <XListeningScreen key={JSON.stringify([ownerId,today,timeZone])} initialDraft={listeningScope?.initialDraft??''} onClose={()=>{setListeningScope(null);startFollowing(true);}}/>;
   return (
     <View style={styles.root} testID="x-chat-screen">
-      <View style={[styles.chatSurface,dailyReview&&styles.threadHidden]} pointerEvents={dailyReview?'none':'auto'} accessibilityElementsHidden={!!dailyReview} importantForAccessibility={dailyReview?'no-hide-descendants':'auto'} aria-hidden={!!dailyReview}>
+      <View style={[styles.chatSurface,(dailyReview||workloadFocused)&&styles.threadHidden]} pointerEvents={dailyReview||workloadFocused?'none':'auto'} accessibilityElementsHidden={!!dailyReview||workloadFocused} importantForAccessibility={dailyReview||workloadFocused?'no-hide-descendants':'auto'} aria-hidden={!!dailyReview||workloadFocused}>
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
         <View style={styles.railMode}><View style={styles.modeDot}/><Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text></View>
@@ -3050,20 +3095,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onClose={()=>{if(!saving){setStudyStatus(null);setStudyStatusError('');say('Closed the learning check. Nothing changed.');}}}/>:<ChatStudyStatusReview draft={liveStudyStatus.draft} selected={liveStudyStatus.selected} stale={studyStatusStale} busy={saving||projectsSaving||busy} error={studyStatusError}
           onSelect={index=>{if(!studyStatusStale&&!saving)setStudyStatus({...liveStudyStatus,selected:index});}} onSave={choice=>void saveStudyStatus(choice)}
           onClose={()=>{if(!saving){setStudyStatus(null);setStudyStatusError('');say('Closed the study check. Nothing changed.');}}}/>}</View>}
-        {weekContext&&<WeeklyOverviewPanel key={(weekContext.selectedDay??'week')+(weekContext.outstanding?'-due':'')} days={weekRows} selectedDay={weekContext.selectedDay} outstanding={weekContext.outstanding}
-          zone={weekContext.zone} stale={weekStale}
-          onClose={()=>{if(weekContext.outstanding)++briefSerial.current;setWeekContext(null);}} onTimeline={date=>{
-            if(weekStale||date&&!weekRows.some(row=>row.day===date))return;
-            const open=()=>{if(!date||!onWeeklyTimeline)setWeekContext(null);if(onWeeklyTimeline)onWeeklyTimeline(date);else onAgenda();};
-            if(!weekContext.outstanding){open();return;}
-            const serial=++briefSerial.current;
-            void onVerifyStudyOffer?.().catch(()=>false).then(ok=>{if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;if(ok&&dueReadCurrent())open();else {setWeekContext(null);say('Your saved day changed. Refresh it before opening Agenda.');}});
-          }} onCards={()=>{
-            if(weekStale)return;
-            if(!weekContext.outstanding){setWeekContext(null);onCards();return;}
-            const serial=++briefSerial.current;
-            void onVerifyStudyOffer?.().catch(()=>false).then(ok=>{if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;if(ok&&dueReadCurrent()){setWeekContext(null);onCards();}else {setWeekContext(null);say('Your saved day changed. Refresh it before opening Cards.');}});
-          }}/>}
+        {!weekContext?.workloadMap&&renderWeekPanel()}
 
         {offlineAgenda&&!!onOfflineDrafts&&<View style={styles.draft}>
           <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>
@@ -3160,6 +3192,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           style={({pressed})=>[styles.primary,(!input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabled,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={[styles.primaryText,(!input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabledText]}>Send</Text></Pressable>
       </View>
       </View>
+      {workloadFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
+        <BlueHourHeader title="Weekly workload" back={{label:'Close workload map',visibleLabel:'Chat',onPress:closeWeekPanel}}/>
+        <ScrollView testID="workload-focused-scroll" contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">{renderWeekPanel()}</ScrollView>
+      </View>}
       {/* Keep Chat mounted, but remove it from the visible and accessible
           surface while one personal check-in is being reviewed. */}
       {dailyReview&&<View style={styles.focusedReviewSurface}>

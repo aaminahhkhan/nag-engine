@@ -93,3 +93,24 @@ export function outstandingDaySections(day:WeeklyOverviewDay){
  return {work,schedule,recorded,taskCount:work.filter(row=>row.source==='task').length,
   studyCount:work.filter(row=>row.source==='study').length,deadlineCount:work.filter(row=>row.source==='deadline').length};
 }
+
+/** Explicit read-only workload request, not a capacity forecast or a plan. */
+export function weeklyWorkloadIntent(message:string):boolean{
+ const clean=message.trim().toLowerCase().replace(/’/g,"'").replace(/[.?!]+$/,'').replace(/\s+/g,' ');
+ return /^(?:(?:show|review|check|list) (?:me )?(?:my |the )?(?:weekly workload|workload (?:this week|for the next (?:7|seven) days))|how (?:busy|packed) is my week|how much (?:work|study and work) (?:do i have|is planned) this week|what(?:'s| is) my workload this week)$/.test(clean);
+}
+export type WorkloadDay={day:string;taskMinutes:number;studyMinutes:number;unknownCount:number;openCount:number};
+/** Count only open task/study estimates from the same saved timeline. Time
+ * reservations and deadlines are shown separately, not guessed as work.
+ * A sum of estimates is not elapsed time (overlap), availability or capacity. */
+export function dayWorkload(day:WeeklyOverviewDay):WorkloadDay{
+ const result:WorkloadDay={day:day.day,taskMinutes:0,studyMinutes:0,unknownCount:0,openCount:0};
+ for(const row of day.entries){
+  if(row.status!=='pending'||row.day!==day.day||row.source!=='task'&&row.source!=='study')continue;
+  result.openCount++;
+  if(!Number.isInteger(row.duration)||row.duration!<1||row.duration!>1440){result.unknownCount++;continue;}
+  if(row.source==='task')result.taskMinutes+=row.duration!;
+  else result.studyMinutes+=row.duration!;
+ }
+ return result;
+}

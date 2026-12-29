@@ -1,14 +1,14 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,outstandingDaySections,type WeeklyOverviewDay,type WeeklyOverviewEntry} from '@foundation/core';
+import {formatProjectDate,outstandingDaySections,dayWorkload,type WeeklyOverviewDay,type WeeklyOverviewEntry} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {timelineEntryTone} from '../theme/timelineSemantics';
 
-export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstanding=false,onClose,onTimeline,onCards}:{
- days:WeeklyOverviewDay[];zone:string;stale:boolean;selectedDay?:string;outstanding?:boolean;onClose:()=>void;onTimeline:(date?:string)=>void;onCards:()=>void;
+export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstanding=false,workloadMap=false,onClose,onTimeline,onCards}:{
+ days:WeeklyOverviewDay[];zone:string;stale:boolean;selectedDay?:string;outstanding?:boolean;workloadMap?:boolean;onClose:()=>void;onTimeline:(date?:string)=>void;onCards:()=>void;
 }){
  const buttons=usePaletteStyles(paletteBase_buttons);
  const styles=usePaletteStyles(paletteBase_styles);
@@ -16,11 +16,14 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
  const [showRecorded,setShowRecorded]=useState(false);
  const shown=selectedDay?days.filter(d=>d.day===selectedDay):days;
  const focusedDate=selectedDay??expanded??undefined;
+ const loads=days.map(dayWorkload);
+ const maxLoad=Math.max(1,...loads.map(d=>d.taskMinutes+d.studyMinutes));
+ const total=loads.reduce((acc,d)=>({task:acc.task+d.taskMinutes,study:acc.study+d.studyMinutes,unknown:acc.unknown+d.unknownCount,open:acc.open+d.openCount}),{task:0,study:0,unknown:0,open:0});
  const unavailable=stale||days.length!==7||!shown.length;
  const action=(label:string,onPress:()=>void,primary=false,hint?:string)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
   onPress={onPress} style={({pressed})=>[primary?styles.primary:styles.button,pressed&&buttons.pressed]}><Text style={primary?buttons.label:styles.buttonLabel}>{label}</Text></Pressable>;
  const renderActions=()=> <View style={styles.actionGroup} testID="week-overview-actions">
-    <Text style={styles.actionHint}>{focusedDate?'Open '+formatProjectDate(focusedDate)+' in Agenda':'Choose a day below, or open all dates in Agenda.'}</Text>
+    <Text style={styles.actionHint}>{focusedDate?'Open '+formatProjectDate(focusedDate)+' in Agenda':workloadMap?'Choose a date above, or open all dates in Agenda.':'Choose a day below, or open all dates in Agenda.'}</Text>
     {action('Open Agenda timeline',()=>onTimeline(focusedDate),true,focusedDate?'Open only '+formatProjectDate(focusedDate):'Open the full timeline')}
     {action('Open study and project cards',onCards)}
    </View>;
@@ -33,15 +36,23 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
         {row.source==='study'&&row.linkedToAgenda===false&&<Text style={[styles.detailNote,ink]}>In Cards only · not linked to Agenda</Text>}
        </View>;
  };
- return <View style={styles.panel} testID={outstanding?"outstanding-day-overview":selectedDay?"dated-life-overview":"weekly-life-overview"}>
+ return <View style={styles.panel} testID={workloadMap?"weekly-workload-map":outstanding?"outstanding-day-overview":selectedDay?"dated-life-overview":"weekly-life-overview"}>
   <View style={styles.header}>
-   <View style={styles.headerRow}><Text style={styles.kicker}>SAVED PLAN · READ ONLY</Text><Pressable accessibilityRole="button" accessibilityLabel={selectedDay?'Close day overview':'Close weekly overview'} onPress={onClose} style={styles.close}><Text style={styles.buttonLabel}>Close</Text></Pressable></View>
-   <Text accessibilityRole="header" style={styles.title}>{outstanding?"Still open today":selectedDay?"Your plan for "+formatProjectDate(selectedDay):"Your next seven days"}</Text>
+   <View style={styles.headerRow}><Text style={styles.kicker}>SAVED PLAN · READ ONLY</Text>{!workloadMap&&<Pressable accessibilityRole="button" accessibilityLabel={selectedDay?'Close day overview':'Close weekly overview'} onPress={onClose} style={styles.close}><Text style={styles.buttonLabel}>Close</Text></Pressable>}</View>
+   <Text accessibilityRole="header" style={styles.title}>{workloadMap?"Your weekly workload":outstanding?"Still open today":selectedDay?"Your plan for "+formatProjectDate(selectedDay):"Your next seven days"}</Text>
    {!unavailable&&<Text style={styles.copy}>{selectedDay?'Saved times · '+zone:formatProjectDate(days[0].day)+' – '+formatProjectDate(days[6].day)+' · '+zone}</Text>}
-   <Text style={styles.copy}>{outstanding?'Saved work for this date only. Prayer, recall practice and care tracking are separate. Fixed time is not unfinished work.':'Nothing moves here. Prayer tracking is separate; study not linked to Agenda stays in Cards.'}</Text>
+   <Text style={styles.copy}>{workloadMap?'Saved open task and study estimates only. Classes, rest, reminders and deadlines stay separate.':outstanding?'Saved work for this date only. Prayer, recall practice and care tracking are separate. Fixed time is not unfinished work.':'Nothing moves here. Prayer tracking is separate; study not linked to Agenda stays in Cards.'}</Text>
   </View>
   {unavailable?<View style={styles.warning}><Text accessibilityRole="alert" style={styles.copy}>Your saved calendar changed or couldn’t load. Close this and ask again after refreshing.</Text></View>:<>
-   {!focusedDate&&renderActions()}
+   {workloadMap&&<View testID="workload-summary" style={styles.workHero}>
+    <Text style={styles.workLabel}>KNOWN ESTIMATES · NEXT 7 DAYS</Text>
+    <Text accessibilityRole="header" style={styles.workTotal}>{total.task+total.study} min</Text>
+    <Text style={styles.workLabel}>{total.task} min tasks · {total.study} min study</Text>
+    {total.unknown>0&&<Text style={styles.workWarning}>{total.unknown} open {total.unknown===1?'item needs':'items need'} an estimate</Text>}
+    <View style={styles.legend}><Text style={styles.taskLegend}>● Tasks</Text><Text style={styles.studyLegend}>● Study</Text></View>
+    <Text style={styles.workLabel}>Bars compare known minutes, not capacity or available time. Saved entries may overlap; unsaved work and future routines not yet in Agenda are not counted.</Text>
+   </View>}
+   {!focusedDate&&!workloadMap&&renderActions()}
    {outstanding&&shown[0]?(()=>{
     const {work,schedule,recorded,taskCount,studyCount,deadlineCount}=outstandingDaySections(shown[0]);
     return <View style={styles.dueBody}>
@@ -59,22 +70,33 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
     </View>;
    })():shown.map(day=>{
     const isOpen=expanded===day.day;
-    return <View key={day.day} style={[styles.day,isOpen&&styles.daySelected]} testID={'week-day-'+day.day}>
+    const load=loads.find(row=>row.day===day.day)!;
+    return <View key={day.day} style={[styles.day,workloadMap&&styles.compactDay,isOpen&&styles.daySelected]} testID={'week-day-'+day.day}>
      <Pressable accessibilityRole="button" accessibilityLabel={'Details for '+formatProjectDate(day.day)} aria-expanded={isOpen} accessibilityState={{expanded:isOpen}}
       onPress={()=>setExpanded(v=>v===day.day?null:day.day)} style={[styles.dayHead,isOpen&&styles.dayHeadSelected]}>
        <Text style={[styles.date,isOpen&&styles.selectedInk]}>{formatProjectDate(day.day)}{day.day===days[0].day?' · Today':''}</Text>
-       <Text style={[styles.date,isOpen&&styles.selectedInk]}>{isOpen?'−':'+'}</Text>
+       <View style={styles.dayRight}>{workloadMap&&<Text style={[styles.loadLabel,isOpen&&styles.selectedInk]}>{load.openCount?load.taskMinutes+load.studyMinutes+' min known':'No task/study'}</Text>}<Text style={[styles.date,isOpen&&styles.selectedInk]}>{isOpen?'−':'+'}</Text></View>
      </Pressable>
-     {focusedDate===day.day&&renderActions()}
-     {day.entries.length===0?<Text style={styles.empty}>No saved entries</Text>:<>
-      <View style={styles.summaries}>
+     {focusedDate===day.day&&!workloadMap&&renderActions()}
+     {workloadMap&&<View style={styles.workRow} testID={'workload-'+day.day}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={styles.bar}>
+       <View style={[styles.taskBar,{width:(100*load.taskMinutes/maxLoad)+'%'}]}/><View style={[styles.studyBar,{width:(100*load.studyMinutes/maxLoad)+'%'}]}/>
+      </View>
+      <Text style={styles.copy}>{load.openCount?load.taskMinutes+' min tasks · '+load.studyMinutes+' min study':'No open task or study estimates'}</Text>
+      {!!load.unknownCount&&<Text style={styles.workWarning}>{load.unknownCount} without an estimate</Text>}
+      {(day.protectedWindows>0||day.deadlines>0)&&<Text style={styles.copy}>{day.protectedWindows} protected or reminder {day.protectedWindows===1?'entry':'entries'} · {day.deadlines} deadline{day.deadlines===1?'':'s'}</Text>}
+     </View>}
+     {focusedDate===day.day&&workloadMap&&renderActions()}
+     {day.entries.length===0?(!workloadMap||isOpen?<Text style={styles.empty}>No saved entries</Text>:null):<>
+      {!workloadMap&&<View style={styles.summaries}>
        <View style={styles.taskSummary}><Text style={styles.taskSummaryText}>{day.openTasks} open task{day.openTasks===1?'':'s'} · {day.checkedTasks} checked{day.skippedTasks?' · '+day.skippedTasks+' skipped':''}</Text></View>
        <View style={styles.planSummary}><Text style={styles.planSummaryText}>{day.studyBlocks} study block{day.studyBlocks===1?'':'s'} · {day.studyMinutes} min left · {day.protectedWindows} protected · {day.deadlines} deadline{day.deadlines===1?'':'s'}</Text></View>
-      </View>
+      </View>}
       {isOpen&&day.entries.map(renderRow)}
      </>}
     </View>;
    })}
+   {workloadMap&&!focusedDate&&renderActions()}
   </>}
  </View>;
 }
@@ -84,6 +106,11 @@ const styles=StyleSheet.create({
  headerRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},close:{minHeight:44,minWidth:44,paddingHorizontal:6,justifyContent:'center',alignItems:'center'},kicker:{color:blue.secondary,fontSize:10,fontWeight:'800',letterSpacing:1},title:{color:blue.ink,fontSize:18,lineHeight:23,fontWeight:'800'},
  copy:{color:blue.secondary,fontSize:13,lineHeight:18},date:{color:blue.ink,fontWeight:'800',fontSize:14,lineHeight:20},
  dueBody:{gap:8},dueHero:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:10,gap:4},dueTitle:{fontSize:21,lineHeight:27,fontWeight:'800',color:semantic.pending.ink},dueCopy:{fontSize:13,lineHeight:18,color:semantic.pending.ink},dueSchedule:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:8,gap:6},
+ workHero:{padding:12,gap:6,borderRadius:8,borderWidth:1,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},
+ workTotal:{color:semantic.plan.ink,fontSize:29,lineHeight:35,fontWeight:'800'},workLabel:{fontSize:13,lineHeight:18,fontWeight:'600',color:semantic.plan.ink},
+ workWarning:{fontSize:13,lineHeight:18,fontWeight:'700',color:semantic.pending.ink,backgroundColor:semantic.pending.surface,padding:5,borderRadius:4},
+ legend:{flexDirection:'row',gap:14,flexWrap:'wrap'},taskLegend:{fontWeight:'800',fontSize:13,color:'#795125'},studyLegend:{fontWeight:'800',fontSize:13,color:semantic.care.ink},
+ compactDay:{padding:5,gap:3},dayRight:{flexDirection:'row',gap:6,alignItems:'center',flexShrink:1},loadLabel:{fontSize:12,lineHeight:16,fontWeight:'800',color:blue.ink,textAlign:'right'},workRow:{gap:4,paddingHorizontal:5,paddingBottom:4},bar:{height:9,borderRadius:5,backgroundColor:'#e5daca',overflow:'hidden',flexDirection:'row'},taskBar:{backgroundColor:'#a97436',height:9},studyBar:{backgroundColor:'#477963',height:9},
  warning:{backgroundColor:semantic.pending.surface,borderRadius:8,padding:10},
  actionGroup:{gap:6,padding:8,borderRadius:8,backgroundColor:blue.night,borderWidth:1,borderColor:blue.tileBorder},
  actionHint:{color:blue.cream,fontSize:12,lineHeight:17,fontWeight:'700'},

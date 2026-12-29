@@ -3045,8 +3045,13 @@ def native_deadline_review():
     ui.scroll_find("Fixed time is not unfinished work.",exact=False)
     ui.capture("native-outstanding-day")
     button("Open Agenda timeline",scroll=True);ui.scroll_find("Agenda for",exact=False)
-    button("← Chat");button("Home");ui.find("0 Coins")
-    print("PASS: installed real date review and read-only exact-card handoff.",flush=True)
+    button("← Chat")
+    fill_chat_command("Show my weekly workload");button("Send message");ui.scroll_find("Your weekly workload")
+    assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None, "Weekly workload must release the native composer"
+    ui.scroll_find("KNOWN ESTIMATES · NEXT 7 DAYS");ui.scroll_find("Bars compare known minutes, not capacity or available time.",exact=False)
+    ui.capture("native-weekly-workload")
+    button("Close workload map",scroll=True);button("Home");ui.find("0 Coins")
+    print("PASS: installed real date review, read-only exact-card handoff and weekly workload.",flush=True)
 
 
 def planning_review_phase(existing=False):
