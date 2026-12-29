@@ -11,9 +11,9 @@ import { visualSemantics as semantic } from '../theme/visualSemantics';
 
 import {timelineEntryTone} from '../theme/timelineSemantics';
 
-const sourceLabels:Record<TimelineSourceFilter,string>={all:'All entries',task:'Tasks & routines',study:'Study',deadline:'Deadlines',personal:'Protected time',prayer:'Prayer','private-reminder':'Private reminders'};
+const sourceLabels:Record<TimelineSourceFilter,string>={all:'All entries',task:'Tasks & routines',study:'Study',deadline:'Deadlines','check-in':'X check-ins',personal:'Protected time',prayer:'Prayer','private-reminder':'Private reminders'};
 const filterOptions:TimelineSourceFilter[]=['all',...timelineSources];
-const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
+const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,'check-in':semantic.care,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
 export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus,onReopenFocus}:{
@@ -52,7 +52,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <View style={styles.filterSummary}>
         <View style={styles.filterSummaryText}>
           <Text style={styles.filterHeading}>{sourceLabels[source]}</Text>
-          <Text accessibilityLiveRegion="polite" style={styles.filterMeta}>{entries.length} of {counts.all} {ready?'scheduled':'loaded'} entries</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.filterMeta}>{entries.length} of {counts.all} {ready?(counts['check-in']?'saved':'scheduled'):'loaded'} entries</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Filter timeline sources" aria-expanded={filterOpen} accessibilityState={{expanded:filterOpen}}
           onPress={()=>setFilterOpen(v=>!v)} style={[review.lightButton,styles.filterToggle]}>
@@ -81,15 +81,15 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <Text accessibilityRole="header" style={review.heading}>{source!=='all'?'No matching entries':focus?'No saved Agenda entries on this date':'No scheduled items'}</Text>
       <Text style={review.body}>{source!=='all'?'Choose another source or clear the filter. Nothing was changed.':'Add a task or link a study session from Cards.'}</Text>
     </View>}
-    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=timelineEntryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
+    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=timelineEntryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'||entry.status==='info'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
       {(index===0 || entries[index-1].day!==entry.day) &&
         <Text accessibilityRole="header" style={styles.date}>{entry.day===today?'Today':formatProjectDate(entry.day)}</Text>}
       <View style={[review.panel,styles.entry,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},!tone&&styles.taskEntry]}>
       <Pressable accessibilityRole="button" accessibilityLabel={'Open '+entry.title+' · '+entry.detail+(status?' · '+status:'')}
-        accessibilityHint={formatProjectDate(entry.day)+' · '+(entry.clockNeedsReview?'Time needs review':entry.time??(entry.source==='deadline'?'Due on this date':'Any time'))+(entry.endTime?' to '+entry.endTime:'')}
+        accessibilityHint={formatProjectDate(entry.day)+' · '+(entry.clockNeedsReview?'Time needs review':entry.time??(entry.source==='deadline'?'Due on this date':entry.source==='check-in'?'Chosen follow-up day, no time reserved':'Any time'))+(entry.endTime?' to '+entry.endTime:'')}
         onPress={()=>onOpen(entry)} style={({pressed})=>[styles.open,pressed&&buttons.pressed]}>
         <View style={styles.clock}>
-          <Text style={[styles.time,ink]}>{entry.clockNeedsReview?'Review':entry.time??(entry.source==='deadline'?'Due':'Any time')}</Text>
+          <Text style={[styles.time,entry.source==='check-in'&&styles.checkInClock,ink]}>{entry.clockNeedsReview?'Review':entry.time??(entry.source==='deadline'?'Due':entry.source==='check-in'?'Check-in':'Any time')}</Text>
           {!!entry.endTime && <Text style={[review.body,ink]}>– {entry.endTime}</Text>}
         </View>
         <View style={styles.detail}>
@@ -127,7 +127,7 @@ const styles=StyleSheet.create({
   taskEntry:{borderLeftColor:blue.violet},entryTitle:{fontSize:16,lineHeight:21},status:{fontSize:12,fontWeight:'800'},
   open:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:7,minHeight:44},
   clock:{width:55,alignSelf:'center'},
-  time:{fontSize:14,fontWeight:'800',color:blue.ink,fontVariant:['tabular-nums']},
+  time:{fontSize:14,fontWeight:'800',color:blue.ink,fontVariant:['tabular-nums']},checkInClock:{fontSize:11},
   detail:{flex:1,minWidth:0,gap:2},
   arrow:{color:blue.secondary,fontSize:23},
   toggleTarget:{width:44,height:44,alignItems:'center',justifyContent:'center'},

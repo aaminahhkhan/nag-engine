@@ -39,6 +39,16 @@ export function validProjectCheckInChange(next:string|undefined,previous:string|
   return (Date.parse(next+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000<=365;
 }
 
+// Read-only projection shared by Agenda and other exact date views. A chosen
+// follow-up never implies a task, deadline, clock, outcome or reserved time.
+export function savedProjectCheckIns(cards:readonly ProjectCard[],start:string,end=start):ProjectCard[]{
+ if(!validProjectDate(start)||!validProjectDate(end)||end<start)return [];
+ const ids=new Map<string,number>();for(const card of cards)ids.set(card.id,(ids.get(card.id)??0)+1);
+ return cards.filter(card=>!!card.id&&ids.get(card.id)===1&&!card.archived&&!card.completed&&
+   !!card.title.trim()&&['exam','project'].includes(card.kind)&&!!card.checkInOn&&validProjectDate(card.checkInOn)&&card.checkInOn>=start&&card.checkInOn<=end)
+  .sort((a,b)=>a.checkInOn!.localeCompare(b.checkInOn!)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+}
+
 export function sortProjectCards(cards: readonly ProjectCard[]): ProjectCard[] {
   return [...cards].sort((a, b) => Number(!!a.completed) - Number(!!b.completed)
     || Number(!a.dueDate) - Number(!b.dueDate)

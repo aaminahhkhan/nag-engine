@@ -25,7 +25,7 @@ const sections=[
  {id:'prayer',label:'Prayer windows',tone:semantic.prayer},
 ] as const;
 type PlanSection=typeof sections[number]['id'];
-type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;initialSeed?:LaterAgendaSeed;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void;cardSource?:LaterPlanCardSource;protectedSource?:LaterProtectedSource;privateReminderSource?:LaterPrivateReminderSource;prayerSource?:LaterPrayerSource;onOpenCard?:(id:string,day:string)=>void;onCreateTask?:(date:string)=>void;creationNotice?:{message:string;date:string};onDismissCreation?:()=>void};
+type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;initialSeed?:LaterAgendaSeed;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void;cardSource?:LaterPlanCardSource;protectedSource?:LaterProtectedSource;privateReminderSource?:LaterPrivateReminderSource;prayerSource?:LaterPrayerSource;onOpenCard?:(id:string,day:string,overview?:boolean)=>void;onCreateTask?:(date:string)=>void;creationNotice?:{message:string;date:string};onDismissCreation?:()=>void};
 export default function LaterAgendaScreen(props:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
  const scope=JSON.stringify([props.owner,props.today,props.zone]);
@@ -148,7 +148,7 @@ export default function LaterAgendaScreen(props:Props){
    {!props.ready?<View style={styles.panel}><Text style={styles.copy}>Your account calendar is not available yet. Refresh when connected.</Text>{button('Refresh calendar',refresh,busy)}</View>:null}
    {!!error&&<View style={styles.panel}><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>{button('Refresh saved tasks',refresh,busy)}</View>}
    {busy&&<Text style={styles.status} accessibilityLiveRegion="polite">Checking saved tasks…</Text>}
-   {full&&range&&anchor("study",<LaterPlanCards key={"cards:"+range.start} source={props.cardSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload} onOpen={props.onOpenCard?id=>props.onOpenCard?.(id,range.start):undefined}/>)}
+   {full&&range&&anchor("study",<LaterPlanCards key={"cards:"+range.start} source={props.cardSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload} onOpen={props.onOpenCard?(id,overview)=>props.onOpenCard?.(id,range.start,overview):undefined}/>)}
    {full&&range&&anchor("protected",<LaterProtectedTime key={"protected:"+range.start} source={props.protectedSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload}>{anchor("private",<LaterPrivateReminders source={props.privateReminderSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} revision={reload} ready={props.ready}/>)}{anchor("prayer",<LaterPrayerWindows source={props.prayerSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} revision={reload} ready={props.ready}/>)}</LaterProtectedTime>)}
    {full&&range&&anchor("earlier",<LaterOneOffContinuations key={"earlier-tasks:"+range.start} owner={props.owner} today={props.today} zone={props.zone} day={range.start} ready={props.ready} revision={identity}/>)}
    {visible&&anchor("tasks",<View style={styles.panel}>

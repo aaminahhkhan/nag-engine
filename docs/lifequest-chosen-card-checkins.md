@@ -83,3 +83,16 @@ zero study time; the check-ins-only filter has one clear count. The
 caption explicitly separates a chosen follow-up from a deadline or time
 reservation. Test screenshots come from the running fictional account,
 not a mockup. Installed Android and owner/physical acceptance remain open.
+
+## Optional follow-ups in Agenda
+
+Chosen card follow-ups appear independently in the Timeline, the next-seven-days
+dated/weekly overview, and a selected later saved-plan date
+(up to 365 days). The new **X check-ins** Timeline filter has its own
+count; a follow-up has no clock, duration, completion tick, award or
+deadline. It does not add to outstanding work or weekly workload estimates.
+The later date shows a distinct check-in row, next step if saved, and
+separate count from study and deadlines. Both routes verify active card ID,
+exact date, owner, calendar and full current saved card snapshot before
+opening Overview. The return route preserves the chosen Agenda date.
+Nothing is scheduled or updated by viewing or opening a follow-up.

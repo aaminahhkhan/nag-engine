@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
-import {projectBrief,profileDayKey,type ProjectCard} from '@foundation/core';
+import {projectBrief,profileDayKey,savedProjectCheckIns,type ProjectCard} from '@foundation/core';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -13,7 +13,7 @@ export type LaterPlanCardSource={
 /** Exact device-local card dates only. Separate verification from the server
  * one-off tasks so an unavailable source is never presented as an empty day. */
 export default function LaterPlanCards({source,owner,day,today,zone,revision,ready,onOpen}:{
- source?:LaterPlanCardSource;owner:string;day:string;today:string;zone:string;revision:number;ready:boolean;onOpen?:(id:string)=>void;
+ source?:LaterPlanCardSource;owner:string;day:string;today:string;zone:string;revision:number;ready:boolean;onOpen?:(id:string,overview?:boolean)=>void;
 }){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const [checked,setChecked]=useState<{cards:ProjectCard[];key:string}|null>(null);
@@ -40,26 +40,34 @@ export default function LaterPlanCards({source,owner,day,today,zone,revision,rea
  const study=rows.flatMap(row=>(row.dateItems?.study??[]).map(session=>({row,session})))
   .sort((a,b)=>(a.session.clock??'99:99').localeCompare(b.session.clock??'99:99')||a.row.id.localeCompare(b.row.id)||a.session.id.localeCompare(b.session.id));
  const deadlines=rows.filter(row=>row.dateItems?.deadline);
- const open=async(id:string)=>{
-  if(!source||!verified||opening||!rows.some(row=>row.id===id))return;
+ const checkIns=verified?savedProjectCheckIns(checked.cards,day):[];
+ const open=async(id:string,overview=false)=>{
+  if(!source||!verified||opening||!(overview?checkIns.some(row=>row.id===id):rows.some(row=>row.id===id)))return;
   const g=generation.current,cards=source.cards;setOpening(true);
   try{
    const ok=await source.verify(cards);
    if(g!==generation.current||current.current.key!==key||current.current.source?.cards!==cards)return;
-   if(ok&&current.current.available&&profileDayKey(new Date(Date.now()),zone)===today)onOpen?.(id);
+   if(ok&&current.current.available&&profileDayKey(new Date(Date.now()),zone)===today)onOpen?.(id,overview);
    else{setChecked(null);setFailed(true);}
   }catch{if(g===generation.current){setChecked(null);setFailed(true);}}
   finally{if(g===generation.current)setOpening(false);}
  };
- const link=(id:string,title:string)=><Pressable accessibilityRole="button" accessibilityLabel={'Open card '+title} accessibilityState={{disabled:opening}} disabled={opening} onPress={()=>void open(id)} style={[s.link,opening&&s.disabled]}><Text style={s.linkText}>Open card →</Text></Pressable>;
+ const link=(id:string,title:string,overview=false)=><Pressable accessibilityRole="button" accessibilityLabel={(overview?'Open check-in ':'Open card ')+title} accessibilityState={{disabled:opening}} disabled={opening} onPress={()=>void open(id,overview)} style={[s.link,opening&&s.disabled]}><Text style={s.linkText}>{overview?"Open check-in →":"Open card →"}</Text></Pressable>;
  return <View testID="later-plan-cards" style={s.panel}>
-  <Text accessibilityRole="header" style={s.heading}>Study & deadlines</Text>
+  <Text accessibilityRole="header" style={s.heading}>{checkIns.length?'Saved card dates':'Study & deadlines'}</Text>
   <Text style={s.copy}>Saved active cards on this device only.</Text>
   {!verified?<><Text accessibilityLiveRegion="polite" style={s.copy}>{!available||failed?'Saved cards could not be verified. This section is not an empty result.':'Checking saved card dates…'}</Text>
    {(!available||failed)&&source&&source.owner===owner&&<Pressable accessibilityRole="button" onPress={source.retry} style={[s.reload,buttons.primary]}><Text style={buttons.label}>Reload saved cards</Text></Pressable>}</>:<>
    <View style={s.summary}><View style={s.studyCount}><Text style={s.studyNumber}>{study.length}</Text><Text style={s.studyText}>Study sessions</Text></View>
-    <View style={s.deadlineCount}><Text style={s.deadlineNumber}>{deadlines.length}</Text><Text style={s.deadlineText}>Deadlines</Text></View></View>
-   {!study.length&&!deadlines.length&&<Text style={s.copy}>No saved active-card study or deadlines on this date.</Text>}
+    <View style={s.deadlineCount}><Text style={s.deadlineNumber}>{deadlines.length}</Text><Text style={s.deadlineText}>Deadlines</Text></View>
+    {!!checkIns.length&&<View style={[s.checkIn,s.checkInCount]}><Text style={s.checkInNumber}>{checkIns.length}</Text><Text style={s.checkInText}>Check-ins</Text></View>}</View>
+   {!study.length&&!deadlines.length&&!checkIns.length&&<Text style={s.copy}>No saved active-card study or deadlines on this date.</Text>}
+   {!!checkIns.length&&<Text style={s.copy}>Chosen follow-ups, not deadlines or reserved work.</Text>}
+   {checkIns.slice(0,limit).map(card=>{
+    const same=checkIns.filter(c=>c.title.trim().toLocaleLowerCase()===card.title.trim().toLocaleLowerCase()&&c.kind===card.kind);
+    const title=card.title+(same.length>1?' · card '+(same.findIndex(c=>c.id===card.id)+1):'');
+    return <View style={s.checkIn} key={'check-in-'+card.id}><Text style={s.checkInText}>X CHECK-IN · {card.kind==='exam'?'EXAM':'PROJECT'}</Text><Text style={s.checkInNumber}>{title}</Text>{!!card.nextStep&&<Text style={s.checkInText}>Next: {card.nextStep}</Text>}{onOpen&&link(card.id,title+' ('+card.kind+')',true)}</View>;
+   })}
    {deadlines.slice(0,limit).map(row=><View style={s.deadline} key={row.id}><Text style={s.deadlineText}>{row.kind==='exam'?'EXAM DEADLINE':'PROJECT DEADLINE'}</Text><Text style={s.deadlineNumber}>{row.title}</Text>{onOpen&&link(row.id,row.title)}</View>)}
    {study.slice(0,limit).map(({row,session})=><View style={[s.study,session.complete&&s.done]} key={row.id+'/'+session.id}>
     <Text style={session.complete?s.doneText:s.studyText}>{row.title} · {session.complete?'Checked':'Study'}</Text>
@@ -67,7 +75,7 @@ export default function LaterPlanCards({source,owner,day,today,zone,revision,rea
     <Text style={session.complete?s.doneText:s.studyText}>{session.minutes} min · {session.clockNeedsReview?'Clock needs review · no alarm':session.clock?'at '+session.clock:'No clock saved'}</Text>
     {onOpen&&link(row.id,row.title)}
    </View>)}
-   {(study.length>limit||deadlines.length>limit)&&<Pressable accessibilityRole="button" style={[s.reload,buttons.tile]} onPress={()=>setLimit(v=>v+6)}><Text style={buttons.label}>Show more saved card dates</Text></Pressable>}
+   {(study.length>limit||deadlines.length>limit||checkIns.length>limit)&&<Pressable accessibilityRole="button" style={[s.reload,buttons.tile]} onPress={()=>setLimit(v=>v+6)}><Text style={buttons.label}>Show more saved card dates</Text></Pressable>}
   </>}
  </View>;
 }
@@ -76,6 +84,7 @@ const styles=StyleSheet.create({
  heading:{fontSize:17,fontWeight:'800',color:theme.colors.textPrimary},copy:{fontSize:13,lineHeight:19,color:theme.colors.textSecondary},
  summary:{flexDirection:'row',gap:8},studyCount:{flex:1,padding:10,borderRadius:8,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border},
  deadlineCount:{flex:1,padding:10,borderRadius:8,backgroundColor:semantic.pending.surface,borderWidth:1,borderColor:semantic.pending.border},
+ checkInCount:{flex:1,minWidth:0},checkIn:{minWidth:0,padding:10,gap:4,borderRadius:8,backgroundColor:semantic.care.surface,borderWidth:1,borderColor:semantic.care.border},checkInNumber:{fontSize:16,fontWeight:'800',color:semantic.care.ink},checkInText:{fontSize:12,lineHeight:18,color:semantic.care.ink},
  studyNumber:{fontSize:16,fontWeight:'800',color:semantic.plan.ink},studyText:{fontSize:12,lineHeight:18,color:semantic.plan.ink},
  deadlineNumber:{fontSize:16,fontWeight:'800',color:semantic.pending.ink},deadlineText:{fontSize:12,lineHeight:18,color:semantic.pending.ink},
  study:{padding:10,gap:4,borderRadius:8,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border},

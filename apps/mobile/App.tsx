@@ -909,7 +909,7 @@ function SignedInShell({
           protectedSource={{owner:session.user.id,rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving,verify:protectedPlan.verifyCurrent,retry:protectedPlan.retry}}
           privateReminderSource={{owner:session.user.id,store:medications.store,ready:medications.ready&&!medications.error&&!medications.saving,verify:medications.verifyCurrent,retry:medications.retry}}
           prayerSource={{owner:session.user.id,location:data.profile?.prayer_location??null,onLocation:()=>setPrayerLocationOpen(true)}}
-          onOpenCard={(id,date)=>{setLaterCardReturn({owner:session.user.id,today:data.todayDate,zone:data.timezone,date,includeCards:true});setTimelineCardId(id);setReturnToTimeline(false);setReturnToStudy(false);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);setRoute('cards');}}
+          onOpenCard={(id,date,overview)=>{setCardOverviewRequested(!!overview);setLaterCardReturn({owner:session.user.id,today:data.todayDate,zone:data.timezone,date,includeCards:true});setTimelineCardId(id);setReturnToTimeline(false);setReturnToStudy(false);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);setRoute('cards');}}
           onCreateTask={date=>{
             if(!data.profile?.onboarded_at||data.calendarChanging||data.loading||data.agendaUnavailable||profileDayKey(new Date(),data.timezone)!==data.todayDate||laterAgendaOffset(data.todayDate,date)===null)return;
             setAgendaDateTaskSeed({owner:session.user.id,day:data.todayDate,zone:data.timezone,date,source:'later'});setLaterDateTaskNotice(undefined);setAddModalOpen(true);
@@ -956,7 +956,7 @@ function SignedInShell({
           todayDate={data.todayDate}
           projects={projects}
           onFocusStudy={seed=>{setStudyFocusSeed(seed);setReturnToStudy(true);setReturnToTimeline(false);setRoute('study-focus');}}
-          onOpenCards={cardId => {setReturnToStudy(!cardId);setReturnToTimeline(!!cardId);setTimelineCardId(cardId);setRoute('cards');}}
+          onOpenCards={(cardId,overview) => {setCardOverviewRequested(!!overview);setReturnToStudy(!cardId);setReturnToTimeline(!!cardId);setTimelineCardId(cardId);setRoute('cards');}}
           userState={data.userState}
           occurrences={data.occurrences}
           now={data.now}

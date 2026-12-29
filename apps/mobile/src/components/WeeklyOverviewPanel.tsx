@@ -30,7 +30,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
  const renderRow=(row:WeeklyOverviewEntry)=>{
        const tone=timelineEntryTone(row);const ink=tone?{color:tone.ink}:undefined;
        return <View key={row.key} testID={'week-entry-'+row.source} style={[styles.detail,tone?{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink}:styles.taskDetail]}>
-        <Text style={[styles.date,ink]}>{row.time??(row.clockNeedsReview?'Clock needs review':row.source==='deadline'?'Due this date':'No time chosen')} · {row.title}</Text>
+        <Text style={[styles.date,ink]}>{row.time??(row.clockNeedsReview?'Clock needs review':row.source==='deadline'?'Due this date':row.source==='check-in'?'Follow-up day':'No time chosen')} · {row.title}</Text>
         <Text style={[styles.copy,ink]}>{row.detail}{row.duration!=null?' · '+row.duration+' min':''}{row.status==='done'?' · Checked':row.status==='skipped'?' · Skipped':''}</Text>
         {row.endTime&&<Text style={[styles.detailNote,ink]}>Until {row.endTime}</Text>}
         {row.source==='study'&&row.linkedToAgenda===false&&<Text style={[styles.detailNote,ink]}>In Cards only · not linked to Agenda</Text>}
@@ -54,13 +54,14 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
    </View>}
    {!focusedDate&&!workloadMap&&renderActions()}
    {outstanding&&shown[0]?(()=>{
-    const {work,schedule,recorded,taskCount,studyCount,deadlineCount}=outstandingDaySections(shown[0]);
+    const {work,schedule,recorded,checkIns=[],taskCount,studyCount,deadlineCount}=outstandingDaySections(shown[0]);
     return <View style={styles.dueBody}>
      <View style={styles.dueHero}><Text accessibilityRole="header" style={styles.dueTitle}>{work.length?work.length+' open '+(work.length===1?'item':'items'):'No open saved work'}</Text>
       <Text style={styles.dueCopy}>{taskCount} task{taskCount===1?'':'s'} · {studyCount} study · {deadlineCount} deadline{deadlineCount===1?'':'s'}</Text>
       <Text style={styles.dueCopy}>{work.length?'These are saved for today, not a suggested workload.':'This doesn’t mean all of your time is free.'}</Text>
      </View>
      {work.map(renderRow)}
+     {checkIns.length>0&&<View style={styles.dueSchedule}><Text accessibilityRole="header" style={styles.date}>Chosen X check-ins</Text><Text style={styles.copy}>Optional follow-ups, not open work.</Text>{checkIns.map(renderRow)}</View>}
      {schedule.length>0&&<View style={styles.dueSchedule}><Text accessibilityRole="header" style={styles.date}>Fixed time & reminders</Text><Text style={styles.copy}>Saved schedule, not a completion check.</Text>{schedule.map(renderRow)}</View>}
      {renderActions()}
      {recorded.length>0&&<View style={styles.dueSchedule}>
@@ -84,13 +85,13 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
       </View>
       <Text style={styles.copy}>{load.openCount?load.taskMinutes+' min tasks · '+load.studyMinutes+' min study':'No open task or study estimates'}</Text>
       {!!load.unknownCount&&<Text style={styles.workWarning}>{load.unknownCount} without an estimate</Text>}
-      {(day.protectedWindows>0||day.deadlines>0)&&<Text style={styles.copy}>{day.protectedWindows} protected or reminder {day.protectedWindows===1?'entry':'entries'} · {day.deadlines} deadline{day.deadlines===1?'':'s'}</Text>}
+      {(day.protectedWindows>0||day.deadlines>0||!!day.checkIns)&&<Text style={styles.copy}>{day.protectedWindows} protected or reminder {day.protectedWindows===1?'entry':'entries'} · {day.deadlines} deadline{day.deadlines===1?'':'s'}{day.checkIns?' · '+day.checkIns+' X check-in'+(day.checkIns===1?'':'s'):''}</Text>}
      </View>}
      {focusedDate===day.day&&workloadMap&&renderActions()}
      {day.entries.length===0?(!workloadMap||isOpen?<Text style={styles.empty}>No saved entries</Text>:null):<>
       {!workloadMap&&<View style={styles.summaries}>
        <View style={styles.taskSummary}><Text style={styles.taskSummaryText}>{day.openTasks} open task{day.openTasks===1?'':'s'} · {day.checkedTasks} checked{day.skippedTasks?' · '+day.skippedTasks+' skipped':''}</Text></View>
-       <View style={styles.planSummary}><Text style={styles.planSummaryText}>{day.studyBlocks} study block{day.studyBlocks===1?'':'s'} · {day.studyMinutes} min left · {day.protectedWindows} protected · {day.deadlines} deadline{day.deadlines===1?'':'s'}</Text></View>
+       <View style={styles.planSummary}><Text style={styles.planSummaryText}>{day.studyBlocks} study block{day.studyBlocks===1?'':'s'} · {day.studyMinutes} min left · {day.protectedWindows} protected · {day.deadlines} deadline{day.deadlines===1?'':'s'}{day.checkIns?' · '+day.checkIns+' X check-in'+(day.checkIns===1?'':'s'):''}</Text></View>
       </View>}
       {isOpen&&day.entries.map(renderRow)}
      </>}

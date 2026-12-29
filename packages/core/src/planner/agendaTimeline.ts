@@ -1,5 +1,5 @@
 import {taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
-import type { ProjectCard } from './projects';
+import {savedProjectCheckIns,validProjectDate,type ProjectCard} from './projects';
 import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSchedule';
 import {profileDayKey} from '../clock/profileDay';
 import {privateReminderBlock} from './privateReminderPlanning';
@@ -9,7 +9,7 @@ import { studySessionClock, studyClockNeedsReview,type StudySessionRef } from '.
 
 export type TimelineEntry = {
   key: string;
-  source: 'task' | 'study' | 'prayer' | 'deadline' | 'personal' | 'private-reminder';
+  source: 'task' | 'study' | 'prayer' | 'deadline' | 'check-in' | 'personal' | 'private-reminder';
   title: string;
   detail: string;
   day: string;
@@ -17,7 +17,7 @@ export type TimelineEntry = {
   endTime?: string | null;
   clockNeedsReview?:boolean;
   duration?: number | null;
-  status: 'pending' | 'done' | 'skipped';
+  status: 'pending' | 'done' | 'skipped' | 'info';
   taskId?: string;
   prayerId?:string;
   studyRef?: StudySessionRef;
@@ -28,10 +28,10 @@ export type TimelineEntry = {
 
 /** Presentation-only filter over the same dated, sorted canonical projection.
  * Counts are for the currently loaded date scope, not future/hidden records. */
-export const timelineSources = ['task','study','deadline','personal','prayer','private-reminder'] as const;
+export const timelineSources = ['task','study','deadline','check-in','personal','prayer','private-reminder'] as const;
 export type TimelineSourceFilter = 'all' | TimelineEntry['source'];
 export function filterAgendaTimeline(rows:readonly TimelineEntry[],source:TimelineSourceFilter) {
-  const counts:Record<TimelineSourceFilter,number>={all:rows.length,task:0,study:0,deadline:0,personal:0,prayer:0,'private-reminder':0};
+  const counts:Record<TimelineSourceFilter,number>={all:rows.length,task:0,study:0,deadline:0,'check-in':0,personal:0,prayer:0,'private-reminder':0};
   const visible:TimelineEntry[]=[];
   for(const row of rows){
     counts[row.source]++;
@@ -111,6 +111,19 @@ export function agendaTimeline(
         key, source:'study', title:session.topic || card.title, detail:'Study · '+card.title+(clockNeedsReview?' · Time needs review; no alarm':''),
         day:session.day, time:clockNeedsReview?null:clock(studySessionClock(session)),clockNeedsReview, duration:session.minutes,
         status:session.complete ? 'done' : 'pending',studyRef:{cardId:card.id,sessionId:session.id},
+      });
+    }
+  }
+  if(validProjectDate(today)){
+    const end=new Date(Date.parse(today+'T00:00:00Z')+365*86400000).toISOString().slice(0,10);
+    const checkIns=savedProjectCheckIns(cards,today,end),nameKey=(title:string)=>title.trim().replace(/\s+/g,' ').toLocaleLowerCase();
+    for(const card of checkIns){
+      const same=checkIns.filter(row=>row.checkInOn===card.checkInOn&&row.kind===card.kind&&nameKey(row.title)===nameKey(card.title));
+      const suffix=same.length>1?' · card '+(same.findIndex(row=>row.id===card.id)+1):'';
+      rows.set('check-in:'+card.id,{
+      key:'check-in:'+card.id,source:'check-in',title:card.title,
+      detail:'X check-in · '+(card.kind==='exam'?'Exam':'Project')+' · Optional follow-up'+suffix,
+      day:card.checkInOn!,time:null,status:'info',cardId:card.id,
       });
     }
   }
