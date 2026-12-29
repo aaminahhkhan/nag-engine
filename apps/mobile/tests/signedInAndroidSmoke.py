@@ -1123,7 +1123,16 @@ def quick_chat_tools():
         assert ui.matching_node(tree,label,exact=True,checkable=False) is None
     ui.capture("chat-local-history-deleted-restart")
     button("Home")
-    print("PASS: installed local chat opt-in, cold-restored saved text and unsent draft, explicit delete and opt-out.",flush=True)
+    button("Settings");button("Your data & privacy",scroll=True);button("Privacy checkup",scroll=True)
+    ui.scroll_find("Off on this device");ui.capture("native-privacy-checkup")
+    button("Manage saved chat",scroll=True);ui.scroll_find("History is off");ui.find("Saved chat")
+    assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False)
+    ui.capture("native-privacy-saved-chat");button("Privacy")
+    button("Review memory permissions",scroll=True);ui.find("X’s memory");button("Privacy")
+    button("Review local AI settings",scroll=True);ui.scroll_find("Optional local AI")
+    button("Done");ui.find("Privacy checkup");button("Your data");button("Settings");button("Done")
+    ui.find("Fresh Cedar");ui.find("0 Coins")
+    print("PASS: installed local chat opt-in, cold-restored saved text and unsent draft, explicit delete and opt-out; direct privacy controls without live conversation.",flush=True)
 
 
 def multi_day_study(review_free_study=False):
@@ -2387,9 +2396,9 @@ process.stdout.write(JSON.stringify(Buffer.concat([iv,cipher.update(JSON.stringi
     publish(4);button("Refresh paired connection",scroll=True);ui.scroll_find("One encrypted list is waiting")
     button("Close folder review");button("Home");sign_out()
     credentials(EXISTING,"fixturepass123");ui.find("Returning River")
-    button("Settings");button("Your data & privacy",scroll=True);button("Manage paired connection",scroll=True)
+    button("Settings");button("Your data & privacy",scroll=True);button("Privacy checkup",scroll=True);button("Manage paired connection",scroll=True)
     ui.scroll_find("No active pairing.");assert peer("status",sender)["message_outcome"]=="pending"
-    button("Settings");ui.find("Profile & Settings");button("Done");ui.find("Returning River");sign_out()
+    button("Your data");button("Settings");ui.find("Profile & Settings");button("Done");ui.find("Returning River");sign_out()
     credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar");panel();ui.scroll_find("One encrypted list is waiting")
     # Revoke from the independent exact sender while the recipient's view is stale.
     assert peer("revoke",{"pair_id":invite["pair"]})["status"]=="revoked"
@@ -2447,9 +2456,9 @@ process.stdout.write(JSON.stringify(Buffer.concat([iv,cipher.update(JSON.stringi
     ui.launch_clean_qa();ui.find("Sign in")
     credentials("fresh@example.invalid","fixturepass123");ui.find("Invalid login credentials",timeout=90)
     credentials(EXISTING,"fixturepass123");ui.find("Returning River");button("Settings");button("Your data & privacy",scroll=True)
-    button("Manage paired connection",scroll=True);ui.scroll_find("No active pairing.")
+    button("Privacy checkup",scroll=True);button("Manage paired connection",scroll=True);ui.scroll_find("No active pairing.")
     ui.capture("native-persistent-pair-deleted-other-owner")
-    button("Settings");button("Done");ui.find("Returning River");sign_out()
+    button("Your data");button("Settings");button("Done");ui.find("Returning River");sign_out()
     print("PASS: installed paired-device password refusal preserved exact key/list after cold restart; confirmed disposable account deletion removed local data, rejected old sessions and preserved independent owner.",flush=True)
 
 
@@ -2658,7 +2667,7 @@ def native_peer_privacy_revoke():
     assert peer("approve",{**sender,"receiver_id":receiver_id})["phase"]=="active"
     assert peer("publish",{**sender,"scope_id":scope,"sequence":1,"message_id":mid,"sealed":base64.b64encode(bytes([7])*50).decode()})["status"]=="published"
     button("Settings");button("Your data & privacy",scroll=True);ui.find("Your data")
-    button("Manage paired connection",scroll=True);ui.scroll_find("Connection "+pair[-8:]+" · paired")
+    button("Privacy checkup",scroll=True);button("Manage paired connection",scroll=True);ui.scroll_find("Connection "+pair[-8:]+" · paired")
     ui.capture("native-paired-browser-management")
     button("Revoke paired connection",scroll=True);button("Keep paired connection",scroll=True)
     assert peer("status",sender)["message_outcome"]=="pending"
@@ -2667,7 +2676,7 @@ def native_peer_privacy_revoke():
     assert peer("list")["status"]=="none"
     assert peer("receive",{**receiver,"sequence":1,"message_id":mid})["status"]=="unavailable"
     ui.capture("native-paired-browser-revoked")
-    button("Settings");ui.find("Profile & Settings");button("Done");ui.find("Returning River")
+    button("Your data");button("Settings");ui.find("Profile & Settings");button("Done");ui.find("Returning River")
     print("PASS: installed Android privacy explicitly revokes exact fictional paired browser and queued ciphertext; cancel preserves it.",flush=True)
 
 

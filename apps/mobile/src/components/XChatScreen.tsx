@@ -85,7 +85,9 @@ const defaultAIConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.e
 type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[]; topicRecall?: boolean; learningDay?:{owner:string;day:string;zone:string;targetDay:string} };
 type TaskDraft = {title:string;duration:string;day:string;calendar:TaskBatchCalendar};
 const noRecentSuggestions: ReadonlySet<string> = new Set();
+export type DeviceChatPrivacyStatus={owner:string;mode:'loading'|'off'|'on'|'damaged'|'stale';saving:boolean;messages:number|null;hasDraft:boolean|null};
 type ChatProps = {
+  privacyHistoryView?:boolean;onPrivacyBack?:()=>void;onHistoryPrivacyStatus?:(status:DeviceChatPrivacyStatus)=>void;
   active?: boolean;
   restCheckInAllowed?:boolean;
   restQuietHours?:{start:string;end:string};
@@ -157,7 +159,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -187,6 +189,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
+  // Only verified, owner-scoped metadata leaves the already-mounted history
+  // controller. No additional storage reader, transcript or draft contents.
+  useEffect(()=>{onHistoryPrivacyStatus?.({owner:ownerId,mode:history.mode,saving:history.saving,messages:history.summary?.messages??null,hasDraft:history.summary?.hasDraft??null});},[ownerId,history.mode,history.saving,history.summary?.messages,history.summary?.hasDraft,onHistoryPrivacyStatus]);
+  useEffect(()=>{if(privacyHistoryView){setHistoryOpen(false);setHistoryBrowse(false);setHistoryConfirm(null);setHistoryReviewNotice('');}return()=>{if(privacyHistoryView){setHistoryBrowse(false);setHistoryConfirm(null);setHistoryReviewNotice('');}};},[privacyHistoryView]);
+  useEffect(()=>{if(!privacyHistoryView||Platform.OS==='web'||!onPrivacyBack)return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{if(!history.saving)onPrivacyBack();return true;});return()=>sub.remove();},[privacyHistoryView,history.saving,onPrivacyBack]);
   const activeHistoryConfirm=historyConfirm&&historyConfirm.epoch===history.reviewEpoch&&
     (historyConfirm.action==='remove-damaged'?history.mode==='damaged':history.mode==='on')?historyConfirm:null;
   useEffect(()=>{if(historyConfirm&&!activeHistoryConfirm&&!history.saving){setHistoryConfirm(null);setHistoryReviewNotice('The saved copy changed. Start a new removal review.');}},[historyConfirm,activeHistoryConfirm,history.saving]);
@@ -2909,6 +2916,39 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             const serial=++briefSerial.current;
             void onVerifyStudyOffer?.().catch(()=>false).then(ok=>{if(serial!==briefSerial.current||briefScope!==latestBriefScope.current)return;if(ok&&dueReadCurrent(!!weekContext.workloadMap)){setWeekContext(null);onCards();}else {setWeekContext(null);say('Your saved day changed. Refresh it before opening Cards.');}});
           }}/>;
+  const renderHistoryPanel=()=>(<View style={styles.historyPanel} testID="device-chat-history">
+          {!historyBrowse&&<Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>}
+          {!activeHistoryConfirm&&!historyBrowse&&<Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out.</Text>}
+          <Text accessibilityLiveRegion="polite" style={[styles.historyStatus,{backgroundColor:historyTone.surface,color:historyTone.ink,borderColor:historyTone.border}]}>{history.mode==='on'?(history.saving?'Saving on this device…':isLocalConversationCommand(input)?'History is on · Private AI draft not saved':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
+          {history.mode==='on'&&!activeHistoryConfirm&&!historyBrowse&&history.summary&&<View testID="chat-saved-summary" style={styles.historySummary}><Text style={styles.historySummaryText}>{history.summary.messages} saved message{history.summary.messages===1?'':'s'} · {history.summary.hasDraft?'Saved draft':'No saved draft'}</Text></View>}
+          {!!history.notice&&!historyBrowse&&<Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.notice}</Text>}
+          {!!historyReviewNotice&&<Text accessibilityLiveRegion="polite" style={styles.historyReviewNotice}>{historyReviewNotice}</Text>}
+          {history.mode==='off'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory('enable')} style={styles.primary}><Text style={styles.primaryText}>Keep future messages</Text></Pressable>}
+          {history.mode==='on'&&!activeHistoryConfirm&&!historyBrowse&&<>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>{setHistoryBrowse(true);setHistoryReviewNotice('');}} style={styles.primary}><Text style={styles.primaryText}>Browse saved messages</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('clear')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Clear saved messages</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('disable')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Turn off and delete saved chat</Text></Pressable>
+          </>}
+          {history.mode==='on'&&historyBrowse&&!activeHistoryConfirm&&<SavedChatBrowser rows={history.savedRows} zone={timeZone} epoch={history.reviewEpoch} busy={history.saving}
+            onRemove={(ids,epoch)=>history.change('remove-selected',epoch,ids)} onBack={()=>setHistoryBrowse(false)}/>}
+          {history.mode==='damaged'&&!activeHistoryConfirm&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('remove-damaged')} style={styles.link}><Text style={styles.linkText}>Remove unreadable saved copy</Text></Pressable>}
+          {history.mode==='stale'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={history.reload} style={styles.link}><Text style={styles.linkText}>Reload saved chat</Text></Pressable>}
+          {activeHistoryConfirm&&<View testID="chat-history-removal-review" style={styles.historyReview}>
+            <Text accessibilityRole="header" style={styles.historyReviewHeading}>{activeHistoryConfirm.action==='clear'?'Clear saved messages?':activeHistoryConfirm.action==='disable'?'Turn off saved chat?':'Remove unreadable copy?'}</Text>
+            {activeHistoryConfirm.summary&&<Text style={styles.historyReviewCopy}>{activeHistoryConfirm.summary.messages} saved message{activeHistoryConfirm.summary.messages===1?'':'s'} · {activeHistoryConfirm.summary.hasDraft?'Saved draft':'No saved draft'}</Text>}
+            <Text style={styles.historyReviewCopy}>{activeHistoryConfirm.action==='clear'?'Delete the saved messages, but keep your saved unsent draft and leave history on?':activeHistoryConfirm.action==='remove-damaged'?'This copy cannot be read. Removing it deletes the unreadable bytes.':'Delete the saved messages and draft on this device?'}</Text>
+            <Text style={styles.historyCopy}>Your current conversation stays open, and saved memory notes are not affected.</Text>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory(activeHistoryConfirm.action)} style={styles.historyDanger}><Text style={styles.historyDangerText}>Confirm remove saved copy</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>{setHistoryConfirm(null);setHistoryReviewNotice('');}} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Keep saved copy</Text></Pressable>
+          </View>}
+          <Pressable accessibilityRole="button" disabled={privacyHistoryView&&history.saving} onPress={privacyHistoryView?onPrivacyBack:()=>closeChatHistory(true,true)} style={history.mode==='on'&&!activeHistoryConfirm?styles.link:styles.historySecondary}><Text style={history.mode==='on'&&!activeHistoryConfirm?styles.linkText:styles.historySecondaryText}>{privacyHistoryView?'Back to privacy':'Back to chat'}</Text></Pressable>
+        </View>);
+  // Dedicated privacy route reuses the live owner's one history controller,
+  // not a second writer or a navigation through the live conversation.
+  if(privacyHistoryView)return <View style={styles.root} testID="privacy-saved-chat">
+    <BlueHourHeader title="Saved chat" back={{label:'Privacy',onPress:()=>onPrivacyBack?.(),disabled:history.saving}}/>
+    <ScrollView style={styles.privacyHistoryFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">{renderHistoryPanel()}</ScrollView>
+  </View>;
   if(listeningActive)return <XListeningScreen key={JSON.stringify([ownerId,today,timeZone])} initialDraft={listeningScope?.initialDraft??''} onClose={()=>{setListeningScope(null);startFollowing(true);}}/>;
   return (
     <View style={styles.root} testID="x-chat-screen">
@@ -3312,33 +3352,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {auxiliaryOpen&&!!(liveTaskFile||liveProgress||mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
           onAction={action=>{closeQuickTools(false);startFollowing();action();}}/>}
-        {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
-          {!historyBrowse&&<Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>}
-          {!activeHistoryConfirm&&!historyBrowse&&<Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out.</Text>}
-          <Text accessibilityLiveRegion="polite" style={[styles.historyStatus,{backgroundColor:historyTone.surface,color:historyTone.ink,borderColor:historyTone.border}]}>{history.mode==='on'?(history.saving?'Saving on this device…':isLocalConversationCommand(input)?'History is on · Private AI draft not saved':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
-          {history.mode==='on'&&!activeHistoryConfirm&&!historyBrowse&&history.summary&&<View testID="chat-saved-summary" style={styles.historySummary}><Text style={styles.historySummaryText}>{history.summary.messages} saved message{history.summary.messages===1?'':'s'} · {history.summary.hasDraft?'Saved draft':'No saved draft'}</Text></View>}
-          {!!history.notice&&!historyBrowse&&<Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.notice}</Text>}
-          {!!historyReviewNotice&&<Text accessibilityLiveRegion="polite" style={styles.historyReviewNotice}>{historyReviewNotice}</Text>}
-          {history.mode==='off'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory('enable')} style={styles.primary}><Text style={styles.primaryText}>Keep future messages</Text></Pressable>}
-          {history.mode==='on'&&!activeHistoryConfirm&&!historyBrowse&&<>
-            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>{setHistoryBrowse(true);setHistoryReviewNotice('');}} style={styles.primary}><Text style={styles.primaryText}>Browse saved messages</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('clear')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Clear saved messages</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('disable')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Turn off and delete saved chat</Text></Pressable>
-          </>}
-          {history.mode==='on'&&historyBrowse&&!activeHistoryConfirm&&<SavedChatBrowser rows={history.savedRows} zone={timeZone} epoch={history.reviewEpoch} busy={history.saving}
-            onRemove={(ids,epoch)=>history.change('remove-selected',epoch,ids)} onBack={()=>setHistoryBrowse(false)}/>}
-          {history.mode==='damaged'&&!activeHistoryConfirm&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('remove-damaged')} style={styles.link}><Text style={styles.linkText}>Remove unreadable saved copy</Text></Pressable>}
-          {history.mode==='stale'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={history.reload} style={styles.link}><Text style={styles.linkText}>Reload saved chat</Text></Pressable>}
-          {activeHistoryConfirm&&<View testID="chat-history-removal-review" style={styles.historyReview}>
-            <Text accessibilityRole="header" style={styles.historyReviewHeading}>{activeHistoryConfirm.action==='clear'?'Clear saved messages?':activeHistoryConfirm.action==='disable'?'Turn off saved chat?':'Remove unreadable copy?'}</Text>
-            {activeHistoryConfirm.summary&&<Text style={styles.historyReviewCopy}>{activeHistoryConfirm.summary.messages} saved message{activeHistoryConfirm.summary.messages===1?'':'s'} · {activeHistoryConfirm.summary.hasDraft?'Saved draft':'No saved draft'}</Text>}
-            <Text style={styles.historyReviewCopy}>{activeHistoryConfirm.action==='clear'?'Delete the saved messages, but keep your saved unsent draft and leave history on?':activeHistoryConfirm.action==='remove-damaged'?'This copy cannot be read. Removing it deletes the unreadable bytes.':'Delete the saved messages and draft on this device?'}</Text>
-            <Text style={styles.historyCopy}>Your current conversation stays open, and saved memory notes are not affected.</Text>
-            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory(activeHistoryConfirm.action)} style={styles.historyDanger}><Text style={styles.historyDangerText}>Confirm remove saved copy</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>{setHistoryConfirm(null);setHistoryReviewNotice('');}} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Keep saved copy</Text></Pressable>
-          </View>}
-          <Pressable accessibilityRole="button" onPress={()=>closeChatHistory(true,true)} style={history.mode==='on'&&!activeHistoryConfirm?styles.link:styles.historySecondary}><Text style={history.mode==='on'&&!activeHistoryConfirm?styles.linkText:styles.historySecondaryText}>Back to chat</Text></Pressable>
-        </View>}
+        {historyOpen&&renderHistoryPanel()}
       </ScrollView>}
       </View>
       {!!pendingTemplate&&<View style={styles.templateReview} testID="chat-template-review">
@@ -3410,6 +3424,7 @@ const styles = StyleSheet.create({
   threadHidden:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{})},
   feedStage:{flex:1,minHeight:0,position:'relative'},
   chatSkyline:{position:'absolute',bottom:0,width:'100%',height:'38%',maxHeight:190,opacity:.48},
+  privacyHistoryFeed:{flex:1,minHeight:0,backgroundColor:blue.night},
   utilityFeed:{position:'absolute',top:0,right:0,bottom:0,left:0,backgroundColor:blue.night},
   reviewNotice:{borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:4,backgroundColor:blue.tile},
   reviewNoticeText:{color:blue.cream,fontSize:13,lineHeight:18},

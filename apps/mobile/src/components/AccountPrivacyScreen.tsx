@@ -6,8 +6,6 @@ import {prepareAccountArchive,verifyArchiveOwner,type PreparedArchive} from '../
 import {canSaveArchive,saveArchiveFile} from '../lib/archiveFile';
 import BlueHourHeader from './BlueHourHeader';
 import QuestArtBadge from './QuestArtBadge';
-import FolderPeerPrivacyControl from './FolderPeerPrivacyControl';
-import RememberedFolderPanel,{computerFolderManagementAvailable} from './RememberedFolderPanel';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -17,12 +15,11 @@ function sectionCount(section:ArchiveSection){
  return n+' '+(section.device?(n===1?'saved section':'saved sections'):(n===1?'record':'records'));
 }
 
-export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{owner:string;onBack:()=>void;onDeleteAccount:(password:string,confirmation:string)=>Promise<void>}){
+export default function AccountPrivacyScreen({owner,onBack,onCheckup,onDeleteAccount}:{owner:string;onBack:()=>void;onCheckup:()=>void;onDeleteAccount:(password:string,confirmation:string)=>Promise<void>}){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [selection,setSelection]=useState<ArchiveGroup[]>([]);
- const [folderManage,setFolderManage]=useState(false);
  const [source,setSource]=useState<'device'|'cloud'>('device');
  const [prepared,setPrepared]=useState<PreparedArchive|null>(null);
  const [busy,setBusy]=useState<'prepare'|'save'|'delete'|null>(null);
@@ -122,6 +119,7 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
       <View style={styles.card}>
         <View style={[styles.sectionHead,styles.devicePanel]}><QuestArtBadge id="cards" tone={meaning.plan} inset compact/><Text accessibilityRole="header" style={[styles.sectionTitle,styles.deviceInk]}>Take a copy</Text></View>
         <Text style={styles.copy}>Choose records for a readable JSON file. Nothing is changed, uploaded or shared.</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Privacy checkup" disabled={!!busy} onPress={onCheckup} style={[styles.secondary,styles.checkupButton]}><QuestArtBadge id="help" tone={meaning.care} compact inset/><View style={styles.optionText}><Text style={styles.checkupLabel}>Privacy checkup</Text><Text style={styles.caption}>Manage what X can remember, save or access.</Text></View><Text accessible={false} style={styles.checkupLabel}>›</Text></Pressable>
         <Text style={[styles.cautionBox,styles.cautionPanel,styles.cautionInk]}>Not encrypted. Selected health records, photos, notes and activity may be sensitive.</Text>
       </View>
       <View style={styles.card}>
@@ -137,12 +135,6 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
       <View style={styles.card}>
         <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues and server-only receipts are not included. Cloud focus earning history, memory notes, saved room ownership and private achievement backups are included only when you choose their respective cloud categories. Expired or revoked synced notes are excluded. This is a personal export, not a restorable app backup.</Text>
       </View>
-      {source==='device'&&computerFolderManagementAvailable()&&<View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.heading}>Computer folder access</Text>
-        <Text style={styles.copy}>A remembered browser folder is separate from exported records. Review or forget its local read permission here.</Text>
-        {folderManage?<RememberedFolderPanel owner={owner} scope={owner+'|privacy-folder'} disabled={!!busy} managementOnly/>:<Pressable accessibilityRole="button" disabled={!!busy} onPress={()=>setFolderManage(true)} style={styles.secondary}><Text style={styles.secondaryLabel}>Manage remembered folder</Text></Pressable>}
-      </View>}
-      {source==='device'&&<View style={styles.card}><FolderPeerPrivacyControl key={owner} owner={owner} disabled={!!busy}/></View>}
       <View style={[styles.card,styles.dangerPanel]} testID="account-removal-section">
         <Text accessibilityRole="header" style={[styles.heading,styles.dangerInk]}>Account management</Text>
         <Text style={[styles.copy,styles.dangerInk]}>Need to remove your account? Review what deletion means before you decide.</Text>
@@ -166,6 +158,7 @@ const styles=StyleSheet.create({
  actionDock:{backgroundColor:blue.paper,borderTopWidth:1,borderColor:blue.paperBorder,padding:12,gap:6},
  sourceTabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingTop:8},sourceTab:{...buttons.tile,flex:1,minHeight:52,justifyContent:'center',alignItems:'center',padding:8},
  receipt:{borderWidth:1,borderRadius:7,padding:8},receiptText:{fontSize:14,lineHeight:20,fontWeight:'700'},sectionHead:{flexDirection:'row',alignItems:'center',gap:8,borderRadius:8,padding:6,borderWidth:1},sectionTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:'800'},devicePanel:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},cloudPanel:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},dangerPanel:{backgroundColor:meaning.deadline.surface,borderColor:meaning.deadline.border},cautionPanel:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},deviceInk:{color:meaning.plan.ink},cloudInk:{color:meaning.care.ink},dangerInk:{color:meaning.deadline.ink},cautionInk:{color:meaning.pending.ink,fontWeight:'700'},cautionBox:{borderWidth:1,borderRadius:7,padding:8,fontSize:13,lineHeight:18},deviceSelected:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.ink,borderBottomColor:meaning.plan.ink},cloudSelected:{backgroundColor:meaning.care.surface,borderColor:meaning.care.ink,borderBottomColor:meaning.care.ink},deviceTabText:{color:meaning.plan.ink,fontWeight:'800'},cloudTabText:{color:meaning.care.ink,fontWeight:'800'},deviceOption:{borderColor:meaning.plan.ink,borderWidth:2,padding:9,backgroundColor:meaning.plan.surface},cloudOption:{borderColor:meaning.care.ink,borderWidth:2,padding:9,backgroundColor:meaning.care.surface},deviceChecked:{backgroundColor:meaning.plan.ink,borderColor:meaning.plan.ink},cloudChecked:{backgroundColor:meaning.care.ink,borderColor:meaning.care.ink},
+ checkupButton:{flexDirection:'row',gap:8,alignItems:'center',backgroundColor:meaning.care.surface,borderColor:meaning.care.border,borderBottomColor:meaning.care.ink},checkupLabel:{fontSize:15,fontWeight:'800',color:meaning.care.ink},
  card:{backgroundColor:blue.paper,padding:12,borderRadius:12,borderWidth:1,borderColor:blue.paperBorder,gap:9},
  heading:{fontSize:18,fontWeight:'800',color:blue.ink},
  copy:{fontSize:14,lineHeight:20,color:blue.ink},

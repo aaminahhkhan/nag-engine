@@ -109,7 +109,7 @@ const date=n=>new Date(+now+n*86400000).toISOString().slice(0,10);
   // A third signed-in browser, which has no cryptographic key, can revoke the
   // exact account connection from privacy management without seeing files.
   const thirdCtx=await context(false),third=await pageIn(thirdCtx,'agenda@example.invalid','Agenda Birch');
-  await third.b('Settings').click();await third.b('Your data & privacy').click();await third.b('Manage paired connection').click();await third.page.getByText(/Connection .* · paired/).waitFor();
+  await third.b('Settings').click();await third.b('Your data & privacy').click();await third.b('Privacy checkup').click();await third.b('Manage paired connection').click();await third.page.getByText(/Connection .* · paired/).waitFor();
   await third.b('Revoke paired connection').click();await third.b('Keep paired connection').click();await third.b('Revoke paired connection').click();await third.b('Confirm revoke paired connection').click();await third.t('Pairing revoked. Its pending encrypted list was erased.').waitFor();
   if(w!==390){await recv.b('Open paired folder list').click();await recv.t('That exact list is not available. Ask the computer to send a fresh list.').waitFor();}else await recv.b('Refresh paired connection').click();assert.deepEqual(await recv.cards(),saved);
   await send.b('Refresh paired connection').click();await send.b('Forget old local connection').waitFor();

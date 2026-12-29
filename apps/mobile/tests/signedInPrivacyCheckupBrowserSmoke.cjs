@@ -1,0 +1,49 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',fixture='http://127.0.0.1:18765',w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),h=w===320?700:w===430?900:844,clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW),out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-privacy-checkup';
+assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
+(async()=>{const browser=await chromium.launch({headless:true}),ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
+const b=n=>page.getByRole('button',{name:n,exact:true}),f=n=>page.getByRole('textbox',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true}),check=page.getByTestId('privacy-checkup'),history=page.getByTestId('privacy-saved-chat'),records=page.getByTestId('saved-memory-note'),sw=()=>page.getByRole('switch',{name:'Let X use this in chat',exact:true});
+const errors=[],external=[],business=[],privatePayloads=[];
+const login=async(email,name)=>{await f('Email').fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();};
+const owner=()=>page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id);
+const noteKey=id=>'@lifequest/planner-memory/v1/'+id,chatKey=id=>'@lifequest/device-chat-history/v1/'+id,aiKey=id=>'@lifequest/local-ai/v1/'+id;
+const bytes=k=>page.evaluate(k=>localStorage.getItem(k),k);
+const phrase='Cedar confidential tea preference',draft='Private unsent fictional note',go=async(capture=false)=>{await b('Settings').tap();await b('Your data & privacy').tap();await page.getByTestId('account-privacy-screen').waitFor();if(capture)await page.screenshot({path:out+'/data-entry-'+w+'.png'});await b('Privacy checkup').tap();await check.waitFor();};
+const toHome=async()=>{await b('Your data').tap();await b('Settings').tap();await b('Done').tap();};
+await page.clock.install({time:clock});page.on('pageerror',e=>errors.push(e.message));
+await ctx.route('**/*',route=>{const req=route.request(),u=new URL(req.url());if(u.origin===new URL(site).origin)return route.continue();if(u.origin!==fixture){external.push(u.origin);return route.abort();}if(/\/rpc\/(?:folder_peer|memory_sync|save_reviewed|complete_occurrence|uncomplete_occurrence|create_task|create_chat_task|adjust_trust|award|purchase|claim_reward)/.test(u.pathname)||['PATCH','DELETE'].includes(req.method()))business.push(u.pathname);
+ if(req.postData())privatePayloads.push(req.postData());return route.continue();});
+let step='login';
+try{
+ await page.goto(site);await login('agenda@example.invalid','Agenda Birch');const id=await owner();
+ step='read-only default privacy checkup';await go(true);await t('0 notes can be used in chat').waitFor();await t('Off on this device').waitFor();await t('Off · Rule-based chat').waitFor();
+ const header=await check.getByRole('heading',{name:'Privacy checkup',exact:true}).boundingBox();assert(header&&header.height<=24,'privacy title stays one line on the narrow phone');
+ assert.equal(await bytes(noteKey(id)),null);assert.equal(await bytes(chatKey(id)),null);assert.equal(await bytes(aiKey(id)),null);assert.deepEqual(business,[]);assert.equal(await b('Prepare export').count(),0);assert.equal(await b('Review account deletion').count(),0);
+ await page.screenshot({path:out+'/privacy-off-'+w+'.png'});
+ step='same real memory controls, explicit consent only';await b('Review memory permissions').tap();await page.getByTestId('memory-screen').waitFor();await b('Add memory').tap();await f('Memory note').fill(phrase);assert.equal(await sw().getAttribute('aria-checked'),'false');await sw().tap();await b('Save memory').tap();await records.getByText(phrase,{exact:true}).waitFor();
+ const ownMemory=JSON.parse(await bytes(noteKey(id)));assert.equal(ownMemory.entries[0].useInChat,true);
+ await b('Privacy').tap();await check.waitFor();await t('1 note can be used in chat').waitFor();assert.equal(await t(phrase).count(),0);
+ step='dedicated saved chat surface uses the actual owner controller';await b('Manage saved chat').tap();await history.waitFor();await t('History is off').waitFor();const back=await b('Privacy').boundingBox(),panel=await history.getByTestId('device-chat-history').boundingBox();assert(back&&panel&&back.y+back.height<=panel.y,'history content cannot overlap the dedicated privacy header');assert.equal(await f('Message X').count(),0);assert.equal(await b('Send message').count(),0);await page.screenshot({path:out+'/private-chat-'+w+'.png'});
+ await b('Keep future messages').tap();await t('History is on · Saved on this device').waitFor();await page.reload();await history.waitFor();await t('History is on · Saved on this device').waitFor();assert.equal(await f('Message X').count(),0);await b('Privacy').tap();await check.waitFor();await t('On · 0 saved messages').waitFor();await toHome();
+ await b('Chat with X').tap();await f('Message X').fill('Hello X');await b('Send message').tap();await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).messages.length>=2,chatKey(id));await f('Message X').fill(draft);await page.waitForFunction(({key,draft})=>JSON.parse(localStorage.getItem(key)).draft===draft,{key:chatKey(id),draft});
+ const savedChat=JSON.parse(await bytes(chatKey(id)));await b('Home').tap();await go();await t('On · '+savedChat.messages.length+' saved messages · Saved draft').waitFor();assert.equal(await t(draft).count(),0);
+ step='local AI config changes without contacting a server';
+ await b('Review local AI settings').tap();const settings=page.getByTestId('profile-settings-sheet');await settings.waitFor();await b('Set up local AI').tap();await f('Local Ollama server URL').fill('http://127.0.0.1:11434');await f('Local Ollama model').fill('qwen2.5:1.5b');await b('Enable local AI on this device').tap();await t('Local model configured · approval before each message').waitFor();await b('Done').tap();await check.waitFor();await t('Configured · approval needed').waitFor();
+ await check.getByRole('heading',{name:'You decide what X knows',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/privacy-on-'+w+'.png'});assert.deepEqual(external,[]);
+ await b('Review local AI settings').tap();await b('Turn off local AI').tap();await t('Off · X works without AI').waitFor();await b('Done').tap();await check.waitFor();await t('Off · Rule-based chat').waitFor();
+ step='review memory permission from central screen';await b('Review memory permissions').tap();await b('Edit memory').tap();assert.equal(await sw().getAttribute('aria-checked'),'true');await sw().tap();await b('Save memory').tap();await records.getByText('Not used in chat',{exact:true}).waitFor();await b('Privacy').tap();await check.waitFor();await t('0 notes can be used in chat').waitFor();
+ const privateMemory=JSON.parse(await bytes(noteKey(id)));assert.equal(privateMemory.entries[0].id,ownMemory.entries[0].id);assert.equal(privateMemory.entries[0].useInChat,false);
+ step='same-session peer change cannot present stale counts';
+ if(w===390){
+  const peer=await ctx.newPage();await ctx.route(site+'privacy-peer.html',r=>r.fulfill({contentType:'text/html',body:'<title>Fictional peer</title>'}));await peer.goto(site+'privacy-peer.html');
+  const changed={...savedChat,messages:savedChat.messages.slice(1)};await peer.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:chatKey(id),v:changed});await t('Saved copy needs review').waitFor();await b('Manage saved chat').tap();await t('Local copy needs review').waitFor();await b('Reload saved chat').tap();await t('History is on · Saved on this device').waitFor();await b('Privacy').tap();await check.waitFor();await t('On · '+changed.messages.length+' saved '+(changed.messages.length===1?'message':'messages')+' · Saved draft').waitFor();await peer.close();
+ }
+ step='cancel and confirm local history removal through same review';
+ await b('Manage saved chat').tap();await history.waitFor();const before=await bytes(chatKey(id));await b('Turn off and delete saved chat').tap();await t('Turn off saved chat?').waitFor();await b('Keep saved copy').tap();assert.equal(await bytes(chatKey(id)),before);await b('Turn off and delete saved chat').tap();await b('Confirm remove saved copy').tap();await t('History is off').waitFor();assert.equal(await bytes(chatKey(id)),null);
+ await b('Privacy').tap();await check.waitFor();await t('Off on this device').waitFor();assert.deepEqual(JSON.parse(await bytes(noteKey(id))),privateMemory);await toHome();await b('Chat with X').tap();assert.equal(await f('Message X').inputValue(),draft);
+ await b('Home').tap();
+ if(w===430){step='another account cannot inherit status or access';await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await login('returning@example.invalid','Returning River');assert.notEqual(await owner(),id);await go();await t('Off on this device').waitFor();await t('0 notes can be used in chat').waitFor();assert.equal(await t(phrase).count(),0);assert.deepEqual(JSON.parse(await bytes(noteKey(id))),privateMemory);}
+ assert.deepEqual(business,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);assert(!privatePayloads.some(s=>s.includes(phrase)||s.includes(draft)));console.log('PASS '+w+' actual credential privacy status, memory consent, shared history control, explicit local AI, peer invalidation, cancel/deletion and account isolation');
+}catch(e){console.error('FAILED '+step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({business,external,errors}));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}
+finally{await ctx.close();await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

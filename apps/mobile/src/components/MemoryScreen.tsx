@@ -25,9 +25,9 @@ function blankMemory(draft?:MemoryDraft):MemoryEntry{
 export type MemoryLeaveGuard=(next:()=>void)=>boolean;
 const exact=(a:MemoryEntry|undefined,b:MemoryEntry)=>!!a&&sameMemoryNote(a,b);
 
-export default function MemoryScreen({memory,today,zone,onHome,draft,initialRecall,ownerId,registerLeave}:{
+export default function MemoryScreen({memory,today,zone,onHome,draft,initialRecall,ownerId,registerLeave,backLabel='Chat'}:{
  memory:ReturnType<typeof usePlannerMemory>;today:string;zone:string;onHome:()=>void;draft?:MemoryCaptureReview;initialRecall?:MemoryRecallSeed;ownerId:string;
- registerLeave?:(guard:MemoryLeaveGuard|null)=>void;
+ registerLeave?:(guard:MemoryLeaveGuard|null)=>void;backLabel?:string;
 }){
  const s=usePaletteStyles(base),art=usePaletteStyles(buttons);
  const [edit,setEdit]=useState<MemoryEntry|null>(()=>draft&&!('drafts' in draft)?blankMemory(draft):null);
@@ -218,7 +218,7 @@ export default function MemoryScreen({memory,today,zone,onHome,draft,initialReca
  if(cloud)return <MemoryCloudSync owner={ownerId} today={today} zone={zone} memory={memory} registerLeave={registerCloud}
   onClose={()=>{setCloud(false);restoreOffset.current=true;}} onReload={()=>{setCloud(false);restoreOffset.current=true;memory.retry();}}/>;
  return <View style={s.root} testID="memory-screen">
-  <BlueHourHeader title="X’s memory" back={{label:'Chat',onPress:back,disabled:memory.busy||!!leave}} action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:undefined}/>
+  <BlueHourHeader title="X’s memory" back={{label:backLabel,onPress:back,disabled:memory.busy||!!leave}} action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:undefined}/>
   {leave?<View style={s.leave} testID="memory-leave-review">
    <Text accessibilityRole="header" style={s.heading}>{batch?'Leave these unfinished notes?':'Leave this unfinished note?'}</Text>
    <Text style={s.copy}>Nothing will be saved. Keep editing to retain your draft.</Text>

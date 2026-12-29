@@ -148,10 +148,10 @@ const date=n=>new Date(+now+n*86400000).toISOString().slice(0,10);
    await other.b('Choose computer folder').click();await other.b('Remember this folder').click();await other.t('Folder remembered. Nothing has been checked or sent.').waitFor();const otherGrant=await other.dbRead();
    await other.page.goto(site);await other.b('Settings').click();await other.b('Sign out').click();await other.f('Email').waitFor();await other.f('Email').fill('agenda@example.invalid');await other.page.getByLabel('Password',{exact:true}).fill('fixturepass123');await other.b('Sign in').click();await other.t('Agenda Birch').waitFor();
    const current=await pageIn(desktop,'agenda@example.invalid','Agenda Birch',false);
-   await current.b('Settings').click();await current.b('Your data & privacy').click();await current.b('Manage remembered folder').click();await current.t(label).waitFor();
+   await current.b('Settings').click();await current.b('Your data & privacy').click();await current.b('Privacy checkup').click();await current.b('Manage remembered folder').click();await current.t(label).waitFor();
    await current.b('Forget remembered folder').click();await current.b('Keep folder connection').click();assert.equal((await current.dbRead()).owner,current.owner);
    // Use a confirmed fictional deletion response through the actual app UI.
-   deletionOwner=current.owner;await current.b('Review account deletion').click();await current.page.getByLabel('Account password for deletion').fill('fixturepass123');await current.f('Type DELETE to confirm').fill('DELETE');await current.b('Permanently delete account').click();await current.f('Email').waitFor();
+   deletionOwner=current.owner;await current.b('Your data').click();await current.b('Review account deletion').click();await current.page.getByLabel('Account password for deletion').fill('fixturepass123');await current.f('Type DELETE to confirm').fill('DELETE');await current.b('Permanently delete account').click();await current.f('Email').waitFor();
    await current.page.getByText(/Account deleted\. Its saved data/).waitFor();
    assert.deepEqual(await current.dbRead(),{owner:current.owner,label:undefined,revision:undefined,retired:true,kind:undefined});
    assert.deepEqual(await other.dbRead(),otherGrant);
