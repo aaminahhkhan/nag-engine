@@ -132,12 +132,12 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const progress=useRef(new Animated.Value(0)).current;
   const foldProgress=useRef(new Animated.Value(0)).current;
   const rise=useRef(new Animated.Value(0)).current;
-  const walk=useRef(new Animated.Value(0)).current;
-  const returnProgress=useRef(new Animated.Value(0)).current;
+  const [walk]=useState(()=>new Animated.Value(0));
+  const [returnProgress]=useState(()=>new Animated.Value(0));
   const sit=useRef(new Animated.Value(0)).current;
-  const retrieveProgress=useRef(new Animated.Value(0)).current;
+  const [retrieveProgress]=useState(()=>new Animated.Value(0));
   const liftProgress=useRef(new Animated.Value(0)).current;
-  const carryProgress=useRef(new Animated.Value(0)).current;
+  const [carryProgress]=useState(()=>new Animated.Value(0));
   const stride=useRef(new Animated.Value(0)).current;
   const fromChair=useRef(pose).current==='chair';
   const restingLayout=fromChair?roomPoseLayout.chair:roomPoseLayout.rug;
@@ -174,7 +174,10 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const rugRoute=!fromChair&&(phase==='approach'||returning);
   const facing=phase==='retrieve'||returning&&routeEnd.left>=routeStart.left?1:-1;
   const web = Platform.OS === 'web';
-  const worldPickupWalk=web&&(phase==='retrieve'||phase==='carry');
+  const worldWalk=web&&(returning||phase==='retrieve'||phase==='carry');
+  const walkScale=rugRoute
+    ? routeProgress.interpolate({inputRange:[0,1],outputRange:returning?[1,idleSize.width/width]:[idleSize.width/width,1]})
+    : 1;
   const walkLeft = routeProgress.interpolate({inputRange:[0,1],
     outputRange:[routeStart,routeEnd].map(point=>
       `${(point.left+width/2)*100/Math.max(1,size.width)}%`)});
@@ -463,16 +466,14 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {walking && roomMeasured && <Animated.View
         testID={returning?'x-walks-back-from-plane':phase==='approach'?'x-walks-to-paper'
           :phase==='retrieve'?'x-walks-to-landed-plane':'x-carries-plane-back'}
-        pointerEvents="none" style={[styles.actor,worldPickupWalk
-          // Feet follow the room even if the frame reflows during pickup.
-          ? {left:walkLeft,top:walkTop,width,height,marginLeft:-width/2,marginTop:-height}
+        pointerEvents="none" style={[styles.actor,worldWalk
+          // The route follows the visible frame while its layout callback catches up.
+          ? {left:walkLeft,top:walkTop,width,height,marginLeft:-width/2,marginTop:-height,transform:[{scale:walkScale}]}
           : [routeStart,{transform:[
-        {translateX:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.left-routeStart.left]})},
-        {translateY:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.top-routeStart.top]})},
-        {scale:rugRoute
-          ? routeProgress.interpolate({inputRange:[0,1],outputRange:returning?[1,idleSize.width/width]:[idleSize.width/width,1]})
-          : 1},
-      ]}]]}>
+            {translateX:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.left-routeStart.left]})},
+            {translateY:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.top-routeStart.top]})},
+            {scale:walkScale},
+          ]}]]}>
         <WalkingRoomSprite width={width} height={height} stride={stride} outfit={outfit}
           facing={facing} sprite={phase==='carry'?holdArt:undefined}/>
         {phase==='carry'&&<View pointerEvents="none" style={[styles.animatedPlane,

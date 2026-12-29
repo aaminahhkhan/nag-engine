@@ -514,11 +514,16 @@ async function checkPlaneApproach(browser,width,height,reduceMotion) {
       window.planeReturn=[];
       window.planeApproach=[];
       window.planeWalkStart=null;
+      window.planeReturnStart=null;
       new MutationObserver(records=>{
         for(const {addedNodes} of records) for(const node of addedNodes){
           if(!(node instanceof HTMLElement))continue;
           for(const actor of node.matches(returnBeats)?[node]:node.querySelectorAll(returnBeats)){
             window.planeReturn.push(actor.dataset.testid);
+            if(actor.dataset.testid==='x-walks-back-from-plane'){
+              const art=document.querySelector('[data-testid="room-chair-art"]').getBoundingClientRect();
+              window.planeReturnStart=actor.getBoundingClientRect().x-art.x;
+            }
           }
           for(const actor of node.matches(beats)?[node]:node.querySelectorAll(beats)){
             window.planeApproach.push(actor.dataset.testid);
@@ -594,13 +599,15 @@ async function checkPlaneApproach(browser,width,height,reduceMotion) {
     const floor=page.getByTestId('plane-waits-on-floor');
     const landing=await actorInRoom(floor);
     const desk=await actorInRoom(page.getByTestId('x-holds-plane'));
-    await page.evaluate(()=>window.planeReturn.length=0);
+    await page.evaluate(()=>{window.planeReturn.length=0;window.planeReturnStart=null;});
     await page.keyboard.press('Escape');
     if(!reduceMotion){
       await returnWalk.waitFor();
       assertSamePosition(landing,await actorInRoom(floor),'landing during return');
       assert.equal(await button('Pick up airplane from the floor').count(),0,'The floor plane is inert during return');
-      assert.ok(Math.abs((await actorInRoom(returnWalk)).x-desk.x)<4,'Return starts at the desk');
+      const firstReturnX=await page.evaluate(()=>window.planeReturnStart);
+      assert.ok(firstReturnX!==null&&Math.abs(firstReturnX-desk.x)<4,
+        'Return starts at the desk: '+JSON.stringify({firstReturnX,deskX:desk.x}));
     }
     await dialog.waitFor({state:'detached'});
     assert.deepEqual(await page.evaluate(()=>window.planeReturn),reduceMotion ? [] : ['x-walks-back-from-plane']);
@@ -821,8 +828,8 @@ async function checkPlaneFlick(browser, width, height, touch) {
   }
 }
 
-async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMotion=true) {
-  const framePaddingChanges=rotate&&!reduceMotion&&height>824;
+async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMotion=true,returnFromDesk=false) {
+  const framePaddingChanges=rotate&&!reduceMotion&&!returnFromDesk&&height>824;
   const page=await browser.newPage({
     viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:reduceMotion?'reduce':'no-preference',
   });
@@ -905,6 +912,33 @@ async function checkPlaneLandingVisibility(browser,width,height,rotate,reduceMot
       assert(actor&&Math.abs(actor.x+actor.width/2-(room.x+room.width*.5))<1&&
         Math.abs(actor.y+actor.height-(room.y+room.height*.694))<1,
       'X stays at the desk before pickup, even while the layout callback is delayed');
+    }
+    if(returnFromDesk){
+      await page.evaluate(()=>{
+        const scene=document.querySelector('[data-testid="room-plane-dialog"]');
+        const observer=new MutationObserver(()=>{
+          const returning=scene.querySelector('[data-testid="x-walks-back-from-plane"]');
+          if(!returning)return;
+          observer.disconnect();
+          const room=scene.getBoundingClientRect();
+          const actor=returning.getBoundingClientRect();
+          window.planeRotatedReturnStart={
+            x:(actor.x+actor.width/2-room.x)/room.width,
+            y:(actor.y+actor.height-room.y)/room.height,
+          };
+        });
+        observer.observe(scene,{subtree:true,childList:true});
+      });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(()=>window.planeRotatedReturnStart);
+      const foot=await page.evaluate(()=>window.planeRotatedReturnStart);
+      assert(Math.abs(foot.x-.5)<.005&&Math.abs(foot.y-.694)<.005,
+        'The first return frame starts at the resized desk: '+JSON.stringify(foot));
+      await page.evaluate(()=>window.releasePlaneLayout());
+      await page.getByTestId('room-plane-dialog').waitFor({state:'detached'});
+      await page.getByTestId('x-chair').waitFor();
+      console.log(`PASS: ${width}px rotated return starts at the desk and reaches the original chair`);
+      return;
     }
     if(!reduceMotion)await watchPlaneLift(page);
     await page.touchscreen.tap(target.x,target.y);
@@ -1099,6 +1133,7 @@ async function checkRainZoomLayout(browser,width,height) {
     for(const [w,h] of [[320,640],[390,844],[430,900]]) {
       for(const rotate of [false,true])await checkPlaneLandingVisibility(browser,w,h,rotate);
       await checkPlaneLandingVisibility(browser,w,h,true,false);
+      await checkPlaneLandingVisibility(browser,w,h,true,false,true);
     }
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);
