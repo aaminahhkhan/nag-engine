@@ -45,6 +45,11 @@ describe('read-only Agenda day preview', () => {
       {id:'No estimate',title:'No estimate',scheduled:false,missingClock:false,missingDuration:true}
     ]);
   });
+  it('keeps a repaired estimate unscheduled when the real day is almost over', () => {
+    const now=new Date(at('23:54')),plan=previewAgendaDay([task('River private task',18)],now,pk,0,[],new Date(+now+5*60_000).toISOString());
+    expect(plan.needsDetails).toEqual([]);expect(plan.slots).toEqual([]);
+    expect(plan.unscheduled).toEqual([{id:'River private task',title:'River private task'}]);
+  });
   it('knows when midnight is in the profile time zone, and ignores completed work', () => {
     const plan = previewAgendaDay([task('No room', 65), task('Done', 5, undefined, {status:'done'})], new Date(at('23:00')), pk);
     expect(plan.slots).toEqual([]);

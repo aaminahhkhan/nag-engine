@@ -1,7 +1,8 @@
 import {previewAgendaBatch,type AgendaPlanSnapshot} from './agendaBatchSchedule';
 import {uniqueWallTimeDate} from '../notifications/studyReminders';
 import {profileDayKey} from '../clock/profileDay';
-import {normalizeChatClockRange,CHAT_CLOCK_SOURCE} from './chatTimeWords';
+import {normalizeChatClockRange,CHAT_CLOCK_SOURCE,CHAT_DAY_SOURCE,resolveChatTaskDay,normalizeChatDateCommas} from './chatTimeWords';
+import {weeklyOverviewContainsDate} from './weeklyOverview';
 import type {NamedStudyBlock} from './taskMove';
 import type {LifeSlot} from './lifeDay';
 import type {ProjectCard} from './projects';
@@ -11,20 +12,42 @@ const minute=60000,spacingMinutes=10;
 export type OpenTimeWindow={start:string;end:string;rest:number};
 export type OpenTimeGap={startAt:string;endAt:string;minutes:number};
 export type AgendaOpenTime={day:string;zone:string;checkedAt:string;window:OpenTimeWindow;gaps:OpenTimeGap[];fixed:LifeSlot[];needsDetails:string[];untimed:number;untimedStudy:number;totalMinutes:number;spacingMinutes:number};
-export type OpenTimeChatRequest={offset:0|1;window?:{start:string;end:string};purpose?:'conflicts'}|'clarify';
+export type PlanningDayOffset=0|1|2|3|4|5|6;
+export type OpenTimeChatRequest={offset:PlanningDayOffset;window?:{start:string;end:string};purpose?:'conflicts'}|'clarify';
+/** Resolve the user's exact date against the current verified profile day.
+ * The existing relative forms remain unchanged; named dates need a live
+ * anchor and must be within the seven-day planner. */
+export function planningDateOffset(dateText:string|undefined,today?:string):PlanningDayOffset|null{
+ const text=(dateText??'today').trim().toLowerCase();
+ if(text==='today')return 0;
+ if(text==='tomorrow')return 1;
+ if(!today)return null;
+ const day=resolveChatTaskDay(text,today);
+ if(!day||!weeklyOverviewContainsDate(today,day))return null;
+ return Math.round((Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000) as PlanningDayOffset;
+}
+export function parseWholeDayPlanningChat(message:string,today:string):{offset:PlanningDayOffset}|'clarify'|null{
+ const pattern='(?:please )?plan (?:my day(?: with tasks and study)?|tasks (?:and|\\+) study)';
+ const normalized=normalizeChatDateCommas(message.trim().replace(/\s+/g,' '));
+ const match=new RegExp('^'+pattern+'(?: ('+CHAT_DAY_SOURCE+'))?[.?!]?$','i').exec(normalized);
+ if(match){const offset=planningDateOffset(match[1],today);return offset===null?'clarify':{offset};}
+ // Match only an explicit date-like malformed request, not a separate
+ // existing natural-language timed day-window command.
+ return new RegExp('^'+pattern+' (?:on |yesterday|next week|this week|tomorrow|today)\\b','i').test(normalized)&&!/(?:from|between)\s/i.test(normalized)?'clarify':null;
+}
 /** Only explicit read-only availability requests, not ordinary planning or
  * statements that the user is currently free. A missing window stays blank. */
-export function parseOpenTimeChat(message:string):OpenTimeChatRequest|null{
+export function parseOpenTimeChat(message:string,today?:string):OpenTimeChatRequest|null{
  const command='(?:please )?(?:when am i free|(?:check|show(?: me)?) (?:my )?(?:open|free|unassigned) time|find (?:my )?open time)';
- const normalized=message.trim().replace(/\s+/g,' ');
- const overlaps=/^(?:please )?(?:(?:check|review|show(?: me)?) (?:my )?(?:time overlaps|schedule overlaps|overlapping commitments)|do i have (?:any )?(?:time overlaps|overlapping commitments|schedule conflicts))(?: (today|tomorrow))?[.?!]?$/i.exec(normalized);
- if(overlaps)return {offset:overlaps[1]?.toLowerCase()==='tomorrow'?1:0,purpose:'conflicts'};
-
- const bare=new RegExp('^'+command+'(?: (today|tomorrow))?[.?!]?$','i').exec(normalized);
- if(bare)return {offset:bare[1]?.toLowerCase()==='tomorrow'?1:0};
- const full=new RegExp('^'+command+'(?: (today|tomorrow))? (?:from|between) ('+CHAT_CLOCK_SOURCE+') (?:to|and) ('+CHAT_CLOCK_SOURCE+')[.?!]?$','i').exec(normalized);
- if(full){const window=normalizeChatClockRange(full[2],full[3]);return window?{offset:full[1]?.toLowerCase()==='tomorrow'?1:0,window}:'clarify';}
- return new RegExp('^'+command+'\\b','i').test(normalized)?'clarify':null;
+ const normalized=normalizeChatDateCommas(message.trim().replace(/\s+/g,' '));
+ const overlapCommand='(?:please )?(?:(?:check|review|show(?: me)?) (?:my )?(?:time overlaps|schedule overlaps|overlapping commitments)|do i have (?:any )?(?:time overlaps|overlapping commitments|schedule conflicts))';
+ const overlaps=new RegExp('^'+overlapCommand+'(?: ('+CHAT_DAY_SOURCE+'))?[.?!]?$','i').exec(normalized);
+ if(overlaps){const offset=planningDateOffset(overlaps[1],today);return offset===null?'clarify':{offset,purpose:'conflicts'};}
+ const bare=new RegExp('^'+command+'(?: ('+CHAT_DAY_SOURCE+'))?[.?!]?$','i').exec(normalized);
+ if(bare){const offset=planningDateOffset(bare[1],today);return offset===null?'clarify':{offset};}
+ const full=new RegExp('^'+command+'(?: ('+CHAT_DAY_SOURCE+'))? (?:from|between) ('+CHAT_CLOCK_SOURCE+') (?:to|and) ('+CHAT_CLOCK_SOURCE+')[.?!]?$','i').exec(normalized);
+ if(full){const offset=planningDateOffset(full[1],today),window=normalizeChatClockRange(full[2],full[3]);return offset!==null&&window?{offset,window}:'clarify';}
+ return new RegExp('^'+command+'\\b','i').test(normalized)||new RegExp('^'+overlapCommand+'\\b','i').test(normalized)?'clarify':null;
 }
 /** Read-only, conservative openings on one chosen future window. Use the
  * existing snapshot's canonical absolute times, validated by the batch reader.

@@ -1031,7 +1031,11 @@ def multi_day_study(review_free_study=False):
     ui.scroll_find("Marked important by you");ui.scroll_find("Open card: Cedar study week")
     ui.capture("native-important-card-filter");button("Open card: Cedar study week",scroll=True)
     ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
-    button("Study tomorrow",scroll=True);fill("Study topic","Cedar arrays",clear=True);button("Show in Agenda",scroll=True);button("Add study session",scroll=True)
+    study_anchor=datetime.now(timezone.utc).date();button("Study tomorrow",scroll=True)
+    first_study_day=ui.editable_input("Study day").get("text")
+    assert first_study_day in {(study_anchor+timedelta(days=1)).isoformat(),(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()}
+    dates=[first_study_day,(datetime.fromisoformat(first_study_day).date()+timedelta(days=1)).isoformat()]
+    fill("Study topic","Cedar arrays",clear=True);button("Show in Agenda",scroll=True);button("Add study session",scroll=True)
     button("Add another session",scroll=True);fill("Study day",dates[1],clear=True);fill("Study topic","Cedar graphs",clear=True)
     assert ui.editable_input("Study day").get("text")==dates[1]
     # Show-in-Agenda stays selected after the previous save.
@@ -1045,7 +1049,7 @@ def multi_day_study(review_free_study=False):
         assert ui.editable_input("Task 1 title").get("text")=="Cedar mixed review"
         assert ui.editable_input("Task 1 date").get("text")==dates[0]
         button("Add 1 selected task",scroll=True);confirm_native_mixed_task_receipt(dates[0])
-        fill("Message X","Check my free time tomorrow from 6 am to 8:30 am",clear=True);button("Send message");ui.find("Check open time")
+        fill("Message X","Check my free time on "+dates[0]+" from 6 am to 8:30 am",clear=True);button("Send message");ui.find("Check open time")
         assert ui.editable_input("Window start").get("text")=="06:00"
         assert ui.editable_input("Window end").get("text")=="08:30"
         button("Review time overlaps",scroll=True);ui.scroll_find("Saved time overlaps");ui.scroll_find("No known overlaps");ui.capture("native-saved-time-overlaps");button("Back to time review",scroll=True)
@@ -1062,7 +1066,7 @@ def multi_day_study(review_free_study=False):
         ui.capture("native-selected-open-time")
         button("Review available task times",scroll=True);ui.scroll_find("Cedar mixed review",exact=False)
         ui.capture("native-selected-opening-review");button("Cancel review",scroll=True);button("Leave opening free",scroll=True);ui.find("Message X")
-        fill("Message X","Plan my day tomorrow",clear=True);button("Send message");ui.find("Plan your day")
+        fill("Message X","Plan my day on "+dates[0],clear=True);button("Send message");ui.find("Plan your day")
         for label,value in (("Window start","06:00"),("Window end","08:30"),("Rest minutes at start","5")):
             fill(label,value,clear=True,dismiss=False,verify_focus=True)
             ui.adb("shell","input","keyevent","KEYCODE_ENTER")
@@ -1092,7 +1096,7 @@ def multi_day_study(review_free_study=False):
         absent("Continue planning")
         button("← Home");button("Chat with X",scroll=True);ui.find("Message X")
         print("PASS: installed authored future task/study, cancelled review, cold exact saved-window resume and removal without schedule writes.",flush=True)
-    fill("Message X","Plan study tomorrow from 6 am to 7:30 am and on "+dates[1]+" from 7:15 am to 8:30 am",clear=True);button("Send message")
+    fill("Message X","Plan study on "+dates[0]+" from 6 am to 7:30 am and on "+dates[1]+" from 7:15 am to 8:30 am",clear=True);button("Send message")
     assert ui.editable_input("Free window start for "+dates[0]).get("text")=="06:00"
     assert ui.editable_input("Free window end for "+dates[0]).get("text")=="07:30"
     assert ui.editable_input("Free window start for "+dates[1]).get("text")=="07:15"
@@ -2212,7 +2216,16 @@ def native_agenda_estimate_repair():
     fill("Work time in minutes","18",clear=True,verify_focus=True)
     assert ui.editable_input("Work time in minutes").get("text")=="18"
     button("Save reviewed changes",scroll=True)
-    ui.scroll_find("· Suggestion",exact=False)
+    current_clock=datetime.now(timezone.utc)
+    remaining_minutes=1440-current_clock.hour*60-current_clock.minute
+    # Rest-of-day suggestions include a five-minute start buffer. The ece
+    # native case ran at 23:54: a repaired 18-minute task cannot fit anymore.
+    # Verify the explicit unscheduled state, not a fictitious suggestion.
+    if remaining_minutes<23:
+        ui.scroll_find("Doesn’t fit today");ui.scroll_find("River private task")
+        assert not ui.matching_node(ui.ui_tree(),"No estimated minutes",exact=True,checkable=False)
+    else:
+        ui.scroll_find("· Suggestion",exact=False)
     ui.capture("native-agenda-repaired-estimate")
     button("Back to tasks",scroll=True);checked("River private task",False)
     button("← Home");ui.find("0 Coins")
@@ -3266,10 +3279,22 @@ def private_reminder_chat():
     button("Today’s reminders");button("Water & sleep log",scroll=True);ui.find("Daily care")
     ui.scroll_find("0 mL");button("Record water",scroll=True)
     assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Water time").get("text","")),"Actual water clock was not prefilled"
+    water_day=ui.editable_input("Water date").get("text")
+    def verify_exact_water_day(new_route=False):
+        # Today is intentionally the real new day on a cold/help entry.
+        # If the run crossed midnight, prove today is empty and explicitly
+        # select the original record day rather than assuming "Today".
+        if datetime.now(timezone.utc).date().isoformat()!=water_day:
+            if new_route:ui.scroll_find("0 mL")
+            button("Choose record date",scroll=True)
+            fill("View date",water_day,clear=True,verify_focus=True)
+            button("Show date",scroll=True)
+            ui.capture("native-care-reselected-exact-day")
+        ui.scroll_find("250 mL")
     button("250 mL",scroll=True);button("Save care record",scroll=True);ui.scroll_find("250 mL")
     ui.capture("private-daily-care-water")
     restart_online_care();button("Health log",scroll=True);button("Water & sleep log",scroll=True)
-    ui.scroll_find("250 mL");button("Water",scroll=True);ui.scroll_find("Water · 250 mL")
+    verify_exact_water_day(new_route=True);button("Water",scroll=True);ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-restart")
     button("7-day history",scroll=True);ui.scroll_find("Your 7-day history")
     ui.scroll_find("250 mL");ui.scroll_find("1 of 7 dates");ui.scroll_find("Not logged")
@@ -3278,9 +3303,9 @@ def private_reminder_chat():
     button("Earlier 7 days",scroll=True);ui.scroll_find("0 of 7 dates")
     assert not ui.matching_node(ui.ui_tree(),"250 mL",exact=True,checkable=False),"Earlier empty week must not display the current week's amount"
     button("Latest 7 days",scroll=True);ui.scroll_find("250 mL")
-    button("Day",scroll=True);ui.scroll_find("Water · 250 mL")
+    button("Day",scroll=True);verify_exact_water_day();ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-week-return")
-    button("Health log");button("Home");button("Help",scroll=True);button("Water & sleep log",scroll=True);ui.find("Daily care");ui.scroll_find("250 mL");ui.capture("private-daily-care-help-route");button("Help");ui.find("Help");button("Home");button("Chat with X",scroll=True)
+    button("Health log");button("Home");button("Help",scroll=True);button("Water & sleep log",scroll=True);ui.find("Daily care");verify_exact_water_day(new_route=True);ui.capture("private-daily-care-help-route");button("Help");ui.find("Help");button("Home");button("Chat with X",scroll=True)
     fill_care_command("Log water: 125 mL now");button("Send message")
     ui.scroll_find("Private review from Chat.",exact=False)
     assert ui.editable_input("Amount (mL)").get("text")=="125"

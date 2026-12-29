@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseOpenTimeChat,inspectAgendaOpenTime,selectVerifiedOpenTime} from '../src/planner/agendaOpenTime';
+import {parseOpenTimeChat,parseWholeDayPlanningChat,inspectAgendaOpenTime,selectVerifiedOpenTime} from '../src/planner/agendaOpenTime';
 import {parseAgendaPlanSnapshot,type AgendaPlanSource} from '../src/planner/agendaBatchSchedule';
 import type {ProjectCard} from '../src/planner/projects';
 const owner='00000000-0000-4000-8000-000000000801',today='2026-12-24',day='2026-12-25',zone='Asia/Karachi',now=new Date(today+'T10:00:00+05:00');
@@ -19,6 +19,20 @@ describe('read-only saved-calendar openings',()=>{
   expect(parseOpenTimeChat('When am I free next week')).toBe('clarify');
   expect(parseOpenTimeChat('I have 25 minutes free')).toBeNull();
   expect(parseOpenTimeChat('Plan my day tomorrow')).toBeNull();
+ });
+ it('resolves exact or named dates across midnight without changing the requested day',()=>{
+  const command='Check my free time on 2026-12-25 from 06:00 to 08:30';
+  expect(parseOpenTimeChat(command,'2026-12-24')).toEqual({offset:1,window:{start:'06:00',end:'08:30'}});
+  expect(parseOpenTimeChat(command,'2026-12-25')).toEqual({offset:0,window:{start:'06:00',end:'08:30'}});
+  expect(parseOpenTimeChat('When am I free on December 30, 2026?','2026-12-24')).toEqual({offset:6});
+  expect(parseOpenTimeChat('Check time overlaps on Friday','2026-12-24')).toEqual({offset:1,purpose:'conflicts'});
+  for(const text of ['When am I free on 2026-12-23?','When am I free on 2026-12-31?','When am I free on 2027-02-30?','When am I free on Thursday?','When am I free on 2026-12-25 from 8 to 5?'])expect(parseOpenTimeChat(text,'2026-12-24'),text).toBe('clarify');
+  expect(parseOpenTimeChat(command)).toBe('clarify');
+  expect(parseWholeDayPlanningChat('Plan my day on 2026-12-25','2026-12-24')).toEqual({offset:1});
+  expect(parseWholeDayPlanningChat('Plan my day on 2026-12-25','2026-12-25')).toEqual({offset:0});
+  expect(parseWholeDayPlanningChat('Plan tasks + study on 30 Dec 2026','2026-12-24')).toEqual({offset:6});
+  expect(parseWholeDayPlanningChat('Plan my day on 2026-12-31','2026-12-24')).toBe('clarify');
+  expect(parseWholeDayPlanningChat('Plan my day from 6pm to 7pm','2026-12-24')).toBeNull();
  });
  it('subtracts union of fixed commitments, explicit rest and spacing without assigning untimed work',()=>{
   const s=snap([row(1),row(2,{minutes:null}),row(3,{title:'Class',kind:'routine',clock:'10:00',at:at(day,'10:00'),minutes:45}),row(4,{title:'Meeting',clock:'10:30',at:at(day,'10:30'),minutes:45})]);
