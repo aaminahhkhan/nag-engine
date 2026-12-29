@@ -22,3 +22,17 @@ export function filterAgendaTasks<T extends HomeTaskItem>(ordered:readonly T[],v
  const words=key(query).split(' ').filter(Boolean);
  return ordered.filter(task=>(view==='all'||task.status===view)&&words.every(word=>key(task.title).includes(word))&&matchesAgendaWork(task,work));
 }
+
+/** Distinguish same-title occurrences without changing the task's saved
+ * name. The ordinal depends on the full day's exact IDs, not current
+ * filter, mutable status, clock, or urgency order. */
+export function agendaTaskDisplayLabels(rows:readonly HomeTaskItem[]):Map<string,string>{
+ const groups=new Map<string,HomeTaskItem[]>();
+ for(const row of rows){const group=groups.get(row.title);if(group)group.push(row);else groups.set(row.title,[row]);}
+ const labels=new Map<string,string>();
+ for(const [title,group] of groups){
+  group.sort((a,b)=>a.id.localeCompare(b.id));
+  group.forEach((row,index)=>labels.set(row.id,title+(group.length>1?' · entry '+(index+1):'')));
+ }
+ return labels;
+}

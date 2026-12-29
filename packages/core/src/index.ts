@@ -153,6 +153,7 @@ export * from './planner/revisionPlan';
 export * from './planner/projectProgress';
 export * from './planner/revisionBatch';
 export * from './planner/agendaTaskFilter';
+export * from './planner/chatTaskSpotlight';
 export * from './planner/dueRecallQueue';
 
 export * from './planner/chatSyllabus';

@@ -22,9 +22,12 @@ export default function AgendaTaskFilter({view,work,query,searchOpen,total,pendi
   {id:'needs-details',label:'Needs details',detail:'Open tasks · time or estimate'},
  ];
  const filtered=view!=='all'||work!=='any'||!!query.trim();
+ const statusLabel=options.find(option=>option.id===view)?.label;
+ const workLabel=workOptions.find(option=>option.id===work)?.label;
+ const summaryLabel=work!=='any'?(view==='all'?workLabel:statusLabel+' · '+workLabel):view!=='all'?statusLabel+' tasks':filtered?'Filtered tasks':`All ${total} tasks`;
  return <View testID="agenda-task-filter" style={styles.panel}>
   <View style={styles.summary}>
-   <Text style={styles.copy}>{work!=='any'?workOptions.find(option=>option.id===work)?.label:filtered?'Filtered tasks':`All ${total} tasks`}</Text>
+   <Text style={styles.copy}>{summaryLabel}</Text>
    <Pressable accessibilityRole="button" accessibilityLabel="Filter & find" accessibilityState={{expanded}}
     onPress={()=>setExpanded(value=>!value)} style={({pressed})=>[styles.disclosure,pressed&&art.pressed]}>
     <Text style={styles.disclosureLabel}>{expanded?'Hide filters ↑':'Filter & find ↓'}</Text>

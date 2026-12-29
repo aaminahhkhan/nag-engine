@@ -400,6 +400,22 @@ class FixtureContract(unittest.TestCase):
             self.assertEqual(self.call(base+"&nags_enabled=eq.true",token,{"nags_enabled":False},"PATCH")[0],200)
             self.assertFalse(self.call("/rest/v1/profiles",token)[1]["nags_enabled"])
 
+    def test_task_spotlight_fixture_is_opt_in_and_today_only(self):
+        with patch.dict(os.environ,{"LIFEQUEST_QA_TASK_SPOTLIGHT":"0"}):
+            plain=fixture.agenda_account()
+        with patch.dict(os.environ,{"LIFEQUEST_QA_TASK_SPOTLIGHT":"1"}):
+            scoped=fixture.agenda_account()
+        self.assertFalse(any(t["title"].startswith("Spotlight") for t in plain["tasks"].values()))
+        day=fixture.now().date().isoformat()
+        rows=[(scoped["tasks"][o["task_id"]],o) for o in scoped["occurrences"].values() if o["occurrence_date"]==day]
+        self.assertEqual(len(rows),8)
+        self.assertEqual(sum(o["status"]=="pending" for _,o in rows),6)
+        self.assertEqual(sum(o["status"]=="pending" and t["important"] for t,o in rows),3)
+        self.assertEqual(sum(o["status"]=="done" for _,o in rows),1)
+        self.assertEqual(sum(o["status"]=="skipped" for _,o in rows),1)
+        self.assertEqual(sum(t["title"]=="Spotlight review notes" for t,_ in rows),2)
+        self.assertEqual(sum(t["title"].startswith("Spotlight") for t,_ in rows),7)
+
     def test_task_reminder_review_fixture_exact_profile_edit(self):
         token,owner=self.login(fixture.AGENDA_USER)
         foreign,_=self.login(fixture.EXISTING)

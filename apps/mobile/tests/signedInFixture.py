@@ -255,6 +255,23 @@ def agenda_account():
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
     add_task(a,"Birch chat check",now().date().isoformat(),duration=5)
+    if os.environ.get("LIFEQUEST_QA_TASK_SPOTLIGHT")=="1":
+        current=now().date().isoformat()
+        # Opt-in independent fixture: exact today status/priority/estimate
+        # distinctions and enough matches for bounded spotlight preview.
+        for name,effort,important,minutes,status in [
+            ("Spotlight prepare Grade 10",4,True,25,"pending"),
+            ("Spotlight review notes",2,True,40,"pending"),
+            ("Spotlight review notes",3,True,None,"pending"),
+            ("Spotlight submit report",3,False,50,"pending"),
+            ("Spotlight print worksheets",1,False,15,"pending"),
+            ("Spotlight finished test",4,True,25,"done"),
+            ("Spotlight skipped practice",1,True,None,"skipped"),
+        ]:
+            tid=add_task(a,name,current,effort=effort,important=important,duration=minutes)
+            if status!="pending":
+                row=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
+                row.update(status=status,completed_at=now().isoformat() if status=="done" else None)
     if os.environ.get("LIFEQUEST_QA_PROJECT_TASK_LINKS")=="1":
         add_task(a,"Birch chat check",(now().date()+timedelta(days=1)).isoformat(),duration=15)
     # Exact older closed record for read-only X→history native QA. Never a

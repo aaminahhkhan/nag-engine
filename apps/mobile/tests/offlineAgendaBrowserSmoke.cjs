@@ -81,6 +81,9 @@ const otherDraft={version:1,owner:B,stage:'draft',savedDay:today,savedZone:zone,
    assert.equal(await read(drafts(A)),null);
    await page.reload();await quick.waitFor({timeout:60000});
    await btn('Chat with X').tap();
+   await field('Message X').fill('Show open tasks today');await btn('Send message').tap();
+   await t('I can’t verify your saved Agenda right now. Refresh it and ask again. Nothing changed.').waitFor();
+   assert.equal(await page.getByTestId('chat-task-spotlight').count(),0);assert.equal(await btn('Ask local AI').count(),0);assert.deepEqual(mutations,[]);
    await field('Message X').fill('Add: Draft notes');
    await btn('Send message').tap();await field('Draft task title').waitFor();
    await field('Draft task minutes').fill('20');

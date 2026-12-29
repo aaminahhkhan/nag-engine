@@ -34,7 +34,7 @@ import AgendaTaskFilter from './AgendaTaskFilter';
 import UpcomingCatalogFilter from './UpcomingCatalogFilter';
 import {emptyUpcomingCatalog,upcomingScheduledCatalog,upcomingRoutineCatalog,UPCOMING_CATALOG_PAGE,type UpcomingCatalogSelection} from '@foundation/core';
 import FocusedSectionTabs from './FocusedSectionTabs';
-import {filterAgendaTasks,taskMissingPlanDetails,type AgendaTaskView,type AgendaWorkFilter} from '@foundation/core';
+import {filterAgendaTasks,agendaTaskDisplayLabels,taskMissingPlanDetails,type AgendaTaskView,type AgendaWorkFilter} from '@foundation/core';
 import PreviousDayRecovery from './PreviousDayRecovery';
 import BlueHourHeader from './BlueHourHeader';
 import TaskPlannedBadge from './TaskPlannedBadge';
@@ -48,7 +48,7 @@ type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;initialRecoveryOverview?:import('@foundation/core').RecentRecoveryScope;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
-  initialSection?: AgendaSection;initialSelectedStudy?:StudySessionRef;onOpenRecall?:(seed:StudyRecallSeed)=>void;timelineFocus?:{date:string;valid:boolean;calendarReady?:boolean};onClearTimelineFocus?:()=>void;onReopenTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
+  initialSection?: AgendaSection;initialTaskFilter?:{view:AgendaTaskView;work:AgendaWorkFilter};initialSelectedStudy?:StudySessionRef;onOpenRecall?:(seed:StudyRecallSeed)=>void;timelineFocus?:{date:string;valid:boolean;calendarReady?:boolean};onClearTimelineFocus?:()=>void;onReopenTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string;revision?:NamedRevisionSeed};onStudySlotsActive?:(active:boolean)=>void;
   todayDate: string;
@@ -105,7 +105,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today',initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
+  initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,reminderReviewSource,onReminderSettings,
@@ -185,9 +185,10 @@ export default function AgendaScreen({
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
   const resolvePlanClock=useMemo(()=>scopedUniqueWallTimeResolver(),[occurrences,upcomingOccurrences,timeZone]);
-  const [taskView,setTaskView]=useState<AgendaTaskView>('all'),[taskQuery,setTaskQuery]=useState(''),[taskSearchOpen,setTaskSearchOpen]=useState(false),[taskWorkFilter,setTaskWorkFilter]=useState<AgendaWorkFilter>('any');
+  const [taskView,setTaskView]=useState<AgendaTaskView>(initialTaskFilter?.view??'all'),[taskQuery,setTaskQuery]=useState(''),[taskSearchOpen,setTaskSearchOpen]=useState(false),[taskWorkFilter,setTaskWorkFilter]=useState<AgendaWorkFilter>(initialTaskFilter?.work??'any');
   const resetTaskFilters=()=>{setTaskView('all');setTaskWorkFilter('any');setTaskQuery('');setTaskSearchOpen(false);setTaskActionsId(null);};
-  useEffect(()=>{resetTaskFilters();},[todayDate,timeZone]);
+  const taskFilterScope=useRef({day:todayDate,zone:timeZone});
+  useEffect(()=>{const previous=taskFilterScope.current;if(previous.day!==todayDate||previous.zone!==timeZone){taskFilterScope.current={day:todayDate,zone:timeZone};resetTaskFilters();}},[todayDate,timeZone]);
   const focusedAlert=blueHourReview&&section==='Today'?reminderFocus:undefined;
   useEffect(()=>{
     if(!reminderFocus)return;
@@ -197,6 +198,7 @@ export default function AgendaScreen({
     list.current?.scrollTo({y:0,animated:false});
   },[reminderFocus?.key]);
   const displayedTasks=focusedAlert?sortedTasks.filter(task=>task.id===focusedAlert.taskId):blueHourReview?filterAgendaTasks(sortedTasks,taskView,taskQuery,taskWorkFilter):sortedTasks;
+  const todayTaskLabels=agendaTaskDisplayLabels(sortedTasks);
   const filtering=taskView!=='all'||taskWorkFilter!=='any'||!!taskQuery.trim();
 
   const studyClockIssues=projects.ready?unresolvedStudySessions(projects.cards,todayDate,timeZone):[];
@@ -561,6 +563,7 @@ export default function AgendaScreen({
               <Text style={review.body}>{taskView==='pending'&&taskWorkFilter==='any'&&!taskQuery.trim()?'Nothing open in this view. Switch to Done if you need to undo a check.':'Try another status, work filter or task name. Your saved list is still there.'}</Text>
             </View>}
             {displayedTasks.map((task) => {
+              const displayTitle=todayTaskLabels.get(task.id)??task.title;
               const locked = isTaskLocked(task.task_id);
               const isDone = task.status === 'done',isSkipped=task.status==='skipped',isPending=task.status==='pending';
               const phase=loading||error?null:taskPlannedPhase(task,now,timeZone,resolvePlanClock);
@@ -568,17 +571,17 @@ export default function AgendaScreen({
 
               const actions = <>
                   {task.kind==='one_off'&&task.status!=='pending'?<Text style={[styles.metaText,blueHourReview&&review.body]}>Settled records stay unchanged. Undo today’s completion to edit.</Text>:
-                  <Pressable accessibilityLabel={`Edit ${task.title}`} accessibilityRole="button" disabled={busy}
+                  <Pressable accessibilityLabel={`Edit ${displayTitle}`} accessibilityRole="button" disabled={busy}
                     onPress={() => {setTaskActionsId(null);onEditTask(task);}} style={[styles.editBtn, blueHourReview && review.lightButton]}>
                     <Text style={[styles.editText, blueHourReview && review.actionText]}>Edit</Text>
                   </Pressable>}
                   {(task.kind==='one_off'||task.kind==='routine'&&taskClockNeedsReview(task)) && task.status==='pending' && <Pressable
-                    accessibilityLabel={task.kind==='routine'?`Review time for ${task.title}`:`Move ${task.title}`} accessibilityRole="button" disabled={busy||locked}
+                    accessibilityLabel={task.kind==='routine'?`Review time for ${displayTitle}`:`Move ${displayTitle}`} accessibilityRole="button" disabled={busy||locked}
                     onPress={()=>{setTaskActionsId(null);setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}
                     style={[styles.editBtn, blueHourReview && review.lightButton]}>
                     <Text style={[styles.editText, blueHourReview && review.actionText]}>{task.kind==='routine'?'Review time':'Move'}</Text>
                   </Pressable>}
-                  <Pressable accessibilityLabel={`Delete ${task.title}`} accessibilityRole="button" disabled={busy}
+                  <Pressable accessibilityLabel={`Delete ${displayTitle}`} accessibilityRole="button" disabled={busy}
                     onPress={() => {setTaskActionsId(null);if(task.kind==='routine')requestRoutineStop(task.task_id);else onDeleteTask(task.task_id);}} style={({ pressed }) => [
                       styles.deleteBtn, blueHourReview && review.destructive, pressed && buttonArt.pressed]}>
                     <Text style={[styles.deleteText, blueHourReview && review.destructiveText]}>{task.kind==='routine'?'Review stop':'Delete'}</Text>
@@ -600,7 +603,7 @@ export default function AgendaScreen({
                   <View style={[styles.taskPrimaryRow,!blueHourReview&&styles.legacyPrimaryRow]}>
                   <Pressable
                     accessibilityRole="checkbox" aria-checked={isDone}
-                    accessibilityLabel={[task.title, timeLabel, phase&&phase!=='review'&&taskPlannedPhaseLabel[phase],
+                    accessibilityLabel={[displayTitle, timeLabel, phase&&phase!=='review'&&taskPlannedPhaseLabel[phase],
                       isSkipped && 'Skipped', isPending && task.important && 'Urgent',
                       `Effort ${task.effort}`, task.duration_min && `${task.duration_min} min`,
                       locked && 'Locked',
@@ -616,7 +619,7 @@ export default function AgendaScreen({
                     </View>
                     <View style={styles.taskInfo}>
                       <Text style={[styles.taskTitle, isDone && styles.taskTitleDone, blueHourReview && review.ink, blueHourReview && isDone && styles.semanticDoneText]}>
-                        {task.title}
+                        {displayTitle}
                       </Text>
                       <View style={styles.metaRow}>
                         <TaskPlannedBadge phase={phase}/>
@@ -640,7 +643,7 @@ export default function AgendaScreen({
                     </View>
                   </Pressable>
                   {blueHourReview && <Pressable accessibilityRole="button"
-                    accessibilityLabel={`Actions for ${task.title}`} accessibilityState={{expanded:taskActionsId===task.id}}
+                    accessibilityLabel={`Actions for ${displayTitle}`} accessibilityState={{expanded:taskActionsId===task.id}}
                     testID={`agenda-task-actions-${task.id}`} disabled={busy}
                     onPress={()=>setTaskActionsId(open=>open===task.id?null:task.id)}
                     style={({pressed})=>[review.lightButton,styles.actionTrigger,pressed&&buttonArt.pressed]}>

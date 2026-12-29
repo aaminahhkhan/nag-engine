@@ -958,6 +958,11 @@ def quick_chat_tools():
     button("← Home");ui.find("Fresh Cedar")
     print("PASS: installed native chat quick actions, editable unsent template, explicit AM/PM and hour duration review/cancel/save, exact Agenda and read-only reminder overview/settings return.",flush=True)
     button("Chat with X",scroll=True)
+    fill_chat_command("Show open tasks today");button("Send message")
+    ui.scroll_find("Open tasks");ui.scroll_find("Open these in Agenda");ui.capture("native-task-spotlight")
+    button("Open these in Agenda",scroll=True);ui.scroll_find("Open tasks");button("Filter & find",scroll=True)
+    ui.scroll_find("Show open tasks");assert ui.find("Show open tasks",checkable=True).get("checked")=="true"
+    ui.capture("native-task-spotlight-agenda");button("← Chat");ui.find("Message X")
     fill_chat_command("Rename task Cedar native tea to Cedar tea report");button("Send message")
     assert ui.editable_input("Task title").get("text")=="Cedar tea report"
     assert ui.editable_input("Schedule time").get("text")=="15:00"

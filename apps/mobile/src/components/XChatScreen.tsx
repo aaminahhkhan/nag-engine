@@ -1,3 +1,5 @@
+import {taskSpotlightIntent,taskSpotlightRows,taskSpotlightScopeCurrent,type TaskSpotlightSeed} from '@foundation/core';
+import TaskSpotlightPanel from './TaskSpotlightPanel';
 import {parseMemoryManagement,makeMemoryManagementSeed,type MemoryManagementSeed} from '@foundation/core';
 import {parseProtectedDateRequest,protectedDateChoices,type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
 import {parseChatStudyStatus,makeStudyStatusReview,verifyStudyStatusReview,type StudyStatusReview,type StudyStatusChoice} from '@foundation/core';
@@ -117,6 +119,7 @@ type ChatProps = {
   taskError: string | null;
   onHome: () => void;
   onAgenda: () => void;
+  onTaskSpotlight?:(seed:TaskSpotlightSeed)=>boolean;
   onRecovery?:(day?:string,recent?:boolean)=>void;
   onFocusStudy?:(seed:StudyFocusSeed)=>void;onVerifyStudyOffer?:()=>Promise<boolean>;
   onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[],delay?:boolean,revision?:NamedRevisionSeed)=>void;
@@ -150,7 +153,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -1239,7 +1242,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   };
   useEffect(()=>{keepClockChoice(null);return()=>{clockChoiceRef.current=null;};},[ownerId,today,timeZone,active]);
   useEffect(()=>{if(!clockChoice)return;const timer=setTimeout(()=>{if(clockChoiceRef.current===clockChoice)keepClockChoice(null);},Math.max(0,120_000-(Date.now()-clockChoice.openedAt)));return()=>clearTimeout(timer);},[clockChoice]);
-  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active')keepClockChoice(null);});return()=>subscription.remove();},[]);
+  const [taskSpotlight,setTaskSpotlight]=useState<TaskSpotlightSeed|null>(null);
+  const spotlightRef=useRef<TaskSpotlightSeed|null>(null);
+  const keepTaskSpotlight=(seed:TaskSpotlightSeed|null)=>{spotlightRef.current=seed;setTaskSpotlight(seed);};
+  const spotlightReady=()=>{const live=learningDraftLive.current;return live.active&&!live.blocked&&!live.agendaLoading&&!live.busy&&!live.taskError&&!live.offlineAgenda&&weekCalendarReady;};
+  const verifySpotlightScope=(seed:TaskSpotlightSeed)=>{const live=learningDraftLive.current;return live.active&&taskSpotlightScopeCurrent(seed,live.ownerId,live.today,live.timeZone,new Date());};
+  useEffect(()=>{keepTaskSpotlight(null);return()=>{spotlightRef.current=null;};},[ownerId,today,timeZone,active]);
+  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active'){keepClockChoice(null);keepTaskSpotlight(null);}});return()=>subscription.remove();},[]);
+  const spotlightMatches=taskSpotlight&&verifySpotlightScope(taskSpotlight)&&spotlightReady()?taskSpotlightRows(tasks,today,taskSpotlight.kind,now):null;
   const reminderContext=useRef<{title:string;owner:string;day:string;zone:string;openedAt:number}|null>(null);
   useEffect(()=>{reminderContext.current=null;return()=>{reminderContext.current=null;};},[ownerId,today,timeZone,active]);
   const submit = (message: string) => {
@@ -1247,7 +1257,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
     const previousClock=clockChoiceRef.current;
     const chosenClock=previousClock&&currentClockChoice(previousClock)?taskClockChoiceReply(previousClock,trimmed):null;
-    keepClockChoice(null);
+    keepClockChoice(null);keepTaskSpotlight(null);
     const clockContinuation=chosenClock?{kind:'draft' as const,draft:chosenClock}:null;
 
     if(liveStudyStatus&&!detectChatSupport(trimmed)){say('Your '+(liveStudyStatus.kind==='chapter'?'chapter update':liveStudyStatus.kind==='study'?'study check':'learning check')+' is still open. Confirm or close it first; I’ve kept what you typed.');return;}
@@ -1340,6 +1350,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       say('Here is a private review of the saved note. Choose what to change; I won’t repeat its words here.');
       onManageMemory(seed,()=>say(seed.request.action==='forget'?'Forgot the selected device note. Cloud copies and chat history are separate.':'Chat access is off for that device note. Your other notes and planner settings stayed the same.'));return;
+    }
+    const spotlightKind=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?taskSpotlightIntent(trimmed):null;
+    if(spotlightKind){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close the current review first. Your saved tasks stayed as they were.');return;}
+      const seed:TaskSpotlightSeed={owner:ownerId,day:today,zone:timeZone,kind:spotlightKind};
+      if(!onTaskSpotlight||!spotlightReady()||!verifySpotlightScope(seed)||taskSpotlightRows(tasks,today,spotlightKind,now)===null){
+        say('I can’t verify your saved Agenda right now. Refresh it and ask again. Nothing changed.');return;
+      }
+      setRestOfferUntil(null);setFreeUntil(null);cancelRestFollow();setBreakMenu(false);setShowCardsLink(false);
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      revealNewTaskReview.current=true;keepTaskSpotlight(seed);
+      say('Here’s what matches today. Your Agenda stays as it is.');
+      return;
     }
     const notesWindow=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseCardNotesRecap(trimmed):null;
     if(notesWindow){
@@ -2718,6 +2742,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
       {label:'Find a saved task',keywords:["search past pending completed","lookup"],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Find task: ','Type the exact saved name. You can add today, yesterday or an exact date.')},
       {label:'Draft a task',hint:'Starts an editable message, not a saved task.',keywords:["create add todo to-do responsibility"],action:()=>fillComposer('Add: ')},
+      ...(onTaskSpotlight?[{label:'Find tasks by status or priority',hint:'Read today’s matching saved tasks.',keywords:["important completed done skipped open light short task filter details"],disabled:!spotlightReady(),action:()=>fillComposer('Show important tasks today','Try “Show important tasks today”, “Show completed tasks”, “Show short tasks” or “Which tasks need details today?”. Nothing changes.') }]:[]),
       {label:'Edit saved task',keywords:["change update title priority estimate duration"],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Edit task: ','Type the exact unfinished one-off name. You can change its title, date, time, estimate or priority in the review.')},
       ...(onTaskCreationDraft?[{label:'Draft timed task',keywords:["schedule date clock appointment"],disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
         {label:'Draft a task reminder',hint:'Review a task and its reminder time.',keywords:["alarm notification alert"],disabled:!timedDraftReady(),action:()=>fillComposer('Remind me to ','Try “Remind me to submit the report tomorrow at 6 pm”. Review the Agenda task and clock before saving.')},
@@ -3016,6 +3041,18 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           </View>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={()=>{if(historyChoiceRef.current===historyChoice){keepHistoryChoice(null);say('Okay. We can leave the history for later.');}}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
         </View>}
+        {taskSpotlight&&verifySpotlightScope(taskSpotlight)&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;
+          if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }}><TaskSpotlightPanel seed={taskSpotlight} rows={spotlightMatches} allRows={tasks}
+          onClose={()=>{if(spotlightRef.current===taskSpotlight){keepTaskSpotlight(null);say('Okay. Your saved Agenda is unchanged.');}}}
+          onOpen={()=>{
+            if(spotlightRef.current!==taskSpotlight||!verifySpotlightScope(taskSpotlight)||!spotlightReady())return;
+            if(learningDraftLive.current.input.trim()){say('You still have an unsent message. Send it or clear it before opening Agenda.');return;}
+            const current=taskSpotlightRows(learningDraftLive.current.tasks,today,taskSpotlight.kind,new Date());
+            if(current&&onTaskSpotlight?.(taskSpotlight))keepTaskSpotlight(null);
+            else say('I can’t open that view right now. Try again when Agenda is ready.');
+          }}/></View>}
         {clockChoice&&currentClockChoice(clockChoice)&&<View testID="chat-task-clock-choice" style={styles.freeChoicePanel}>
           <Text accessibilityRole="header" style={styles.freeChoiceHeading}>Which time did you mean?</Text>
           <Text style={styles.freeChoiceHint}>{clockChoice.am.title} · {formatProjectDate(clockChoice.am.targetDay)}{clockChoice.am.durationMinutes!==null?' · '+clockChoice.am.durationMinutes+' min':''}</Text>
