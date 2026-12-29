@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {applyLearningChange,validLearningPath,parseLearningStep,learningPathSummary,learningForChat,learningChatIntent,nextLearningTaskDraft,checkProjectEdit,type LearningStep,type ProjectCard} from '../src';
+import {applyLearningChange,validLearningPath,parseLearningStep,learningPathSummary,learningForChat,learningChatIntent,projectBriefIntent,datedLearningTargets,learningTargetLabel,nextLearningTaskDraft,checkProjectEdit,type LearningStep,type ProjectCard} from '../src';
 const today='2026-12-23',nextDay='2026-12-24';
 const a:LearningStep={id:'a',kind:'skill',title:'Read Kotlin',minutes:null,prerequisites:[]};
 const b:LearningStep={id:'b',kind:'practice',title:'Build a list',minutes:25,prerequisites:['a']};
@@ -67,5 +67,39 @@ describe('ready learning Agenda draft',()=>{
   expect(nextLearningTaskDraft([project],today,[{title:' READ  KOTLIN ',occurrence_date:today}])).toMatchObject({step:{id:'a'},duplicate:true});
   expect(nextLearningTaskDraft([project],today,[{title:'Read Kotlin',occurrence_date:nextDay}])).toMatchObject({duplicate:false});
   expect(JSON.stringify(project)).toBe(snapshot);
+ });
+});
+
+
+describe('advisory dated project targets',()=>{
+ it('validates exact optional dates, refuses new dates past project deadline, and retains legacy shape',()=>{
+  expect(parseLearningStep({id:'x',kind:'milestone',title:'Demo',minutes:'',prerequisites:[],targetDate:'2027-01-05'})).toEqual({step:{id:'x',kind:'milestone',title:'Demo',minutes:null,prerequisites:[],targetDate:'2027-01-05'}});
+  expect(parseLearningStep({id:'x',kind:'milestone',title:'Demo',minutes:'',prerequisites:[],targetDate:'2027-02-30'})).toHaveProperty('error');
+  expect(parseLearningStep({id:'x',kind:'milestone',title:'Demo',minutes:'',prerequisites:[],targetDate:''})).toEqual({step:{id:'x',kind:'milestone',title:'Demo',minutes:null,prerequisites:[]}});
+  expect(applyLearningChange(project,{kind:'save',expected:a,step:{...a,targetDate:'2027-01-11'}},today)).toHaveProperty('error');
+  expect(validLearningPath([{...a,targetDate:'2027-02-30'}])).toBe(false);
+  expect(validLearningPath([a,b,c])).toBe(true);
+ });
+ it('keeps advisory targets and completion dates separate, reports moved-deadline conflict, refuses peer-stale edits',()=>{
+  const next=changed(applyLearningChange(project,{kind:'save',expected:a,step:{...a,targetDate:'2026-12-24'}},today));
+  expect(applyLearningChange(next,{kind:'save',expected:a,step:{...a,targetDate:'2026-12-25'}},today)).toHaveProperty('error');
+  const done=changed(applyLearningChange(next,{kind:'complete',expected:next.learningPath![0]},'2026-12-25'));
+  expect(done.learningPath![0]).toMatchObject({targetDate:'2026-12-24',completedOn:'2026-12-25'});
+  const undone=changed(applyLearningChange(done,{kind:'undo',expected:done.learningPath![0]},'2026-12-26'));
+  expect(undone.learningPath![0]).toMatchObject({targetDate:'2026-12-24'});
+  expect(undone.learningPath![0].completedOn).toBeUndefined();
+  expect(learningTargetLabel(undone.learningPath![0],{...undone,dueDate:'2026-12-23'},'2026-12-25')).toBe('Target passed: 24 Dec 2026 · After project deadline');
+  expect(learningTargetLabel(a,project,today)).toBeNull();
+  expect(undone.progress).toEqual(project.progress);
+ });
+ it('lists only exact open owned project targets, in date order, without inventing readiness',()=>{
+  const card={...project,learningPath:[{...a,targetDate:'2026-12-24'},{...b,targetDate:'2026-12-23'},c]};
+  expect(datedLearningTargets([card],today).map(r=>[r.step.id,r.waiting,r.label])).toEqual([['b',true,'Target today: 23 Dec 2026 · Prerequisite has a later target'],['a',false,'Target: 24 Dec 2026']]);
+  expect(datedLearningTargets([card,card],today)).toEqual([]);
+  expect(datedLearningTargets([{...card,completed:true}],today)).toEqual([]);
+  expect(datedLearningTargets([{...card,learningPath:[{...a,targetDate:'2026-12-24',completedOn:today},b,c]}],today)).toEqual([]);
+  expect(learningChatIntent('Show my project milestones')).toBe('targets');
+  expect(projectBriefIntent('Show my project milestones')).toBeNull();
+  expect(projectBriefIntent('Open project: milestones')).toMatchObject({kind:'project',title:'milestones'});
  });
 });

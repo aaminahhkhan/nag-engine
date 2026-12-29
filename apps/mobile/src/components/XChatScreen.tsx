@@ -60,7 +60,7 @@ import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
-import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
+import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -1826,6 +1826,25 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const learning=learningChatIntent(trimmed);
     if(learning){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(learning==='targets'){
+        if(learningDraftLive.current.blocked){say('Finish or close your current review first. Nothing changed.');return;}
+        if(!projectsReady||!ownerId||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify the saved project targets right now. Nothing changed.');return;}
+        const snapshot=projects,serial=briefSerial.current,scope=briefScope;
+        void onVerifyCards(snapshot).then(ok=>{
+          if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+          const live=learningDraftLive.current;
+          if(!ok||!live.active||live.ownerId!==ownerId||live.today!==today||live.timeZone!==timeZone||!live.projectsReady||
+             live.blocked||profileDayKey(new Date(),timeZone)!==today||JSON.stringify(live.projects)!==JSON.stringify(snapshot)){
+            say('Your saved roadmap or profile day changed. Ask again after it loads. Nothing changed.');return;
+          }
+          const targets=datedLearningTargets(live.projects,today);
+          if(!targets.length){say('No open dated roadmap steps are saved yet. You can add a target date to a project’s learning path.');setShowCardsLink(true);return;}
+          const lines=targets.slice(0,4).map(row=>row.card.title+' · '+row.step.title+' ('+row.label+' · '+(row.waiting?'waiting for prerequisites':'ready')+')');
+          say('Your saved roadmap targets: '+lines.join('\n')+(targets.length>4?'\n+'+(targets.length-4)+' more in Cards.':'.')+' These are personal targets, not scheduled tasks.');
+          setShowCardsLink(true);
+        }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify your saved targets. Nothing changed.');});
+        return;
+      }
       if(learning==='draft'){
         if(learningDraftLive.current.blocked){say('Finish or close your current review first. Nothing changed.');return;}
         if(!projectsReady||busy||agendaLoading||taskError||offlineAgenda||!onVerifyCards||profileDayKey(new Date(Date.now()),timeZone)!==today){
@@ -1858,7 +1877,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(learning==='progress')say(courses.slice(0,4).map(c=>c.card.title+': '+c.complete.length+' of '+c.total+' checked, '+c.ready.length+' ready, '+c.blocked.length+' waiting.').join(' '));
       else {
         const next=courses.find(c=>c.ready.length);
-        if(next){const s=next.ready[0];say('Next on '+next.card.title+': '+s.title+' ('+learningKindLabels[s.kind]+(s.minutes===null?', no time estimate':', about '+s.minutes+' min')+'). This is the first ready step in your saved path. Nothing moved.');}
+        if(next){const s=next.ready[0];say('Next on '+next.card.title+': '+s.title+' ('+learningKindLabels[s.kind]+(s.minutes===null?', no time estimate':', about '+s.minutes+' min')+(s.targetDate?', '+learningTargetLabel(s,next.card,today):'')+'). This is the first ready step in your saved path. Nothing moved.');}
         else say(courses.every(c=>c.blocked.length===0)?'All saved learning steps are checked. Add a new step when you want to continue.':'Your remaining learning steps have prerequisites. Open the path to see what is waiting.');
       }
       setShowCardsLink(true);return;
@@ -2676,6 +2695,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onTaskCreationDraft?[{label:'Make a practice routine',keywords:["daily habit recurring course"],disabled:!timedDraftReady(),action:()=>fillComposer('Practice ','Try “Practice Kotlin 20 minutes a day” or “Study Networks for half an hour every weekday starting tomorrow”. Nothing is saved until you review.')}]:[]),
       {label:'Draft next learning task',keywords:["next skill lesson practice"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!!taskError||!batchReady,action:()=>quickSubmit('Draft my next learning task')},
       ...(onRevisionBatch?[{label:'Draft recall cards',hint:'Draft questions and answers for a saved card.',keywords:["flashcard quiz question answer spaced repetition"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add recall cards to ','Try “Add recall cards to Software testing: Q: What is regression? | A: Rechecking existing behavior”. You can edit the list before saving.')}]:[]),
+      {label:'Show project milestones',keywords:['roadmap target dates milestone deadline'],disabled:!projectsReady||busy||agendaLoading,hint:'See saved target dates without changing your projects.',action:()=>quickSubmit('Show my project milestones')},
       ...(onLearningRoadmap?[{label:'Draft learning roadmap',keywords:["course skill lesson milestones"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add learning steps to ','Try “Add learning steps to Kotlin course: Lesson: Collections; Practice: Build a list”. Nothing is saved until you review.')}]:[]),
     ]},
     {id:'checkins',label:'Check-ins',description:'A private pause or a look back at your day.',tools:[

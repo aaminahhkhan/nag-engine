@@ -1263,12 +1263,18 @@ def multi_day_study(review_free_study=False):
     button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("New card");button("Project",scroll=True);fill("Card name","Cedar roadmap",clear=True);button("Save card",scroll=True)
     ui.scroll_find("Cedar roadmap");button("Home");button("Chat with X",scroll=True)
-    roadmap="Lesson: Arrays; Practice: Lists"
+    roadmap_day=datetime.now(timezone.utc).date()
+    arrays_target=(roadmap_day+timedelta(days=2)).isoformat()
+    lists_target=(roadmap_day+timedelta(days=4)).isoformat()
+    arrays_target_label=datetime.fromisoformat(arrays_target).strftime("%-d %b %Y")
+    lists_target_label=datetime.fromisoformat(lists_target).strftime("%-d %b %Y")
+    roadmap="Lesson: Arrays | target: "+arrays_target+"; Practice: Lists | target: "+lists_target
     def open_roadmap():
         fill("Message X","Add learning steps to Cedar roadmap: "+roadmap,clear=True);button("Send message")
         ui.scroll_find("Learning roadmap from X")
         assert ui.editable_input("Learning roadmap text").get("text")==roadmap
         button("Review learning steps",scroll=True);ui.scroll_find("Review learning roadmap")
+        ui.scroll_find("Target "+arrays_target_label,exact=False);ui.scroll_find("Target "+lists_target_label,exact=False)
     open_roadmap();button("Cancel learning roadmap",scroll=True);ui.scroll_find("Roadmap closed. Nothing was saved.")
     button("Chat");open_roadmap()
     button("Require each selected step in order",scroll=True);ui.scroll_find("Requires Arrays")
@@ -1277,8 +1283,12 @@ def multi_day_study(review_free_study=False):
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");ui.study_card_section("Plan");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
+    ui.scroll_find("Target: "+arrays_target_label);ui.scroll_find("Target: "+lists_target_label)
     ui.capture("chat-roadmap-restored");button("Home");ui.find("0 Coins")
-    print("PASS: installed Chat learning roadmap prefilled exact text, cancel/review/explicit chain and cold restore, no new reward.",flush=True)
+    button("Chat with X",scroll=True);fill_chat_command("Show my project milestones");button("Send message")
+    ui.scroll_find("Your saved roadmap targets:",exact=False);ui.scroll_find(arrays_target_label,exact=False);ui.scroll_find(lists_target_label,exact=False)
+    ui.capture("native-learning-targets-recap");button("Home");ui.find("0 Coins")
+    print("PASS: installed Chat learning roadmap exact target dates, cancel/review/explicit chain, cold restore and read-only target recap, no new reward.",flush=True)
     # Explicit Chat learning status uses the same saved prerequisite graph.
     # Restore it before the subsequent exact next-learning-task journey.
     if review_free_study:

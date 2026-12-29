@@ -34,3 +34,16 @@ describe('reviewed learning roadmap',()=>{
   expect(card.learningPath).toHaveLength(2);
  });
 });
+
+
+it('reviews explicit advisory dates in a batch without reading unsupported date prose or changing old progress',()=>{
+ const parsed=parseLearningRoadmap('Lesson: Collections for 25 min | target: 2027-01-03; Milestone: Ship demo | target: 2027-01-05');
+ expect(parsed).toEqual({rows:[{kind:'lesson',title:'Collections',minutes:25,targetDate:'2027-01-03'},{kind:'milestone',title:'Ship demo',minutes:null,targetDate:'2027-01-05'}]});
+ if('error'in parsed)throw Error(parsed.error);
+ const selection=parsed.rows.map((row,i)=>({...row,id:'target-'+i}));
+ const r=applyLearningRoadmap(card,selection,true,day);if('error'in r)throw Error(r.error);
+ expect(r.steps.map(s=>[s.targetDate,s.prerequisites,s.completedOn])).toEqual([['2027-01-03',[],undefined],['2027-01-05',['target-0'],undefined]]);
+ expect(r.card.learningPath?.slice(0,2)).toEqual(card.learningPath);
+ expect(applyLearningRoadmap(card,[selection[0],{...selection[1],targetDate:'2027-01-31'}],true,day)).toHaveProperty('error');
+ for(const bad of ['Milestone: Demo | target: tomorrow; Lesson: Read','Milestone: Demo | target: 2027-02-30; Lesson: Read','Milestone: Demo due 2027-01-05; Lesson: Read','Milestone: Demo | target: 2027-01-05 | target: 2027-01-06; Lesson: Read'])expect(parseLearningRoadmap(bad),bad).toHaveProperty('error');
+});

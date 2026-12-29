@@ -1,5 +1,5 @@
 import {formatProjectDate,sortProjectCards,validProjectDate,projectDeadlineReviewCards,importantProjectCards,type ProjectDeadlineReview,type ProjectCard} from './projects';
-import {learningPathSummary} from './learningPath';
+import {learningPathSummary,datedLearningTargets,learningChatIntent} from './learningPath';
 import {nextStudyForChat,studySessionClock,studyClockNeedsReview} from './studyWeek';
 import {datedOverviewIntent} from './weeklyOverview';
 import {validReviewedTaskDate} from './reviewedTaskCreation';
@@ -11,6 +11,8 @@ const normalized=(text:string)=>text.trim().replace(/\s+/g,' ').toLowerCase();
 /** Explicit read-only wording. Named cards require an exact saved name;
  * arbitrary advice, tasks, date edits and learning-path actions are not commands here. */
 export function projectBriefIntent(text:string):ProjectBriefRequest|null{
+ // Reserved factual roadmap command must not be interpreted as a project literally named Milestones.
+ if(learningChatIntent(text)==='targets')return null;
  const message=text.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'');
  const important=/^(?:please )?(?:(?:show|list|view) (?:me )?(?:my |the )?|(?:which|what) (?:of my )?)(?:important|flagged) (exams|projects|cards)(?: do i have| are there)?$/i.exec(message);
  if(important)return {kind:important[1].toLowerCase()==='exams'?'exam':important[1].toLowerCase()==='projects'?'project':'all',important:true};
@@ -94,7 +96,8 @@ export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRe
    next.missed?next.missed+' past unchecked study '+(next.missed===1?'session':'sessions'):null
   ].filter(Boolean).join(' · '):null;
   const path=learningPathSummary(card.learningPath??[]);
-  const learning=card.kind==='project'&&path.total?path.complete.length+' of '+path.total+' learning steps checked'+(!card.completed&&path.ready.length?' · First ready: '+path.ready[0].title:!card.completed&&path.blocked.length?' · Waiting for prerequisites':''):null;
+  const nextTarget=datedLearningTargets([card],today)[0];
+  const learning=card.kind==='project'&&path.total?path.complete.length+' of '+path.total+' learning steps checked'+(!card.completed&&path.ready.length?' · First ready: '+path.ready[0].title:!card.completed&&path.blocked.length?' · Waiting for prerequisites':'')+(nextTarget?' · '+nextTarget.step.title+' · '+nextTarget.label:''):null;
   return {id:card.id,title:card.title,kind:card.kind,complete:!!card.completed,dueLabel,nextStep:card.completed?null:card.nextStep||null,
    progressCount:card.progress.length,recentProgress,study,learning,...(request.date?{dateItems:dateItems(card,request.date,timeZone)}:{})};
  });

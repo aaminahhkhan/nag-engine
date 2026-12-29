@@ -670,7 +670,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             }),guard);
             return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This project is no longer available.':undefined)};
           }}
-          onBatchChange={saveLearningRoadmap}/>}
+          onBatchChange={saveLearningRoadmap} onReload={retryLoad}/>}
         {card.kind==='exam'&&card.completed&&<Text style={styles.muted}>This card is complete. Reopen it from Overview to plan new study sessions.</Text>}
         </>}
         {detailSection==='practice'&&<>

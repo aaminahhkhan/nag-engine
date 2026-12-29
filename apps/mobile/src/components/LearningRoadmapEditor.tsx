@@ -1,7 +1,7 @@
 import {useState,useRef} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {applyLearningRoadmap,learningKindLabels,parseLearningRoadmap,type LearningRoadmapReview,type LearningRoadmapSelection,type ProjectCard,type ChatLearningRoadmapSeed,verifyChatLearningRoadmapSeed} from '@foundation/core';
+import {applyLearningRoadmap,learningKindLabels,formatProjectDate,validProjectDate,parseLearningRoadmap,type LearningRoadmapReview,type LearningRoadmapSelection,type ProjectCard,type ChatLearningRoadmapSeed,verifyChatLearningRoadmapSeed} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -41,8 +41,8 @@ export default function LearningRoadmapEditor({card,owner,today,zone,ready,savin
    <Text accessibilityRole="header" style={styles.title}>{review?'Review learning roadmap':initialSeed?'Learning roadmap from X':'Draft several learning steps'}</Text>
    {initialSeed&&!review&&<Text style={styles.copy}>Review the steps X captured for {card.title}. You can edit the text first.</Text>}
    {stale&&!review&&<Text accessibilityLiveRegion="polite" style={styles.notice}>The saved path or profile calendar changed. Close this review and start again.</Text>}
-   {!review?<><Text style={styles.copy}>Paste two to eight steps, one per line or separated by semicolons. Start each with its type; estimates are optional.</Text>
-     <Text style={styles.copy}>Example: Lesson: Collections for 25 min; Practice: Build a list; Milestone: Ship demo</Text>
+   {!review?<><Text style={styles.copy}>Paste two to eight steps, one per line or separated by semicolons. Start each with its type; estimates and explicit target dates are optional.</Text>
+     <Text style={styles.copy}>Example: Lesson: Collections for 25 min; Milestone: Ship demo | target: {validProjectDate(card.dueDate)?card.dueDate:today}</Text>
      <TextInput accessibilityLabel="Learning roadmap text" value={text} onChangeText={value=>{setText(value);setNotice('');}} editable={!disabled&&!stale} multiline maxLength={2000}
        placeholder="Skill: …" placeholderTextColor={blue.secondary} style={styles.input}/>
      {action('Review learning steps',preview,disabled||stale||!text.trim(),true)}
@@ -55,7 +55,7 @@ export default function LearningRoadmapEditor({card,owner,today,zone,ready,savin
           onPress={()=>{setSelected(old=>old.includes(row.id)?old.filter(id=>id!==row.id):[...old,row.id]);setNotice('');}}
           style={[styles.option,checked&&styles.selected]}>
            <Text style={styles.title}>{checked?'✓ ':''}{row.title}</Text>
-           <Text style={styles.copy}>{learningKindLabels[row.kind]} · {row.minutes===null?'No estimate':row.minutes+' min'}</Text>
+           <Text style={styles.copy}>{learningKindLabels[row.kind]} · {row.minutes===null?'No estimate':row.minutes+' min'}{row.targetDate?' · Target '+formatProjectDate(row.targetDate):''}</Text>
            {previous&&<Text style={styles.copy}>Requires {previous.title}</Text>}
          </Pressable>;
        })}

@@ -1,8 +1,8 @@
 import {containsUnresolvedChatSchedule,splitChatDuration} from './chatTimeWords';
 import {applyLearningChange,learningKindLabels,parseLearningStep,type LearningKind,type LearningStep} from './learningPath';
-import type {ProjectCard} from './projects';
+import {validProjectDate,type ProjectCard} from './projects';
 
-export type LearningRoadmapRow={kind:LearningKind;title:string;minutes:number|null};
+export type LearningRoadmapRow={kind:LearningKind;title:string;minutes:number|null;targetDate?:string};
 export type LearningRoadmapSelection=LearningRoadmapRow&{id:string};
 export type LearningRoadmapReview={original:ProjectCard;rows:LearningRoadmapSelection[];chain:boolean;owner:string;day:string;zone:string};
 const titleKey=(title:string)=>title.trim().replace(/\s+/g,' ').toLowerCase();
@@ -19,12 +19,16 @@ export function parseLearningRoadmap(text:string):{rows:LearningRoadmapRow[]}|{e
     if(!match)return {error:'Start each step with Skill:, Lesson:, Practice:, Review: or Milestone:.'};
     const kind=match[1].toLowerCase() as LearningKind;
     if(!Object.prototype.hasOwnProperty.call(learningKindLabels,kind))return {error:'Choose a known learning step type.'};
-    const parsed=splitChatDuration(match[2]);
+    const pieces=match[2].split(/\s*\|\s*/);
+    if(pieces.length>2)return {error:'Use one optional target: YYYY-MM-DD per step.'};
+    const target=pieces.length===2?/^target:\s*(\d{4}-\d{2}-\d{2})$/i.exec(pieces[1].trim()):null;
+    if(pieces.length===2&&(!target||!validProjectDate(target[1])))return {error:'Use | target: YYYY-MM-DD with a valid date.'};
+    const parsed=splitChatDuration(pieces[0]);
     const title=parsed.body.trim();
     if(parsed.invalid||parsed.minutes!==null&&parsed.minutes>240||containsUnresolvedChatSchedule(title)||/\bfor\s+\d+$/i.test(title))
       return {error:'Use an exact estimate of 1–240 minutes, or leave it out. Choose schedules separately.'};
     if(!title||title.length>100||names.has(titleKey(title)))return {error:'Give each step a distinct name of up to 100 characters.'};
-    names.add(titleKey(title));rows.push({kind,title,minutes:parsed.minutes});
+    names.add(titleKey(title));rows.push({kind,title,minutes:parsed.minutes,...(target?{targetDate:target[1]}:{})});
   }
   return {rows};
 }
@@ -41,7 +45,7 @@ export function applyLearningRoadmap(card:ProjectCard,rows:readonly LearningRoad
     if(!row||typeof row.id!=='string'||ids.has(row.id)||typeof row.title!=='string'||row.minutes!==null&&!Number.isInteger(row.minutes))return {error:'The reviewed learning rows changed. Open a new review.'};
     ids.add(row.id);
     const parsed=parseLearningStep({id:row.id,kind:row.kind,title:row.title,minutes:row.minutes===null?'':String(row.minutes),
-      prerequisites:chain&&steps.length?[steps[steps.length-1].id]:[]});
+      prerequisites:chain&&steps.length?[steps[steps.length-1].id]:[],targetDate:row.targetDate});
     if('error'in parsed)return parsed;
     const change=applyLearningChange(next,{kind:'save',expected:null,step:parsed.step},today);
     if('error'in change)return change;

@@ -1,32 +1,44 @@
 import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import {useMemo,useRef,useState} from 'react';
-import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {Platform,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {formatProjectDate,learningKindLabels,learningPathSummary,learningFocusTotals,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard,type LearningRoadmapReview} from '@foundation/core';
+import {formatProjectDate,learningKindLabels,learningPathSummary,learningFocusTotals,learningTargetLabel,datedLearningTargets,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard,type LearningRoadmapReview} from '@foundation/core';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {StudyAction} from './StudySessionForm';
 import LearningRoadmapEditor from './LearningRoadmapEditor';
 
-type Draft={expected:LearningStep|null;input:LearningStepInput};
+type Draft={expected:LearningStep|null;input:LearningStepInput;owner:string;day:string;zone:string;projectDeadline:string};
 type Review={kind:'complete'|'undo'|'remove';expected:LearningStep;day:string;zone:string};
-export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,initialOpen=false}:{
+export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,onReload,initialOpen=false}:{
  card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;initialOpen?:boolean;
  onChange:(change:LearningChange,reviewDay:string,reviewZone:string)=>Promise<{ok:boolean;error?:string}>;
- onBatchChange:(review:LearningRoadmapReview)=>Promise<{ok:boolean;error?:string}>;
+ onBatchChange:(review:LearningRoadmapReview)=>Promise<{ok:boolean;error?:string}>;onReload:()=>void;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const path=card.learningPath??[],summary=learningPathSummary(path);
+ const path=card.learningPath??[],summary=learningPathSummary(path),targets=datedLearningTargets([card],today);
  const focusTotals=useMemo(()=>learningFocusTotals(card.progress),[card.progress]);
  const [open,setOpen]=useState(initialOpen),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
-       [notice,setNotice]=useState(''),[pending,setPending]=useState(false),[roadmapOpen,setRoadmapOpen]=useState(false);
+       [notice,setNotice]=useState(''),[pending,setPending]=useState(false),[roadmapOpen,setRoadmapOpen]=useState(false),[peerChanged,setPeerChanged]=useState(false);
  useProjectDraftGuard(open&&!!(draft||review||roadmapOpen));
  const lock=useRef(false),disabled=saving||pending||!ready||!!card.completed;
  const byId=new Map(path.map(s=>[s.id,s]));
+ const draftStale=!!draft&&(peerChanged||draft.owner!==owner||draft.day!==today||draft.zone!==zone||draft.projectDeadline!==card.dueDate||!!draft.expected&&JSON.stringify(byId.get(draft.expected.id))!==JSON.stringify(draft.expected));
+ // A second web tab can save a newer account-owned roadmap during
+ // editing. Keep the unsent draft visible but require an explicit reopen.
+ // The account storage CAS remains the authoritative fallback on all devices.
+ useEffect(()=>{
+  if(Platform.OS!=='web'||typeof window==='undefined'||!draft)return;
+  const key='@lifequest/project-cards/v1/'+owner;
+  const changed=(event:StorageEvent)=>{if(event.key===null||event.key===key)setPeerChanged(true);};
+  window.addEventListener('storage',changed);
+  return()=>window.removeEventListener('storage',changed);
+ },[owner,!!draft]);
+ const cancelDraft=()=>{const reload=peerChanged;setDraft(null);setNotice('');setPeerChanged(false);if(reload)onReload();};
  const patch=(v:Partial<LearningStepInput>)=>setDraft(old=>old?{...old,input:{...old.input,...v}}:null);
  const finish=async(change:LearningChange,day=today,z=zone)=>{
   if(lock.current||disabled)return;
@@ -37,26 +49,28 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
   }catch{setNotice('Could not confirm the local write. Reload the card before retrying.');}
   finally{lock.current=false;setPending(false);}
  };
- const newStep=()=>{setNotice('');setReview(null);setDraft({expected:null,input:{id:Crypto.randomUUID(),kind:'lesson',title:'',minutes:'',prerequisites:[]}});};
- const beginEdit=(s:LearningStep)=>{setNotice('');setReview(null);setDraft({expected:{...s,prerequisites:[...s.prerequisites]},input:{id:s.id,title:s.title,kind:s.kind,minutes:s.minutes===null?'':String(s.minutes),prerequisites:[...s.prerequisites]}});};
+ const newStep=()=>{setNotice('');setReview(null);setPeerChanged(false);setDraft({expected:null,owner,day:today,zone,projectDeadline:card.dueDate,input:{id:Crypto.randomUUID(),kind:'lesson',title:'',minutes:'',prerequisites:[],targetDate:''}});};
+ const beginEdit=(s:LearningStep)=>{setNotice('');setReview(null);setPeerChanged(false);setDraft({expected:{...s,prerequisites:[...s.prerequisites]},owner,day:today,zone,projectDeadline:card.dueDate,input:{id:s.id,title:s.title,kind:s.kind,minutes:s.minutes===null?'':String(s.minutes),prerequisites:[...s.prerequisites],targetDate:s.targetDate??''}});};
  const save=()=>{
-  if(!draft)return;
+  if(!draft||draftStale)return;
   const result=parseLearningStep(draft.input);
   if('error'in result){setNotice(result.error);return;}
-  void finish({kind:'save',expected:draft.expected,step:result.step});
+  void finish({kind:'save',expected:draft.expected,step:result.step},draft.day,draft.zone);
  };
  const record=(step:LearningStep,kind:Review['kind'])=>{setNotice('');setReview({kind,expected:{...step,prerequisites:[...step.prerequisites]},day:today,zone});};
  const controls=(label:string,checked:boolean,onPress:()=>void,radio=false,key=label)=><Pressable key={key} accessibilityRole={radio?'radio':'checkbox'} accessibilityLabel={label}
-  aria-checked={checked} accessibilityState={{checked,disabled}} disabled={disabled} onPress={onPress} style={[styles.pick,checked&&styles.selected,disabled&&styles.disabled]}><Text style={buttons.label}>{checked?'✓ ':''}{label}</Text></Pressable>;
+  aria-checked={checked} accessibilityState={{checked,disabled:disabled||draftStale}} disabled={disabled||draftStale} onPress={onPress} style={[styles.pick,checked&&styles.selected,(disabled||draftStale)&&styles.disabled]}><Text style={buttons.label}>{checked?'✓ ':''}{label}</Text></Pressable>;
  const row=(step:LearningStep)=>{
   const missing=step.prerequisites.filter(id=>!byId.get(id)?.completedOn),done=!!step.completedOn,locked=!done&&missing.length>0;
   const reviewing=review?.expected.id===step.id;
   const available=!disabled&&!draft&&!review&&!roadmapOpen;
+  const target=learningTargetLabel(step,card,today),targetAttention=!!target&&(!done&&step.targetDate!<today||target.includes('After project deadline')||target.includes('Prerequisite has a later target'));
   const minutes=focusTotals.get(step.id)??0,tone=done?semantic.done:locked?semantic.pending:semantic.plan;
   return <View key={step.id} style={[styles.step,{borderLeftColor:tone.ink}]}>
    <View style={styles.row}><Text style={styles.tag}>{learningKindLabels[step.kind]}</Text><Text style={[styles.badge,done?styles.done:locked?styles.locked:styles.ready]}>{done?'Checked':locked?'Waiting':'Ready'}</Text></View>
    <Text accessibilityRole="header" style={styles.subtitle}>{step.title}</Text>
    <Text style={styles.copy}>{step.minutes===null?'No estimate':step.minutes+' min estimated'}{step.completedOn?' · '+formatProjectDate(step.completedOn):''}</Text>
+   {!!target&&<View style={[styles.targetBadge,targetAttention?styles.targetAttention:styles.targetNormal]}><Text style={[styles.targetText,targetAttention?styles.targetAttentionText:styles.targetNormalText]}>{target}</Text></View>}
    {minutes>0&&<View style={styles.focusEvidence}><Text style={styles.focusEvidenceText}>{minutes} min focus logged</Text><Text style={styles.copy}>Time evidence only · check completion separately</Text></View>}
    {!!step.prerequisites.length&&<View style={styles.prereqs}><Text style={styles.label}>Requires</Text>{step.prerequisites.map(id=><Text key={id} style={styles.copy}>{byId.get(id)?.completedOn?'✓ ':'□ '}{byId.get(id)?.title??'Unavailable step'}</Text>)}</View>}
    {reviewing?<View style={styles.review}>
@@ -74,10 +88,12 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
  };
  return <View testID={'learning-path-'+card.id} style={styles.panel}>
   <View style={styles.headingRow}><View style={styles.headingText}><Text accessibilityRole="header" style={styles.title}>Learning path</Text><Text style={styles.copy}>{path.length?summary.complete.length+' of '+path.length+' checked · '+summary.ready.length+' ready':'Make your own course, skills and milestones.'}</Text></View>
-   <StudyAction label={open?'Hide learning path':path.length?'Open learning path':'Build learning path'} disabled={saving||pending||roadmapOpen} onPress={()=>{setOpen(v=>!v);setDraft(null);setReview(null);setNotice('');}}/></View>
+   <StudyAction label={open?'Hide learning path':path.length?'Open learning path':'Build learning path'} disabled={saving||pending||roadmapOpen} onPress={()=>{setOpen(v=>!v);if(draft)cancelDraft();setReview(null);setNotice('');}}/></View>
+  {!!targets.length&&<Text style={styles.copy} testID="learning-next-target">{targets.length+' dated '+(targets.length===1?'step':'steps')+' to check · '+targets[0].step.title+' · '+targets[0].label}</Text>}
+  {targets.some(row=>row.label.includes('After project deadline'))&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{targets.filter(row=>row.label.includes('After project deadline')).length+' '+(targets.filter(row=>row.label.includes('After project deadline')).length===1?'target date needs':'target dates need')+' review after the project deadline changed.'}</Text>}
   {!!path.length&&<View accessibilityRole="progressbar" accessibilityLabel="Learning steps completed" accessibilityValue={{min:0,max:path.length,now:summary.complete.length}} style={styles.track}><View style={[styles.fill,{width:`${summary.complete.length/path.length*100}%`}]}/></View>}
   {open&&<>
-   <Text style={styles.copy}>Choose skills, lessons, practice, review and milestones. A step waits until its chosen prerequisites are checked. No automatic rewards or tasks.</Text>
+   <Text style={styles.copy}>Choose skills, lessons, practice, review and milestones. Optional target dates are personal goals, not alarms. A step waits until its prerequisites are checked. No automatic rewards or tasks.</Text>
    {!card.completed&&!draft&&!roadmapOpen&&<View style={styles.row}>
      <StudyAction label="Add learning step" disabled={disabled||!!review} onPress={newStep}/>
      <StudyAction label="Add several learning steps" disabled={disabled||!!review} onPress={()=>{setNotice('');setRoadmapOpen(true);}}/>
@@ -87,13 +103,16 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
      onSave={async batch=>{const result=await onBatchChange(batch);if(result.ok){setRoadmapOpen(false);setNotice('Learning roadmap saved. No tasks or rewards were added.');}return result;}}/>}
    {draft&&<View style={styles.review} testID="learning-step-editor">
     <Text accessibilityRole="header" style={styles.subtitle}>{draft.expected?'Edit learning step':'New learning step'}</Text>
+    {draftStale&&<Text accessibilityLiveRegion="polite" style={styles.notice}>This saved step, project deadline or profile calendar changed. Cancel and open a fresh review.</Text>}
     <Text style={styles.label}>Type</Text><View style={styles.row}>{(Object.keys(learningKindLabels) as LearningKind[]).map(k=>controls(learningKindLabels[k],draft.input.kind===k,()=>patch({kind:k}),true,k))}</View>
-    <Text style={styles.label}>Name</Text><TextInput accessibilityLabel="Learning step name" value={draft.input.title} onChangeText={title=>patch({title})} maxLength={100} editable={!disabled} style={styles.input} placeholder="e.g. Write my first function"/>
-    <Text style={styles.label}>Estimated minutes (optional)</Text><TextInput accessibilityLabel="Learning step minutes" value={draft.input.minutes} onChangeText={minutes=>patch({minutes})} maxLength={3} keyboardType="number-pad" editable={!disabled} style={styles.input} placeholder="25"/>
+    <Text style={styles.label}>Name</Text><TextInput accessibilityLabel="Learning step name" value={draft.input.title} onChangeText={title=>patch({title})} maxLength={100} editable={!disabled&&!draftStale} style={styles.input} placeholder="e.g. Write my first function"/>
+    <Text style={styles.label}>Estimated minutes (optional)</Text><TextInput accessibilityLabel="Learning step minutes" value={draft.input.minutes} onChangeText={minutes=>patch({minutes})} maxLength={3} keyboardType="number-pad" editable={!disabled&&!draftStale} style={styles.input} placeholder="25"/>
+    <Text style={styles.label}>Target date (optional)</Text><TextInput accessibilityLabel="Learning step target date" value={draft.input.targetDate??''} onChangeText={targetDate=>patch({targetDate})} maxLength={10} editable={!disabled&&!draftStale} style={styles.input} placeholder="YYYY-MM-DD"/>
+    <Text style={styles.copy}>{card.dueDate?'Project deadline: '+formatProjectDate(card.dueDate)+'. ':''}This is a target only. Leave it blank if you do not need one.</Text>
     <Text style={styles.label}>Prerequisites (optional)</Text><Text style={styles.copy}>Select existing steps that need to be checked first. Leave blank if this can be done now.</Text>
     {path.filter(s=>s.id!==draft.input.id).map(s=>controls('Requires '+s.title,draft.input.prerequisites.includes(s.id),()=>patch({prerequisites:draft.input.prerequisites.includes(s.id)?draft.input.prerequisites.filter(id=>id!==s.id):[...draft.input.prerequisites,s.id]}),false,s.id))}
     {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-    <View style={styles.row}><StudyAction label="Save learning step" disabled={disabled||!draft.input.title.trim()} onPress={save}/><StudyAction label="Cancel learning edit" disabled={disabled} onPress={()=>{setDraft(null);setNotice('');}}/></View>
+    <View style={styles.row}><StudyAction label="Save learning step" disabled={disabled||draftStale||!draft.input.title.trim()} onPress={save}/><StudyAction label={peerChanged?'Cancel and reload learning path':'Cancel learning edit'} disabled={saving||pending} onPress={cancelDraft}/></View>
    </View>}
    {!!notice&&!review&&!draft&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
    {!path.length&&!draft&&<Text style={styles.copy}>Your learning path is empty. Add a step you want to work on.</Text>}
@@ -109,6 +128,7 @@ const styles=StyleSheet.create({
  track:{height:8,borderRadius:6,backgroundColor:blue.paperBorder,overflow:'hidden'},fill:{height:8,backgroundColor:blue.violet},
  step:{borderColor:blue.paperBorder,borderWidth:1,borderLeftWidth:4,borderRadius:10,backgroundColor:'#fffbf0',padding:9,gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},
  tag:{color:blue.secondary,fontWeight:'700',fontSize:12},badge:{fontWeight:'800',fontSize:12,borderRadius:6,paddingHorizontal:7,paddingVertical:4},ready:{backgroundColor:'#e4e8cb',color:'#36543a'},locked:{backgroundColor:'#eee1ca',color:'#795927'},done:{backgroundColor:'#ded5ed',color:blue.ink},
+ targetBadge:{alignSelf:'flex-start',paddingHorizontal:8,paddingVertical:5,borderWidth:1,borderRadius:7},targetText:{fontSize:13,fontWeight:'700'},targetNormal:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},targetNormalText:{color:semantic.plan.ink},targetAttention:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},targetAttentionText:{color:semantic.pending.ink},
  focusEvidence:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:7,padding:8,gap:3},focusEvidenceText:{fontSize:14,color:semantic.care.ink,fontWeight:'800'},
  prereqs:{borderLeftWidth:2,borderLeftColor:blue.tileBorder,paddingLeft:8,gap:3},review:{borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:8,gap:7,backgroundColor:'#eee8f7'},
  input:{minHeight:44,borderColor:blue.paperBorder,borderWidth:1,borderRadius:6,padding:8,color:blue.ink,backgroundColor:'#fffbf0'},
