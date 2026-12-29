@@ -52,6 +52,56 @@ async function checkSharedStarBest(browser,width,height) {
   }finally{await context.close();}
 }
 
+async function checkPausedStars(browser,width,height,reduceMotion) {
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,
+    reducedMotion:reduceMotion?'reduce':'no-preference'});
+  page.setDefaultTimeout(8000);
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const key='@lifequest/falling-stars/v1/offline-room-preview';
+  const visibility=state=>page.evaluate(state=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:state});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },state);
+  try {
+    await page.clock.install();
+    await page.goto(url);
+    await button('More room actions').tap();
+    await button('Play with X').tap();
+    await button('Watch for falling stars').tap();
+    await button('Start catching').tap();
+    const star=button('Catch glowing star');
+    await star.tap();
+    await page.getByText('Caught 1',{exact:true}).waitFor();
+    await visibility('hidden');
+    await page.evaluate(()=>new Promise(requestAnimationFrame));
+    const remaining=page.getByText(/^\d+s$/);
+    const pausedTime=await remaining.textContent();
+    await page.clock.fastForward(30_000);
+    await visibility('visible');
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),null,
+      'Background time must not finish or save a round');
+    await page.getByText('Round paused',{exact:true}).waitFor();
+    assert.equal(await star.count(),0,'The paused board has no catch target');
+    await page.clock.fastForward(8_000);
+    assert.equal(await remaining.textContent(),pausedTime,'The visible countdown stays frozen while paused');
+    await page.getByText('Caught 1',{exact:true}).waitFor();
+    await button('Resume round').tap();
+    assert.equal(await star.count(),0,'Resuming does not recreate a star already caught in this slot');
+    await page.clock.runFor(1_850);
+    const next=page.getByTestId('room-falling-star-1');
+    await next.waitFor();
+    const target=await next.boundingBox();
+    assert(target&&target.width>=44&&target.height>=44,'The next timed star has a real touch target');
+    await next.press('Enter');
+    await page.getByText('Caught 2',{exact:true}).waitFor();
+    await button('Stop round').tap();
+    await page.getByText('Best 2',{exact:true}).waitFor();
+    await page.reload();
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),'2');
+    console.log(`PASS: ${width}px stars pause on backgrounding and resume without a duplicate catch`);
+  }finally{await page.close();}
+}
+
 async function checkSharedTea(browser, width, height) {
   const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true,
     reducedMotion: width === 430 ? 'reduce' : 'no-preference' });
@@ -1286,6 +1336,9 @@ async function checkRainZoomLayout(browser,width,height) {
       await checkPlaneLandingVisibility(browser,w,h,true,false);
       await checkPlaneLandingVisibility(browser,w,h,true,false,true);
     }
+    await checkPausedStars(browser,320,640,false);
+    await checkPausedStars(browser,390,844,false);
+    await checkPausedStars(browser,430,900,true);
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);
     for(const [width,height] of [[320,640],[390,844],[430,900]])await checkRainZoomLayout(browser,width,height);

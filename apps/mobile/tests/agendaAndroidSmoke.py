@@ -954,6 +954,19 @@ def weather_activity_back_smoke():
     adb("shell", f"input tap {x} {y}; sleep 0.4; input keyevent KEYCODE_BACK")
     find("Play again", timeout=10)
     capture("room-stars-stopped-by-android-back")
+    left, top, right, bottom = visible_bounds(find("Play again"))
+    x, y = (left + right) // 2, (top + bottom) // 2
+    adb("shell", f"input tap {x} {y}; sleep 0.4; input keyevent KEYCODE_HOME")
+    if foreground_package(adb("shell", "dumpsys", "window").decode(errors="replace")) == PACKAGE:
+        raise AssertionError("Home did not background the stars round")
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+        "-f", "0x10000000", "-n", f"{PACKAGE}/.MainActivity")
+    find("Round paused", timeout=10)
+    capture("room-stars-paused-after-android-home")
+    left, top, right, bottom = visible_bounds(find("Resume round"))
+    x, y = (left + right) // 2, (top + bottom) // 2
+    adb("shell", f"input tap {x} {y}; sleep 0.4; input keyevent KEYCODE_BACK")
+    find("Play again", timeout=10)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("Play in the room")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
