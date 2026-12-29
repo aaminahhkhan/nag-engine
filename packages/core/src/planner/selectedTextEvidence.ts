@@ -59,3 +59,22 @@ export function previewNativeSelectedText(value:unknown):TextEvidenceResult{
   return {error:'The selected file changed or could not be read completely.'};
  return previewSelectedText(result.name,result.mimeType,result.size,Uint8Array.from(result.bytes));
 }
+
+/** Literal, local-only search of the already selected file. No inferred
+ * matches, instructions, filesystem access, or disclosure of omitted rows. */
+export function searchTextEvidence(preview:TextEvidencePreview,query:string):TextEvidenceLine[]{
+ const term=query.trim().normalize('NFC').toLowerCase();
+ if(!term)return preview.lines;
+ if(term.length>100)return [];
+ return preview.lines.filter(line=>line.text.normalize('NFC').toLowerCase().includes(term));
+}
+
+/** Compose exactly the chosen lines in their original file order. Never
+ * truncate or silently omit a selected row, even across filtered pages. */
+export function selectedTextExcerpt(preview:TextEvidencePreview,numbers:readonly number[]):string|null{
+ if(!numbers.length||new Set(numbers).size!==numbers.length||numbers.some(n=>!Number.isSafeInteger(n)||n<1))return null;
+ const selected=new Set(numbers),rows=preview.lines.filter(row=>selected.has(row.number));
+ if(rows.length!==numbers.length||rows.some(row=>!validProjectProgressNote(row.text)))return null;
+ const text=rows.map(row=>row.text).join('\n');
+ return validProjectProgressNote(text)?text:null;
+}

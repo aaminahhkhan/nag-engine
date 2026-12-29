@@ -1936,7 +1936,8 @@ def native_selected_text_evidence():
     good=ui.OUTPUT/"qa-progress-source.txt"
     chosen="Chapter notes reviewed correctly."
     hidden="FICTIONAL unchosen line."
-    good.write_text(hidden+"\n"+chosen+"\n"+"x"*401+"\n",encoding="utf-8")
+    extra="Worksheet examples checked."
+    good.write_text(hidden+"\n"+chosen+"\n"+extra+"\n"+"x"*401+"\n",encoding="utf-8")
     big=ui.OUTPUT/"qa-oversized-source.txt";big.write_bytes(b"x"*16385)
     bad=ui.OUTPUT/"qa-invalid-source.txt";bad.write_bytes(bytes([255,254,128]))
     for file in (good,big,bad):
@@ -1969,12 +1970,18 @@ def native_selected_text_evidence():
     choose_document(big.name);ui.scroll_find("Choose a nonempty text file of at most 16 KB.")
     choose_document(bad.name);ui.scroll_find("This file is not valid UTF-8 plain text.")
     choose_document(good.name)
-    ui.scroll_find("qa-progress-source.txt");ui.scroll_find("2 selectable lines · 1 line over 400 characters omitted.",exact=False)
+    ui.scroll_find("qa-progress-source.txt");ui.scroll_find("3 selectable lines · 1 line over 400 characters omitted.",exact=False)
     ui.scroll_find(hidden)
     label="Select line 2 from file: "+chosen
-    button(label,scroll=True);button("Use selected line",scroll=True)
+    button("Choose several lines",scroll=True)
+    fill("Find text in selected file","Worksheet",verify_focus=True)
+    ui.scroll_find("1 matching line");button("Select line 3 from file: "+extra,scroll=True)
+    fill("Find text in selected file","Chapter",clear=True,verify_focus=True)
+    ui.scroll_find("1 matching line");button(label,scroll=True)
+    ui.scroll_find("2 selected ·",exact=False);ui.capture("native-selected-text-several")
+    button("Use selected lines",scroll=True)
     ui.scroll_find("Review note from your file")
-    assert ui.editable_input("Progress note").get("text")==chosen
+    assert ui.editable_input("Progress note").get("text")==chosen+"\n"+extra
     ui.capture("native-selected-text-reviewed")
     button("Cancel note",scroll=True)
     # Cancelling after choosing a line must not create a record.
@@ -1999,7 +2006,7 @@ def native_selected_text_evidence():
     sign_out();credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Agenda");button("Study");button("Open project cards",scroll=True)
     ui.scroll_find("Project cards");absent("Cedar relative exam");absent(chosen)
     button("Home");sign_out();credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar");ui.find("0 Coins")
-    print("PASS: installed explicit text document picker, cancel/oversize/invalid UTF-8 refusal, exact selected note review/cancel/save/cold restore, owner isolation, no filename, unchosen line, fixture modification or Coins.",flush=True)
+    print("PASS: installed explicit text document picker, cancel/oversize/invalid UTF-8 refusal, literal search and multi-line review/cancel, exact selected note save/cold restore, owner isolation, no filename, unchosen line, fixture modification or Coins.",flush=True)
 
 
 def native_folder_transfer():

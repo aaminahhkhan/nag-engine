@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {checkSelectedTextFile,previewSelectedText,previewNativeSelectedText,MAX_SELECTED_TEXT_BYTES} from '../src/planner/selectedTextEvidence';
+import {checkSelectedTextFile,previewSelectedText,previewNativeSelectedText,searchTextEvidence,selectedTextExcerpt,MAX_SELECTED_TEXT_BYTES} from '../src/planner/selectedTextEvidence';
 const enc=(s:string)=>new TextEncoder().encode(s);
 const preview=(s:string,name='test.md',mime='text/markdown')=>{const bytes=enc(s);return previewSelectedText(name,mime,bytes.length,bytes);};
 describe('explicit bounded text file evidence',()=>{
@@ -26,5 +26,22 @@ describe('explicit bounded text file evidence',()=>{
  it('does not silently truncate long lines or create blank notes',()=>{
   expect(preview('  \n'+ 'x'.repeat(401))).toHaveProperty('error');
   expect(preview('a'.repeat(400))).toHaveProperty('preview');
+ });
+});
+
+describe('literal evidence search and exact excerpts',()=>{
+ const result=preview('PRIVATE\nWorksheet draft\n\nReviewed examples\n'+ 'x'.repeat(399)+'\n'+ 'z'.repeat(401));
+ if(!('preview'in result))throw new Error('fixture missing');
+ const file=result.preview;
+ it('finds only visible exact literal matches, preserving original numbers',()=>{
+  expect(searchTextEvidence(file,'  WORKSHEET ')).toEqual([{number:2,text:'Worksheet draft'}]);
+  expect(searchTextEvidence(file,'[.*]')).toEqual([]);
+  expect(searchTextEvidence(file,'z')).toEqual([]);
+  expect(searchTextEvidence(file,'')).toEqual(file.lines);
+ });
+ it('chooses lines across searches in source order without including any others',()=>{
+  expect(selectedTextExcerpt(file,[4,2])).toBe('Worksheet draft\nReviewed examples');
+  expect(selectedTextExcerpt(file,[1])).toBe('PRIVATE');
+  for(const ids of [[],[2,2],[3],[6],[0],[NaN],[2,5]])expect(selectedTextExcerpt(file,ids)).toBeNull();
  });
 });
