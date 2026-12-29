@@ -215,7 +215,7 @@ export default function OfflineAgendaScreen(props:Props){
 }
 const base=StyleSheet.create({
  reviewShortcuts:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10,gap:6},
- reviewShortcut:{minHeight:44,borderRadius:6,borderWidth:1,borderBottomWidth:3,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:9,paddingVertical:7,gap:8},
+ reviewShortcut:{minHeight:48,borderRadius:6,borderWidth:1,borderBottomWidth:3,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:9,paddingVertical:7,gap:8},
  shortcutPlan:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink},
  shortcutCare:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:semantic.care.ink},
  shortcutAttention:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderBottomColor:semantic.pending.ink},

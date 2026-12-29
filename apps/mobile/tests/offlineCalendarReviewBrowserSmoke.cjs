@@ -61,7 +61,7 @@ async function run(browser,w,h){
   const reconnect=async()=>{offline=false;await b('Refresh').tap();const entry=b('Review saved offline work').or(b('Review offline checks')).or(b('Review offline edits')).first();await entry.or(b('Check live task Previous notes')).or(b('Check live task Fresh reading')).first().waitFor({timeout:60000});if(await entry.isVisible())await entry.tap();await panel.getByText('Saved offline work',{exact:true}).waitFor();};
   const recordMove=async(title)=>{await b('Record edit note for '+title).tap();await b('Record edit note').tap();await t('Edit note saved on this device. The task and its reminders are unchanged.').waitFor();};
   const recordCheck=async title=>{await b('Record completion intention for '+title).tap();await t('Intention recorded on this device. Your saved checkmark, rewards and reminders have not changed.').waitFor();};
-  const size=async target=>{const r=await target.boundingBox();assert(r&&r.width>=44&&r.height>=44&&r.x>=0&&r.x+r.width<=w);};
+  const size=async target=>{await target.waitFor({state:'visible'});const r=await target.boundingBox();assert(r&&r.width>=44&&r.height>=44&&r.x>=0&&r.x+r.width<=w,'44px touch target: '+await target.getAttribute('aria-label')+' '+JSON.stringify(r));};
   await page.goto(site+'#/agenda');await confirmed('Previous notes');await disconnect();
   await recordMove('Previous notes');await recordCheck('Previous notes');await recordCheck('Lost response');
   await page.screenshot({path:out+'/'+w+'-offline-notes.png'});
@@ -81,7 +81,13 @@ async function run(browser,w,h){
   await page.screenshot({path:out+'/'+w+'-reconnect-agenda.png'});
   await reviewButton.tap();await panel.waitFor();
   const shortcuts=panel.getByTestId('offline-review-shortcuts');
-  for(const name of ['Review edit notes','Review check intentions','Review task drafts'])await size(shortcuts.getByRole('button',{name,exact:true}));
+  for(const name of ['Review edit notes','Review check intentions','Review task drafts']){
+   const target=shortcuts.getByRole('button',{name,exact:true});await size(target);
+   // Require genuine room above the 44 px floor, including a fractional
+   // translation frame. Verify all three shortcuts can really be tapped.
+   const box=await target.boundingBox();assert(box&&box.height>=47,'Recovery shortcut should have a generous hit area: '+JSON.stringify(box));
+   await target.tap({trial:true});
+  }
   await page.screenshot({path:out+'/'+w+'-reconnect-inbox.png'});
   const draftShortcut=shortcuts.getByRole('button',{name:'Review task drafts',exact:true});
   if(w===430){await draftShortcut.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='offline-draft-editor-anchor');}

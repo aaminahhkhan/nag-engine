@@ -246,14 +246,23 @@ fs.mkdirSync(out,{recursive:true});
    await page.waitForFunction(()=>[...document.querySelectorAll('input')]
      .some(input=>input.placeholder==='Your name'&&input.getBoundingClientRect().top<innerHeight*.6));
    await hasChrome(page.getByRole('button',{name:'Close settings',exact:true}),tile);
-   await hasChrome(page.getByRole('button',{name:'Save changes',exact:true}),primary);
-   const saveTile=await page.getByRole('button',{name:'Save changes',exact:true}).boundingBox();
-   assert(saveTile && saveTile.y+saveTile.height<=h,'Save stays in the viewport');
+   const cleanDoneButton=page.getByRole('button',{name:'Done',exact:true});
+   // Clean Settings has an honest Done action, not a pretend save. It uses
+   // the secondary Home colour with the fixed Settings dock geometry.
+   await hasChrome(cleanDoneButton,[...tile.slice(0,3),primary[3]]);
+   const doneTile=await cleanDoneButton.boundingBox();
+   assert(doneTile && doneTile.height>=44 && doneTile.y+doneTile.height<=h,'Done stays in the viewport');
+   assert.equal(await page.getByRole('button',{name:'Save changes',exact:true}).count(),0);
+   assert.equal(writes.length,0);
    const start=page.getByRole('textbox',{name:'Quiet hours start'});
    const end=page.getByRole('textbox',{name:'Quiet hours end'});
    const modal=page.getByText('Profile & Settings',{exact:true});
    const save=page.getByRole('button',{name:'Save changes',exact:true});
    await page.getByPlaceholder('Your name').fill('Nora QA');
+   await hasChrome(save,primary);
+   const saveTile=await save.boundingBox();
+   assert(saveTile && saveTile.height>=44 && saveTile.y+saveTile.height<=h,'Save stays in the viewport after an actual edit');
+   assert.equal(await cleanDoneButton.count(),0);
    await page.getByRole('radio',{name:'Female',exact:true}).tap();
    await openSettingsSection(page,'reminders');await page.getByRole('radio',{name:'Direct',exact:true}).tap();
    await openSettingsSection(page,'calendar');await page.getByLabel('Daily Prayer Tracker',{exact:true}).tap();
