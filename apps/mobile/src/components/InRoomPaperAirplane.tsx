@@ -102,11 +102,6 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const leftOnFloor=useRef(false);
   const requestClose=useCallback(()=>{
     if(exitRequested.current)return;
-    if(phase==='release'||phase==='flying'){
-      // A released airplane still has to reach its real landing.
-      exitRequested.current=true;
-      return;
-    }
     if(phase==='paper'||reduceMotion){onClose();return;}
     exitRequested.current=true;
     // Finish the current route before starting back from the desk.
@@ -366,23 +361,20 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     let active=true;
     progress.stopAnimation();
     progress.setValue(0);
-    const finishLanding=()=>{
-      leftOnFloor.current=exitRequested.current;
-      setThrowCount(n=>n+1);
-      if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
-      if(!exitRequested.current)setPhase('landed');
-      else if(reduceMotion)closeRef.current();
-      else setPhase('return');
-    };
     if(reduceMotion){
       progress.setValue(1);
-      finishLanding();
+      setPhase('landed');
+      setThrowCount(n=>n+1);
+      if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
       return;
     }
     const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
       easing:Easing.linear,useNativeDriver:!web,isInteraction:false});
     movement.start(({finished})=>{
-      if(active&&finished)finishLanding();
+      if(!active||!finished)return;
+      setPhase('landed');
+      setThrowCount(n=>n+1);
+      if(!tableShot)landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
     });
     return ()=>{active=false;movement.stop();};
   },[phase,progress,reduceMotion,roomMeasured,power,angle,tableShot,web]);
