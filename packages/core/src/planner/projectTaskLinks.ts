@@ -91,3 +91,14 @@ export function applyProjectTaskLinkChange(cards:ProjectCard[],original:ProjectC
  }
  return {cards:cards.map(card=>card.id===original.id?{...card,taskLinks:next}:card)};
 }
+
+export type ProjectTaskCardChoice={id:string;title:string;kind:'exam'|'project';label:string};
+/** Inverse projection is identity-only. Two tasks with the same wording,
+ * or a carried-forward replacement, are never treated as the same task. */
+export function projectCardsForAgendaTask(cards:readonly ProjectCard[],owner:string,task:{id:string;task_id:string;kind?:string}):ProjectTaskCardChoice[]{
+ if(task.kind!=='one_off'||!isId(task.id)||!isId(task.task_id)||!owner)return [];
+ const counts=new Map<string,number>();for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
+ const matched=cards.filter(card=>counts.get(card.id)===1&&!card.archived&&!!card.title.trim()&&validProjectTaskLinks(card.taskLinks??[],owner)&&(card.taskLinks??[]).some(link=>link.occurrenceId===task.id&&link.taskId===task.task_id))
+  .sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+ return matched.map((card,index)=>({id:card.id,title:card.title,kind:card.kind,label:card.title+' · '+(card.kind==='exam'?'Exam':'Project')+' · card '+(index+1)}));
+}

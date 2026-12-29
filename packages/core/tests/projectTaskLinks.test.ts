@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {applyProjectTaskLinkChange,inspectProjectCardDocument,projectTaskCandidateStillMatches,projectTaskLinkFromRow,projectTaskLinkQuery,projectBriefIntent,projectBrief,readProjectTaskLinks,validProjectTaskLinks,type ProjectCard,type SavedTaskRow} from '../src';
+import {applyProjectTaskLinkChange,inspectProjectCardDocument,projectTaskCandidateStillMatches,projectTaskLinkFromRow,projectTaskLinkQuery,projectBriefIntent,projectBrief,projectCardsForAgendaTask,readProjectTaskLinks,validProjectTaskLinks,type ProjectCard,type SavedTaskRow} from '../src';
 const owner='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002',today='2026-12-23';
 const candidate:SavedTaskRow={id:'00000000-0000-4000-8000-000000000003',task_id:'00000000-0000-4000-8000-000000000004',day:today,title:'Prepare unit notes',kind:'one_off',status:'pending',archived:false,important:true,minutes:25,clock:null,at:null,corrected_status:null,carried_on:null};
 const link=projectTaskLinkFromRow(candidate,owner)!;
@@ -41,6 +41,16 @@ describe('Agenda references on a long-term card',()=>{
   expect(JSON.stringify(rows)).not.toContain('titleAtLink');
   expect(projectBrief([base],named!,today,'UTC')[0].taskLinkCount).toBe(0);
   expect(projectBriefIntent('Mark related Agenda tasks for project Teaching project')).toBeNull();
+ });
+ it('projects related cards from both exact Agenda IDs, never a same-name occurrence or duplicate card',()=>{
+  const cards=[{...base,taskLinks:[link]},{...base,id:'other',taskLinks:[link]},{...base,id:'archive',archived:{day:today,zone:'UTC'},taskLinks:[link]},
+   {...base,id:'duplicate',taskLinks:[link]},{...base,id:'duplicate',taskLinks:[link]}];
+  const task={id:link.occurrenceId,task_id:link.taskId,kind:'one_off'};
+  expect(projectCardsForAgendaTask(cards,owner,task).map(row=>row.id)).toEqual(['card-A','other']);
+  expect(projectCardsForAgendaTask(cards,owner,{...task,id:other})).toEqual([]);
+  expect(projectCardsForAgendaTask(cards,owner,{...task,task_id:other})).toEqual([]);
+  expect(projectCardsForAgendaTask(cards,other,task)).toEqual([]);
+  expect(projectCardsForAgendaTask(cards,owner,{...task,kind:'routine'})).toEqual([]);
  });
  it('changes only one exact local card, refuses peer changes and preserves all Agenda evidence',()=>{
   const cards=[base,{...base,id:'other'}];const before=JSON.stringify(cards);

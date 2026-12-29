@@ -39,6 +39,8 @@ import PreviousDayRecovery from './PreviousDayRecovery';
 import BlueHourHeader from './BlueHourHeader';
 import TaskPlannedBadge from './TaskPlannedBadge';
 import TaskReminderReview from './TaskReminderReview';
+import TaskRelatedCards from './TaskRelatedCards';
+import {projectCardsForAgendaTask} from '@foundation/core';
 import type {TaskContext,UserState} from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 
@@ -67,7 +69,7 @@ type AgendaScreenProps = {
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus };
-  onOpenCards: (cardId?: string,overview?:boolean) => void;
+  onOpenCards: (cardId?: string,overview?:boolean,source?:'Today'|'Coming up') => void;
   onFocusStudy?:(seed:StudyFocusSeed)=>void;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
@@ -151,6 +153,22 @@ export default function AgendaScreen({
     if(ok&&exact())onOpenCards(id,true);
     else setMoveNotice('That saved check-in or calendar changed. Reload before opening it. Nothing changed.');
   }
+
+  const relatedSerial=useRef(0),relatedLive=useRef({projects,todayDate,timeZone,section,loading,busy,error,occurrences,upcomingOccurrences});
+  relatedLive.current={projects,todayDate,timeZone,section,loading,busy,error,occurrences,upcomingOccurrences};
+  useEffect(()=>()=>{++relatedSerial.current;},[]);
+  async function openRelatedCard(task:HomeTaskItem,id:string,source:'Today'|'Coming up'){
+    const serial=++relatedSerial.current,start=relatedLive.current,cards=start.projects.cards;
+    const exact=()=>{const live=relatedLive.current,list=source==='Today'?live.occurrences:live.upcomingOccurrences;
+      return relatedSerial.current===serial&&live.section===source&&!live.loading&&!live.busy&&!live.error&&live.projects.ready&&!live.projects.error&&!live.projects.saving&&live.projects.ownerId===start.projects.ownerId&&live.projects.cards===cards&&live.todayDate===start.todayDate&&live.timeZone===start.timeZone&&profileDayKey(new Date(),live.timeZone)===live.todayDate&&list.filter(row=>row.id===task.id&&row.task_id===task.task_id).length===1&&list.some(row=>JSON.stringify(row)===JSON.stringify(task))&&projectCardsForAgendaTask(cards,live.projects.ownerId,task).some(choice=>choice.id===id);
+    };
+    if(!exact()){setMoveNotice('That related card or Agenda entry changed. Reload before opening it.');return;}
+    const valid=await start.projects.verifyCurrent(cards).catch(()=>false);
+    if(relatedSerial.current!==serial||relatedLive.current.section!==source)return;
+    if(valid&&exact())onOpenCards(id,true,source);
+    else setMoveNotice('That related card or Agenda entry changed. Reload before opening it.');
+  }
+  const relatedCards=(task:HomeTaskItem,source:'Today'|'Coming up')=><TaskRelatedCards key={task.id+'-related'} title={task.title} choices={projects.ready&&!projects.error?projectCardsForAgendaTask(projects.cards,projects.ownerId,task):[]} disabled={busy||loading||!!error||projects.saving} onOpen={id=>void openRelatedCard(task,id,source)}/>;
 
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const [deleteRoutine,setDeleteRoutine] = useState<{review:ReviewedRoutineStop;attempted:boolean;message:string;blocked:boolean}|null>(null);
@@ -430,6 +448,7 @@ export default function AgendaScreen({
                     onPress={()=>{setTaskActionsId(null);setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}>
                     <Text style={[styles.editText, blueHourReview && review.actionText]}>{task.kind==='routine'?'Review time':'Move'}</Text>
                   </Pressable>}
+                  {blueHourReview&&relatedCards(task,'Coming up')}
                 </View>
               ))}
             </View>)}
@@ -628,7 +647,7 @@ export default function AgendaScreen({
                     <Text style={review.actionText}>{taskActionsId===task.id?'×':'⋯'}</Text>
                   </Pressable>}
                   </View>
-                  {blueHourReview ? taskActionsId===task.id && <View style={review.taskActions}>{actions}</View> : actions}
+                  {blueHourReview ? taskActionsId===task.id && <><View style={review.taskActions}>{actions}</View>{relatedCards(task,'Today')}</> : actions}
                 </View>
               );
             })}

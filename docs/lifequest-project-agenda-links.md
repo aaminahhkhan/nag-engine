@@ -93,3 +93,23 @@ this exact commit, physical-device and owner acceptance remain pending.
 
 No production deployment, main/private preview change or other
 repository access. All 62 acceptance groups remain open for full release.
+
+## Return path from Agenda
+
+The same exact private references also appear in **Today → task actions**
+and under a related item in **Coming up**. The compact related-card
+disclosure is absent for unlinked one-offs and all routines. Duplicate
+names cannot match by title: both the task and occurrence IDs plus the
+current account must match. If several cards reference the same task,
+each has an independent named/numbered choice. Archived or colliding
+card IDs are excluded. Selecting an entry verifies the current exact
+Agenda row, section, owner, profile day/zone and saved card bytes again;
+it opens that card's Overview, not an unrelated card or a mutation
+prompt. **Open Agenda** returns to Today or Coming up respectively.
+No task checkmark, archive, schedule or project status is changed.
+
+Initial actual browser testing found that navigating to Cards reset the
+existing temporary Coming up flag. The corrected implementation retains
+the source in card-route state and restores that tab only when returning
+to Agenda; leaving the card for Home clears the return. This is a
+UI/navigation change only, preserving existing task and card writes.
