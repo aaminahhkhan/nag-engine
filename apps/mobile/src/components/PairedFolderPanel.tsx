@@ -1,24 +1,25 @@
 import {useEffect,useRef,useState} from 'react';
-import {Platform,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
+import * as Crypto from 'expo-crypto';
+import {Platform,Keyboard,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import {createFolderTransfer,deletedAccountReceiptKey,type FolderTransfer} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable} from '../lib/accountStorage';
 import {readRememberedFolder,rememberedFolderAvailable,scanRememberedFolder,type RememberedFolder} from '../lib/rememberedFolder';
-import {createPeerProofKey,derivePeerInvitation,formatPeerCode,newPeerCode,normalizePeerCode,openPeerSnapshot,peerCryptoAvailable,sealPeerSnapshot} from '../lib/folderPeerCrypto';
+import {createPeerProofKey,derivePeerInvitation,describePeerInvitation,formatPeerCode,newPeerCode,normalizePeerCode,openPeerSnapshot,peerCryptoAvailable,sealPeerSnapshot} from '../lib/folderPeerCrypto';
 import {exactPeerStatus,peerDeviceFields,peerOwnerCurrent,peerRpc,type PeerList,type PeerStatus} from '../lib/folderPeerApi';
-import {forgetDamagedPeerCredential,readPeerCredential,replacePeerCredential,type PeerCredential} from '../lib/folderPeerStore';
+import {createReceiverPeer,forgetDamagedPeerCredential,readPeerCredential,replacePeerCredential,type PeerCredential} from '../lib/folderPeerStore';
 import {folderPickNotice,formatFileTimestamp} from '../lib/folderMetadata';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-export function pairedFolderAvailable(){return Platform.OS==='web'&&peerCryptoAvailable();}
+export function pairedFolderAvailable(){return peerCryptoAvailable();}
 type Props={owner:string;scope:string;zone:string;canReceive:boolean;disabled:boolean;onImport:(snapshot:FolderTransfer)=>void;onClose:()=>void};
 type Snapshot={text:string;snapshot:FolderTransfer;credentialRevision:string;folderRevision:string};
 type Outgoing={sequence:number;message_id:string;sealed:string};
 const pageSize=12;
 
-/** Both browsers must explicitly approve the connection. A paired receiver
+/** Both devices must explicitly approve the connection. A paired receiver
  * cannot cause any filesystem access; the desktop checks and sends manually. */
 export default function PairedFolderPanel({owner,scope,zone,canReceive,disabled,onImport,onClose}:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art);
@@ -31,7 +32,7 @@ export default function PairedFolderPanel({owner,scope,zone,canReceive,disabled,
  const latest=useRef({owner,scope,disabled,canReceive,onImport});latest.current={owner,scope,disabled,canReceive,onImport};
  const mounted=useRef(false),epoch=useRef(0),locked=useRef(false);
  const current=(at:number)=>mounted.current&&epoch.current===at&&latest.current.owner===owner&&latest.current.scope===scope&&!latest.current.disabled&&
-   !accountIsDeleted(owner)&&!accountStorageUnavailable(owner)&&!retired(owner);
+   !accountIsDeleted(owner)&&!accountStorageUnavailable(owner)&&(Platform.OS!=='web'||!retired(owner));
  const verified=(at:number)=>peerOwnerCurrent(owner,()=>current(at));
  function clearDraft(){setPrepared(null);setOutgoing(null);setPage(0);setWaiting(null);}
  async function readList(at:number){
@@ -54,7 +55,7 @@ export default function PairedFolderPanel({owner,scope,zone,canReceive,disabled,
   return exactPeerStatus(result,c)?result:null;
  }
  async function updateCredential(at:number,c:PeerCredential,change:Partial<Pick<PeerCredential,'scopeId'|'lastReceived'>>){
-  const next={...c,...change,revision:crypto.randomUUID()};
+  const next={...c,...change,revision:Crypto.randomUUID()};
   if(!await exactLocal(at,c)||!await replacePeerCredential(owner,c.revision,next,()=>current(at))||!await verified(at))return null;
   if((await readPeerCredential(owner))?.revision!==next.revision||!current(at))return null;
   setLocal(next);return next;
@@ -88,23 +89,24 @@ export default function PairedFolderPanel({owner,scope,zone,canReceive,disabled,
  const startInvitation=()=>void run(async at=>{
   if(!grant||local||damaged||!await verified(at))return;
   const list=await readList(at);if(list.status!=='none'||(await readRememberedFolder(owner))?.revision!==grant.revision){await refresh(at);setNotice('The connection or selected folder changed. Review it again.');return;}
-  const raw=newPeerCode(),derived=await derivePeerInvitation(owner,raw),c:PeerCredential={owner,revision:crypto.randomUUID(),pairId:derived.pairId,deviceId:crypto.randomUUID(),role:'sender',scopeId:grant.revision,key:derived.key,proofKey:await createPeerProofKey(),lastReceived:0};
+  const raw=newPeerCode(),derived=await derivePeerInvitation(owner,raw),c:PeerCredential={owner,revision:Crypto.randomUUID(),pairId:derived.pairId,deviceId:Crypto.randomUUID(),role:'sender',scopeId:grant.revision,key:derived.key,proofKey:await createPeerProofKey(),lastReceived:0};
   if(!await verified(at)||(await readRememberedFolder(owner))?.revision!==grant.revision||!await replacePeerCredential(owner,null,c,()=>current(at)))throw Error('Local connection changed.');
   if(!await exactGrant(at,c))return;
   setLocal(c);setInvitation({pairId:c.pairId,code:raw});
   const result=await peerRpc(owner,'invite',{...await peerDeviceFields(c),scope_id:c.scopeId,generation:list.generation,invite_hash:derived.inviteHash},()=>current(at));
   if(!await exactLocal(at,c))return;
   if(!exactPeerStatus(result,c)){await refresh(at);setNotice('Another connection changed. No replacement was made.');return;}
-  await refresh(at);if(current(at))setNotice('Invitation ready. Enter the code on your other signed-in browser.');
+  await refresh(at);if(current(at))setNotice('Invitation ready. Enter the code on your other signed-in device.');
  });
  const join=()=>void run(async at=>{
   if(!canReceive||local||damaged||!normalizePeerCode(code)||!await verified(at))return;
-  const derived=await derivePeerInvitation(owner,code),list=await readList(at);
+  const derived=await describePeerInvitation(owner,code),list=await readList(at);
   if(list.status!=='invited'||list.pair_id!==derived.pairId){setNotice('That invitation is not available for this account. Check the code or ask the computer for a new one.');return;}
-  const c:PeerCredential={owner,revision:crypto.randomUUID(),pairId:derived.pairId,deviceId:crypto.randomUUID(),role:'receiver',scopeId:null,key:derived.key,proofKey:await createPeerProofKey(),lastReceived:0};
-  if(!await verified(at)||!await replacePeerCredential(owner,null,c,()=>current(at)))throw Error('Local connection changed.');
+  if(!await verified(at))return;
+  const c=await createReceiverPeer(owner,code,derived.pairId,Crypto.randomUUID(),Crypto.randomUUID(),()=>current(at));
+  if(!c)throw Error('Local connection changed.');
   if(!await exactLocal(at,c))return;
-  setLocal(c);setCode('');
+  setLocal(c);setCode('');Keyboard.dismiss();
   const result=await peerRpc(owner,'join',{...await peerDeviceFields(c),join_proof:derived.joinProof},()=>current(at));
   if(!await exactLocal(at,c))return;
   await refresh(at);if(current(at))setNotice(exactPeerStatus(result,c)?'Request sent. Approve it on the computer before sharing.':'The invitation changed. No connection was approved.');
@@ -150,7 +152,7 @@ export default function PairedFolderPanel({owner,scope,zone,canReceive,disabled,
   const result=await peerRpc(owner,'publish',{...await peerDeviceFields(c),scope_id:payload.folderRevision,...message},()=>current(at));
   if(!await exactLocal(at,c))return;
   if(exactPeerStatus(result,c)&&(result.status==='published'||result.status==='known_message')){
-   clearDraft();await refresh(at);if(current(at))setNotice('Encrypted list sent. Open it on your paired browser within ten minutes.');
+   clearDraft();await refresh(at);if(current(at))setNotice('Encrypted list sent. Open it on your paired device within ten minutes.');
   }else{await refresh(at);if(current(at))setNotice('The connection or sequence changed. Nothing new was confirmed.');}
  });
  const receive=()=>void run(async at=>{
@@ -208,17 +210,17 @@ export default function PairedFolderPanel({owner,scope,zone,canReceive,disabled,
  const pages=Math.max(1,Math.ceil((prepared?.snapshot.files.length??0)/pageSize));
  return <View style={styles.panel} testID="paired-folder-panel">
   <Text accessibilityRole="header" style={styles.heading}>Paired computer folder</Text>
-  <Text style={styles.note}>Pair two signed-in browsers for up to 90 days. The computer checks one remembered folder only when you ask, then you choose whether to send an encrypted filename list. The receiving browser cannot access your files.</Text>
+  <Text style={styles.note}>Pair a signed-in computer and another device for up to 90 days. The computer checks one remembered folder only when you ask, then you choose whether to send an encrypted filename list. The receiving device cannot access your files.</Text>
   {!ready&&<Text style={styles.note}>{busy?'Checking connection…':'Connection status is not verified.'}</Text>}
   {ready&&remote.status==='none'&&!local&&!damaged&&!mode&&<>
    <Text style={styles.kicker}>NO PAIRED CONNECTION</Text>
    {grant&&act('Pair this computer',()=>setMode('sender'),'primary')}
    {!grant&&rememberedFolderAvailable()&&<Text style={styles.note}>On your computer, remember a specific folder in the folder tools first.</Text>}
-   {canReceive&&act('Pair a receiving browser',()=>setMode('receiver'),grant?'tile':'primary')}
+   {canReceive&&act(Platform.OS==='web'?'Pair a receiving browser':'Pair this Android device',()=>setMode('receiver'),grant?'tile':'primary')}
   </>}
   {ready&&remote.status==='invited'&&!local&&!damaged&&!mode&&canReceive&&act('Enter computer invitation',()=>setMode('receiver'),'primary')}
   {mode==='sender'&&grant&&!local&&<View style={styles.review}>
-   <Text style={styles.label}>{grant.label}</Text><Text style={styles.note}>Pair a receiving browser for this remembered folder and its subfolders. The invitation lasts ten minutes; the computer must approve the other browser before any list can be sent.</Text>
+   <Text style={styles.label}>{grant.label}</Text><Text style={styles.note}>Pair a receiving device for this remembered folder and its subfolders. The invitation lasts ten minutes; the computer must approve the other device before any list can be sent.</Text>
    {act('Create device invitation',startInvitation,'primary')}{act('Cancel pairing',()=>setMode(null))}
   </View>}
   {mode==='receiver'&&!local&&<View style={styles.review}>
@@ -229,19 +231,19 @@ export default function PairedFolderPanel({owner,scope,zone,canReceive,disabled,
   {remote&&remote.status!=='none'&&!mode&&<View style={styles.review}>
    <Text style={styles.kicker}>{remote.status==='active'?'PAIRED':remote.status==='requested'?'AWAITING COMPUTER APPROVAL':'INVITATION OPEN'} · {remote.pair_id?.slice(-8)}</Text>
    <Text style={styles.note}>Expires {remote.expires_at?formatFileTimestamp(Date.parse(remote.expires_at),zone):'unverified'}.</Text>
-   {!status&&<Text style={styles.note}>This account has a connection, but this browser has no verified device key for it. You can revoke it without reading any list.</Text>}
+   {!status&&<Text style={styles.note}>This account has a connection, but this device has no verified device key for it. You can revoke it without reading any list.</Text>}
    {inviteVisible&&<>
     <Text style={styles.label}>Private device invitation</Text><TextInput accessibilityLabel="Generated pairing invitation" value={formatPeerCode(invitation!.code)} editable={false} multiline selectTextOnFocus style={styles.input}/>
     {typeof navigator!=='undefined'&&navigator.clipboard&&act('Copy pairing invitation',()=>{void navigator.clipboard.writeText(formatPeerCode(invitation!.code)).then(()=>{if(mounted.current)setNotice('Invitation copied. Keep it private.');},()=>{if(mounted.current)setNotice('Select and copy the invitation manually.');});})}
    </>}
    {sender&&status?.phase==='invited'&&!inviteVisible&&<Text style={styles.note}>The invitation code is not stored. If you did not copy it, revoke this invitation and create a new one.</Text>}
    {sender&&grant&&grant.revision===local?.scopeId&&<Text style={styles.label}>Folder: {grant.label}</Text>}
-   {status?.receiver_id&&<View style={styles.deviceCode}><Text style={styles.kicker}>RECEIVING BROWSER CODE</Text><Text style={styles.code}>{status.receiver_id.slice(-8).toUpperCase()}</Text></View>}
+   {status?.receiver_id&&<View style={styles.deviceCode}><Text style={styles.kicker}>RECEIVING DEVICE CODE</Text><Text style={styles.code}>{status.receiver_id.slice(-8).toUpperCase()}</Text></View>}
    {sender&&status?.phase==='requested'&&<>
-    <Text style={styles.note}>Compare this code on the receiving browser. Approve only if they match.</Text>
-    {act('Approve receiving browser',approve,'primary',!grant||grant.revision!==local?.scopeId)}
+    <Text style={styles.note}>Compare this code on the receiving device. Approve only if they match.</Text>
+    {act('Approve receiving device',approve,'primary',!grant||grant.revision!==local?.scopeId)}
    </>}
-   {receiver&&status?.phase==='requested'&&<Text style={styles.note}>Waiting for the computer to explicitly approve this browser.</Text>}
+   {receiver&&status?.phase==='requested'&&<Text style={styles.note}>Waiting for the computer to explicitly approve this device.</Text>}
    {active&&sender&&(!grant||grant.revision!==local?.scopeId)&&<Text style={styles.note}>The original remembered folder is no longer connected. Revoke this pair and choose a new folder if needed.</Text>}
    {active&&sender&&!prepared&&status?.message_outcome!=='pending'&&act('Check paired folder',prepare,'primary',!grant||grant.revision!==local?.scopeId)}
    {active&&status?.message_outcome==='pending'&&<><Text style={styles.label}>One encrypted list is waiting</Text>
@@ -260,7 +262,7 @@ export default function PairedFolderPanel({owner,scope,zone,canReceive,disabled,
   </View>}
   {waiting&&<View style={styles.review}><Text style={styles.label}>Wait for the local clock</Text>{act('Review after clock catches up',reviewWaiting,'primary')}{act('Discard received list',()=>setWaiting(null))}</View>}
   {remote?.pair_id&&remote.status!=='none'&&(!revoke?act('Revoke paired connection',()=>setRevoke(true),'danger'):<View style={styles.review}>
-   <Text style={styles.note}>Revoke this exact pairing on both browsers and erase its queued encrypted list? Saved clues and original files remain unchanged.</Text>{act('Confirm revoke paired connection',disconnect,'danger')}{act('Keep paired connection',()=>setRevoke(false))}
+   <Text style={styles.note}>Revoke this exact pairing on both devices and erase its queued encrypted list? Saved clues and original files remain unchanged.</Text>{act('Confirm revoke paired connection',disconnect,'danger')}{act('Keep paired connection',()=>setRevoke(false))}
   </View>)}
   {local&&remote&&remote.pair_id!==local.pairId&&(!forget?act('Forget old local connection',()=>setForget(true)):<>{act('Confirm forget old connection',clearLocal,'danger')}{act('Keep old local connection',()=>setForget(false))}</>)}
   {damaged&&(!repair?act('Review unreadable local connection',()=>setRepair(true)):<>{act('Remove unreadable local connection',clearUnreadable,'danger')}{act('Cancel local repair',()=>setRepair(false))}</>)}

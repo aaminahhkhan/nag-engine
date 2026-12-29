@@ -1,11 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
-import {Platform,StyleSheet,Text,View} from 'react-native';
+import {StyleSheet,Text,View} from 'react-native';
+import {peerCryptoAvailable} from '../lib/folderPeerCrypto';
 import {peerOwnerCurrent,peerRpc,type PeerList} from '../lib/folderPeerApi';
 import {readPeerCredential,replacePeerCredential} from '../lib/folderPeerStore';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {StudyAction} from './StudySessionForm';
-/** Owner can revoke a paired browser even from a device that never held the
+/** Owner can revoke a paired device even from a device that never held the
  * private key. Management cannot view, send or receive a folder list. */
 export default function FolderPeerPrivacyControl({owner,disabled}:{owner:string;disabled:boolean}){
  const styles=usePaletteStyles(base);
@@ -30,7 +31,7 @@ export default function FolderPeerPrivacyControl({owner,disabled}:{owner:string;
   const pair=list.pair_id,result=await peerRpc(owner,'revoke',{pair_id:pair},()=>valid(at));
   if(!valid(at))return;
   let localClean=true;
-  if(result.status==='revoked'&&Platform.OS==='web'&&typeof indexedDB!=='undefined')try{
+  if(result.status==='revoked'&&peerCryptoAvailable())try{
    const local=await readPeerCredential(owner);
    if(local?.pairId===pair)localClean=await replacePeerCredential(owner,local.revision,null,()=>valid(at));
   }catch{localClean=false;}
@@ -38,8 +39,8 @@ export default function FolderPeerPrivacyControl({owner,disabled}:{owner:string;
   if(valid(at))setNotice(result.status==='revoked'?(localClean?'Pairing revoked. Its pending encrypted list was erased.':'Pairing revoked. Forget any old local connection in the folder tools.'):'Pairing changed. No replacement was revoked.');
  });
  return <View style={styles.panel} testID="peer-privacy-control">
-  <Text accessibilityRole="header" style={styles.label}>Paired browser access</Text>
-  <Text style={styles.note}>Revoke a paired browser connection on both devices. You cannot read a folder through this screen.</Text>
+  <Text accessibilityRole="header" style={styles.label}>Paired device access</Text>
+  <Text style={styles.note}>Revoke a paired device connection on both devices. You cannot read a folder through this screen.</Text>
   {!open?<StudyAction label="Manage paired connection" disabled={disabled||busy} onPress={()=>{setOpen(true);refresh();}}/>:<>
    <Text style={styles.note}>{list?list.status==='none'?'No active pairing.':('Connection '+list.pair_id?.slice(-8)+' · '+(list.status==='active'?'paired':list.status==='invited'?'invited':'awaiting approval')):'Connection status is unverified.'}</Text>
    {!!list?.pair_id&&(!confirm?<StudyAction label="Revoke paired connection" disabled={disabled||busy} onPress={()=>setConfirm(true)}/>:<>

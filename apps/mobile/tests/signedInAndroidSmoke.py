@@ -2094,6 +2094,96 @@ process.stdout.write(JSON.stringify({code,hash,sealed:Buffer.concat([iv,data,cip
     print("PASS: actual installed Android decrypts independent AES-GCM sender, explicit clue review/save, one-time code consumed and no reward.",flush=True)
 
 
+def native_durable_folder_peer(existing=False):
+    # Isolated, independently derived sender and a real installed Keystore
+    # receiver. The normal UI, owner login, user approval and review are used.
+    import hashlib, uuid, base64
+    if existing:
+        credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
+        title="Cedar relative exam" # earlier evidence phase created it
+    else:
+        fresh_cedar();relative_exam_review();title="Cedar relative exam"
+    def call(path,data,token=None):
+        headers={"apikey":KEY,"Content-Type":"application/json"}
+        if token:headers["Authorization"]="Bearer "+token
+        request=Request(f"http://127.0.0.1:{PORT}"+path,json.dumps(data).encode(),headers)
+        with urlopen(request,timeout=5) as response:return json.load(response)
+    session=call("/auth/v1/token?grant_type=password",{"email":"fresh@example.invalid","password":"fixturepass123"})
+    owner=session["user"]["id"];token=session["access_token"]
+    def peer(op,req=None):
+        return call("/rest/v1/rpc/lifequest_folder_peer",{"expected_owner":owner,"operation":op,"request":req or {}},token)
+    def independent(data,script):
+        result=subprocess.run(["node","-e",script],input=json.dumps(data),text=True,capture_output=True,check=True)
+        return json.loads(result.stdout)
+    invite=independent({"owner":owner},r"""
+const c=require('node:crypto'),{owner}=JSON.parse(require('fs').readFileSync(0,'utf8')),code=c.randomBytes(32).toString('hex');
+const id=c.createHash('sha256').update('lifequest-peer-id-v1:'+owner+':'+code).digest().subarray(0,16);id[6]=(id[6]&15)|64;id[8]=(id[8]&63)|128;
+const s=id.toString('hex'),pair=[s.slice(0,8),s.slice(8,12),s.slice(12,16),s.slice(16,20),s.slice(20)].join('-');
+const salt='lifequest-peer-v1:'+owner+':'+pair,joinProof=Buffer.from(c.hkdfSync('sha256',Buffer.from(code,'hex'),salt,'invitation-proof',32)).toString('hex');
+const device=c.randomUUID(),proof=c.createHmac('sha256',c.randomBytes(32)).update('lifequest-peer-device-v1:'+owner+':'+pair+':'+device).digest('hex');
+process.stdout.write(JSON.stringify({code,pair,device,proof,inviteHash:c.createHash('sha256').update(joinProof).digest('hex')}));
+""")
+    scope=str(uuid.uuid4());sender={"pair_id":invite["pair"],"device_id":invite["device"],"proof":invite["proof"]}
+    def panel():
+        button("Agenda");button("Study");button("Open project cards",scroll=True);button("Check project files")
+        button("Pair this Android device with computer",scroll=True);ui.scroll_find("Paired computer folder")
+    initial=peer("list");assert initial["status"]=="none"
+    assert peer("invite",{**sender,"scope_id":scope,"generation":initial["generation"],"invite_hash":invite["inviteHash"]})["status"]=="invited"
+    panel();button("Enter computer invitation",scroll=True)
+    fill_exact("Private pairing invitation","f"*64);button("Request paired connection",scroll=True)
+    ui.scroll_find("That invitation is not available for this account.",exact=False)
+    assert peer("status",sender)["phase"]=="invited"
+    fill_exact("Private pairing invitation",invite["code"]);button("Request paired connection",scroll=True)
+    ui.scroll_find("Waiting for the computer to explicitly approve this device.")
+    request=peer("status",sender);assert request["phase"]=="requested" and request["receiver_id"]!=sender["device_id"]
+    ui.scroll_find(request["receiver_id"][-8:].upper());absent("Open paired folder list")
+    ui.capture("native-persistent-pair-code")
+    assert peer("approve",{**sender,"receiver_id":request["receiver_id"]})["phase"]=="active"
+    button("Refresh paired connection",scroll=True);ui.scroll_find("PAIRED ·",exact=False)
+    def publish(sequence,corrupt=False):
+        at=(int(ui.adb("shell","date","+%s").decode().strip())-1)*1000
+        mid=str(uuid.uuid4());payload={"format":"lifequest-folder-list-v1","capturedAt":at,"files":[{"name":title+" notes.txt","modifiedAt":at-1000}]}
+        sealed=independent({"owner":owner,"code":invite["code"],"pair":invite["pair"],"scope":scope,"mid":mid,"sequence":sequence,"payload":payload},r"""
+const c=require('node:crypto'),d=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const key=Buffer.from(c.hkdfSync('sha256',Buffer.from(d.code,'hex'),'lifequest-peer-v1:'+d.owner+':'+d.pair,'snapshot-aes-gcm',32)),iv=c.randomBytes(12),cipher=c.createCipheriv('aes-256-gcm',key,iv);
+cipher.setAAD(Buffer.from('LifeQuest paired folder v1:'+d.owner+':'+d.pair+':'+d.scope+':'+d.mid+':'+d.sequence));
+process.stdout.write(JSON.stringify(Buffer.concat([iv,cipher.update(JSON.stringify(d.payload)),cipher.final(),cipher.getAuthTag()]).toString('base64')));
+""")
+        if corrupt:
+            b=bytearray(base64.b64decode(sealed));b[-1]^=1;sealed=base64.b64encode(b).decode()
+        assert peer("publish",{**sender,"scope_id":scope,"sequence":sequence,"message_id":mid,"sealed":sealed})["status"]=="published"
+    publish(1);button("Refresh paired connection",scroll=True);button("Open paired folder list",scroll=True)
+    ui.find("Review before saving");ui.find("1 transferred filenames",exact=False)
+    label="Select "+title+" notes.txt for "+title
+    ui.scroll_find(label,exact=False);ui.touch(checked(label,False));ui.capture("native-persistent-pair-first-review")
+    button("Save selected file clues");ui.find("Saved 1 file clue. No card was marked complete.")
+    assert peer("status",sender)["message_outcome"]=="received"
+    button("Close folder review");button("Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");panel();ui.scroll_find("PAIRED ·",exact=False)
+    publish(2);button("Refresh paired connection",scroll=True);button("Open paired folder list",scroll=True)
+    ui.find("Review before saving");ui.find("1 transferred filenames",exact=False);ui.capture("native-persistent-pair-after-cold-restart")
+    button("Discard folder review");assert peer("status",sender)["message_outcome"]=="received"
+    button("Close folder review");button("Home");panel();ui.scroll_find("PAIRED ·",exact=False);publish(3,True)
+    button("Refresh paired connection",scroll=True);button("Open paired folder list",scroll=True)
+    ui.scroll_find("The list could not be opened safely.",exact=False)
+    assert peer("status",sender)["message_outcome"]=="received"
+    publish(4);button("Refresh paired connection",scroll=True);ui.scroll_find("One encrypted list is waiting")
+    button("Close folder review");button("Home");sign_out()
+    credentials(EXISTING,"fixturepass123");ui.find("Returning River")
+    button("Settings");button("Your data & privacy",scroll=True);button("Manage paired connection",scroll=True)
+    ui.scroll_find("No active pairing.");assert peer("status",sender)["message_outcome"]=="pending"
+    button("Settings");ui.find("Profile & Settings");button("Done");ui.find("Returning River");sign_out()
+    credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar");panel();ui.scroll_find("One encrypted list is waiting")
+    # Revoke from the independent exact sender while the recipient's view is stale.
+    assert peer("revoke",{"pair_id":invite["pair"]})["status"]=="revoked"
+    button("Open paired folder list",scroll=True);ui.scroll_find("That exact list is not available.",exact=False)
+    button("Forget old local connection",scroll=True);button("Confirm forget old connection",scroll=True);ui.scroll_find("Old local connection removed.")
+    ui.capture("native-persistent-pair-revoked")
+    button("Close folder review");button("Home");ui.find("0 Coins");sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
+    print("PASS: installed Android independent AES-256-GCM paired sender, exact approval, Keystore cold restart, two lists, tamper and foreign-owner refusal, revoke and explicit local removal.",flush=True)
+
+
 def setup_native():
     ui.adb("install", "-r", sys.argv[1])
     cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
@@ -4052,7 +4142,7 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","chat-tools","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review"):
+    if phase not in ("all","account","chat-tools","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review","folder-peer"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -4063,6 +4153,8 @@ def run():
         learning_phase(existing=phase=="all")
     if phase in ("all","evidence"):
         evidence_phase(existing=phase=="all")
+    if phase in ("all","folder-peer"):
+        native_durable_folder_peer(existing=phase=="all")
     if phase in ("all","engagement"):
         engagement_phase()
     if phase in ("all","planning-review"):

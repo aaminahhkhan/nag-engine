@@ -1,7 +1,7 @@
 import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {applyProjectFolderReview,profileDayKey,reviewProjectFolder,
  type FolderReview,type FolderReviewContext,type FolderReviewSelection,type FileClue} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -121,7 +121,7 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
     {computerFolderSupported()&&available>0&&<StudyAction label="Use a remembered computer folder" disabled={disabled} onPress={()=>setRememberOpen(true)}/>}
     {available>0&&folderTransferAvailable()&&<StudyAction label="Use a folder list from another device" disabled={disabled} onPress={()=>setTransferOpen(true)}/>}
     {(available>0||pickerAvailable)&&<StudyAction label="Send once between devices" disabled={disabled} onPress={()=>setPairOpen(true)}/>}
-    {pairedFolderAvailable()&&<StudyAction label="Pair computer and another browser" disabled={disabled} onPress={()=>setPersistentOpen(true)}/>}
+    {pairedFolderAvailable()&&<StudyAction label={Platform.OS==='web'?'Pair computer and another device':'Pair this Android device with computer'} disabled={disabled} onPress={()=>setPersistentOpen(true)}/>}
     <Text style={styles.note}>Existing clues are checked by full filename. Cards without clues may show possible matches. You choose which clues to save.</Text>
     {!!status&&<Text accessibilityLiveRegion="polite" style={styles.note}>{status}</Text>}
    </View>}

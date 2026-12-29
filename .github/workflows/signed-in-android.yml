@@ -39,10 +39,14 @@ jobs:
           python3 apps/mobile/tests/signedInFixtureTest.py
           python3 apps/mobile/tests/nativeLaunchFixtureTest.py
           python3 apps/mobile/tests/nativePhaseFixtureTest.py
+          mkdir -p /tmp/lifequest-peer-protocol
+          javac -d /tmp/lifequest-peer-protocol apps/mobile/modules/folder-evidence/android/src/main/java/expo/modules/folderevidence/FolderPeerProtocol.java apps/mobile/modules/folder-evidence/tests/FolderPeerProtocolTest.java
+          java -cp /tmp/lifequest-peer-protocol expo.modules.folderevidence.FolderPeerProtocolTest
       - name: Generate a separate signed-in QA project
         run: |
           npm exec --workspace mobile -- expo prebuild --platform android --no-install
           (cd apps/mobile && node ../../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android) | grep 'FolderEvidenceModule'
+          (cd apps/mobile && node ../../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android) | grep 'FolderPeerModule'
           (cd apps/mobile && node ../../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android) | grep 'ReminderAccessModule'
           test -f apps/mobile/android/app/src/main/res/xml/lifequest_auth_qa_network.xml
           grep -F 'android:networkSecurityConfig="@xml/lifequest_auth_qa_network"' apps/mobile/android/app/src/main/AndroidManifest.xml
@@ -84,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [account, chat-tools, learning, domain, domain-outcomes, evidence, engagement, care, reactions, reminders, planning-review]
+        phase: [account, chat-tools, learning, domain, domain-outcomes, evidence, engagement, care, reactions, reminders, planning-review, folder-peer]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
