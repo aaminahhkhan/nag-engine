@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, PROMISE_PROGRESS_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT, LOCAL_CONVERSATION_MODEL, LOCAL_CONVERSATION_MESSAGE, LOCAL_CONVERSATION_REPLY
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, PROMISE_PROGRESS_USER, PROMISE_ARCHIVE_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT, LOCAL_CONVERSATION_MODEL, LOCAL_CONVERSATION_MESSAGE, LOCAL_CONVERSATION_REPLY
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -4197,7 +4197,7 @@ def assert_result_keyboard_closed():
 
 
 def named_promise_progress():
-    credentials(PROMISE_PROGRESS_USER,"fixturepass123");ui.find("Promise Juniper");ui.find("0 Coins")
+    credentials(PROMISE_ARCHIVE_USER,"fixturepass123");ui.find("Promise Juniper");ui.find("0 Coins")
     button("Chat with X",scroll=True)
     fill_chat_command("Show promise progress: Seven daily pages");button("Send message")
     assert_result_keyboard_closed()
@@ -4211,6 +4211,10 @@ def named_promise_progress():
     ui.capture("native-promise-progress-corrected")
     button("Open Promises",scroll=True);button("View saved results for Keep my quiet plan",scroll=True)
     ui.scroll_find("1 broken · 1 corrected · 4 no result saved");ui.capture("native-promise-progress-history")
+    # More than fifty newer ended records must not hide old active promises.
+    button("Past promises");ui.scroll_find("Showing 1–10 of 50 loaded promises");ui.capture("native-promise-archive-first")
+    button("Older promises");ui.scroll_find("Showing 11–20 of 50 loaded promises");ui.capture("native-promise-archive-next")
+    button("Active promises");ui.scroll_find("Active (4)")
     button("Chat",scroll=True);ui.find("Message X");button("Home");ui.find("0 Coins")
     sign_out()
     print("PASS: installed named promise progress reflects exact seven dated kept results, saved corrections and no-record dates; normal history agrees.",flush=True)

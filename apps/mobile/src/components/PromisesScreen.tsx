@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import {useReviewedPromise} from '../lib/useReviewedPromise';
 import {supabase} from '../lib/supabase';
-import {prepareReviewedPromise,dailyPromiseHistory,promiseRuleLabel,parsePromiseCapacity,taskPromiseRule,weeklyStartDay,weeklyEligibleDays,selectedPrayerPromiseRule,streakPromiseRule,STREAK_PROMISE_TARGETS,PRAYER_ORDER,PRAYER_LABELS,routineDaysLabel,formatProjectDate,type EditableTask,type HomeTaskItem,type SelectedPromiseTask,type PrayerName,type PrayerPromiseRule,type ReviewedPromiseRequest,type ReviewedPromiseReceipt,type ReviewedPromiseType} from '@foundation/core';
+import {prepareReviewedPromise,promiseArchiveFilter,parsePromiseArchivePage,PROMISE_ARCHIVE_PAGE,type PromiseArchiveCursor,dailyPromiseHistory,promiseRuleLabel,parsePromiseCapacity,taskPromiseRule,weeklyStartDay,weeklyEligibleDays,selectedPrayerPromiseRule,streakPromiseRule,STREAK_PROMISE_TARGETS,PRAYER_ORDER,PRAYER_LABELS,routineDaysLabel,formatProjectDate,profileDayKey,type EditableTask,type HomeTaskItem,type SelectedPromiseTask,type PrayerName,type PrayerPromiseRule,type ReviewedPromiseRequest,type ReviewedPromiseReceipt,type ReviewedPromiseType} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
@@ -43,6 +43,8 @@ type PromisesScreenProps = {
   routines?:EditableTask[]; taskOccurrences?:HomeTaskItem[]; prayersEnabled?:boolean;
   userState: UserStateData | null;
   promises: PromiseItem[];
+  archiveBefore?:PromiseArchiveCursor|null;
+  promiseListReady?:boolean;
   tasksDoneToday: number;
   tasksTotalToday: number;
   prayersDoneToday: number; prayerSummary?:string; taskSummary?:string;
@@ -67,6 +69,7 @@ type PromisesScreenProps = {
 
 type PromiseView='active'|'new'|'past';
 const PROMISE_VIEWS:readonly {id:PromiseView;label:string}[]=[{id:'active',label:'Active promises'},{id:'new',label:'New promise'},{id:'past',label:'Past promises'}];
+const savedPromiseDate=(value:string|null,zone:string)=>{if(!value)return null;const day=profileDayKey(new Date(value),zone);return day?formatProjectDate(day):null;};
 const promiseTone=(kind:PromiseCheckType)=>kind==='task_linked'?semantic.plan:kind==='prayer_linked'?semantic.prayer:kind==='vow'?semantic.care:kind==='streak'?semantic.pending:kind==='time_based'?semantic.deadline:semantic.muted;
 const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
   { value: 'task_linked', label: 'Tasks' },
@@ -78,7 +81,7 @@ const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
 
 export default function PromisesScreen({
   ownerId,today,zone,initialChatDraft,backLabel='Home',onChatDraftConsumed,onReloadPromises,onAgendaHistory,userState,routines=[],taskOccurrences=[],prayersEnabled=true,
-  promises,
+  promises,archiveBefore,promiseListReady=true,
   tasksDoneToday,
   tasksTotalToday,
   prayersDoneToday,prayerSummary,taskSummary,
@@ -144,14 +147,52 @@ export default function PromisesScreen({
   }
 
   const activePromises = promises.filter((p) => p.status === 'active');
-  const pastPromises = promises.filter((p) => p.status !== 'active');
+  const recentPast=promises.filter(p=>p.status!=='active');
+  const archiveScope=JSON.stringify([ownerId,today,zone,archiveBefore?.createdAt??null,archiveBefore?.id??null]);
+  const scopeRef=useRef(archiveScope);scopeRef.current=archiveScope;
+  const [archive,setArchive]=useState<{scope:string;rows:PromiseItem[];next:PromiseArchiveCursor|null;start:number;error:string;busy:boolean}>({scope:archiveScope,rows:[],next:archiveBefore??null,start:0,error:'',busy:false});
+  const archiveLock=useRef<symbol|null>(null);
+  useEffect(()=>{archiveLock.current=null;setArchive({scope:archiveScope,rows:[],next:archiveBefore??null,start:0,error:'',busy:false});return()=>{archiveLock.current=null;};},[archiveScope]);
+  const scoped=archive.scope===archiveScope;
+  const archivedRows=scoped?archive.rows.filter(row=>!promises.some(p=>p.id===row.id)):[];
+  const pastPromises=[...recentPast,...archivedRows];
+  const archiveNext=scoped?archive.next:archiveBefore??null;
+  const start=scoped?Math.min(archive.start,Math.max(0,Math.floor((pastPromises.length-1)/10)*10)):0;
+  const shownPast=pastPromises.slice(start,start+10);
+  const hasOlder=start+10<pastPromises.length||!!archiveNext;
+  const pastScroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const archiveBlocked=!!(archive.busy||busy||loading||error||correctionReview||historicalReview||ending||draft.review);
+  const goArchiveStart=(next:number)=>{setArchive(prev=>({...prev,start:next,error:''}));pastScroll.current?.scrollTo({y:0,animated:false});};
+  const revealOlder=async()=>{
+    if(archiveLock.current||!scoped||loading||error||correctionReview||historicalReview||ending||draft.review)return;
+    if(start+10<pastPromises.length){goArchiveStart(start+10);return;}
+    if(!supabase||!archiveNext)return;
+    const filter=promiseArchiveFilter(archiveNext);
+    if(!filter){setArchive(prev=>({...prev,error:'Could not verify the saved archive boundary. Refresh and try again.'}));return;}
+    const token=Symbol();archiveLock.current=token;setArchive(prev=>({...prev,busy:true,error:''}));
+    const current=()=>scopeRef.current===archiveScope&&archiveLock.current===token;
+    try{
+      const before=await supabase.auth.getSession();
+      if(!current())return;
+      if(before.error||before.data.session?.user.id!==ownerId)throw Error('owner');
+      const res=await supabase.from('promises').select('id, user_id, text, check_type, weight, status, starts_at, ends_at, created_at, params')
+        .eq('user_id',ownerId).in('status',['kept','broken','ended']).or(filter)
+        .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(PROMISE_ARCHIVE_PAGE+1);
+      const after=await supabase.auth.getSession();
+      if(!current())return;
+      const page=!res.error&&!after.error&&after.data.session?.user.id===ownerId?parsePromiseArchivePage(res.data,ownerId,archiveNext):null;
+      if(!page||page.rows.some(row=>pastPromises.some(saved=>saved.id===row.id)||promises.some(saved=>saved.id===row.id)))throw Error('archive');
+      setArchive(prev=>({...prev,rows:[...prev.rows,...page.rows],next:page.next,start:shownPast.length===10&&page.rows.length?start+10:start,busy:false,error:''}));pastScroll.current?.scrollTo({y:0,animated:false});
+    }catch{if(current())setArchive(prev=>({...prev,busy:false,error:'Could not verify older saved promises. Nothing changed. Try again.'}));}
+    finally{if(archiveLock.current===token)archiveLock.current=null;}
+  };
   const pendingVows=activePromises.filter(p=>p.check_type==='vow'&&p.today_result===null&&!vowFeedback[p.id]?.checkedInToday).length;
   useEffect(()=>{
-    if(loading||initialViewReady.current)return;
+    if(loading||!promiseListReady||initialViewReady.current)return;
     initialViewReady.current=true;
     // The first promise entry should open creation, not an empty list.
     if(!promises.length&&!userSelected.current)setSection('new');
-  },[loading,promises.length]);
+  },[loading,promiseListReady,promises.length]);
   useEffect(()=>{
     if(!draft.ready||restoredReview.current)return;
     restoredReview.current=true;if(draft.review)setSection('new');
@@ -184,7 +225,7 @@ export default function PromisesScreen({
     return()=>{live=false};
   },[ownerId,loading,activePromises.length,userState?.title_level_reached]);
   function handleSubmit(){
-    if(!text.trim()||busy||ending||correctionReview||historicalReview||draft.review||!draft.ready)return;
+    if(!promiseListReady||!text.trim()||busy||ending||correctionReview||historicalReview||draft.review||!draft.ready)return;
     if(checkType==='prayer_linked'&&prayerGoal==='selected'&&(!chosenPrayer||!prayersEnabled)){setInputError(!prayersEnabled?'Enable prayer tracking in Settings before choosing this check.':'Choose the prayer you want to check.');return;}
     const prayerRule:PrayerPromiseRule|undefined=checkType==='prayer_linked'&&prayerGoal==='selected'&&chosenPrayer?{prayer_goal:'selected',prayer:chosenPrayer,timing:prayerTiming}:undefined;
     const result=prepareReviewedPromise(ownerId,zone,today,Crypto.randomUUID(),text,checkType,taskGoal,taskGoal==='weekly'?weeklyCount:taskCount,loading||error?undefined:pickedTask,prayerRule,deadlineClock,taskGoal==='weekly'?{days:weeklyDays,start:weeklyStart}:undefined,streakTarget);
@@ -195,9 +236,9 @@ export default function PromisesScreen({
     const result=await draft.confirm();
     if(result==='saved'){const next=pendingChatSeed.current;setText(next??'');if(next)setCheckType('vow');pendingChatSeed.current=null;setInputFocused(false);setSelectedTask('');setTaskSearch('');setSection(next?'new':'active');}
   }
-  const formLocked=busy||creating||!!correctionReview||!!historicalReview||!!ending||!!draft.review;
+  const formLocked=!promiseListReady||busy||creating||!!correctionReview||!!historicalReview||!!ending||!!draft.review;
 
-  const panel=(id:PromiseView,children:ReactNode)=><ScrollView key={id} testID={section===id&&!leaveReview?'promises-scroll':'promises-'+id+'-scroll'} style={[styles.historyScroll,styles.panel, (section!==id||!!leaveReview)&&styles.hiddenPanel]} contentContainerStyle={styles.listContent}
+  const panel=(id:PromiseView,children:ReactNode)=><ScrollView key={id} ref={id==='past'?pastScroll:undefined} testID={section===id&&!leaveReview?'promises-scroll':'promises-'+id+'-scroll'} style={[styles.historyScroll,styles.panel, (section!==id||!!leaveReview)&&styles.hiddenPanel]} contentContainerStyle={styles.listContent}
     pointerEvents={section===id&&!leaveReview?'auto':'none'} accessibilityElementsHidden={section!==id||!!leaveReview} importantForAccessibility={section!==id||leaveReview?'no-hide-descendants':'auto'} aria-hidden={section!==id||!!leaveReview}
     keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{children}</ScrollView>;
   return (
@@ -207,10 +248,10 @@ export default function PromisesScreen({
       <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="Promise views" {...(Platform.OS==='web'?{onKeyDown:tabKeys}:{})}>
         {PROMISE_VIEWS.map(item=><Pressable key={item.id} ref={node=>{tabs.current[item.id]=node;}} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:section===item.id,disabled:creating||!!leaveReview}} aria-selected={section===item.id}
           disabled={creating||!!leaveReview} {...(Platform.OS==='web'?{tabIndex:section===item.id?0:-1}:{})} onPress={()=>selectSection(item.id)} style={({pressed})=>[styles.tab,section===item.id&&buttonArt.selected,pressed&&buttonArt.pressed]}>
-          <Text style={section===item.id?styles.selectedTabText:styles.tabText}>{item.id==='active'?'Active · '+activePromises.length:item.id==='past'?'Past · '+pastPromises.length:'New promise'}</Text>
+          <Text style={section===item.id?styles.selectedTabText:styles.tabText}>{item.id==='active'?(promiseListReady?'Active · '+activePromises.length:'Active'):item.id==='past'?(promiseListReady&&!archiveNext?'Past · '+pastPromises.length:'Past'):'New promise'}</Text>
         </Pressable>)}
       </View>
-        <View style={styles.capacityStrip} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity?capacity.activeCount+' / '+capacity.maxActive+' active promises':'Promise slots not loaded'}</Text><Text style={styles.capacityNote}>{capacity?(capacity.nextLevel?'Next slot: level '+capacity.nextLevel+'. No need to fill every slot.':'All current slots unlocked. No need to fill them.'):'Saved capacity will appear here.'}</Text></View>
+        {section!=='past'&&<View style={styles.capacityStrip} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity?capacity.activeCount+' / '+capacity.maxActive+' active promises':'Promise slots not loaded'}</Text><Text style={styles.capacityNote}>{capacity?(capacity.nextLevel?'Next slot: level '+capacity.nextLevel+'. No need to fill every slot.':'All current slots unlocked. No need to fill them.'):'Saved capacity will appear here.'}</Text></View>}
       {!!error && (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{error}</Text>
@@ -231,11 +272,11 @@ export default function PromisesScreen({
           <Text style={styles.summaryText}>Today: {taskSummary??tasksDoneToday+'/'+tasksTotalToday+' tasks'} · {prayerSummary??prayersDoneToday+'/5 prayers'}</Text>
         </View></View>
         {!loading&&pendingVows>0&&<Text style={styles.summaryNote}>{pendingVows} personal {pendingVows===1?'check-in':'check-ins'} to record today. Be honest, not perfect.</Text>}
-        {!loading&&activePromises.length===0&&<Text style={styles.summaryNote}>Make a promise you actually want to keep.</Text>}
+        {!loading&&promiseListReady&&activePromises.length===0&&<Text style={styles.summaryNote}>Make a promise you actually want to keep.</Text>}
 
       </View>
 
-          {loading?<ActivityIndicator color={theme.colors.primary}/>:<>
+          {loading?<ActivityIndicator color={theme.colors.primary}/>:!promiseListReady?<View style={styles.promiseCard}><Text style={styles.meta}>Saved promises could not be verified.</Text><Pressable accessibilityRole="button" onPress={()=>onReloadPromises?.()} style={styles.typeBtn}><Text style={styles.typeText}>Retry saved promises</Text></Pressable></View>:<>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Active ({activePromises.length})</Text>
             {activePromises.length === 0 ? (
               <Text style={styles.emptyText}>No active promises yet.</Text>
@@ -327,7 +368,7 @@ export default function PromisesScreen({
 
 
           </>}
-          {!loading&&!activePromises.length&&<Pressable accessibilityRole="button" accessibilityLabel="Make a new promise" style={styles.submitBtn} onPress={()=>selectSection('new')}><Text style={styles.submitText}>Make a promise</Text></Pressable>}
+          {!loading&&promiseListReady&&!activePromises.length&&<Pressable accessibilityRole="button" accessibilityLabel="Make a new promise" style={styles.submitBtn} onPress={()=>selectSection('new')}><Text style={styles.submitText}>Make a promise</Text></Pressable>}
         </>)}
         {panel('new',<>
       <View style={styles.formCard}>
@@ -415,14 +456,23 @@ export default function PromisesScreen({
 
         </>)}
         {panel('past',<>
-          {loading?<ActivityIndicator color={theme.colors.primary}/>:<>
-            {pastPromises.length===0&&<View style={styles.promiseCard}><Text accessibilityRole="header" style={styles.cardTitle}>Past promises</Text><Text style={styles.meta}>Your saved history will appear here when a promise ends.</Text></View>}
-            {pastPromises.length > 0 && (
+          {loading?<ActivityIndicator color={theme.colors.primary}/>:!promiseListReady?<View style={styles.promiseCard}><Text style={styles.meta}>Saved promises could not be verified.</Text><Pressable accessibilityRole="button" onPress={()=>onReloadPromises?.()} style={styles.typeBtn}><Text style={styles.typeText}>Retry saved promises</Text></Pressable></View>:<>
+            {pastPromises.length===0&&!archiveNext&&<View style={styles.promiseCard}><Text accessibilityRole="header" style={styles.cardTitle}>Past promises</Text><Text style={styles.meta}>Your saved history will appear here when a promise ends.</Text></View>}
+            {(pastPromises.length > 0||archiveNext) && (
               <>
                 <Text accessibilityRole="header" style={[styles.sectionTitle, { marginTop: 12 }]}>
-                  Past ({pastPromises.length})
+                  Past ({pastPromises.length}{archiveNext?' loaded':''})
                 </Text>
-                {pastPromises.map((p) => (
+                {(start>0||hasOlder)&&<View testID="promise-archive-pager" style={styles.archivePager}>
+                  <Text accessibilityLiveRegion="polite" style={styles.archiveNotice}>{shownPast.length?'Showing '+(start+1)+'–'+(start+shownPast.length)+' of '+pastPromises.length+(archiveNext?' loaded':' saved')+' promises':'No past promises loaded'}</Text>
+                  {!!archiveNext&&<Text style={styles.archiveNotice}>Older saved history hasn’t been checked yet.</Text>}
+                  {!!archive.error&&scoped&&<Text accessibilityRole="alert" style={styles.archiveNotice}>{archive.error}</Text>}
+                  <View style={styles.archiveActions}>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Newer promises" accessibilityState={{disabled:start===0||archiveBlocked}} disabled={start===0||archiveBlocked} onPress={()=>goArchiveStart(Math.max(0,start-10))} style={({pressed})=>[styles.typeBtn,styles.archiveAction,(start===0||archiveBlocked)&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.typeText}>‹ Newer</Text></Pressable>
+                    <Pressable testID="promise-older-page" accessibilityRole="button" accessibilityLabel={archive.error?'Retry older promises':'Older promises'} accessibilityState={{disabled:!hasOlder||archiveBlocked}} disabled={!hasOlder||archiveBlocked} onPress={()=>void revealOlder()} style={({pressed})=>[styles.typeBtn,styles.archiveAction,(!hasOlder||archiveBlocked)&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.typeText}>{archive.busy?'Checking…':archive.error?'Retry':'Older ›'}</Text></Pressable>
+                  </View>
+                </View>}
+                {shownPast.map((p) => (
                   <View key={p.id} style={[styles.promiseRow,styles.typedCard,styles.pastRow,{borderLeftColor:p.status==='kept'?semantic.done.ink:p.status==='broken'?semantic.deadline.ink:semantic.muted.ink}]} testID={'past-promise-'+p.id}>
                     <View style={styles.promiseInfo}>
                       <Text style={styles.promiseText}>{p.text}</Text>
@@ -430,11 +480,13 @@ export default function PromisesScreen({
                         {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · {p.status}
                       </Text>
                       {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
+                      {!!savedPromiseDate(p.created_at,zone)&&<Text style={styles.meta}>Saved {savedPromiseDate(p.created_at,zone)}{savedPromiseDate(p.ends_at,zone)?' · End date '+savedPromiseDate(p.ends_at,zone):''}</Text>}
                       {p.check_type==='proof'&&<ProofPromiseReceipt owner={ownerId} promiseId={p.id}/>}
                       <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     </View>
                   </View>
                 ))}
+
               </>
             )}
 
@@ -500,6 +552,8 @@ const styles = StyleSheet.create({
   summaryHead:{flexDirection:'row',alignItems:'center',gap:8},summaryInfo:{flex:1,minWidth:0,gap:2},summaryTitle:{color:semantic.care.ink,fontSize:18,fontWeight:'800'},
   summaryText: { color: semantic.care.ink, fontSize: 13,fontWeight:'700' },
   summaryNote:{color:semantic.care.ink,fontSize:12,lineHeight:17},
+  archiveNotice:{color:blue.cream,fontSize:13,lineHeight:18},
+  archivePager:{gap:6,paddingBottom:4},archiveActions:{flexDirection:'row',gap:8},archiveAction:{flex:1,minHeight:44},
   formCard: {
     backgroundColor: blue.paper,
     borderWidth: 1,

@@ -39,7 +39,7 @@ import {
   type Nag,
   type PrayerOccurrenceItem,
   type PromiseCheckType,
-  type PromiseItem, parseVowCorrection,
+  type PromiseItem, parseVowCorrection, PROMISE_RECENT_LIMIT, parseRecentPromiseOverflow, parseOlderActivePromises, type PromiseArchiveCursor,
   shouldPreemptInFlightNag,getRulePriority,
   sortPrayersByOrder,
   type TaskContext, eveningReviewSlot,morningReviewSlot,readDailyReviews,
@@ -244,6 +244,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const [prayerLockedUntil, setPrayerLockedUntil] = useState<string | null>(null);
   const [prayerEarlyAttempts, setPrayerEarlyAttempts] = useState(0);
   const [promises, setPromises] = useState<PromiseItem[]>([]);
+  const [promiseArchiveBefore,setPromiseArchiveBefore]=useState<PromiseArchiveCursor|null>(null);
+  const [promiseListReady,setPromiseListReady]=useState(false);
   const [lastTrustDelta, setLastTrustDelta] = useState<{ delta: number; nonce: number } | null>(null);
   const [timezone, setTimezone] = useState('UTC');
   const agendaReadback=useAgendaReadback(session.user.id);
@@ -950,9 +952,10 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           fetchAccountEventHistory(supabase,session.user.id,now,historyScan.watermark,historyScan.nextBefore).then(result=>({result})).catch(()=>({result:null})),
           supabase
             .from('promises')
-            .select('id, text, check_type, weight, status, starts_at, ends_at, created_at, params')
-            .order('created_at', { ascending: false })
-            .limit(50),
+            .select('id, user_id, text, check_type, weight, status, starts_at, ends_at, created_at, params')
+            .eq('user_id',session.user.id)
+            .order('created_at', { ascending: false }).order('id',{ascending:false})
+            .limit(PROMISE_RECENT_LIMIT+1),
           supabase
             .from('promise_results')
             .select('promise_id, result')
@@ -972,14 +975,30 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           if(c&&c.day===occurrenceDate&&!corrected.has(row.promise_id)&&resultsByPromise.get(row.promise_id)===c.originalResult){resultsByPromise.set(row.promise_id,c.result);corrected.add(row.promise_id);}
           else correctionReadFailed=true;
         }
-        if(promisesRes.error)setError('Could not load saved promises. Refresh before making changes.');
-        else setPromises(
-          ((promisesRes.data ?? []) as Omit<PromiseItem, 'today_result'>[]).map((p) => ({
+        let promiseRows=(Array.isArray(promisesRes.data)?promisesRes.data:[]) as PromiseItem[];
+        let archiveBefore:PromiseArchiveCursor|null=null;
+        let promiseListFailed=!!promisesRes.error||!Array.isArray(promisesRes.data)||
+          promiseRows.some(row=>!row||typeof row!=='object'||('user_id'in row&&row.user_id!==session.user.id));
+        // A busy archive must never hide a long-running active promise behind
+        // fifty newer ended ones. Only the overflow case needs a second read.
+        if(!promiseListFailed&&promiseRows.length>PROMISE_RECENT_LIMIT){
+          const recent=parseRecentPromiseOverflow(promiseRows,session.user.id);
+          archiveBefore=recent?.before??null;
+          const activeRes=await supabase.from('promises').select('id, user_id, text, check_type, weight, status, starts_at, ends_at, created_at, params')
+            .eq('user_id',session.user.id).eq('status','active').order('created_at',{ascending:false}).order('id',{ascending:false}).limit(101);
+          if(!isCurrent())return;
+          const active=activeRes.error?null:parseOlderActivePromises(activeRes.data,session.user.id);
+          if(!active||!recent)promiseListFailed=true;
+          else promiseRows=[...active,...recent.rows.filter(p=>p.status!=='active'&&!active.some(a=>a.id===p.id))];
+        }
+        if(promiseListFailed){setPromiseListReady(false);setPromises([]);setPromiseArchiveBefore(null);setError('Could not load saved promises. Refresh before making changes.');}
+        else {setPromiseListReady(true);setPromiseArchiveBefore(archiveBefore);setPromises(
+          promiseRows.map((p) => ({
             ...p,
             today_result: promiseResultsRes.error||(p.check_type==='vow'&&correctionReadFailed)?undefined:resultsByPromise.get(p.id) ?? null,
             today_corrected:corrected.has(p.id),
           }))
-        );
+        );}
 
         const history=historyResult.result;
         if(history){
@@ -2542,7 +2561,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     prayerDayLocked: isPrayerEarlyLocked,
     prayerEarlyAttempts: isPrayerEarlyLocked || prayerEarlyAttempts < 3 ? prayerEarlyAttempts : 0,
     hasPrayerLocation,
-    promises,
+    promises,promiseArchiveBefore,promiseListReady,
     lastTrustDelta,
     prayersEnabled,
     needsOnboarding,

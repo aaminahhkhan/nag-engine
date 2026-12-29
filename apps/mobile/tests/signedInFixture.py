@@ -46,6 +46,7 @@ COMPLETION_USERS = (*TIMED_USERS, QUICK_USER, RETURN_USER)
 GIFT_USER = "gift@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
 PROMISE_PROGRESS_USER = "promise-progress@example.invalid"
+PROMISE_ARCHIVE_USER = "promise-archive@example.invalid"
 RECOVERY_USER = "recovery@example.invalid"
 RECOVERY_ENABLED = os.environ.get("LIFEQUEST_QA_PASSWORD_RECOVERY") == "1"
 RECOVERY_PASSWORD = PASSWORD
@@ -362,8 +363,8 @@ def repeating_promise_account():
     return a
 
 
-def promise_progress_account():
-    a=account(PROMISE_PROGRESS_USER,"Promise Juniper")
+def promise_progress_account(archive=False):
+    a=account(PROMISE_ARCHIVE_USER if archive else PROMISE_PROGRESS_USER,"Promise Juniper")
     owner=a["user"]["id"];today=now().date()
     start=(today-timedelta(days=30)).isoformat()+"T00:00:00+00:00"
     def promise(text,kind="vow",status="active",params=None,end=None):
@@ -388,6 +389,12 @@ def promise_progress_account():
     a["vow_personal_corrections"][cid]={"id":cid,"user_id":owner,"promise_id":quiet,"result_id":original["id"],"result_date":original["result_date"],"original_result":"kept","original_trust_delta":1,"result":"broken","trust_delta":-1}
     weekly=promise("Practice weekly",kind="task_linked",params={"task_goal":"weekly","task_id":str(uuid.uuid4()),"task_title":"Weekly practice","task_kind":"routine","week_days":[1,3,5],"min_tasks":1,"start_day":(today-timedelta(days=28+today.weekday())).isoformat(),"week_zone":"UTC"})
     result(weekly,3,"kept",2)
+    if archive:
+        # Long-time account: every active promise is older than the recent
+        # archive. Tie timestamps exercise the stable UUID keyset.
+        for i in range(76):
+            pid=promise(f"Archived promise {i:02d}",status="ended",end=(today-timedelta(days=1)).isoformat()+"T00:00:00+00:00")
+            a["promises"][pid]["created_at"]=(today-timedelta(days=2+i//4)).isoformat()+"T12:00:00+00:00"
     return a
 
 
@@ -881,7 +888,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"link":RECOVERY_LINK,"requests":RECOVERY_REQUESTS,"changes":RECOVERY_CHANGES})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,PROMISE_PROGRESS_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,LEARNING_SCHEDULE_USER,*OVERDUE_USERS,*COMPLETION_USERS)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,PROMISE_PROGRESS_USER,PROMISE_ARCHIVE_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,LEARNING_SCHEDULE_USER,*OVERDUE_USERS,*COMPLETION_USERS)
                 if RECOVERY_ENABLED and email==RECOVERY_USER and u.path.endswith("/token"):known_email=True
                 supplied=b.get("password")
                 expected=RECOVERY_PASSWORD if RECOVERY_ENABLED and email==RECOVERY_USER else PASSWORD
@@ -903,6 +910,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=overnight_account()
                 if email==PROMISE_PROGRESS_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=promise_progress_account()
+                if email==PROMISE_ARCHIVE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=promise_progress_account(archive=True)
                 if email==REPEAT_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=repeating_promise_account()
                 if email==PASSIVE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
@@ -993,8 +1002,19 @@ class Handler(BaseHTTPRequestHandler):
                 if endpoint == "task_occurrences":
                     return self.respond(get_filtered([{**row,"user_id":owner} for row in a["occurrences"].values()], q))
                 if endpoint == "promises":
+                    if "user_id" in q and q["user_id"]!=["eq."+owner]:
+                        return self.reject("Different promise owner",403)
                     rows=get_filtered(list(a["promises"].values()),q)
                     if "text" in q:rows=[r for r in rows if "eq."+r["text"] in q["text"]]
+                    if "or" in q:
+                        import re
+                        match=re.fullmatch(r"\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([0-9a-f-]+)\)\)",q["or"][0])
+                        if not match or match[1]!=match[2] or q.get("status")!=["in.(kept,broken,ended)"]:
+                            return self.reject("Bad promise archive cursor",400)
+                        before=(match[1],match[3])
+                        rows=[r for r in rows if (r["created_at"],r["id"])<before]
+                    if q.get("order")==["created_at.desc,id.desc"]:
+                        rows=sorted(rows,key=lambda r:(r["created_at"],r["id"]),reverse=True)
                     return self.respond(rows[:int(q.get("limit",[len(rows)])[0])])
                 if endpoint == "promise_results":
                     rows=[r["result"] for r in a["repeat_receipts"].values()]+list(a.get("progress_results",[]))

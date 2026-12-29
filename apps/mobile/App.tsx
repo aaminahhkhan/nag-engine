@@ -1046,7 +1046,7 @@ function SignedInShell({
           ownerId={session.user.id} today={data.todayDate} zone={data.timezone} initialChatDraft={promiseChatDraft} onChatDraftConsumed={()=>setPromiseChatDraft(undefined)} backLabel={promiseFromChat?'Chat':'Home'} onReloadPromises={()=>void data.refreshData({silent:true})} onAgendaHistory={date=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(date);setInitialRecoveryOverview(undefined);setInitialRecovery(true);setRecoveryOrigin('promises');setRoute('agenda');}}
           userState={data.userState}
           routines={data.routines} taskOccurrences={[...data.occurrences,...data.upcomingOccurrences]} prayersEnabled={data.prayersEnabled}
-          promises={data.promises}
+          promises={data.promises} archiveBefore={data.promiseArchiveBefore} promiseListReady={data.promiseListReady}
           tasksDoneToday={data.occurrences.filter((o) => o.status === 'done').length}
           tasksTotalToday={data.occurrences.length}
           prayersDoneToday={data.prayerOccurrences.filter((p) => p.status === 'done'&&p.occurrence_date===data.todayDate).length} prayerSummary={prayerSummary} taskSummary={data.agendaUnavailable?'Tasks not verified':data.loading?'Checking tasks':undefined}
