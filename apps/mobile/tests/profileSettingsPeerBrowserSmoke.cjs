@@ -57,7 +57,7 @@ fs.mkdirSync(out,{recursive:true});
    for(const [label,id] of [['Profile settings','cards'],['Prayer and calendar settings','agenda'],['Reminder settings','chat'],['Daily check-in settings','rest']]){const art=a.b(label).getByTestId('quest-glyph-'+id);await art.waitFor();const size=await art.boundingBox();assert(size&&size.width===28&&size.height===28,label+' art is visible and decorative');}
    if(await a.b('Optional local AI settings').count()){const guide=a.b('Optional local AI settings').getByTestId('quest-glyph-help');await guide.waitFor();assert((await guide.boundingBox()).width===28);}
    const clean=await a.page.getByText('No unsaved profile changes',{exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor);
-   const footer=await a.b('Save changes').boundingBox();assert(footer?.height>=44&&footer.y+footer.height<=h);await a.page.screenshot({path:out+'/settings-overview-'+w+'.png'});
+   const footer=await a.b('Done').boundingBox();assert(footer?.height>=44&&footer.y+footer.height<=h);await a.page.screenshot({path:out+'/settings-overview-'+w+'.png'});
    await a.f('Display name').fill('Nora edited');
    assert.notEqual(await a.page.getByText('Unsaved changes · Save changes to apply',{exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),clean);
    assert.equal(await a.f('Quiet hours start').count(),0,'Unrelated settings stay collapsed');
@@ -99,7 +99,7 @@ fs.mkdirSync(out,{recursive:true});
    await a.b('Save changes').tap();await a.page.getByText(/These settings changed on another device/).waitFor();
    assert.equal(profile.display_name,'Peer name');assert.deepEqual(patches[3].fields,{display_name:'Stale name'});assert.equal(patches[3].filters.display_name,'eq.Nora edited');
    await a.page.screenshot({path:out+'/stale-'+w+'.png'});await close(a);
-   await a.page.reload();await a.page.getByText('Peer name',{exact:true}).waitFor();await open(a);await save(a);assert.equal(patches.length,4,'No-op Settings save must not write');
+   await a.page.reload();await a.page.getByText('Peer name',{exact:true}).waitFor();await open(a);await a.b('Done').tap();await sheet(a).waitFor({state:'hidden'});assert.equal(patches.length,4,'Clean Settings close must not write');
    // A half of a quiet-hour interval is not independent. Both old clocks must match.
    await open(a);await group(a,'Reminder settings');await a.f('Quiet hours start').fill('21:00');
    await open(b);await group(b,'Reminder settings');await b.f('Quiet hours end').fill('08:00');await save(b);
@@ -141,6 +141,15 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(profile.quiet_hours_start,'22:00:00');assert.equal(profile.quiet_hours_end,'22:00:00');
    await open(a);await group(a,'Reminder settings');await a.b('Clear quiet hours').tap();await quiet.getByText('Quiet hours off').waitFor();await save(a);
    assert.deepEqual(patches[11].fields,{quiet_hours_start:null,quiet_hours_end:null});assert.equal(patches[11].filters.quiet_hours_start,'eq.22:00:00');assert.equal(patches[11].filters.quiet_hours_end,'eq.22:00:00');
+   // A malformed read is not a new requested clock. Repair requires an explicit edit,
+   // and unrelated settings must not overwrite the untouched returned value.
+   profile={...profile,morning_review_time:'24:00:00',evening_review_time:'21:00:00'};
+   await a.page.reload();await a.page.getByText('Saved before privacy',{exact:true}).waitFor();await open(a);
+   await group(a,'Daily check-in settings');await a.page.getByTestId('settings-checkin-guide').getByText('In-app only · Asia/Karachi',{exact:true}).waitFor();
+   assert.equal(await a.f('Morning check-in time').inputValue(),'24:00');assert.equal(await a.f('Evening review time').inputValue(),'21:00');await a.b('Done').tap();await sheet(a).waitFor({state:'hidden'});assert.equal(patches.length,12);
+   await open(a);await a.f('Display name').fill('Unrelated clock-safe edit');await save(a);assert.deepEqual(patches[12].fields,{display_name:'Unrelated clock-safe edit'});assert.equal(profile.morning_review_time,'24:00:00');
+   await open(a);await group(a,'Daily check-in settings');await a.f('Morning check-in time').fill('25:00');await group(a,'Profile settings');await a.b('Save changes').tap();await a.page.getByText(/Enter a morning check-in time/).waitFor();assert.equal(await a.b('Daily check-in settings').getAttribute('aria-expanded'),'true');assert.equal(patches.length,13);
+   await a.f('Morning check-in time').fill('08:00');await save(a);assert.deepEqual(patches[13].fields,{morning_review_time:'08:00:00'});assert.equal(patches[13].filters.morning_review_time,'eq.24:00:00');assert.equal(profile.evening_review_time,'21:00:00');
    assert.deepEqual(errors,[]);console.log(w+'px grouped Settings: fixed Save, hidden invalid-clock reveal, preserve section edits, explicit leave review, exact save-and-go, two real contexts, no-op, stale peer/CAS and retry PASS');
   }catch(e){console.error('Settings peer failure',w,await contexts[0]?.pages()[0]?.locator('body').innerText().catch(()=>''));throw e;}
   finally{for(const ctx of contexts)await ctx.close()}

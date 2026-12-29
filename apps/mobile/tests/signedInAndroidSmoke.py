@@ -217,6 +217,9 @@ def profile_settings_peer():
         for key in changes:q[key]="is.null" if saved.get(key) is None else "eq."+str(saved[key])
         receipt=call("/rest/v1/profiles?"+urlencode(q),changes,token,"PATCH")
         assert receipt=={"user_id":owner}
+    before_clean=current()
+    button("Settings");ui.find("Profile & Settings");ui.find("No unsaved profile changes")
+    button("Done");ui.find("Returning River");assert current()==before_clean
     button("Settings");ui.find("Profile & Settings")
     button("Reminder settings",scroll=True);button("Direct",scroll=True)
     button("Prayer and calendar settings",scroll=True);button("Reminder settings",scroll=True)

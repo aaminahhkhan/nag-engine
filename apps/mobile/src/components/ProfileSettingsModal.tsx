@@ -123,10 +123,11 @@ export default function ProfileSettingsModal({
   const profileDirty=(displayName.trim()||null)!==opened.display_name||gender!==opened.gender;
   const calendarDirty=prayers!==opened.prayersEnabled;
   const remindersDirty=nagsEnabled!==opened.nags_enabled||intensity!==opened.intensity||quietStart.trim()!==clockPart(opened.quiet_hours_start)||quietEnd.trim()!==clockPart(opened.quiet_hours_end);
-  const checkinsDirty=morningTime.trim()!==clockPart(opened.morning_review_time)||eveningTime.trim()!==clockPart(opened.evening_review_time);
+  const morningDirty=morningTime.trim()!==clockPart(opened.morning_review_time),eveningDirty=eveningTime.trim()!==clockPart(opened.evening_review_time);
+  const checkinsDirty=morningDirty||eveningDirty;
   const anyDirty=profileDirty||calendarDirty||remindersDirty||checkinsDirty;
-  const categoryDone=openSection==='categories'&&!anyDirty;
-  const categorySaving=categoryDone&&!!deviceAlerts?.saving;
+  const cleanDone=!anyDirty;
+  const categorySaving=openSection==='categories'&&!!deviceAlerts?.saving;
   const summaryClock=(value:string)=>value.trim()?(HHMM_REGEX.test(value.trim())?value.trim():'needs review'):'off';
   const quietDirty=quietStart.trim()!==clockPart(opened.quiet_hours_start)||quietEnd.trim()!==clockPart(opened.quiet_hours_end);
   const quiet=reviewQuietHours(quietStart,quietEnd);
@@ -206,11 +207,11 @@ export default function ProfileSettingsModal({
     }
 
     const evening=eveningTime.trim();
-    if(evening&&!HHMM_REGEX.test(evening)){
+    if(eveningDirty&&evening&&!HHMM_REGEX.test(evening)){
       setLocalError('Enter an evening review time in 24-hour HH:MM format, or leave it blank.');reveal('checkins');return;
     }
     const morning=morningTime.trim();
-    if(morning&&!HHMM_REGEX.test(morning)){
+    if(morningDirty&&morning&&!HHMM_REGEX.test(morning)){
       setLocalError('Enter a morning check-in time in 24-hour HH:MM format, or leave it blank.');reveal('checkins');return;
     }
     submitting.current = true;
@@ -223,8 +224,8 @@ export default function ProfileSettingsModal({
         nagsEnabled,
         quietHoursStart: trimmedStart,
         quietHoursEnd: trimmedEnd,
-        eveningReviewTime:evening,expectedTimezone:openedZone.current,
-        morningReviewTime:morning,baseline:baseline.current,
+        eveningReviewTime:eveningDirty?evening:undefined,expectedTimezone:openedZone.current,
+        morningReviewTime:morningDirty?morning:undefined,baseline:baseline.current,
       });
       if (ok) {if(afterSave)runLeave(afterSave);else onClose();}
     } finally {
@@ -433,20 +434,22 @@ export default function ProfileSettingsModal({
             {deviceAlerts&&section('categories','Phone alert categories','Phone alert categories',deviceAlerts.preferences?Object.values(deviceAlerts.preferences).filter(Boolean).length+' selected · this device':deviceAlerts.error?'Selections not verified':'Checking device…',false,
               openSection==='categories'&&visible?<DeviceAlertCategories settings={deviceAlerts} savedGlobal={profile.nags_enabled??true} busy={busy}/>:null)}
             {section('checkins','Daily check-ins','Daily check-in settings','Morning '+summaryClock(morningTime)+' · Evening '+summaryClock(eveningTime),checkinsDirty,<>
+            <View testID="settings-checkin-guide" style={styles.checkinGuide}>
+              <Text style={styles.checkinGuideTitle}>In-app only · {profile.timezone}</Text>
+              <Text style={styles.checkinGuideText}>X can check in while LifeQuest is open. Quiet hours and X reminders still apply. No phone alarm, automatic tasks or day closure. Leave a time blank to turn it off.</Text>
+            </View>
             <View style={styles.field}>
               <Text style={styles.label}>Morning check-in time</Text>
-              <Text style={styles.hint}>Optional. If LifeQuest is open around this time, X can invite you to review your day. No phone alarm, automatic tasks or changes to your plan. Quiet hours and X reminders still apply.</Text>
+              <Text style={styles.hint}>An invitation to plan your day.</Text>
               <TextInput accessibilityLabel="Morning check-in time" maxLength={5} placeholder="Off · e.g. 08:00" placeholderTextColor={theme.colors.textMuted}
                 editable={!busy} onChangeText={value=>{setMorningTime(value);setLocalError(null);}} style={styles.input} value={morningTime}/>
-              <Text style={styles.hint}>Leave blank to keep it off. Uses {profile.timezone}.</Text>
               {!!morningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off morning check-in" disabled={busy} onPress={()=>{setMorningTime('');setLocalError(null);}} style={styles.pillBtn}><Text style={styles.pillText}>Turn off morning check-in</Text></Pressable>}
             </View>
             <View style={styles.field}>
               <Text style={styles.label}>Evening review time</Text>
-              <Text style={styles.hint}>Optional. At your chosen time, X can point out unfinished tasks if you have LifeQuest open. This is a gentle check-in, not a phone alarm or a day closure. Quiet hours and X reminders still apply.</Text>
+              <Text style={styles.hint}>A gentle look at unfinished tasks.</Text>
               <TextInput accessibilityLabel="Evening review time" maxLength={5} placeholder="Off · e.g. 21:00" placeholderTextColor={theme.colors.textMuted}
                 editable={!busy} onChangeText={value=>{setEveningTime(value);setLocalError(null);}} style={styles.input} value={eveningTime}/>
-              <Text style={styles.hint}>Leave blank to keep it off. Uses {profile.timezone}.</Text>
               {!!eveningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off evening review" disabled={busy} onPress={()=>{setEveningTime('');setLocalError(null);}} style={styles.pillBtn}><Text style={styles.pillText}>Turn off evening review</Text></Pressable>}
             </View>
 
@@ -477,15 +480,15 @@ export default function ProfileSettingsModal({
           </ScrollView>
           {!leaveReview&&<Pressable
             accessibilityRole="button"
-            accessibilityLabel={categorySaving?"Saving category":busy?"Saving changes":categoryDone?"Done":"Save changes"}
+            accessibilityLabel={categorySaving?"Saving category":busy?"Saving changes":cleanDone?"Done":"Save changes"}
             disabled={busy||categorySaving}
-            onPress={() => categoryDone?requestClose():void handleSave()}
-            style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
+            onPress={() => cleanDone?requestClose():void handleSave()}
+            style={({ pressed }) => [styles.saveBtn,cleanDone&&styles.doneBtn, pressed && styles.pressed]}
           >
             {busy||categorySaving ? (
               <ActivityIndicator color={theme.colors.textInverse} size="small" />
             ) : (
-              <Text style={styles.saveBtnText}>{categoryDone?"Done":"Save changes"}</Text>
+              <Text style={styles.saveBtnText}>{cleanDone?"Done":"Save changes"}</Text>
             )}
           </Pressable>}
 
@@ -640,6 +643,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
   },
+  doneBtn:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderBottomColor:blue.shadow},
+  checkinGuide:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:8,padding:9,gap:4},
+  checkinGuideTitle:{fontSize:13,fontWeight:'800',color:semantic.care.ink},
+  checkinGuideText:{fontSize:12,lineHeight:17,color:semantic.care.ink},
   saveBtnText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
   },
