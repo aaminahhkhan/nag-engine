@@ -1,6 +1,6 @@
 import {profileDayKey} from '../clock/profileDay';
 import {validProjectDate} from '../planner/projects';
-import {validProtectedTime,protectedDateCancelled,protectedClockForDate,type ProtectedTime} from '../planner/protectedTime';
+import {validProtectedTime,protectedScheduleIncludesDate,protectedDateCancelled,protectedClockForDate,type ProtectedTime} from '../planner/protectedTime';
 import {uniqueWallTimeDate,validReminderTime} from './studyReminders';
 
 export type ProtectedReminderTarget={owner:string;windowId:string;day:string;clock:string;zone:string;atMs:number};
@@ -8,7 +8,7 @@ export type ProtectedReminderItem={id:string;at:Date;target:ProtectedReminderTar
 const DAY=86400000,MAX_PROTECTED_ALERTS=14;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00Z')+n*DAY).toISOString().slice(0,10);
 function occurs(row:ProtectedTime,day:string){
- return row.days?day>=row.day&&row.days.includes(new Date(day+'T00:00Z').getUTCDay()||7)&&!protectedDateCancelled(row,day):day===row.day;
+ return protectedScheduleIncludesDate(row,day)&&!protectedDateCancelled(row,day);
 }
 const minutes=(clock:string)=>Number(clock.slice(0,2))*60+Number(clock.slice(3,5));
 function quiet(clock:string,start?:string|null,end?:string|null){

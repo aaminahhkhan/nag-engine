@@ -2,7 +2,7 @@ import {validProjectDate} from './projects';
 import {profileDayKey} from '../clock/profileDay';
 import {validLifeQuestTimezone} from './onboarding';
 import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyReminders';
-import {isDateAdjustableProtectedKind,validProtectedTime,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates,applyReviewedProtectedTime,type ProtectedTime,type ProtectedDateCancellation,type ProtectedDateReschedule} from './protectedTime';
+import {isDateAdjustableProtectedKind,validProtectedTime,protectedScheduleIncludesDate,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates,applyReviewedProtectedTime,type ProtectedTime,type ProtectedDateCancellation,type ProtectedDateReschedule} from './protectedTime';
 
 export type ProtectedDateAction='cancel'|'restore'|'move'|'restore-time';
 export type ProtectedDateRequest={title:string;date:string;action:ProtectedDateAction;rowId?:string;clock?:string};
@@ -30,10 +30,9 @@ export function parseProtectedDateRequest(text:string,today:string):ProtectedDat
 }
 export function protectedDateChoices(rows:readonly ProtectedTime[],request:ProtectedDateRequest,today:string,zone:string,now:number):ProtectedDateChoice[]{
  if(!validProjectDate(today)||!validLifeQuestTimezone(zone)||profileDayKey(new Date(now),zone)!==today||!validProjectDate(request.date)||request.date<today||request.date>shift(today,365)||!named(request.title)||!['cancel','restore','move','restore-time'].includes(request.action)||request.action==='move'&&(!request.clock||!validReminderTime(request.clock)))return [];
- const day=new Date(request.date+'T00:00:00Z').getUTCDay()||7;
  const counts=new Map<string,number>();for(const row of rows)counts.set(row.id,(counts.get(row.id)??0)+1);
  return rows.flatMap(row=>{
-  if(counts.get(row.id)!==1||!validProtectedTime(row)||!row.days?.includes(day)||row.day>request.date||!isDateAdjustableProtectedKind(row.kind)||
+  if(counts.get(row.id)!==1||!validProtectedTime(row)||!row.days?.length||!protectedScheduleIncludesDate(row,request.date)||!isDateAdjustableProtectedKind(row.kind)||
     norm(row.title)!==norm(request.title)||request.rowId&&row.id!==request.rowId||row.earlyEnds?.some(e=>e.date===request.date))return [];
   const cancelled=protectedDateCancelled(row,request.date);
   if(cancelled!==(request.action==='restore'))return [];

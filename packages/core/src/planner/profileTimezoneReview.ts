@@ -4,7 +4,7 @@ import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyRemind
 import {validLifeQuestTimezone} from './onboarding';
 import {validProjectDate,type ProjectCard} from './projects';
 import {normalizeRoutineDays} from './routineDays';
-import {type ProtectedTime,validProtectedTime,protectedOccurrence,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates} from './protectedTime';
+import {type ProtectedTime,validProtectedTime,protectedScheduleIncludesDate,protectedOccurrence,protectedDateCancelled,protectedClockForDate,rescheduledProtectedDates} from './protectedTime';
 import type {MedicationStore} from './medication';
 
 type ZonedOneOff={id:string;taskId:string;title:string;day:string;scheduledAt:string|null;minutes:number|null;plannedClock?:string|null;routineOverride?:boolean};
@@ -162,19 +162,18 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
         pinnedKind:exam?'exam':'prayer',detail:exam?'The exact saved exam sitting stays fixed in its original '+originalZone+' zone for '+entry.minutes+' min. Only its local display changes; no card or reminder is changed.':'The exact saved prayer break stays fixed in its original '+originalZone+' window. Review the new prayer location; no prayer is marked.'});
       continue;
     }
-    const dates=entry.days?daysInHorizon.filter(d=>d>=entry.day&&entry.days!.includes(weekday(d))&&!protectedDateCancelled(entry,d)):
+    const dates=entry.days?daysInHorizon.filter(d=>protectedScheduleIncludesDate(entry,d)&&!protectedDateCancelled(entry,d)):
       entry.day>=earliest?[entry.day]:[];
     const regularDates=dates.filter(d=>protectedClockForDate(entry,d)===entry.time);
     if(regularDates.length||!dates.length)wallRow('protected',entry.id,entry.title,regularDates,entry.time,'Protected time remains protected, with the same planned duration.',entry.minutes);
     const movedDates=rescheduledProtectedDates(entry).filter(r=>r.date>=earliest&&!protectedDateCancelled(entry,r.date)).map(r=>r.date);
     for(const date of movedDates)
       wallRow('protected',entry.id+':'+date,entry.title+' · one-date time',[date],protectedClockForDate(entry,date),'The explicitly rescheduled date keeps its own local clock and duration.',entry.minutes);
-    const current=entry.days?earliest>=entry.day&&entry.days.includes(weekday(earliest))?protectedOccurrence(entry,oldZone,earliest):null:
-      entry.day===earliest?protectedOccurrence(entry,oldZone,earliest):null;
+    const current=protectedScheduleIncludesDate(entry,earliest)?protectedOccurrence(entry,oldZone,earliest):null;
     if(current&&Date.parse(current.startsAt)<=checked.getTime()&&Date.parse(current.endsAt)>checked.getTime())
       {safeLocal=false;warnings.push('A protected window is active now. Review it before switching the calendar.');}
     const yesterday=shiftDay(earliest,-1);
-    const previous=(entry.days?yesterday>=entry.day&&entry.days.includes(weekday(yesterday)):entry.day===yesterday)&&protectedOccurrence(entry,oldZone,yesterday);
+    const previous=protectedScheduleIncludesDate(entry,yesterday)&&protectedOccurrence(entry,oldZone,yesterday);
     if(previous&&Date.parse(previous.endsAt)>checked.getTime()&&Date.parse(previous.startsAt)<=checked.getTime())
       {safeLocal=false;warnings.push('A protected window is currently continuing from the previous day. Review it before switching the calendar.');}
   }

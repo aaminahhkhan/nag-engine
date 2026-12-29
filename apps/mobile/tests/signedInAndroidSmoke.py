@@ -579,8 +579,11 @@ def reviewed_agenda_schedule():
     print("PASS: installed X natural fixed windows, cancel, atomic save and actual Agenda readback; temporary QA windows removed.",flush=True)
     # Actual recurring tuition retains every other day while one future
     # occurrence is cancelled. No task/reward or alarm is created.
-    fill_chat_command("I have tuition from 4 pm to 5 pm every day",dismiss_fallback=False);button("Send message")
-    ui.scroll_find("Review personal time");button("Save window",scroll=True);button("Chat");ui.find("Message X")
+    term_end=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
+    fill_chat_command("I have tuition from 4 pm to 5 pm every day until "+term_end,dismiss_fallback=False);button("Send message")
+    ui.scroll_find("Review personal time");ui.scroll_find("Last repeat date (optional)")
+    assert ui.editable_input("Last repeat date").get("text")==term_end
+    ui.capture("native-tuition-term-review");button("Save window",scroll=True);button("Chat");ui.find("Message X")
     exception_tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")
     fill_chat_command("Tuition is cancelled tomorrow",dismiss_fallback=False);button("Send message");ui.scroll_find("Cancel one date")
     ui.capture("native-tuition-date-review");button("Keep schedule unchanged");ui.find("Message X")
@@ -600,8 +603,12 @@ def reviewed_agenda_schedule():
     ui.launch_clean_qa();ui.find("Agenda Birch");button("Chat with X",scroll=True)
     fill_chat_command("What do I have tomorrow?",dismiss_fallback=False);button("Send message");ui.scroll_find("18:00 · Tuition")
     absent("16:00 · Tuition");ui.capture("native-tuition-move-cold");button("Close day overview",scroll=True)
-    later=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
+    later=term_end
     fill_chat_command("What do I have on "+later,dismiss_fallback=False);button("Send message");ui.scroll_find("16:00 · Tuition");button("Close day overview",scroll=True)
+    after_term=(datetime.fromisoformat(term_end).date()+timedelta(days=1)).isoformat()
+    fill_chat_command("What do I have on "+after_term,dismiss_fallback=False);button("Send message")
+    ui.scroll_find("Your plan for "+datetime.fromisoformat(after_term).strftime("%-d %b %Y"))
+    absent("16:00 · Tuition");absent("18:00 · Tuition");ui.capture("native-tuition-term-ended");button("Close day overview",scroll=True)
     fill_chat_command("Restore regular time: Tuition | tomorrow",dismiss_fallback=False);button("Send message")
     ui.scroll_find("Restore the regular time?");button("Confirm one-date time");ui.scroll_find("Time updated");button("Return to X")
     fill_chat_command("What do I have tomorrow?",dismiss_fallback=False);button("Send message");ui.scroll_find("16:00 · Tuition")
@@ -3983,6 +3990,15 @@ def planner_reminders_phase():
     button("Review regular time "+care_at.date().isoformat(),scroll=True);button("Review date",scroll=True);button("Confirm one-date time",scroll=True)
     ui.scroll_find("Time updated");button("Return to windows");ui.capture("native-care-date-regular")
     wait_categories_alarms([(care_at,True),(care_moved,False),(care_next,True),(other_at,True)],"care-date-regular")
+    # A previously armed later recurrence must actually be cancelled when
+    # the user saves a final repeating date; independent alarms stay intact.
+    care_after=care_next+timedelta(days=1)
+    wait_categories_alarms([(care_at,True),(care_next,True),(care_after,True),(other_at,True)],"care-term-before")
+    button("Edit River category water",scroll=True);ui.scroll_find("Last repeat date (optional)")
+    fill("Last repeat date",care_next.date().isoformat(),clear=True,verify_focus=True)
+    assert ui.editable_input("Last repeat date").get("text")==care_next.date().isoformat()
+    button("Save window",scroll=True);ui.scroll_find("River category water");ui.capture("native-care-term-saved")
+    wait_categories_alarms([(care_at,True),(care_next,True),(care_after,False),(other_at,True)],"care-term-ended")
     button("Agenda");button("← Home")
     print("PASS: installed one-date recurring water move, cancel, restore and exact OS alarm reconciliation with independent study and next date retained.",flush=True)
 

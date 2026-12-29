@@ -1,13 +1,13 @@
 // Explicit personal-time requests are not reward-bearing tasks. Recognize a
 // bounded grammar and leave missing clocks/durations blank for human review.
-import {protectedLabels,protectedOccurrence,type ProtectedKind,type ProtectedTime,validProtectedTime} from './protectedTime';
+import {protectedLabels,protectedOccurrence,validProtectedRepeatEnd,type ProtectedKind,type ProtectedTime,validProtectedTime} from './protectedTime';
 import {exactMoveTitle} from './chatMoveLookup';
 import {validProjectDate} from './projects';
 import {validLifeQuestTimezone} from './onboarding';
 import {uniqueWallTimeDate} from '../notifications/studyReminders';
 import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,CHAT_REPEAT_SOURCE,normalizeChatClock,normalizeChatClockRange,resolveChatTaskDay,normalizeChatDuration,normalizeChatRepeatDays,containsUnresolvedChatSchedule} from './chatTimeWords';
 
-export type ChatProtectedTimeDraft={kind:ProtectedKind;title:string;day:string;time:string;minutes:string;days?:number[];reminderEnabled:boolean;reviewedDay:string;zone:string};
+export type ChatProtectedTimeDraft={kind:ProtectedKind;title:string;day:string;time:string;minutes:string;days?:number[];repeatUntil?:string;reminderEnabled:boolean;reviewedDay:string;zone:string};
 export type ChatProtectedTimeResult={kind:'draft';draft:ChatProtectedTimeDraft}|{kind:'batch';drafts:ChatProtectedTimeDraft[]}|{kind:'clarify'}|null;
 
 const aliases:Record<string,[ProtectedKind,string]> = {
@@ -39,7 +39,7 @@ function captureSingle(message:string,today:string,zone:string,allowBare=false):
  if(!explicit&&(!named||!scheduleTail.test(named[2].trim())))return null;
  if(!validProjectDate(today)||!validLifeQuestTimezone(zone))return {kind:'clarify'};
  const [kind,title]=aliases[(explicit?.[2]??named![1]).toLowerCase()]??['rest',protectedLabels.rest];
- let tail=(explicit?.[3]??named![2]).trim(),day=today,time='',minutes='',hasDay=false,days:number[]|undefined,rangeEnd:string|undefined;
+ let tail=(explicit?.[3]??named![2]).trim(),day=today,time='',minutes='',hasDay=false,days:number[]|undefined,rangeEnd:string|undefined,repeatUntil:string|undefined;
  const reminder=!!explicit&&explicit[1].toLowerCase().startsWith('remind');
  while(tail){
   const date=new RegExp('^('+CHAT_DAY_SOURCE+'|(?:on )?(?:today|tomorrow|\\d{4}-\\d{2}-\\d{2}))(?=\\s|$)','i').exec(tail);
@@ -53,6 +53,8 @@ function captureSingle(message:string,today:string,zone:string,allowBare=false):
    const normalized=normalizeChatRepeatDays(repeat[1]);if(!normalized)return {kind:'clarify'};
    days=normalized;tail=tail.slice(repeat[0].length).trim();continue;
   }
+  const until=/^until\s+(\d{4}-\d{2}-\d{2})(?=\s|$)/i.exec(tail);
+  if(until&&!repeatUntil){repeatUntil=until[1];tail=tail.slice(until[0].length).trim();continue;}
   const range=rangeSource.exec(tail);
   if(range&&!time&&!minutes){
    const normalized=normalizeChatClockRange(range[1],range[2]);
@@ -66,18 +68,19 @@ function captureSingle(message:string,today:string,zone:string,allowBare=false):
   if(duration&&!minutes){const n=normalizeChatDuration(duration[1]);if(n===null)return {kind:'clarify'};minutes=String(n);tail=tail.slice(duration[0].length).trim();continue;}
   return {kind:'clarify'};
  }
+ if(repeatUntil!==undefined&&!validProtectedRepeatEnd(day,days,repeatUntil))return {kind:'clarify'};
  if(!explicit&&(!time||!minutes||(!hasDay&&!days)))return {kind:'clarify'};
  // Do not reinterpret date-only exam-card requests or guess the exam date.
  if(kind==='exam'&&(!hasDay||days!==undefined||reminder))return {kind:'clarify'};
  // A typed range means the stated wall-clock end, not a guessed duration
  // across a DST transition. Refuse a missing/repeated first occurrence.
  if(rangeEnd){
-  const occurrence=protectedOccurrence({id:'preview',kind,title,day,time,minutes:Number(minutes),days,...(kind==='exam'?{examZone:zone}:{})},zone);
+  const occurrence=protectedOccurrence({id:'preview',kind,title,day,time,minutes:Number(minutes),days,...(repeatUntil?{repeatUntil}:{}),...(kind==='exam'?{examZone:zone}:{})},zone);
   const end=occurrence&&uniqueWallTimeDate(occurrence.date,rangeEnd,zone);
   if(!end||end.toISOString()!==occurrence!.endsAt)return {kind:'clarify'};
  }
  if(reminder&&kind!=='meal'&&kind!=='hydration')return {kind:'clarify'};
- return {kind:'draft',draft:{kind,title,day,time,minutes,...(days?{days}:{}),reminderEnabled:reminder,reviewedDay:today,zone}};
+ return {kind:'draft',draft:{kind,title,day,time,minutes,...(days?{days}:{}),...(repeatUntil?{repeatUntil}:{}),reminderEnabled:reminder,reviewedDay:today,zone}};
 }
 
 /** Batch capture is all-or-nothing. A trailing unsupported task, reminder,
@@ -101,7 +104,7 @@ export function captureProtectedTime(message:string,today:string,zone:string):Ch
 
 // An edit never becomes a new protected window. It captures the exact saved
 // source(s), and any proposed changes are just prefilled review fields.
-export type ChatProtectedEditRequest={title:string;proposal:{time?:string;minutes?:number;days?:number[]}};
+export type ChatProtectedEditRequest={title:string;proposal:{time?:string;minutes?:number;days?:number[];repeatUntil?:string|null}};
 export type ChatProtectedEditIntent={kind:'review';request:ChatProtectedEditRequest}|{kind:'clarify'};
 export type ChatProtectedEditSeed={owner:string;reviewedDay:string;zone:string;request:ChatProtectedEditRequest;rows:ProtectedTime[]};
 export function parseChatProtectedEdit(message:string):ChatProtectedEditIntent|null{
@@ -116,7 +119,10 @@ export function parseChatProtectedEdit(message:string):ChatProtectedEditIntent|n
  if(tail){
   const repeat=new RegExp('^('+CHAT_REPEAT_SOURCE+')(?:\\s+at\\s+(.+))?$','i').exec(tail);
   const duration=new RegExp('^(?:for\\s+)?('+CHAT_DURATION_SOURCE+')$','i').exec(tail);
-  if(repeat){const days=normalizeChatRepeatDays(repeat[1]);if(!days)return clarify;proposal.days=days;if(repeat[2]){const time=normalizeChatClock(repeat[2]);if(!time)return clarify;proposal.time=time;}}
+  const until=/^(?:repeat\s+)?until\s+(\d{4}-\d{2}-\d{2})$/i.exec(tail);
+  if(until){if(!validProjectDate(until[1]))return clarify;proposal.repeatUntil=until[1];}
+  else if(/^no end date$/i.test(tail))proposal.repeatUntil=null;
+  else if(repeat){const days=normalizeChatRepeatDays(repeat[1]);if(!days)return clarify;proposal.days=days;if(repeat[2]){const time=normalizeChatClock(repeat[2]);if(!time)return clarify;proposal.time=time;}}
   else if(duration){const minutes=normalizeChatDuration(duration[1]);if(minutes===null||minutes>1440)return clarify;proposal.minutes=minutes;}
   else{const time=normalizeChatClock(tail);if(!time)return clarify;proposal.time=time;}
  }
@@ -132,5 +138,6 @@ export function protectedEditSelection(seed:ChatProtectedEditSeed,row:ProtectedT
  if(seed.owner!==owner||seed.reviewedDay!==today||seed.zone!==zone)return null;
  const exact=matchingProtectedEditWindows(seed.rows,seed.request.title)?.find(x=>x.id===row.id&&JSON.stringify(x)===JSON.stringify(row));
  if(exact?.kind==='exam'&&(seed.request.proposal.days!==undefined||(seed.request.proposal.time!==undefined&&exact.examZone!==zone)))return null;
+ if(exact&&seed.request.proposal.repeatUntil!==undefined&&!exact.days?.length)return null;
  return exact??null;
 }

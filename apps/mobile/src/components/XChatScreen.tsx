@@ -1916,7 +1916,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('I can’t open your protected time just now. Try again after it loads. Nothing was saved.');return;
       }
       if(personal.kind==='clarify'){
-        say('Try an exact day and time, like “I have university from 9 am to 3 pm weekdays.” Separate several commitments with semicolons. For meal or water alerts, ask for one at a time. Nothing was added.');return;
+        say('Try an exact day and time, like “I have university from 9 am to 3 pm weekdays.” Add “until YYYY-MM-DD” for a last repeat date. Separate several commitments with semicolons. For meal or water alerts, ask for one at a time. Nothing was added.');return;
       }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       if(personal.kind==='batch'){

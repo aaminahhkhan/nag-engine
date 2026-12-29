@@ -10,17 +10,27 @@ import type {NamedStudyBlock} from './taskMove';
 export const protectedKinds=['meal','rest','sleep','appointment','hydration','class','work','travel','prayer','exam'] as const;
 export type ProtectedKind=typeof protectedKinds[number];
 export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break',class:'Class / university',work:'Work / tuition',travel:'Travel',prayer:'Prayer break',exam:'Exam sitting'};
-/** `day` is the start date, and optional ISO weekdays repeat from that date. */
+/** `day` is the start date; repeatUntil is the optional inclusive last start date. */
 export type ProtectedEarlyEnd={date:string;kind:'class'|'work';clock:string;plannedMinutes:number;elapsedMs:number;zone:string};
 export type DateAdjustableProtectedKind=Exclude<ProtectedKind,'prayer'|'exam'>;
 export const isDateAdjustableProtectedKind=(kind:unknown):kind is DateAdjustableProtectedKind=>typeof kind==='string'&&kind!=='prayer'&&kind!=='exam'&&protectedKinds.includes(kind as ProtectedKind);
 export type ProtectedDateCancellation={date:string;kind:DateAdjustableProtectedKind;fromDay:string;clock:string;minutes:number;days:number[]};
 export type ProtectedDateReschedule=ProtectedDateCancellation&{newClock:string};
-export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean;examZone?:string;prayerWindow?:PrayerBreakWindow;earlyEnds?:ProtectedEarlyEnd[];cancelledDates?:ProtectedDateCancellation[];rescheduledDates?:ProtectedDateReschedule[]};
+export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];repeatUntil?:string;reminderEnabled?:boolean;examZone?:string;prayerWindow?:PrayerBreakWindow;earlyEnds?:ProtectedEarlyEnd[];cancelledDates?:ProtectedDateCancellation[];rescheduledDates?:ProtectedDateReschedule[]};
 export type ProtectedOccurrence={entry:ProtectedTime;date:string;startsAt:string;endsAt:string;earlyEnd?:ProtectedEarlyEnd};
 const DAY=86400000;
 const dayShift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*DAY).toISOString().slice(0,10);
 const weekDay=(day:string)=>new Date(day+'T00:00:00Z').getUTCDay()||7;
+/** A regular start must be inside the explicitly saved series, before
+ * evaluating date exceptions. An overnight final window may continue. */
+export function protectedScheduleIncludesDate(row:Pick<ProtectedTime,'day'|'days'|'repeatUntil'>,date:string):boolean{
+ return validProjectDate(date)&&(row.days===undefined?date===row.day:
+   date>=row.day&&(!row.repeatUntil||date<=row.repeatUntil)&&row.days.includes(weekDay(date)));
+}
+export function validProtectedRepeatEnd(day:string,days:number[]|undefined,repeatUntil:string):boolean{
+ return validProjectDate(day)&&validProjectDate(repeatUntil)&&repeatUntil>=day&&!!days?.length&&
+  Array.from({length:7},(_,i)=>dayShift(day,i)).some(date=>date<=repeatUntil&&days.includes(weekDay(date)));
+}
 const isClassOrWork=(kind:ProtectedKind):kind is 'class'|'work'=>kind==='class'||kind==='work';
 function validEarlyEnd(value:unknown):value is ProtectedEarlyEnd{
  if(!value||typeof value!=='object')return false;
@@ -42,7 +52,7 @@ function validDateCancellation(value:unknown):value is ProtectedDateCancellation
 function matchingCancellation(row:ProtectedTime,c:ProtectedDateCancellation):boolean{
  const days=row.days;
  return isDateAdjustableProtectedKind(row.kind)&&!!days?.length&&c.kind===row.kind&&c.fromDay===row.day&&c.clock===row.time&&c.minutes===row.minutes&&
-   c.days.length===days.length&&c.days.every(d=>days.includes(d))&&c.date>=row.day&&days.includes(weekDay(c.date));
+   c.days.length===days.length&&c.days.every(d=>days.includes(d))&&protectedScheduleIncludesDate(row,c.date);
 }
 export function cancelledProtectedDates(row:ProtectedTime):ProtectedDateCancellation[]{
  return (row.cancelledDates??[]).filter(c=>matchingCancellation(row,c)).sort((a,b)=>a.date.localeCompare(b.date));
@@ -83,6 +93,7 @@ export function validProtectedTime(value:unknown):value is ProtectedTime{
   &&typeof row.title==='string'&&row.title===row.title.trim()&&row.title.length>=1&&row.title.length<=80&&typeof row.day==='string'&&validProjectDate(row.day)&&
   typeof row.time==='string'&&validReminderTime(row.time)&&Number.isInteger(row.minutes)&&row.minutes>=1&&row.minutes<=1440&&
   (row.days===undefined||!!normalized&&normalized.length===row.days.length)&&
+  (row.repeatUntil===undefined||typeof row.repeatUntil==='string'&&validProtectedRepeatEnd(row.day,row.days,row.repeatUntil))&&
   (row.reminderEnabled===undefined||typeof row.reminderEnabled==='boolean'&&(!row.reminderEnabled||row.kind==='meal'||row.kind==='hydration'));
 }
 export function decodeProtectedTimes(raw:string|null):ProtectedTime[]{
@@ -98,11 +109,11 @@ export function decodeProtectedTimes(raw:string|null):ProtectedTime[]{
 function occurrenceDates(entry:ProtectedTime,today:string){
  if(!entry.days)return [entry.day];
  const dates=Array.from({length:11},(_,index)=>dayShift(today,index-2));
- return dates.filter(date=>date>=entry.day&&entry.days!.includes(weekDay(date))&&!protectedDateCancelled(entry,date));
+ return dates.filter(date=>protectedScheduleIncludesDate(entry,date)&&!protectedDateCancelled(entry,date));
 }
 export function protectedOccurrence(entry:ProtectedTime,timeZone:string,date?:string,resolve:UniqueWallTimeResolver=uniqueWallTimeDate):ProtectedOccurrence|null{
- const occurrenceDay=date??(entry.days?Array.from({length:7},(_,i)=>dayShift(entry.day,i)).find(day=>entry.days!.includes(weekDay(day))):entry.day);
- if(!occurrenceDay||date!==undefined&&protectedDateCancelled(entry,occurrenceDay))return null;
+ const occurrenceDay=date??(entry.days?Array.from({length:7},(_,i)=>dayShift(entry.day,i)).find(day=>protectedScheduleIncludesDate(entry,day)):entry.day);
+ if(!occurrenceDay||!protectedScheduleIncludesDate(entry,occurrenceDay)||date!==undefined&&protectedDateCancelled(entry,occurrenceDay))return null;
  const clock=date===undefined?entry.time:protectedClockForDate(entry,occurrenceDay);
  const start=resolve(occurrenceDay,clock,entry.prayerWindow?.zone??entry.examZone??timeZone);
  if(!start)return null;
@@ -197,7 +208,7 @@ export function recentEarlyEnds(row:ProtectedTime,today:string):ProtectedEarlyEn
  if(!validProjectDate(today)||!isClassOrWork(row.kind))return [];
  const yesterday=dayShift(today,-1);
  return (row.earlyEnds??[]).filter(e=>(e.date===today||e.date===yesterday)&&e.kind===row.kind&&e.clock===protectedClockForDate(row,e.date)&&e.plannedMinutes===row.minutes&&
-  (row.days?e.date>=row.day&&row.days.includes(weekDay(e.date)):e.date===row.day)).sort((a,b)=>b.date.localeCompare(a.date));
+  protectedScheduleIncludesDate(row,e.date)).sort((a,b)=>b.date.localeCompare(a.date));
 }
 export function restoreReviewedEarlyEnd(rows:ProtectedTime[],source:ProtectedTime,record:ProtectedEarlyEnd,today:string):ProtectedTime[]|null{
  if(!recentEarlyEnds(source,today).some(e=>JSON.stringify(e)===JSON.stringify(record)))return null;
@@ -224,7 +235,7 @@ export function laterProtectedDay(entries:readonly ProtectedTime[],day:string,zo
    return [{id:entry.id+':'+date,title:entry.title,kind:entry.kind,date:first,recurring:false,startsAt:occ.startsAt,endsAt:occ.endsAt,continues:first<day,endsLater:(profileDayKey(occ.endsAt,zone)??last)>day,originalZone:entry.examZone}];
   }
   return [earlier,prior,day].flatMap<LaterProtectedDayRow>(date=>{
-   if((entry.days?date<entry.day||!entry.days.includes(weekDay(date)):date!==entry.day)||protectedDateCancelled(entry,date))return [];
+   if(!protectedScheduleIncludesDate(entry,date)||protectedDateCancelled(entry,date))return [];
    const occ=protectedOccurrence(entry,zone,date,resolve);
    if(!occ){
     // An unresolved previous-day clock may affect this date. Do not imply
