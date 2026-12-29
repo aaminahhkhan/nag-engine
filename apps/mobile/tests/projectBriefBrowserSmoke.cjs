@@ -7,10 +7,10 @@ const session=id=>({access_token:'card-qa-only',refresh_token:'card-qa-refresh',
 const key=id=>'@lifequest/project-cards/v1/'+id;
 const data=[
  {id:'exam',title:'Software quality',kind:'exam',dueDate:'2026-12-27',nextStep:'Review test design',progress:[{id:'p1',date:'2026-12-22',note:'Finished black-box notes'}],chapters:[{id:'ch',subject:'SE',title:'Boundary values',estimatedMinutes:25,difficulty:'easy',status:'reviewed'}],studyPlan:{targetMinutes:60,sessions:[{id:'s1',day:'2026-12-23',topic:'Boundary values',minutes:20,complete:true,completedOn:'2026-12-23'},{id:'s2',day:'2026-12-25',topic:'Equivalence partitions',minutes:25,plannedTime:'09:00',complete:false},{id:'s3',day:'2027-01-03',topic:'Far saved revision',minutes:35,plannedTime:'14:00',complete:false},{id:'s4',day:'2027-01-04',topic:'Do not show other date',minutes:20,complete:false}]}},
- {id:'project-one',title:'FYP',kind:'project',dueDate:'2027-01-03',nextStep:'Check camera synchronization',progress:[{id:'p2',date:'2026-12-21',note:'Saved first baseline'}],learningPath:[{id:'step',kind:'practice',title:'Test handoff',minutes:30,prerequisites:[]}]},
- {id:'project-two',title:'FYP',kind:'project',dueDate:'2027-01-12',nextStep:'Write the reproducibility report',progress:[]},
+ {id:'project-one',title:'FYP',kind:'project',dueDate:'2027-01-03',checkInOn:'2027-01-02',nextStep:'Check camera synchronization',progress:[{id:'p2',date:'2026-12-21',note:'Saved first baseline'}],learningPath:[{id:'step',kind:'practice',title:'Test handoff',minutes:30,prerequisites:[]}]},
+ {id:'project-two',title:'FYP',kind:'project',dueDate:'2027-01-12',checkInOn:'2027-01-02',nextStep:'Write the reproducibility report',progress:[]},
  {id:'done',title:'Finished work',kind:'project',dueDate:'2026-12-21',nextStep:'Old fictional step',completed:true,progress:[]},
- ...Array.from({length:5},(_,i)=>({id:'extra-'+i,title:'Project '+(i+1),kind:'project',dueDate:'',nextStep:'',progress:[]}))
+ ...Array.from({length:5},(_,i)=>({id:'extra-'+i,title:'Project '+(i+1),kind:'project',dueDate:'',...(i===0?{checkInOn:'2026-12-25'}:{}),nextStep:'',progress:[]}))
 ];
 (async()=>{
  const browser=await chromium.launch({headless:true});
@@ -35,7 +35,15 @@ const data=[
    const local=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key(A));
    await page.goto(site+'#/cards');await b('Open card calendar').tap();
    const direct=page.getByTestId('cards-project-horizon'),directText=name=>direct.getByText(name,{exact:true});
-   await direct.getByRole('heading',{name:'Study & deadlines · Next 30 days'}).waitFor();
+   await direct.getByRole('heading',{name:'Card dates · Next 30 days'}).waitFor();
+   await direct.getByText('Check-ins',{exact:true}).waitFor();
+   await direct.getByTestId('project-horizon-day-2026-12-25').getByText('X check-in · Project',{exact:true}).waitFor();
+   await direct.getByText('Check-ins are chosen follow-up days, not deadlines or reserved work time.',{exact:true}).waitFor();
+   await b('Calendar filters').tap();await b('Show: Check-ins').tap();await direct.getByRole('heading',{name:'Saved X check-ins · Next 30 days'}).waitFor();
+   assert.equal(await direct.getByText('Saved deadlines',{exact:true}).count(),0);assert.equal(await direct.getByText('Saved sessions',{exact:true}).count(),0);
+   await direct.getByRole('button',{name:'Open FYP · card 2 · project check-in · 2 Jan 2027'}).tap();await page.getByRole('heading',{name:'FYP',exact:true}).waitFor();await b('Log progress').waitFor();await page.getByText('X check-in: 2 Jan 2027',{exact:true}).waitFor();
+   assert.equal(await page.getByText(/Check camera synchronization/).count(),0);await b('Back to card calendar').tap();await direct.getByRole('heading',{name:'Saved X check-ins · Next 30 days'}).waitFor();
+   await b('Calendar filters').tap();assert.equal(await b('Show: Check-ins').getAttribute('aria-pressed'),'true');await b('Show: All dates').tap();await direct.getByRole('heading',{name:'Card dates · Next 30 days'}).waitFor();await b('Calendar filters').tap();
    await directText('80 min in unchecked sessions · 0 marked complete').waitFor();
    await b('Period: Next month').tap();await directText('1 Jan 2027 – 31 Jan 2027').waitFor();
    await b('Calendar filters').tap();await b('Show: Deadlines').tap();await b('Card type: Projects').tap();
@@ -113,6 +121,8 @@ const data=[
    assert.deepEqual(await local(),data);assert.deepEqual(writes,[]);await page.goto(site+'#/chat');
    await ask('What project deadlines do I have next month?');await horizon.getByRole('heading',{name:'Saved deadlines · Next calendar month'}).waitFor();await htext('1 Jan 2027 – 31 Jan 2027').waitFor();await dayPanel('2027-01-12').getByText('FYP',{exact:true}).waitFor();assert.equal(await horizon.getByText('Software quality',{exact:true}).count(),0);assert.equal(await htext('Far saved revision').count(),0);
    await ask('Show my study this month');await horizon.getByRole('heading',{name:'Saved study · Rest of this month'}).waitFor();await htext('24 Dec 2026 – 31 Dec 2026').waitFor();await htext('25 min in unchecked sessions · 0 marked complete').waitFor();assert.equal(await htext('Project deadline').count(),0);
+   await ask('Show my X check-ins next month');await horizon.getByRole('heading',{name:'Saved X check-ins · Next calendar month'}).waitFor();await dayPanel('2027-01-02').getByText('FYP · card 1',{exact:true}).waitFor();await dayPanel('2027-01-02').getByText('FYP · card 2',{exact:true}).waitFor();assert.equal(await dayPanel('2027-01-02').getByText('X check-in · Project',{exact:true}).count(),2);assert.equal(await horizon.getByText('Saved deadlines',{exact:true}).count(),0);assert.equal(await horizon.getByText('Saved sessions',{exact:true}).count(),0);
+   await dayPanel('2027-01-02').getByRole('button',{name:'Open FYP · card 2 · project check-in · 2 Jan 2027'}).tap();await page.getByRole('heading',{name:'FYP',exact:true}).waitFor();await b('Log progress').waitFor();await page.getByText('X check-in: 2 Jan 2027',{exact:true}).waitFor();assert.deepEqual(await local(),data);await b('Chat').tap();
    await ask('Show my study and deadlines next month');await htext('55 min in unchecked sessions · 0 marked complete').waitFor();
    // An exact-date card changed after the calendar was reviewed: no stale navigation.
    await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:key(A),v:data.map(c=>c.id==='project-two'?{...c,nextStep:'Peer changed the month card'}:c)});

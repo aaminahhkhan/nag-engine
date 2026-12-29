@@ -96,6 +96,25 @@ describe('bounded saved card horizon',()=>{
   expect(projectHorizon(cards,{...request,range:{...request.range,end:'2027-02-01'}},date,'Asia/Karachi')).toBeNull();
   expect(projectHorizon(cards,request,date,'bogus')).toBeNull();expect(JSON.stringify(cards)).toBe(bytes);
  });
+ it('projects independent chosen check-ins without counting them as deadlines or work',()=>{
+  const only={...base,id:'follow',dueDate:'',checkInOn:date};
+  const examWith={...exam,dueDate:date,checkInOn:date,studyPlan:{targetMinutes:30,sessions:[{id:'exact',day:date,topic:'Saved',minutes:30,complete:false,plannedTime:'09:00'}]}};
+  const duplicate={...base,id:'duplicate',checkInOn:date};
+  const cards:ProjectCard[]=[only,examWith,{...base,id:'future',checkInOn:'2027-01-23'},{...base,id:'past',checkInOn:'2026-12-23'},{...base,id:'bad',checkInOn:'2026-02-30'},{...base,id:'completed',completed:true,checkInOn:date},{...base,id:'archived',archived:{day:date,zone:'UTC'},checkInOn:date},duplicate,{...duplicate,title:'Collision'}];
+  const before=JSON.stringify(cards),followRequest=projectHorizonIntent('Show my X check-ins over the next 30 days',date)!;
+  expect(followRequest).toEqual({kind:'all',range:{start:date,end:'2027-01-22',period:'next30',scope:'check-ins'}});
+  expect(projectHorizonIntent('What project follow-ups do I have next month?',date)?.kind).toBe('project');
+  const onlyResult=projectHorizon(cards,followRequest,date,'UTC')!;
+  expect(onlyResult).toMatchObject({checkIns:2,deadlines:0,studySessions:0,uncheckedMinutes:0,undatedCards:0});
+  expect(onlyResult.days).toEqual([{day:date,entries:[{cardId:'b',cardTitle:'FYP',cardKind:'exam',day:date,type:'check-in',nextStep:'Revise chapters'},{cardId:'follow',cardTitle:'FYP',cardKind:'project',day:date,type:'check-in',nextStep:'Test the demo'}]}]);
+  const all=projectHorizon([only,examWith],projectHorizonIntent('Show all card dates next 30 days',date)!,date,'UTC')!;
+  expect(all).toMatchObject({checkIns:2,deadlines:1,studySessions:1,uncheckedMinutes:30,undatedCards:1});
+  expect(all.days[0].entries.map(e=>e.type)).toEqual(['deadline','check-in','check-in','study']);
+  const original=projectHorizon([only,examWith],projectHorizonIntent('Show my study and deadlines next 30 days',date)!,date,'UTC')!;
+  expect(original.checkIns).toBeUndefined();expect(original.days[0].entries.map(e=>e.type)).toEqual(['deadline','study']);
+  expect(projectHorizon([only,examWith],projectHorizonIntent('Show my project check-ins next 30 days',date)!,date,'UTC')?.checkIns).toBe(1);
+  expect(JSON.stringify(cards)).toBe(before);
+ });
  it('does not invent a clock for repeated DST wall time',()=>{
   const card={...exam,studyPlan:{targetMinutes:30,sessions:[{id:'fold',day:'2027-11-07',topic:'Uncertain',minutes:30,complete:false,plannedTime:'01:30'}]}};
   const request=projectHorizonIntent('Show my study this month','2027-11-06')!;

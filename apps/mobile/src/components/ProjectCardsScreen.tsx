@@ -61,8 +61,8 @@ function Action({ label, onPress, primary, disabled, danger=false, secondary=fal
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;
+export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, initialCardOverview=false, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; initialCardOverview?:boolean; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -83,7 +83,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [archiveReview,setArchiveReview]=useState<(ChatArchiveSeed&{fromChat?:boolean})|null>(()=>initialArchiveValid&&initialArchiveSeed?{...initialArchiveSeed,fromChat:true}:null);
   const archivedCard=focusCard?projects.allCards.find(c=>c.id===focusCard&&c.archived):undefined;
   const [recordReviewActive,setRecordReviewActive]=useState(false);
-  const [detailSection,setDetailSection]=useState<CardSection>(initialArchiveSeed?'overview':cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
+  const [detailSection,setDetailSection]=useState<CardSection>(initialArchiveSeed||initialCardOverview?'overview':cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
   const [practiceNotice,setPracticeNotice]=useState('');
   useLayoutEffect(()=>setPracticeNotice(''),[focusCard]);
   const shownCards=focusCard?cards.filter(card=>card.id===focusCard):[];
@@ -347,7 +347,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   }
   const leaveDueQueue=()=>{setForecastScope(null);setWeekOpen(false);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
   const editorOpen=!!editing||!!progress||!!chatRoadmap||!!revisionEditor||!!archiveReview;
-  const [calendarOpen,setCalendarOpen]=useState(false),[calendarChoice,setCalendarChoice]=useState<CalendarChoice>({period:'next30',scope:'both',kind:'all'});
+  const [calendarOpen,setCalendarOpen]=useState(false),[calendarChoice,setCalendarChoice]=useState<CalendarChoice>({period:'next30',scope:'all-dates',kind:'all'});
   const calendarVisible=calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const libraryOpen=!calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const detailOpen=ready&&!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&shownCards.length===1;
@@ -422,7 +422,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       {!ready&&!!error&&!projects.recovery&&<><Text style={styles.copy}>Your saved bytes have not been replaced. Export Plans and notes from Your data & privacy in Settings to keep a private copy.</Text><Action label="Try again" onPress={retryLoad} disabled={saving}/></>}
       {(!!projects.recovery||!!projects.retainedCopy||!!projects.recoveryNotice)&&!editorOpen&&!detailOpen&&!dueQueueOpen&&!calendarVisible&&<ProjectCardRecoveryPanel projects={projects}/>}
       {folderOpen&&<Action label="Show all cards" secondary onPress={()=>askLeave('return to cards',openLibrary)} disabled={saving}/>}
-      {calendarVisible&&<CardCalendarScreen projects={projects} today={today} profileReady={profileReady} choice={calendarChoice} onChoice={setCalendarChoice} onClose={()=>setCalendarOpen(false)} onOpen={id=>{setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection('plan');setRevealLearningPath(null);setRevealRevision(null);}}/>}
+      {calendarVisible&&<CardCalendarScreen projects={projects} today={today} profileReady={profileReady} choice={calendarChoice} onChoice={setCalendarChoice} onClose={()=>setCalendarOpen(false)} onOpen={(id,type)=>{setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(type==='check-in'?'overview':'plan');setRevealLearningPath(null);setRevealRevision(null);}}/>}
       {ready&&libraryOpen&&libraryFilter!=='archived'&&hasRecall&&<View style={styles.card}>
         <View style={styles.detailHeadingRow}><QuestArtBadge id="cards" tone={semantic.prayer}/><Text style={[styles.heading,{flex:1,minWidth:0}]}>Recall practice</Text></View>
         <Text style={styles.copy}>{dueTotal?dueTotal+' due across '+dueRows.length+(dueRows.length===1?' saved card.':' saved cards.'):'Nothing is due today.'}</Text>

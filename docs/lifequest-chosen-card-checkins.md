@@ -56,3 +56,30 @@ labelled, cancel leaves the card byte-for-byte unchanged, a stale peer or
 midnight refuses, and previous next step, progress and due date remain
 intact. The existing opted-in local daily review is still the only
 prompt surface; no phone alarm, AI model, task or purchase.
+
+## Independent dates in the card calendar
+
+Cards → Open card calendar now opens **All dates**, with separately counted
+deadlines, study sessions and chosen X check-ins. Existing study/deadline
+filters and their meaning remain; Check-ins is a separate filter and
+the old Study & deadlines combination still excludes follow-up dates.
+The same read-only horizon handles “Show my X check-ins next 30 days”,
+“What project follow-ups do I have next month?” and “Show all card dates
+this month”. The existing bounded profile-date periods, account guard,
+complete exact card readback, and paging remain. Archived/completed cards,
+duplicate card identities, invalid dates and dates outside the range are
+excluded. No new entry is written and no deadline, study minutes, reserved
+time, task, notification or reward is inferred. Identical names/kinds on
+the same check-in day have a stable card-number label and independently
+verified card IDs.
+
+A chosen check-in row navigates to the exact card **Overview** (including
+Log progress and Edit) from the calendar or daily review. Ordinary
+deadline and exam-study navigation still opens Plan. Returning from the
+direct calendar keeps its filters and exact date scope; returning from X
+returns to Chat. The 320px layout uses compact semantic deadline/study/
+check-in summaries and shows the first row without unnecessarily repeating
+zero study time; the check-ins-only filter has one clear count. The
+caption explicitly separates a chosen follow-up from a deadline or time
+reservation. Test screenshots come from the running fictional account,
+not a mockup. Installed Android and owner/physical acceptance remain open.

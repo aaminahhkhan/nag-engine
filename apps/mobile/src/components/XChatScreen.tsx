@@ -54,7 +54,7 @@ import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,ver
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
-import {projectBrief,projectBriefIntent,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
+import {projectBrief,projectBriefIntent,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
@@ -141,7 +141,7 @@ type ChatProps = {
   onCaptureLearningStatus?:(review:LearningStatusReview,choice:LearningStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean}|{error:string}>;
   onCaptureStudyStatus?:(review:StudyStatusReview,choice:StudyStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean;minutes:number}|{error:string}>;
   onCaptureProgressBatch?:(review:ProgressBatchReview,guard:()=>boolean)=>Promise<{count:number}|{error:string}>;
-  onCards: (cardId?:string,returnToCheckin?:boolean) => void;
+  onCards: (cardId?:string,returnToCheckin?:boolean,overview?:boolean) => void;
   onCardDeadline?:(seed:ChatCardReviewSeed)=>void;
   onCardArchive?:(seed:ChatArchiveSeed,reply:(seed:ChatArchiveSeed)=>void)=>boolean;
   onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
@@ -972,11 +972,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     useTemplate(text,hint);
   };
 
-  const openBriefCard=(id:string)=>{
-    if(!briefContext||briefStale||!onVerifyCards||!(briefContext.request.range?horizonRows?.days.some(group=>group.entries.some(entry=>entry.cardId===id)):briefRows.some(row=>row.id===id)))return;
+  const openBriefCard=(id:string,type?:ProjectHorizonEntry['type'])=>{
+    if(!briefContext||briefStale||!onVerifyCards||!(briefContext.request.range?horizonRows?.days.some(group=>group.entries.some(entry=>entry.cardId===id&&(!type||entry.type===type))):briefRows.some(row=>row.id===id)))return;
     const serial=++briefSerial.current,scope=briefScope,verified=briefContext.verifiedSnapshot;
     void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
-      if(ok&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id);}
+      if(ok&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id,type==='check-in',type==='check-in');}
       else {if(briefContext.request.deadlineReview||briefContext.request.important){setBriefContext(null);setShowCardsLink(true);}say('The saved cards changed. Reload Cards before choosing a card.');}
     }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});
   };
@@ -3220,7 +3220,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} historyProjects={historyProjects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           examCueAllowed={restAllowedNow()&&protectedReady&&!offlineAgenda&&isAppForeground()&&!(restOfferEnds!==null&&restOfferEnds>now.getTime())&&!(restFollowUp&&restFollowUp.restEndsAt>now.getTime())&&!(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')&&!protectedBlocks.some(row=>Date.parse(row.starts_at)<=now.getTime()&&Date.parse(row.ends_at)>now.getTime())}
-          verifyCards={onVerifyCards} onReviewCard={id=>onCards(id,true)}
+          verifyCards={onVerifyCards} onReviewCard={(id,overview)=>onCards(id,true,overview)}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
           onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined} onCarryOver={reviewCarryover}
           onYesterday={onRecovery?()=>openCheckinDay('morning'):undefined} onTomorrow={onWeeklyTimeline?()=>openCheckinDay('evening'):undefined}

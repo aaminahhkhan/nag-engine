@@ -15,7 +15,7 @@ import DailyReviewRecoveryPanel from './DailyReviewRecoveryPanel';
 const energyTone={low:meaning.care,steady:meaning.plan,high:meaning.pending,unspecified:meaning.muted} as const;
 const historySections=[{id:'all',label:'All'},{id:'morning',label:'Morning'},{id:'evening',label:'Evening'}] as const;
 
-type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];historyProjects?:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;examCueAllowed?:boolean;verifyCards?:(cards:ProjectCard[])=>Promise<boolean>;onReviewCard?:(id:string)=>void;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
+type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];historyProjects?:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;examCueAllowed?:boolean;verifyCards?:(cards:ProjectCard[])=>Promise<boolean>;onReviewCard?:(id:string,overview?:boolean)=>void;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
 export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,historyProjects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,examCueAllowed=false,verifyCards,onReviewCard,onTimeline,onCare,onCarryOver,onYesterday,onTomorrow,onClose,onAgenda,onCards,onSaved}:Props){
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -99,7 +99,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
    examLock.current=true;setExamOpening(true);setExamNotice('');
    try{
     if(!still()||!await verifyCards(projects)||!still()){if(serial===examSerial.current){setVerifiedExam(null);setExamNotice('The saved card changed. Reopen the check-in to review it.');}return;}
-    onReviewCard(chosen);
+    onReviewCard(chosen,cue.type==='card-check-in');
    }catch{if(serial===examSerial.current){setVerifiedExam(null);setExamNotice('Could not confirm that saved card. Nothing changed.');}}
    finally{if(serial===examSerial.current){examLock.current=false;setExamOpening(false);}}
   };
