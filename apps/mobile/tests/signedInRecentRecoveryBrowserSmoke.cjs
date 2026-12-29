@@ -29,8 +29,13 @@ const label=day=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',ye
  try{
   await page.goto(site);await login('advice@example.invalid','Advice Rowan');await chat();
   const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id);
-  step='self-reported return offers choice without reading history';await send('I missed three days');
-  const choice=page.getByTestId('chat-return-choice');await choice.waitFor();assert.equal(reads.length,0);await b('Not now').tap();assert.equal(await choice.count(),0);assert.equal(reads.length,0);
+  step='ordinary conversation still supports continuous typing';
+  await f('Message X').fill('Hello X');await f('Message X').press('Enter');await t('Hello X').waitFor();
+  assert.equal(await f('Message X').evaluate(el=>el===document.activeElement),true);
+  step='self-reported return offers choice without reading history';await f('Message X').fill('I missed three days');await f('Message X').press('Enter');
+  const choice=page.getByTestId('chat-return-choice');await choice.waitFor();await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')!=='Message X');assert.equal(reads.length,0);
+  await choice.getByRole('button',{name:'Review the last 3 days',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/return-choice-'+w+'.png'});
+  await b('Not now').tap();assert.equal(await choice.count(),0);assert.equal(reads.length,0);
   await send('I missed three days');await choice.waitFor();
   const action=choice.getByRole('button',{name:'Review the last 3 days',exact:true});await action.scrollIntoViewIfNeeded();const box=await action.boundingBox();assert(box.height>=44&&box.width>=44);
   await action.tap();await panel.waitFor();await check();assert.deepEqual(reads.map(r=>r.requested_day),days);assert(reads.every(r=>r.expected_owner===owner&&r.expected_zone==='UTC'));
@@ -53,6 +58,10 @@ const label=day=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',ye
    for(const day of days)await row(day).getByText('No saved task entries (not proof of an empty day).',{exact:true}).waitFor();
    assert(reads.slice(-3).every(r=>r.expected_owner!==owner&&r.expected_zone==='UTC'));await b('← Chat').tap();await f('Message X').waitFor();
   }
+  step='history clarification restores viewport and accepts an explicit period';
+  await f('Message X').fill('What did I do last week?');await f('Message X').press('Enter');
+  await page.getByTestId('chat-history-choice').waitFor();await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')!=='Message X');
+  await b('14 days').tap();await t('Progress journal').waitFor();await b('Chat').tap();await f('Message X').waitFor();
   step='today planning is explicit';await open();await check();await b('Plan or rest today').tap();await panel.waitFor({state:'detached'});
   if(w===430&&clock.getUTCHours()===23){
    step='true profile midnight during exact read';await page.goto(site+'#/chat');await f('Message X').waitFor();

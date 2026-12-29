@@ -1675,7 +1675,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       if(!returnAction&&!recentRecoveryIntent(trimmed)){
         say('Hey, welcome back. You don’t have to make up for every day at once. Let’s take one small step, or leave it for later.');
-        if(active&&ownerId&&profileDayKey(new Date(),timeZone)===today)keepHistoryChoice({kind:'return',owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()});
+        if(active&&ownerId&&profileDayKey(new Date(),timeZone)===today){
+          // This is a review with actionable choices, not another typing step.
+          // Restore the viewport before the user can tap a choice; Android IME
+          // overlays can retain stale accessibility bounds and intercept taps.
+          composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
+          keepHistoryChoice({kind:'return',owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()});
+        }
         return;
       }
       if(!active||!ownerId||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify the calendar right now. Let’s leave your plan unchanged.');return;}
@@ -1697,6 +1703,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       // These are read-only questions; retire unrelated unsaved suggestions.
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       const clarify=(kind:HistoryChoiceKind)=>{
+        composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
         keepHistoryChoice({kind,owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()});
         say(kind==='period'?'I can look at 7, 14 or 30 calendar dates, including today. Which one do you want?':'Which day? You can say yesterday, 12 days ago, or give me the full date. I won’t guess.');
       };
