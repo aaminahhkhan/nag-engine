@@ -41,8 +41,28 @@ try{
  await assert.rejects(read('Check tests',today,shift(today,366)),/calendar_changed/);
  await assert.rejects(read('Check tests',start,end,A,today,'Asia/Karachi'),/calendar_changed/);
  await assert.rejects(read('Check tests',start,end,A,shift(today,1)),/calendar_changed/);
+ // Project-card references only read the two existing exact RLS-protected
+ // rows and the owner's current profile zone. No migration or stored
+ // status, title/occurrence lookup fallback, or additional data grant.
+ const linkedTasks=async(owner,ids)=>(await db.query("select id,user_id,title,kind,archived_at from tasks where user_id=$1 and id=any($2::uuid[]) order by id",[owner,ids])).rows;
+ const linkedOccurrences=async(owner,ids)=>(await db.query("select id,user_id,task_id,occurrence_date::text,status from task_occurrences where user_id=$1 and id=any($2::uuid[]) order by id",[owner,ids])).rows;
+ const ownTasks=await linkedTasks(A,[current.task_id,other.task_id,far.task_id]);
+ assert.equal(ownTasks.length,3);assert(ownTasks.every(row=>row.user_id===A&&row.kind==='one_off'));
+ assert(ownTasks.find(row=>row.id===other.task_id).archived_at);
+ const ownOccurrences=await linkedOccurrences(A,[current.occurrence_id,other.occurrence_id,far.occurrence_id]);
+ assert.equal(ownOccurrences.length,3);
+ assert.equal(ownOccurrences.find(row=>row.id===far.occurrence_id).occurrence_date,end);
+ assert.equal(ownOccurrences.find(row=>row.id===current.occurrence_id).status,'pending');
+ assert.deepEqual((await db.query("select user_id,timezone from profiles where user_id=$1",[A])).rows,[{user_id:A,timezone:'UTC'}]);
  assert.deepEqual(await snapshot(),before,'Lookup must not modify any owner task, occurrence or game state');
  await actor(B);await assert.rejects(read(),/account_changed/);const b=await read('Check tests',today,today,B);assert.equal(b.rows.length,1);assert.notEqual(b.rows[0].id,current.occurrence_id);
+ assert.deepEqual(await linkedTasks(A,[current.task_id,other.task_id]),[]);
+ assert.deepEqual(await linkedOccurrences(A,[current.occurrence_id,other.occurrence_id]),[]);
+ assert.deepEqual(await linkedTasks(B,[current.task_id,other.task_id]),[]);
+ assert.deepEqual(await linkedOccurrences(B,[current.occurrence_id,other.occurrence_id]),[]);
+ assert.deepEqual((await db.query("select user_id,timezone from profiles where user_id=$1",[A])).rows,[]);
  await db.exec('reset role;set role anon');await assert.rejects(read(),/permission denied/);
- console.log('PASS named task read: exact date/name/correction/archived/carry and materialized routines, overflow, owner/calendar, literal wildcard and no writes');
+ await assert.rejects(linkedTasks(A,[current.task_id]),/permission denied/);
+ await assert.rejects(linkedOccurrences(A,[current.occurrence_id]),/permission denied/);
+ console.log('PASS named task read: exact date/name/correction/archived/carry and materialized routines, overflow, owner/calendar, literal wildcard, exact linked Agenda RLS reads and no writes');
 }finally{await db.close();}

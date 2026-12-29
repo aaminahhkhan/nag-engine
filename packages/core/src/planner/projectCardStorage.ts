@@ -1,3 +1,4 @@
+import {validProjectTaskLinks} from './projectTaskLinks';
 import type {ProjectCard} from './projects';
 import {validProjectDate} from './projects';
 import {validProjectArchive} from './projectArchive';
@@ -22,6 +23,7 @@ function checkStudyDetails(card: ProjectCard,ownerId:string) {
   if(card.checkInOn!==undefined&&(typeof card.checkInOn!=='string'||card.checkInOn!==''&&!validProjectDate(card.checkInOn)))return false;
   if(card.pausedRevision!==undefined&&(!validPausedRevision(card.pausedRevision)||card.pausedRevision.ownerId!==ownerId||card.pausedRevision.cardId!==card.id))return false;
   if(card.references!==undefined&&!validProjectReferences(card.references))return false;
+  if(card.taskLinks!==undefined&&!validProjectTaskLinks(card.taskLinks,ownerId))return false;
   if(card.learningPath!==undefined&&(!validLearningPath(card.learningPath)||card.kind!=='project'&&card.learningPath.length>0))return false;
   const unique=(items:readonly {id:string}[])=>new Set(items.map(i=>i.id)).size===items.length;
   if(card.chapters!==undefined && (!Array.isArray(card.chapters)||!card.chapters.every(validExamChapter)||!unique(card.chapters)))return false;

@@ -255,6 +255,8 @@ def agenda_account():
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
     add_task(a,"Birch chat check",now().date().isoformat(),duration=5)
+    if os.environ.get("LIFEQUEST_QA_PROJECT_TASK_LINKS")=="1":
+        add_task(a,"Birch chat check",(now().date()+timedelta(days=1)).isoformat(),duration=15)
     # Exact older closed record for read-only X→history native QA. Never a
     # current/future commitment or a reward-producing action.
     old_day=(now().date()-timedelta(days=12)).isoformat()

@@ -6,7 +6,7 @@ import {validReviewedTaskDate} from './reviewedTaskCreation';
 import {validLifeQuestTimezone} from './onboarding';
 
 export type ProjectBriefDate={day:string;scope:'study'|'deadlines'|'both'};
-export type ProjectBriefRequest={kind:'all'|'exam'|'project';title?:string;completed?:boolean;date?:ProjectBriefDate;range?:ProjectBriefRange;deadlineReview?:ProjectDeadlineReview;important?:true};
+export type ProjectBriefRequest={kind:'all'|'exam'|'project';title?:string;completed?:boolean;date?:ProjectBriefDate;range?:ProjectBriefRange;deadlineReview?:ProjectDeadlineReview;important?:true;relatedTasks?:true};
 const normalized=(text:string)=>text.trim().replace(/\s+/g,' ').toLowerCase();
 /** Explicit read-only wording. Named cards require an exact saved name;
  * arbitrary advice, tasks, date edits and learning-path actions are not commands here. */
@@ -14,6 +14,8 @@ export function projectBriefIntent(text:string):ProjectBriefRequest|null{
  // Reserved factual roadmap command must not be interpreted as a project literally named Milestones.
  if(learningChatIntent(text)==='targets')return null;
  const message=text.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'');
+ const linked=/^(?:please )?(?:(?:show|list|view) (?:me )?(?:my )?(?:related|linked) (?:Agenda )?tasks (?:for|on)|what (?:Agenda )?tasks are linked to) (?:my |the )?(exam|project|card) (.+)$/i.exec(message);
+ if(linked){const title=linked[2].trim().replace(/^["“](.*)["”]$/,'$1').trim();if(!title||title.length>100||/[\n;]/.test(title))return null;return {kind:linked[1].toLowerCase()==='card'?'all':linked[1].toLowerCase() as 'exam'|'project',title,relatedTasks:true};}
  const important=/^(?:please )?(?:(?:show|list|view) (?:me )?(?:my |the )?|(?:which|what) (?:of my )?)(?:important|flagged) (exams|projects|cards)(?: do i have| are there)?$/i.exec(message);
  if(important)return {kind:important[1].toLowerCase()==='exams'?'exam':important[1].toLowerCase()==='projects'?'project':'all',important:true};
  const deadlineReview=projectDeadlineReviewIntent(message);
@@ -76,7 +78,7 @@ function dateItems(card:ProjectCard,query:ProjectBriefDate,timeZone:string):Proj
  return {deadline,study};
 }
 
-export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string;recordedOn?:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems};
+export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string;recordedOn?:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems;taskLinkCount?:number};
 export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRequest,today:string,timeZone:string):ProjectBriefRow[]{
  if(!validProjectDate(today)||request.date&&!validReviewedTaskDate(request.date.day,today))return [];
  const source=request.deadlineReview?projectDeadlineReviewCards(cards,today,request.deadlineReview):request.important?importantProjectCards(cards):cards;
@@ -99,7 +101,7 @@ export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRe
   const nextTarget=datedLearningTargets([card],today)[0];
   const learning=card.kind==='project'&&path.total?path.complete.length+' of '+path.total+' learning steps checked'+(!card.completed&&path.ready.length?' · First ready: '+path.ready[0].title:!card.completed&&path.blocked.length?' · Waiting for prerequisites':'')+(nextTarget?' · '+nextTarget.step.title+' · '+nextTarget.label:''):null;
   return {id:card.id,title:card.title,kind:card.kind,complete:!!card.completed,dueLabel,nextStep:card.completed?null:card.nextStep||null,
-   progressCount:card.progress.length,recentProgress,study,learning,...(request.date?{dateItems:dateItems(card,request.date,timeZone)}:{})};
+   progressCount:card.progress.length,recentProgress,study,learning,...(request.relatedTasks||card.taskLinks?.length?{taskLinkCount:card.taskLinks?.length??0}:{}),...(request.date?{dateItems:dateItems(card,request.date,timeZone)}:{})};
  });
 }
 

@@ -33,6 +33,8 @@ import ProjectEvidence from './ProjectEvidence';
 import SelectedTextEvidence,{selectedTextPickerAvailable} from './SelectedTextEvidence';
 import ProjectProgressHistory from './ProjectProgressHistory';
 import ProjectReferenceLinks from './ProjectReferenceLinks';
+import ProjectAgendaLinks from './ProjectAgendaLinks';
+import {applyProjectTaskLinkChange} from '@foundation/core';
 import FolderEvidenceReview from './FolderEvidenceReview';
 import {folderPickerAvailable} from './FolderMetadataPicker';
 import ProjectCardRecoveryPanel from './ProjectCardRecoveryPanel';
@@ -635,6 +637,20 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             }));
           }} />
         </View>}
+        {detailSection==='overview'&&<ProjectAgendaLinks key={card.id+'-agenda-links'} card={card}
+          scope={{owner:projects.ownerId,today,zone:projects.timeZone}} ready={ready&&profileReady&&!projects.error} saving={saving}
+          onChange={async(review,childGuard)=>{
+            const owner=projects.ownerId,day=today,zone=projects.timeZone,expected=cards;
+            const guard=()=>childGuard()&&focusScope.current.profileReady&&focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&profileDayKey(new Date(),zone)===day;
+            if(!guard()||review.original.id!==card.id||!await projects.verifyCurrent(expected)||!guard())return {ok:false,error:'The saved card or calendar changed. Reload it before trying again.'};
+            let changed=false,blocker='';
+            const ok=await write(existing=>{
+              const result=applyProjectTaskLinkChange(existing,review.original,owner,review.link,review.action);
+              if('error'in result){blocker=result.error;return existing;}
+              changed=true;return result.cards;
+            },guard);
+            return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local card. Reload before retrying.':undefined)};
+          }}/>}
         {detailSection==='overview'&&<View style={styles.cardSummary}>
           <Text style={styles.label}>AT A GLANCE</Text>
           <Text style={styles.copy}>{card.kind==='exam'?(card.chapters?.length??0)+' chapters · '+(card.studyPlan?.sessions.length??0)+' study blocks':(card.learningPath?.length??0)+' learning steps'}</Text>

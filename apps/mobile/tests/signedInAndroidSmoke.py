@@ -3380,6 +3380,19 @@ def planning_review_phase(existing=False):
     button("Agenda");button("Coming up");ui.scroll_find("Draft Cedar handoff",exact=False);ui.capture("native-card-next-task-agenda")
     button("← Home");ui.find("0 Coins")
     print("PASS: installed exact ordinary card next step to future Agenda, duplicate refusal, no reward.",flush=True)
+    # Connect the real one-off just created above to its existing long-term
+    # card; the local reference does not create, check or reward the task.
+    link_day=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()+timedelta(days=1)
+    link_label=str(link_day.day)+" "+link_day.strftime("%b %Y")
+    button("Cards",scroll=True);button("Open card: Cedar review extra",scroll=True);ui.study_card_section("Overview")
+    button("Open related Agenda tasks",scroll=True);button("Find an Agenda task",scroll=True)
+    fill_exact("Agenda task name","Draft Cedar handoff");button("Search saved Agenda",scroll=True)
+    button("Choose Draft Cedar handoff · "+link_label+" · Pending · entry 1",scroll=True)
+    button("Review selected task",scroll=True);ui.scroll_find("Review Agenda link");button("Confirm Agenda link",scroll=True)
+    ui.scroll_find(link_label+" · Pending");ui.capture("native-card-linked-agenda")
+    button("Remove Agenda link: Draft Cedar handoff · "+link_label,scroll=True);button("Confirm remove Agenda link",scroll=True)
+    ui.scroll_find("Reference removed. The Agenda task is unchanged.")
+    button("Home");ui.find("0 Coins")
     if not existing:
         # Standalone planning review has no other dated exam. In the full
         # all-phase run earlier exams may legitimately win the cue priority.
