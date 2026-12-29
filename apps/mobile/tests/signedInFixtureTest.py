@@ -50,6 +50,33 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_disposable_account_deletion_exact_receipt_and_session_isolation(self):
+        status,registered=self.call("/auth/v1/signup",data={"email":fixture.FRESH,"password":fixture.PASSWORD})
+        self.assertEqual(status,200)
+        token,owner=registered["access_token"],registered["user"]["id"]
+        other,other_owner=self.login(fixture.EXISTING)
+        second,_=self.login(fixture.FRESH)
+        endpoint="/functions/v1/delete-account"
+        args={"expected_owner":owner,"confirmation":"DELETE","password":fixture.PASSWORD}
+        fixture.ACCOUNTS[fixture.FRESH]["folder_peer"]={"fictional_pending":"ciphertext"}
+        self.assertEqual(self.call(endpoint,other,args)[0],403)
+        self.assertEqual(self.call(endpoint,token,{**args,"confirmation":"delete"})[0],403)
+        self.assertEqual(self.call(endpoint,token,{**args,"password":"incorrect"})[0],403)
+        self.assertEqual(self.call(endpoint,other,{**args,"expected_owner":other_owner})[0],403)
+        self.assertEqual(fixture.ACCOUNTS[fixture.FRESH]["folder_peer"],{"fictional_pending":"ciphertext"})
+        self.assertEqual(self.call(endpoint,token,args),(200,{"deleted":True,"deleted_owner":owner}))
+        self.assertNotIn(fixture.FRESH,fixture.ACCOUNTS)
+        self.assertEqual(self.call("/auth/v1/user",second)[0],401)
+        self.assertEqual(self.call("/auth/v1/user",token)[0],401)
+        self.assertEqual(self.call(endpoint,token,args)[0],401)
+        self.assertEqual(self.call("/auth/v1/token?grant_type=password",data={"email":fixture.FRESH,"password":fixture.PASSWORD})[0],400)
+        self.assertEqual(self.call("/auth/v1/user",other)[1]["id"],other_owner)
+        # New signup identity is never allowed to revive an old token.
+        status,new=self.call("/auth/v1/signup",data={"email":fixture.FRESH,"password":fixture.PASSWORD})
+        self.assertEqual(status,200)
+        self.assertNotEqual(new["user"]["id"],owner)
+        self.assertEqual(self.call("/auth/v1/user",token)[0],401)
+
     def test_encrypted_folder_handoff_owner_expiry_and_one_time_claim(self):
         fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.account(fixture.AGENDA_USER,"Agenda Birch")
         first,owner=self.login(fixture.EXISTING)

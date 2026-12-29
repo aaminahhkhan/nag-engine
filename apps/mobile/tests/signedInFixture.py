@@ -873,6 +873,16 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "POST" and u.path == "/auth/v1/logout":
                 REVOKED.add(token)
                 return self.respond({})
+            if self.command=="POST" and u.path=="/functions/v1/delete-account":
+                # Only the disposable signup identity may be deleted. This
+                # exercises the installed client contract, NOT production
+                # Auth/edge execution. The real database cascade is tested
+                # independently in the PostgreSQL workflow.
+                if email!=FRESH or set(b)!={"expected_owner","confirmation","password"} or b["confirmation"]!="DELETE" or b["password"]!=PASSWORD:
+                    return self.reject("Exact fictional password and owner confirmation required",403)
+                del ACCOUNTS[email]
+                REVOKED.update(t for t,e in TOKENS.items() if e==email)
+                return self.respond({"deleted":True,"deleted_owner":owner})
             if self.command=="POST" and u.path=="/functions/v1/prayer-times":
                 # Local fictional provider only. No external API calls.
                 loc=a["profile"].get("prayer_location");zone=a["profile"]["timezone"]

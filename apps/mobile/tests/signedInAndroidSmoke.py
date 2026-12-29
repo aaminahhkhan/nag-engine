@@ -2115,7 +2115,8 @@ def native_durable_folder_peer(existing=False):
     def independent(data,script):
         result=subprocess.run(["node","-e",script],input=json.dumps(data),text=True,capture_output=True,check=True)
         return json.loads(result.stdout)
-    invite=independent({"owner":owner},r"""
+    def new_invite():
+        return independent({"owner":owner},r"""
 const c=require('node:crypto'),{owner}=JSON.parse(require('fs').readFileSync(0,'utf8')),code=c.randomBytes(32).toString('hex');
 const id=c.createHash('sha256').update('lifequest-peer-id-v1:'+owner+':'+code).digest().subarray(0,16);id[6]=(id[6]&15)|64;id[8]=(id[8]&63)|128;
 const s=id.toString('hex'),pair=[s.slice(0,8),s.slice(8,12),s.slice(12,16),s.slice(16,20),s.slice(20)].join('-');
@@ -2123,6 +2124,7 @@ const salt='lifequest-peer-v1:'+owner+':'+pair,joinProof=Buffer.from(c.hkdfSync(
 const device=c.randomUUID(),proof=c.createHmac('sha256',c.randomBytes(32)).update('lifequest-peer-device-v1:'+owner+':'+pair+':'+device).digest('hex');
 process.stdout.write(JSON.stringify({code,pair,device,proof,inviteHash:c.createHash('sha256').update(joinProof).digest('hex')}));
 """)
+    invite=new_invite()
     scope=str(uuid.uuid4());sender={"pair_id":invite["pair"],"device_id":invite["device"],"proof":invite["proof"]}
     def panel():
         button("Agenda");button("Study");button("Open project cards",scroll=True);button("Check project files")
@@ -2179,9 +2181,61 @@ process.stdout.write(JSON.stringify(Buffer.concat([iv,cipher.update(JSON.stringi
     button("Open paired folder list",scroll=True);ui.scroll_find("That exact list is not available.",exact=False)
     button("Forget old local connection",scroll=True);button("Confirm forget old connection",scroll=True);ui.scroll_find("Old local connection removed.")
     ui.capture("native-persistent-pair-revoked")
-    button("Close folder review");button("Home");ui.find("0 Coins");sign_out()
-    ui.launch_clean_qa();ui.find("Sign in")
+    button("Close folder review");button("Home");ui.find("0 Coins")
     print("PASS: installed Android independent AES-256-GCM paired sender, exact approval, Keystore cold restart, two lists, tamper and foreign-owner refusal, revoke and explicit local removal.",flush=True)
+    if existing:
+        # The all-phase compatibility path shares this account with later
+        # journeys; destructive QA is exclusive to the dedicated phase.
+        sign_out();ui.launch_clean_qa();ui.find("Sign in");return
+    # Create a second real connection and leave a pending encrypted list.
+    # Incorrect password must preserve both the live server pair and the
+    # durable local key; only confirmed deletion invokes native retirement.
+    invite=new_invite();scope=str(uuid.uuid4());sender={"pair_id":invite["pair"],"device_id":invite["device"],"proof":invite["proof"]}
+    initial=peer("list");assert initial["status"]=="none"
+    assert peer("invite",{**sender,"scope_id":scope,"generation":initial["generation"],"invite_hash":invite["inviteHash"]})["status"]=="invited"
+    panel();button("Enter computer invitation",scroll=True)
+    fill_exact("Private pairing invitation",invite["code"]);button("Request paired connection",scroll=True)
+    ui.scroll_find("Waiting for the computer to explicitly approve this device.")
+    request=peer("status",sender);assert request["phase"]=="requested"
+    assert peer("approve",{**sender,"receiver_id":request["receiver_id"]})["phase"]=="active"
+    button("Refresh paired connection",scroll=True);ui.scroll_find("PAIRED ·",exact=False)
+    publish(1);button("Refresh paired connection",scroll=True);ui.scroll_find("One encrypted list is waiting")
+    button("Close folder review");button("Home")
+    def deletion_review():
+        button("Settings");button("Your data & privacy",scroll=True);button("Review account deletion",scroll=True)
+        ui.scroll_find("Delete account")
+    def confirm_password(value):
+        fill("Account password for deletion",value,clear=True,verify_focus=True)
+        fill_exact("Type DELETE to confirm","DELETE")
+        button("Permanently delete account",scroll=True)
+    deletion_review();confirm_password("wrong-password")
+    ui.scroll_find("Password or account confirmation failed. No device data was removed.")
+    assert peer("status",sender)["message_outcome"]=="pending"
+    button("Cancel account deletion",scroll=True);button("Settings");ui.find("Profile & Settings");button("Done")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");panel()
+    ui.scroll_find("One encrypted list is waiting")
+    button("Open paired folder list",scroll=True);ui.find("Review before saving")
+    button("Discard folder review");assert peer("status",sender)["message_outcome"]=="received"
+    button("Close folder review");button("Home");panel();publish(2);button("Refresh paired connection",scroll=True)
+    ui.scroll_find("One encrypted list is waiting");button("Close folder review");button("Home")
+    deletion_review()
+    # Secure input exposes only masked length. The fixture independently
+    # rechecks the exact fictional password and returns an owner receipt.
+    confirm_password("fixturepass123")
+    ui.find("Sign in",timeout=90)
+    ui.scroll_find("Account deleted. Its saved data on this device was removed.",exact=False)
+    ui.capture("native-persistent-pair-confirmed-account-deletion")
+    from urllib.error import HTTPError
+    try:peer("list")
+    except HTTPError as error:assert error.code==401
+    else:raise AssertionError("Deleted account's independent session still had access")
+    ui.launch_clean_qa();ui.find("Sign in")
+    credentials("fresh@example.invalid","fixturepass123");ui.find("Invalid login credentials",timeout=90)
+    credentials(EXISTING,"fixturepass123");ui.find("Returning River");button("Settings");button("Your data & privacy",scroll=True)
+    button("Manage paired connection",scroll=True);ui.scroll_find("No active pairing.")
+    ui.capture("native-persistent-pair-deleted-other-owner")
+    button("Settings");button("Done");ui.find("Returning River");sign_out()
+    print("PASS: installed paired-device password refusal preserved exact key/list after cold restart; confirmed disposable account deletion removed local data, rejected old sessions and preserved independent owner.",flush=True)
 
 
 def setup_native():

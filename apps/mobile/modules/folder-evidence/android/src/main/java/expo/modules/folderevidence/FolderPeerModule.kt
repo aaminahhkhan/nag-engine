@@ -34,6 +34,11 @@ class FolderPeerModule : Module() {
     val store = keys()
     val matches = store.aliases().toList().filter { it.startsWith(prefix) }
     matches.forEach { store.deleteEntry(it) }
+    // Reopen the provider and verify every exact owner alias is gone. A
+    // partially failed cleanup must keep the deletion receipt retryable.
+    check(keys().aliases().toList().none { it.startsWith(prefix) }) {
+      "Private connection cleanup could not be confirmed"
+    }
   }
   private fun raw(owner: String): String? {
     ownerPrefix(owner)
@@ -145,6 +150,7 @@ class FolderPeerModule : Module() {
     AsyncFunction("retire") { owner: String ->
       synchronized(lock) {
         ownerPrefix(owner);write(owner,"retired");clearKeys(owner)
+        check(raw(owner)=="retired") { "Private connection retirement could not be confirmed" }
       }
     }
     AsyncFunction("proof") { owner: String, pair: String, device: String ->
