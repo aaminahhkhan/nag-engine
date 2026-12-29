@@ -489,7 +489,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           onClose={()=>{setFocusCard(revisionEditor.id);setDetailSection('practice');setRevealRevision(revisionEditor.id);setRevisionEditor(null);setRevisionNotice('Recall card review closed. Nothing was saved.');}}
           onSave={async review=>{const result=await saveRevisionBatch(review);if(result.ok){setFocusCard(review.original.id);setDetailSection('practice');setRevealRevision(review.original.id);setRevisionEditor(null);setRevisionNotice('Recall cards saved. Start a practice round whenever you like.');}return result;}}/>
       </View>}
-      {chatRoadmap&&<View style={styles.card}>
+      {chatRoadmap&&<View style={styles.roadmapStage}>
         <Text style={styles.heading}>Learning roadmap for {chatRoadmap.original.title}</Text>
         <LearningRoadmapEditor card={cards.find(card=>card.id===chatRoadmap.original.id)??chatRoadmap.original} owner={projects.ownerId} today={today} zone={projects.timeZone}
           ready={ready&&cards.some(card=>card.id===chatRoadmap.original.id)} saving={saving} initialSeed={chatRoadmap}
@@ -835,6 +835,7 @@ const styles = StyleSheet.create({
   learningFocusReceipt:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:8,padding:8,gap:4},learningFocusReceiptText:{fontSize:14,lineHeight:20,color:semantic.care.ink,fontWeight:'800'},
   detailHero:{borderWidth:1,borderRadius:12,padding:12,gap:5},compactRecallHero:{padding:8},compactRecallTitle:{fontSize:17,lineHeight:22},doneHero:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},examHero:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},projectHero:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},doneInk:{color:semantic.done.ink},examInk:{color:semantic.plan.ink},projectInk:{color:semantic.care.ink},detailHeading:{fontWeight:'800',fontSize:22,lineHeight:28},detailHeadingRow:{flexDirection:'row',alignItems:'center',gap:10},detailHeadingCopy:{flex:1,minWidth:0,gap:2},nextStep:{fontWeight:'700'},
   cardSummary:{borderTopWidth:1,borderColor:theme.colors.border,paddingTop:10,gap:6},
+  roadmapStage:{gap:7,minWidth:0},
   card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
     borderRadius:14,padding:14,gap:7},
   heading:{fontSize:18,fontWeight:'700',color:theme.colors.textPrimary},

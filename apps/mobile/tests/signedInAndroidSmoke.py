@@ -2863,7 +2863,17 @@ def native_teaching_preparation():
     ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (2)");ui.scroll_find("Check marks and answer key");ui.capture("native-teaching-prep-restored")
     button("Home");ui.find("0 Coins");button("Chat with X",scroll=True)
     fill_chat_command("Plan lesson notes preparation for project Cedar teaching preparation");button("Send message")
-    ui.scroll_find("Teaching preparation from X");button("Review learning steps",scroll=True);ui.scroll_find("Draft notes and examples")
+    ui.scroll_find("Teaching preparation from X");button("Review learning steps",scroll=True);ui.scroll_find("Review learning roadmap")
+    # Actual fbfce514 artifact 18176893845 shows the selected checkbox's
+    # content-desc is "Include Draft notes and examples", not bare title.
+    ui.scroll_find("Include Draft notes and examples");checked("Include Draft notes and examples",True)
+    ui.scroll_find("4 selected · no tasks or reminders yet")
+    ui.capture("native-teaching-notes-selected")
+    button("Edit reviewed step: Draft notes and examples",scroll=True);ui.scroll_find("Edit this step")
+    assert ui.editable_input("Reviewed step name").get("text")=="Draft notes and examples"
+    fill_exact("Reviewed step name","Draft lesson examples");fill_exact("Reviewed step minutes","35")
+    button("Apply step edit",scroll=True);ui.scroll_find("Include Draft lesson examples");checked("Include Draft lesson examples",True)
+    ui.scroll_find("4 selected · no tasks or reminders yet");ui.capture("native-teaching-notes-edited")
     button("Cancel learning roadmap",scroll=True);ui.scroll_find("Roadmap closed. Nothing was saved.")
     button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed reviewed teaching examples, explicit draft replacement, chosen prerequisite chain, cold restore and exact X note preparation cancellation.",flush=True)

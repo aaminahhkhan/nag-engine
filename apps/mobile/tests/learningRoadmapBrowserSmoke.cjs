@@ -37,14 +37,17 @@ const draft='Lesson: Collections for 25 min; Practice: Build a list for half an 
   const open=async()=>{await openProjectCard(page,'Kotlin course',{section:'Plan'});await b('Open learning path').tap();await b('Add several learning steps').tap();};
   const review=async text=>{await f('Learning roadmap text').fill(text);await b('Review learning steps').tap();await t('Review learning roadmap').waitFor();};
   await page.goto(site+'#/cards');await t('Kotlin course').waitFor();await open();
+  await t('2 saved steps stay unchanged during this review.').waitFor();assert.equal(await b('Complete learning: Existing exercise').count(),0);
   await f('Learning roadmap text').fill('Lesson: Collections; Lesson: collections');await b('Review learning steps').tap();await t('Give each step a distinct name of up to 100 characters.').waitFor();
   await review('Lesson: Basics; Practice: New exercise');await b('Save selected learning steps').tap();await t('That learning step name already exists in this path.').waitFor();assert.deepEqual(await stored(),original);
   await b('Back to roadmap text').tap();assert.equal(await f('Learning roadmap text').inputValue(),'Lesson: Basics; Practice: New exercise');
   await review(draft);assert.equal(await c('Require each selected step in order').getAttribute('aria-checked'),'false');
-  await b('Cancel learning roadmap').tap();assert.deepEqual(await stored(),original);
+  await b('Cancel learning roadmap').tap();await b('Complete learning: Existing exercise').waitFor();assert.deepEqual(await stored(),original);
   await b('Add several learning steps').tap();await review(draft);
   await c('Include Build a list').tap();assert.equal(await c('Include Build a list').getAttribute('aria-checked'),'false');
   await c('Require each selected step in order').tap();await t('Requires Collections').waitFor();
+  await b('Edit reviewed step: Collections').tap();await f('Reviewed step minutes').fill('35');await b('Cancel step edit').tap();
+  await c('Include Collections').getByText('Lesson · 25 min',{exact:true}).waitFor();assert.equal(await c('Include Build a list').getAttribute('aria-checked'),'false');assert.equal(await c('Require each selected step in order').getAttribute('aria-checked'),'true');assert.deepEqual(await stored(),original);
   if(w===390){
    const peer=await ctx.newPage();await peer.goto(site+'#/cards');await peer.evaluate(key=>{const cards=JSON.parse(localStorage.getItem(key));cards[0].nextStep='Peer edit';localStorage.setItem(key,JSON.stringify(cards));},key);
    await peer.close();await b('Save selected learning steps').tap();await page.getByText(/Saved cards or the review changed/).waitFor();assert.deepEqual(await stored(),{...original,nextStep:'Peer edit'});assert.equal(await b('Save selected learning steps').isEnabled(),false);assert.equal(await b('Cancel learning roadmap').isEnabled(),true);
@@ -53,6 +56,8 @@ const draft='Lesson: Collections for 25 min; Practice: Build a list for half an 
   if(w===430){
    await page.clock.fastForward(16*60*60*1000);await t('The saved path or profile calendar changed. Close this review and start again.').waitFor();
    assert.equal(await b('Save selected learning steps').isEnabled(),false);assert.deepEqual(await stored(),original);
+   await b('Back to roadmap text').tap();await b('Review learning steps').tap();
+   await t('The saved path or profile calendar changed. Close this review and start again.').waitFor();assert.equal(await b('Save selected learning steps').count(),0);assert.deepEqual(await stored(),original);
    await b('Cancel learning roadmap').tap();await b('Add several learning steps').tap();await review(draft);
    await c('Include Build a list').tap();await c('Require each selected step in order').tap();
   }

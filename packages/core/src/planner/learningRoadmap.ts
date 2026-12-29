@@ -33,6 +33,31 @@ export function parseLearningRoadmap(text:string):{rows:LearningRoadmapRow[]}|{e
   return {rows};
 }
 
+export type LearningRoadmapRowEdit={kind:LearningKind;title:string;minutes:string;targetDate:string};
+
+/** Reconstruct editable source after a reviewed row changes. The exact
+ * authored fields survive going back to text; selection remains UI state. */
+export function formatLearningRoadmap(rows:readonly LearningRoadmapRow[]):string{
+ return rows.map(row=>learningKindLabels[row.kind]+': '+row.title+(row.minutes===null?'':' for '+row.minutes+' min')+(row.targetDate?' | target: '+row.targetDate:'')).join('\n');
+}
+
+/** Edit the draft only. Retain identity/order and all other reviewed rows.
+ * The resulting text must round-trip through the same original parser. */
+export function reviseLearningRoadmapRow(card:ProjectCard,rows:readonly LearningRoadmapSelection[],id:string,edit:LearningRoadmapRowEdit):{rows:LearningRoadmapSelection[];text:string}|{error:string}{
+ if(rows.filter(row=>row.id===id).length!==1||new Set(rows.map(row=>row.id)).size!==rows.length)return {error:'This reviewed step changed. Open a fresh review.'};
+ const parsed=parseLearningStep({id,kind:edit.kind,title:edit.title,minutes:edit.minutes,targetDate:edit.targetDate,prerequisites:[]});
+ if('error'in parsed)return parsed;
+ const {title,kind,minutes,targetDate}=parsed.step;
+ if(/[;|\r\n]/.test(title)||containsUnresolvedChatSchedule(title)||/\bfor\s+\d+$/i.test(title))return {error:'Use a step name only. Put estimates and target dates in their own fields.'};
+ if(rows.some(row=>row.id!==id&&titleKey(row.title)===titleKey(title)))return {error:'Give each step a distinct name.'};
+ if(card.learningPath?.some(row=>titleKey(row.title)===titleKey(title)))return {error:'That learning step name already exists in this path.'};
+ if(targetDate&&validProjectDate(card.dueDate)&&targetDate>card.dueDate)return {error:'The target is after this project’s saved deadline. Choose an earlier target or review the project deadline first.'};
+ const next=rows.map(row=>row.id===id?{id,kind,title,minutes,...(targetDate?{targetDate}:{})}:row);
+ const text=formatLearningRoadmap(next),roundTrip=parseLearningRoadmap(text);
+ if('error'in roundTrip||roundTrip.rows.length!==next.length||roundTrip.rows.some((row,i)=>row.title!==next[i].title||row.kind!==next[i].kind||row.minutes!==next[i].minutes||row.targetDate!==next[i].targetDate))return {error:'These edited steps could not be represented in the roadmap text. Check the step name and fields.'};
+ return {rows:next,text};
+}
+
 /** Compile the selected rows in order. The only added prerequisites are the
  * explicitly selected chain; skipped rows and existing steps are not changed.
  * Return one candidate card or an error, never a partial append. */

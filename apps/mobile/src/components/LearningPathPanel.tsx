@@ -115,10 +115,12 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
     <View style={styles.row}><StudyAction label="Save learning step" disabled={disabled||draftStale||!draft.input.title.trim()} onPress={save}/><StudyAction label={peerChanged?'Cancel and reload learning path':'Cancel learning edit'} disabled={saving||pending} onPress={cancelDraft}/></View>
    </View>}
    {!!notice&&!review&&!draft&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-   {!path.length&&!draft&&<Text style={styles.copy}>Your learning path is empty. Add a step you want to work on.</Text>}
-   {summary.ready.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Ready now ({summary.ready.length})</Text>{summary.ready.map(row)}</>}
-   {summary.blocked.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Waiting ({summary.blocked.length})</Text>{summary.blocked.map(row)}</>}
-   {summary.complete.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Checked ({summary.complete.length})</Text>{summary.complete.map(row)}</>}
+   {roadmapOpen?<Text style={styles.copy}>{path.length?path.length+' saved '+(path.length===1?'step stays':'steps stay')+' unchanged during this review.':'Nothing has been added to your learning path yet.'}</Text>:<>
+    {!path.length&&!draft&&<Text style={styles.copy}>Your learning path is empty. Add a step you want to work on.</Text>}
+    {summary.ready.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Ready now ({summary.ready.length})</Text>{summary.ready.map(row)}</>}
+    {summary.blocked.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Waiting ({summary.blocked.length})</Text>{summary.blocked.map(row)}</>}
+    {summary.complete.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Checked ({summary.complete.length})</Text>{summary.complete.map(row)}</>}
+   </>}
   </>}
  </View>;
 }

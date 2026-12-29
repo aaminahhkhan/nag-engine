@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {parseLearningRoadmap,applyLearningRoadmap,type ProjectCard} from '../src';
+import {parseLearningRoadmap,applyLearningRoadmap,reviseLearningRoadmapRow,type ProjectCard} from '../src';
 const day='2026-12-23';
 const card:ProjectCard={id:'course',title:'Kotlin course',kind:'project',dueDate:'2027-01-30',nextStep:'Practice',progress:[],learningPath:[
  {id:'existing',kind:'skill',title:'Basics',minutes:null,prerequisites:[],completedOn:day},
@@ -46,4 +46,26 @@ it('reviews explicit advisory dates in a batch without reading unsupported date 
  expect(r.card.learningPath?.slice(0,2)).toEqual(card.learningPath);
  expect(applyLearningRoadmap(card,[selection[0],{...selection[1],targetDate:'2027-01-31'}],true,day)).toHaveProperty('error');
  for(const bad of ['Milestone: Demo | target: tomorrow; Lesson: Read','Milestone: Demo | target: 2027-02-30; Lesson: Read','Milestone: Demo due 2027-01-05; Lesson: Read','Milestone: Demo | target: 2027-01-05 | target: 2027-01-06; Lesson: Read'])expect(parseLearningRoadmap(bad),bad).toHaveProperty('error');
+});
+
+it('revises one draft row with stable id, exact editable text and unchanged peers',()=>{
+ const original=rows(),r=reviseLearningRoadmapRow(card,original,'new1',{kind:'review',title:'Review examples',minutes:'35',targetDate:'2027-01-05'});
+ if('error'in r)throw Error(r.error);
+ expect(r.rows).toEqual([original[0],{id:'new1',kind:'review',title:'Review examples',minutes:35,targetDate:'2027-01-05'},original[2]]);
+ expect(parseLearningRoadmap(r.text)).toEqual({rows:r.rows.map(({id,...row})=>row)});
+ expect(original[1].title).toBe('Build a list');
+ const cleared=reviseLearningRoadmapRow(card,r.rows,'new1',{kind:'review',title:'Review examples',minutes:'',targetDate:''});
+ expect(cleared).toMatchObject({rows:[original[0],{id:'new1',kind:'review',title:'Review examples',minutes:null},original[2]]});
+ if('error'in cleared)throw Error(cleared.error);
+ expect(cleared.rows[1]).not.toHaveProperty('targetDate');
+ const saved=applyLearningRoadmap(card,[r.rows[0],r.rows[1]],true,day);
+ expect(saved).toMatchObject({steps:[{id:'new0',prerequisites:[]},{id:'new1',prerequisites:['new0']}]});
+});
+it('refuses duplicate, ambiguous, invalid and missing row edits without rewriting the draft',()=>{
+ const original=rows(),base={kind:'lesson' as const,title:'Revised',minutes:'25',targetDate:''};
+ for(const edit of [{title:'collections'},{title:'Basics'},{title:'Read tomorrow'},{title:'Read; Skill: Add another'},{title:'Read | target: 2027-01-05'},{title:'Read for 15 min'},{minutes:'0'},{minutes:'240.5'},{targetDate:'2027-02-30'},{targetDate:'2027-02-01'}]){
+  expect(reviseLearningRoadmapRow(card,original,'new1',{...base,...edit})).toHaveProperty('error');
+ }
+ expect(reviseLearningRoadmapRow(card,original,'missing',base)).toHaveProperty('error');
+ expect(original).toEqual(rows());
 });
