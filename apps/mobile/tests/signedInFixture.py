@@ -46,6 +46,13 @@ COMPLETION_USERS = (*TIMED_USERS, QUICK_USER, RETURN_USER)
 GIFT_USER = "gift@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
 PROMISE_PROGRESS_USER = "promise-progress@example.invalid"
+RECOVERY_USER = "recovery@example.invalid"
+RECOVERY_ENABLED = os.environ.get("LIFEQUEST_QA_PASSWORD_RECOVERY") == "1"
+RECOVERY_PASSWORD = PASSWORD
+RECOVERY_LINK = None
+RECOVERY_TOKENS = set()
+RECOVERY_REQUESTS = 0
+RECOVERY_CHANGES = 0
 LOCK = threading.RLock()
 # Disposable native-only model-shaped endpoint; no real inference, no
 # account data, and only this exact fictional message can be accepted.
@@ -117,6 +124,8 @@ def prayer_day_rows(owner, day):
 
 
 ACCOUNTS = {EXISTING: account(EXISTING, "Returning River"), PRAYER_USER: prayer_account()}
+if RECOVERY_ENABLED:
+    ACCOUNTS[RECOVERY_USER] = account(RECOVERY_USER, "Recovery Willow")
 TOKENS = {}
 REVOKED = set()
 READ_TABLES = {"config", "prayer_occurrences", "prayer_daily_locks", "task_locks", "events",
@@ -744,7 +753,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET,POST,PATCH,OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET,POST,PATCH,PUT,OPTIONS")
         self.end_headers()
         self.wfile.write(body)
 
@@ -762,6 +771,9 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_request()
 
     def do_PATCH(self):
+        self.handle_request()
+
+    def do_PUT(self):
         self.handle_request()
 
     def handle_request(self):
@@ -801,6 +813,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reject("Expected an object")
         except (ValueError, TypeError):
             return self.reject("Invalid request")
+        global RECOVERY_LINK,RECOVERY_REQUESTS,RECOVERY_PASSWORD,RECOVERY_CHANGES
         with LOCK:
             if self.command=="POST" and u.path=="/qa/local-conversation-count":
                 if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or b!={}:
@@ -847,11 +860,29 @@ class Handler(BaseHTTPRequestHandler):
                 a=ACCOUNTS.get(b["email"])
                 if not a:return self.reject("Fixture account unavailable",404)
                 return self.respond({"attempts":a.get("timed_attempts",a["passive_attempts"]),"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
+            if self.command == "POST" and u.path == "/auth/v1/recover":
+                if not RECOVERY_ENABLED or q.get("redirect_to")!=["http://127.0.0.1:8766/?recover=1"] or b.get("email") not in (RECOVERY_USER,"unknown-recovery@example.invalid"):
+                    return self.reject("Fictional recovery only",403)
+                RECOVERY_REQUESTS+=1
+                if b["email"]==RECOVERY_USER:
+                    def enc(value):
+                        return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+                    access=enc({"alg":"HS256","typ":"JWT"})+"."+enc({"sub":ACCOUNTS[RECOVERY_USER]["user"]["id"],"exp":int(now().timestamp())+1800,"jti":str(uuid.uuid4())})+"."+enc("fictional")
+                    refresh="unused-fixture-recovery-"+str(uuid.uuid4())
+                    TOKENS[access]=RECOVERY_USER;RECOVERY_TOKENS.add(access)
+                    RECOVERY_LINK={"access_token":access,"refresh_token":refresh}
+                return self.respond({})
+            if self.command == "POST" and u.path == "/qa/recovery-link":
+                if not RECOVERY_ENABLED or self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or self.headers.get("Authorization") is not None or b!={}:
+                    return self.reject("Fictional recovery control required",403)
+                return self.respond({"link":RECOVERY_LINK,"requests":RECOVERY_REQUESTS,"changes":RECOVERY_CHANGES})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
                 known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,PROMISE_PROGRESS_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,ADVICE_USER,ADVICE_OTHER,LATE_USER,LEARNING_SCHEDULE_USER,*OVERDUE_USERS,*COMPLETION_USERS)
+                if RECOVERY_ENABLED and email==RECOVERY_USER and u.path.endswith("/token"):known_email=True
                 supplied=b.get("password")
-                if not known_email or supplied != PASSWORD:
+                expected=RECOVERY_PASSWORD if RECOVERY_ENABLED and email==RECOVERY_USER else PASSWORD
+                if not known_email or supplied != expected:
                     # This service only accepts fictional test identities.
                     # Diagnostics never echo the submitted email or password.
                     print("Synthetic auth mismatch: action="+("signup" if u.path.endswith("/signup") else "password")+
@@ -908,6 +939,12 @@ class Handler(BaseHTTPRequestHandler):
                 if field in b and b[field] != owner:
                     return self.reject("Different fixture owner", 403)
             if self.command == "GET" and u.path == "/auth/v1/user":
+                return self.respond(a["user"])
+            if self.command == "PUT" and u.path == "/auth/v1/user":
+                if not RECOVERY_ENABLED or email!=RECOVERY_USER or token not in RECOVERY_TOKENS or set(b)!={"password","code_challenge","code_challenge_method"} or b["code_challenge"] is not None or b["code_challenge_method"] is not None or not isinstance(b["password"],str) or not 8<=len(b["password"])<=128:
+                    return self.reject("Exact fictional recovery authorization required",403)
+                RECOVERY_PASSWORD=b["password"];RECOVERY_CHANGES+=1
+                RECOVERY_TOKENS.remove(token)
                 return self.respond(a["user"])
             if self.command == "POST" and u.path == "/auth/v1/logout":
                 REVOKED.add(token)

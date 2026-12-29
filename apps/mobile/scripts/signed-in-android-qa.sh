@@ -12,6 +12,9 @@ if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == planning-review || "${LIFEQUEST_NAT
   # Only the fictional fresh owner can opt in to the isolated card cue.
   export LIFEQUEST_QA_EXAM_CUE=1
 fi
+if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "chat-tools" || "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "all" ]]; then
+  export LIFEQUEST_QA_PASSWORD_RECOVERY=1
+fi
 python3 apps/mobile/tests/signedInFixture.py >/tmp/lifequest-signed-in-android/fixture.log 2>&1 &
 fixture=$!
 trap 'kill "$fixture" 2>/dev/null || true' EXIT

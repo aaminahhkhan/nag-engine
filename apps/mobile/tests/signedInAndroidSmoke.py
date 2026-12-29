@@ -2811,6 +2811,18 @@ def native_teaching_preparation():
     print("PASS: installed reviewed teaching examples, explicit draft replacement, chosen prerequisite chain, cold restore and exact X note preparation cancellation.",flush=True)
 
 
+def native_password_recovery_request():
+    # Native opens an email request only; the configured web callback handles
+    # the isolated password change. This fixture never sends real email.
+    ui.find("Sign in")
+    button("Forgot password?",scroll=True);ui.scroll_find("Reset your password")
+    fill("Email","unknown-recovery@example.invalid",clear=True);button("Send recovery link",scroll=True)
+    ui.scroll_find("If an account exists for that email, check your inbox for a recovery link. Open it in your browser.")
+    ui.capture("native-password-recovery-request")
+    button("Back to sign in",scroll=True);ui.find("Sign in")
+    print("PASS: installed explicit fictional recovery email request and return to signed-out form, no account sign-in.",flush=True)
+
+
 def chat_tools_phase(existing=False):
     # c7c16c7 ran beyond the exact account 35-minute limit during the
     # final history opt-out, after offline and quick actions passed.
@@ -2822,6 +2834,7 @@ def chat_tools_phase(existing=False):
     quick_chat_tools()
     native_teaching_preparation()
     sign_out()
+    native_password_recovery_request()
     ui.launch_clean_qa();ui.find("Sign in")
     ui.capture("chat-tools-signed-out-after-restart")
     print("PASS: chat tools phase, exact planner review, private listening, local history and cold opt-out/logout",flush=True)

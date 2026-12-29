@@ -47,6 +47,8 @@ import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type A
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
+import {initialRecoveryLaunch,passwordRecoveryRedirect,requestPasswordRecovery} from './src/lib/passwordRecovery';
+import PasswordRecoveryScreen from './src/components/PasswordRecoveryScreen';
 import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearDeletedAccountAlerts, listenForMedicationNotificationOpens, listenForProtectedReminderOpens, listenForPlannerReminderOpens, initNotifications, setAppForeground,
   type MedicationNotificationTarget } from './src/lib/notifications';
@@ -1266,6 +1268,7 @@ function SignedInShell({
 
 function AuthenticatedApp() {
   const [mode, setMode] = useState<AuthMode>('sign-in');
+  const [recovering,setRecovering]=useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const ownerRef=useRef<string|null>(null);
   const [email, setEmail] = useState('');
@@ -1422,6 +1425,20 @@ function AuthenticatedApp() {
     }
   }
 
+  async function submitRecovery(){
+    if(!supabase||!passwordRecoveryRedirect||busy||authSubmitLock.current)return;
+    const exactEmail=authFields.current.email.trim();
+    if(!/^\S+@\S+\.\S+$/.test(exactEmail)||exactEmail.length>254){setMessage('Enter a valid email address.');return;}
+    authSubmitLock.current=true;setBusy(true);setMessage('');Keyboard.dismiss();
+    try{
+      const ok=await requestPasswordRecovery(supabase,exactEmail);
+      setMessage(ok?'If an account exists for that email, check your inbox for a recovery link. Open it in your browser.':'Could not confirm the recovery request. Check your connection and try again later.');
+    }finally{authSubmitLock.current=false;setBusy(false);}
+  }
+  function openRecovery(){
+    passwordInput.current?.clear();authFields.current.password='';setPassword('');setPasswordVisible(false);setRecovering(true);setMessage('');Keyboard.dismiss();
+  }
+  function closeRecovery(){setRecovering(false);setMessage('');}
   async function signOut(localOnly=false) {
     if (!supabase) return;
     setBusy(true);
@@ -1493,8 +1510,8 @@ function AuthenticatedApp() {
               <Text accessibilityRole="header" style={styles.title}>Sign-in is unavailable</Text>
               <Text accessibilityLiveRegion="polite" style={styles.body}>LifeQuest can’t connect to sign-in in this build. If you’re using a preview, go back to the latest shared LifeQuest link.</Text>
             </> : <>
-              <Text accessibilityRole="header" style={styles.title}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Text>
-              <Text style={styles.body}>Use your email and password to continue.</Text>
+              <Text accessibilityRole="header" style={styles.title}>{recovering?'Reset your password':mode === 'sign-in' ? 'Sign in' : 'Create account'}</Text>
+              <Text style={styles.body}>{recovering?'Request a private recovery link for your account. You will choose a new password in your browser.':'Use your email and password to continue.'}</Text>
 
               <View onLayout={e=>{authFieldY.current.email=e.nativeEvent.layout.y;}}><Text style={styles.label}>Email</Text>
               <TextInput
@@ -1503,9 +1520,9 @@ function AuthenticatedApp() {
                 autoComplete="email"
                 autoCorrect={false}
                 keyboardType="email-address"
-                returnKeyType="next"
+                returnKeyType={recovering?'go':'next'}
                 submitBehavior="submit"
-                onSubmitEditing={()=>passwordInput.current?.focus()}
+                onSubmitEditing={()=>recovering?void submitRecovery():passwordInput.current?.focus()}
                 onFocus={()=>{activeAuthField.current='email';if(Platform.OS==='android'&&Keyboard.isVisible())revealAuthField('email');}}
                 onBlur={()=>{if(activeAuthField.current==='email')activeAuthField.current=null;}}
                 onChangeText={value=>{authFields.current.email=value;setEmail(value);}}
@@ -1517,7 +1534,7 @@ function AuthenticatedApp() {
                 editable={!busy}
               /></View>
 
-              <View onLayout={e=>{authFieldY.current.password=e.nativeEvent.layout.y;}}><Text style={styles.label}>Password</Text>
+              {!recovering&&<View onLayout={e=>{authFieldY.current.password=e.nativeEvent.layout.y;}}><Text style={styles.label}>Password</Text>
               <View style={styles.authPasswordRow}><TextInput ref={passwordInput}
                 accessibilityLabel="Password"
                 autoCapitalize="none"
@@ -1542,7 +1559,7 @@ function AuthenticatedApp() {
                 accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>setPasswordVisible(v=>!v)}
                 style={({pressed})=>[styles.authPasswordToggle,pressed&&styles.pressed]}>
                 <Text style={styles.authPasswordToggleText}>{passwordVisible?'Hide':'Show'}</Text>
-              </Pressable></View></View>
+              </Pressable></View></View>}
 
               {!!message && (
                 <Text accessibilityLiveRegion="polite" style={styles.message}>
@@ -1550,6 +1567,9 @@ function AuthenticatedApp() {
                 </Text>
               )}
 
+              {recovering?<><Text style={styles.body}>{passwordRecoveryRedirect?'Nothing changes until you open the link and explicitly save a new password.':'Password recovery is not configured for this build. You can return to sign-in.'}</Text>
+                <Pressable accessibilityRole="button" disabled={busy||!email.trim()||!passwordRecoveryRedirect} onPress={()=>void submitRecovery()} style={[styles.primaryButton,(busy||!email.trim()||!passwordRecoveryRedirect)&&styles.disabled]}><Text style={styles.primaryButtonText}>{busy?'Requesting link…':'Send recovery link'}</Text></Pressable>
+                <Pressable accessibilityRole="button" disabled={busy} onPress={closeRecovery} style={styles.modeButton}><Text style={styles.modeButtonText}>Back to sign in</Text></Pressable></>:<>
               <Pressable
                 accessibilityRole="button"
                 disabled={busy || !email.trim() || password.length < 6}
@@ -1565,6 +1585,7 @@ function AuthenticatedApp() {
                 </Text>
               </Pressable>
 
+              {mode==='sign-in'&&<Pressable accessibilityRole="button" disabled={busy} onPress={openRecovery} style={styles.modeButton}><Text style={styles.modeButtonText}>Forgot password?</Text></Pressable>}
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
@@ -1577,10 +1598,10 @@ function AuthenticatedApp() {
                 <Text style={styles.modeButtonText}>
                   {mode === 'sign-in' ? 'Create an account' : 'Already registered? Sign in'}
                 </Text>
-              </Pressable>
+              </Pressable></>}
             </>}
-            <Pressable accessibilityRole="button" disabled={busy} onPress={()=>{setPasswordVisible(false);passwordInput.current?.clear();authFields.current.password='';setPassword('');void guest.enterGuest();}} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
-            <Text style={styles.guestNote}>Your offline plan stays on this device until you choose to import it. Local checks don’t earn Coins.</Text>
+            {!recovering&&<><Pressable accessibilityRole="button" disabled={busy} onPress={()=>{setPasswordVisible(false);passwordInput.current?.clear();authFields.current.password='';setPassword('');void guest.enterGuest();}} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
+            <Text style={styles.guestNote}>Your offline plan stays on this device until you choose to import it. Local checks don’t earn Coins.</Text></>}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -1701,6 +1722,7 @@ const styles = StyleSheet.create({
  * visual-QA build with a .invalid backend can open these fixtures without auth.
  */
 function AppContent(){
+  if(initialRecoveryLaunch)return <PasswordRecoveryScreen launch={initialRecoveryLaunch}/>;
   const offlineTest = process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
   if (Platform.OS === 'android' && offlineTest && process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA === '1')

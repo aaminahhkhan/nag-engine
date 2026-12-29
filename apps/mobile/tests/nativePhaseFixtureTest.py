@@ -313,7 +313,7 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_chat_tools_phase_bootstraps_real_owner_and_runs_every_original_chat_check(self):
         for existing in (False,True):
-            with self.subTest(existing=existing),patch.object(smoke,"fresh_cedar") as fresh,patch.object(smoke,"credentials") as credentials,patch.object(smoke,"quick_chat_tools") as chat,patch.object(smoke,"native_teaching_preparation") as teaching,patch.object(smoke,"sign_out") as logout,patch.object(smoke,"ui") as ui:
+            with self.subTest(existing=existing),patch.object(smoke,"fresh_cedar") as fresh,patch.object(smoke,"credentials") as credentials,patch.object(smoke,"quick_chat_tools") as chat,patch.object(smoke,"native_teaching_preparation") as teaching,patch.object(smoke,"native_password_recovery_request") as recovery,patch.object(smoke,"sign_out") as logout,patch.object(smoke,"ui") as ui:
                 smoke.chat_tools_phase(existing=existing)
                 if existing:
                     credentials.assert_called_once_with("fresh@example.invalid","fixturepass123")
@@ -323,6 +323,7 @@ class NativePhaseFixture(unittest.TestCase):
                     credentials.assert_not_called()
                 chat.assert_called_once_with()
                 teaching.assert_called_once_with()
+                recovery.assert_called_once_with()
                 logout.assert_called_once_with()
                 ui.launch_clean_qa.assert_called_once_with()
                 ui.find.assert_any_call("Sign in")
@@ -361,6 +362,7 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertNotIn("quick_chat_tools",calls)
         self.assertEqual(top_level_calls("chat_tools_phase").count("quick_chat_tools"),1)
         self.assertEqual(top_level_calls("chat_tools_phase").count("native_teaching_preparation"),1)
+        self.assertEqual(top_level_calls("chat_tools_phase").count("native_password_recovery_request"),1)
         self.assertNotIn("multi_day_study",calls)
         self.assertEqual(top_level_calls("learning_phase").count("multi_day_study"),1)
         self.assertEqual(top_level_calls("planning_review_phase").count("native_local_conversation"),1)
