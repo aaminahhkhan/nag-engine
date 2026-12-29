@@ -4107,6 +4107,13 @@ def planner_reminders_phase():
         raise AssertionError("Exact device-category alarm state not observed: "+stage)
     def open_categories():
         button("Settings");button("Phone alert categories",scroll=True)
+    def open_pending_alerts():
+        button("Settings");button("Reminder settings",scroll=True)
+        button("Review pending Android alerts",scroll=True);ui.scroll_find("Pending phone alerts")
+    def close_pending_alerts():
+        button("Close pending alert review",scroll=True);button("Close settings")
+    def queue_clock(at):
+        return f"{at.day} {at.strftime('%b %Y')} · {at.strftime('%H:%M')}"
     def exact_category_switch(label):
         for down in (False,True):
             for _ in range(10):
@@ -4179,6 +4186,9 @@ def planner_reminders_phase():
     ui.capture("task-tray-saved-clock")
     button("← Home");ui.find("0 Coins")
     wait_categories_alarms([(at,True)],"task-before")
+    # Actual installed queue UI, not the forecast/permission indicator.
+    open_pending_alerts();ui.scroll_find("Task 1 · Study",exact=False);ui.scroll_find("Task start");ui.scroll_find(queue_clock(at))
+    ui.capture("native-pending-task-alert-review");close_pending_alerts()
     open_categories();flip_category("Task phone alerts","true",2)
     ui.capture("native-device-task-category-paused")
     button("Close settings");wait_categories_alarms([(at,False)],"task-paused")
@@ -4267,8 +4277,12 @@ def planner_reminders_phase():
     ui.study_tap("Every day");button("Remind me when this window starts",scroll=True);button("Save window")
     ui.scroll_find("River category water");button("Agenda");button("← Home")
     wait_categories_alarms([(paused_at,True),(other_at,True),(care_at,True)],"study-care-before")
+    open_pending_alerts();ui.scroll_find("Study 2 · Meal/water",exact=False);ui.scroll_find(queue_clock(paused_at));ui.scroll_find(queue_clock(other_at));ui.scroll_find(queue_clock(care_at))
+    ui.capture("native-pending-study-care-review");close_pending_alerts()
     open_categories();flip_category("Study phone alerts","true",2);button("Close settings")
     wait_categories_alarms([(paused_at,False),(other_at,False),(care_at,True)],"study-paused")
+    open_pending_alerts();ui.scroll_find("Study 0 · Meal/water",exact=False);ui.scroll_find(queue_clock(care_at))
+    ui.capture("native-pending-study-paused-review");close_pending_alerts()
     open_categories();flip_category("Meal & water phone alerts","true",1);button("Close settings")
     wait_categories_alarms([(paused_at,False),(other_at,False),(care_at,False)],"care-paused")
     open_categories();flip_category("Study phone alerts","false",2);button("Close settings")

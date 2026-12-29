@@ -1,7 +1,7 @@
 import {readAlarmTiming,type AlarmTiming} from '../../modules/reminder-access';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  computeAllNotificationSchedules,type DeviceAlertCategory,
+  computeAllNotificationSchedules,type DeviceAlertCategory,inspectAndroidPhoneQueue,type AndroidPhoneQueueSnapshot,
   parseTaskReminderTarget,parsePlannerReminderTarget,plannerReminderResponse,plannerReminderFresh,type PlannerReminderTarget,
   computeMedicationNotificationSchedules,
   diffMedicationNotificationSchedules,
@@ -138,6 +138,18 @@ export async function readPhoneAlertAvailability():Promise<PhoneAlertAvailabilit
     const [task,medication,timing]=await Promise.all([readChannel(CHANNEL_ID),readChannel(MEDICATION_CHANNEL_ID),readAlarmTiming()]);
     return {kind:'allowed',task,medication,timing};
   }catch{return {kind:'unknown'};}
+}
+
+/** Inspect only current-account pending Android Expo DateTrigger requests.
+ * Never request permission, read the tray, cancel, schedule, or expose names.
+ * Browser/iOS cannot verify the same native trigger shape. */
+export async function readAndroidPhoneQueue(owner:string,isCurrent:()=>boolean=()=>true):Promise<AndroidPhoneQueueSnapshot|null>{
+  if(Platform.OS!=='android'||!isCurrent())return null;
+  try{
+    const requests=await Notifications.getAllScheduledNotificationsAsync();
+    if(!isCurrent())return null;
+    return inspectAndroidPhoneQueue(requests,owner,new Date());
+  }catch{return null;}
 }
 
 let studySync = Promise.resolve();

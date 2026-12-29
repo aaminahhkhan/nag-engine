@@ -85,6 +85,7 @@ import TaskMoveForm from './src/components/TaskMoveForm';
 import PromisesScreen from './src/components/PromisesScreen';
 import SelectedUsageScreen from './src/components/SelectedUsageScreen';
 import SelectedUsagePreviewHarness from './src/components/SelectedUsagePreviewHarness';
+import PhoneQueuePreviewHarness from './src/components/PhoneQueuePreviewHarness';
 import {bindSelectedUsageOwner} from './modules/selected-usage';
 import AddTaskModal from './src/components/AddTaskModal';
 import OnboardingModal from './src/components/OnboardingModal';
@@ -1216,6 +1217,7 @@ function SignedInShell({
 
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
+        owner={session.user.id}
         initialSection={reminderSettingsEntry?'reminders':'profile'}
         localAI={localAI}
         deviceAlerts={deviceAlerts}
@@ -1703,6 +1705,7 @@ function AppContent(){
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
   if (fixture === 'usage-review') return <SelectedUsagePreviewHarness/>;
+  if (fixture === 'phone-queue-review') return <PhoneQueuePreviewHarness/>;
   if (fixture === 'study-cards-qa') return <StudyCardsQAHarness onBack={()=>{window.location.search='?fixture=agenda-ui-review';}}/>;
   if (fixture === 'cards') return <CardPreviewHarness/>;
   if (fixture === 'room-photos-earned') return <RoomPreviewHarness photoReview="earned"/>;

@@ -264,6 +264,7 @@ export * from './planner/chatLearningStatus';
 
 export * from './planner/chatChapterUpdate';
 export * from './notifications/deviceAlertCategories';
+export * from './notifications/androidPhoneQueue';
 
 export * from "./planner/folderTransfer";
 

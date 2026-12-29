@@ -22,6 +22,7 @@ import {
   View,
 } from 'react-native';
 import PhoneAlertStatus from './PhoneAlertStatus';
+import PhoneQueueReview from './PhoneQueueReview';
 import DeviceAlertCategories from './DeviceAlertCategories';
 import type {useDeviceAlertPreferences} from '../lib/useDeviceAlertPreferences';
 import type { GenderOption, ProfileData, ProfileSettingsBaseline } from '../lib/useLifeQuestData';
@@ -47,6 +48,7 @@ export type ProfileSettingsInput = {
 
 type ProfileSettingsModalProps = {
   profile: ProfileData;
+  owner?:string;
   localAI?:ReturnType<typeof useLocalAISettings>;
   deviceAlerts?:ReturnType<typeof useDeviceAlertPreferences>;
   quietPause?:ReturnType<typeof useInAppQuietPause>;quietPauseEntry?:QuietPauseEntry;
@@ -72,7 +74,7 @@ const settingsGlyphs:Record<SettingsSection,HomeQuestGlyphId>={profile:'cards',c
 type LeaveSettings='close'|'privacy'|'timezone'|'signOut'|'dev';
 
 export default function ProfileSettingsModal({
-  profile,localAI,deviceAlerts,quietPause,quietPauseEntry,
+  profile,owner,localAI,deviceAlerts,quietPause,quietPauseEntry,
   prayersEnabled,
   busy,
   error,
@@ -370,6 +372,8 @@ export default function ProfileSettingsModal({
 
             {openSection==='reminders'&&visible&&quietPause&&<InAppQuietPauseControls quiet={quietPause} entry={quietPauseEntry} busy={busy}/>}
             {openSection==='reminders'&&visible&&<PhoneAlertStatus saved={profile.nags_enabled??true} draft={nagsEnabled} busy={busy}/>}
+            {owner&&openSection==='reminders'&&visible&&<PhoneQueueReview owner={owner} zone={profile.timezone} savedGlobal={profile.nags_enabled??true} selected={deviceAlerts?.preferences??null} quietStart={profile.quiet_hours_start} quietEnd={profile.quiet_hours_end} busy={busy||!!deviceAlerts?.saving}/>}
+
             {/* Intensity */}
             <View style={styles.field}>
               <Text style={styles.label}>X intensity</Text>

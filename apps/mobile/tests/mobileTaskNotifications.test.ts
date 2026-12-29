@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {computeProtectedReminderPlan,deviceAlertEnabled,applyProjectArchiveChange,type ProjectCard,type UserState} from '@foundation/core';
 import { confirmPausedPhoneCategories, clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncTaskPhoneAlertCategory, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
+  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,readAndroidPhoneQueue,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncTaskPhoneAlertCategory, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
 
 import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/studyReminderReconciliation';
 
@@ -86,6 +86,20 @@ describe('offline test of the mobile OS scheduling adapter', () => {
     expect(await readPhoneAlertAvailability()).toEqual({kind:'limited-ios'});
     phone.permissions.mockResolvedValue({granted:true,ios:{status:2,allowsAlert:true}});
     expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:null,medication:null,timing:null});
+  });
+  it('reads the exact Android pending queue without requesting permission, scheduling or disclosing private records',async()=>{
+    const at=Date.parse('2026-12-08T13:00:00Z');
+    const target={kind:'task-reminder',owner:'owner-a',taskId:'private-task',occurrenceId:'one',day:'2026-12-08',zone:'UTC',startsAt:at,atMs:at,beat:1,lifeQuestAtMs:at};
+    const request={identifier:'task_occurrence:one_beat1',content:{data:target,title:'PRIVATE TITLE',body:'PRIVATE BODY'},trigger:{type:'date',repeats:false,value:at,channelId:'task-reminders'}};
+    phone.read.mockResolvedValue([request]);
+    expect(await readAndroidPhoneQueue('owner-a')).toEqual({checkedAtMs:Date.now(),items:[{category:'task',kind:'task-start',atMs:at}],unverified:false});
+    expect(await readAndroidPhoneQueue('other-owner')).toMatchObject({items:[],unverified:false});
+    expect(phone.request).not.toHaveBeenCalled();expect(phone.permissions).not.toHaveBeenCalled();expect(phone.channel).not.toHaveBeenCalled();expect(phone.schedule).not.toHaveBeenCalled();expect(phone.cancel).not.toHaveBeenCalled();expect(phone.dismiss).not.toHaveBeenCalled();
+    phone.read.mockClear();phone.platform.OS='web';expect(await readAndroidPhoneQueue('owner-a')).toBeNull();phone.platform.OS='ios';expect(await readAndroidPhoneQueue('owner-a')).toBeNull();expect(phone.read).not.toHaveBeenCalled();
+    phone.platform.OS='android';expect(await readAndroidPhoneQueue('owner-a',()=>false)).toBeNull();expect(phone.read).not.toHaveBeenCalled();
+    let current=true;phone.read.mockImplementation(async()=>{current=false;return [request];});
+    expect(await readAndroidPhoneQueue('owner-a',()=>current)).toBeNull();
+    phone.read.mockRejectedValue(new Error('OS failure'));expect(await readAndroidPhoneQueue('owner-a')).toBeNull();
   });
   it('separates posting permission from exact alarm access without prompting or changing either',async()=>{
     phone.permissions.mockResolvedValue({granted:true});phone.readTiming.mockResolvedValueOnce('approximate').mockResolvedValueOnce('unknown').mockResolvedValueOnce('exact');
