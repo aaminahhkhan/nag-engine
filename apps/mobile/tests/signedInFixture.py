@@ -296,6 +296,9 @@ def agenda_account():
                 row.update(status=status,completed_at=now().isoformat() if status=="done" else None)
     if os.environ.get("LIFEQUEST_QA_PROJECT_TASK_LINKS")=="1":
         add_task(a,"Birch chat check",(now().date()+timedelta(days=1)).isoformat(),duration=15)
+    if os.environ.get("LIFEQUEST_QA_AGENDA_FINDER")=="1":
+        for offset in range(20,45):
+            add_task(a,"Overflow fictional task",(now().date()+timedelta(days=offset)).isoformat(),duration=10)
     # Exact older closed record for read-only X→history native QA. Never a
     # current/future commitment or a reward-producing action.
     old_day=(now().date()-timedelta(days=12)).isoformat()
@@ -1693,12 +1696,15 @@ class Handler(BaseHTTPRequestHandler):
                     ids.append(tid)
             a["batch_receipts"][request_id] = {"rows": rows, "ids": ids}
             return self.respond({"task_ids": ids})
-        if action == "chat_saved_task_lookup":
+        if action in ("chat_saved_task_lookup","agenda_saved_task_search"):
             owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date()
-            if set(b)!={"expected_owner","expected_today","expected_zone","p_title","start_day","end_day"} or b["expected_owner"]!=owner:
+            fields={"expected_owner","expected_today","expected_zone","p_title","start_day","end_day"}
+            if action=="agenda_saved_task_search":fields.add("p_match")
+            match=b.get("p_match","exact")
+            if set(b)!=fields or b["expected_owner"]!=owner:
                 return self.reject("Exact task lookup owner required",403)
             title=b["p_title"]
-            if not isinstance(title,str) or not title.strip() or len(title)>120:return self.reject("Invalid task name",400)
+            if not isinstance(title,str) or not title.strip() or len(title)>120 or match not in ("contains","exact") or match=="contains" and len(" ".join(title.split()))<2:return self.reject("Invalid task name",400)
             try:start=calendar_date.fromisoformat(b["start_day"]);end=calendar_date.fromisoformat(b["end_day"])
             except (TypeError,ValueError):return self.reject("Invalid task date",400)
             if b["expected_today"]!=today.isoformat() or b["expected_zone"]!=zone or not today-timedelta(days=30)<=start<=end<=today+timedelta(days=365):
@@ -1707,13 +1713,16 @@ class Handler(BaseHTTPRequestHandler):
             for o in a["occurrences"].values():
                 t=a["tasks"].get(o["task_id"]);day=o["occurrence_date"]
                 if not t or not start.isoformat()<=day<=end.isoformat() or t.get("archived_at") and day>=today.isoformat():continue
-                if " ".join(t["title"].lower().split())!=" ".join(title.lower().split()):continue
+                actual=" ".join(t["title"].lower().split());needle=" ".join(title.lower().split())
+                if (match=="exact" and actual!=needle) or (match=="contains" and needle not in actual):continue
                 clock=o.get("planned_clock")
                 rows.append({"id":o["id"],"task_id":t["id"],"day":day,"title":t["title"],"kind":t["kind"],"status":o["status"],"archived":bool(t.get("archived_at")),
                     "important":t["important"],"minutes":t.get("duration_min"),"clock":clock[:5] if clock else None,"at":o.get("scheduled_at"),"corrected_status":o.get("qa_corrected_status"),"carried_on":o.get("qa_carried_on")})
             rows.sort(key=lambda r:(r["day"],r["id"]))
-            return self.respond({"owner_id":owner,"today":today.isoformat(),"zone":zone,"title":title,"start":start.isoformat(),"end":end.isoformat(),
-                "outcome":"too_many" if len(rows)>24 else "found","rows":rows if len(rows)<=24 else []})
+            result={"owner_id":owner,"today":today.isoformat(),"zone":zone,"title":title,"start":start.isoformat(),"end":end.isoformat(),
+                "outcome":"too_many" if len(rows)>24 else "found","rows":rows if len(rows)<=24 else []}
+            if action=="agenda_saved_task_search":result["match"]=match
+            return self.respond(result)
         if action in ("later_routine_day","later_routine_continuations","later_one_off_continuations"):
             owner=a["user"]["id"];zone=a["profile"]["timezone"];carry=action!="later_routine_day";one_off=action=="later_one_off_continuations"
             fields={"expected_owner","expected_today","expected_zone","selected_day","after_id","expected_fingerprint"}

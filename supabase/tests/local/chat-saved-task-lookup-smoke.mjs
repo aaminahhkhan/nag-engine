@@ -26,6 +26,7 @@ try{
  for(let n=1;n<=25;n++)await create('Many entries',shift(today,n));
  await actor(B);await create('Check tests',today,'12:00');await actor(A);
  const read=(title='Check tests',from=start,to=end,owner=A,day=today,zone='UTC')=>val("select chat_saved_task_lookup($1,$2,$3::date,$4,$5::date,$6::date)",[owner,zone,day,title,from,to]);
+ const search=(text,from=start,to=end,owner=A,day=today,zone='UTC',match='contains')=>val("select agenda_saved_task_search($1,$2,$3::date,$4,$5::date,$6::date,$7)",[owner,zone,day,text,from,to,match]);
  const snapshot=()=>val("select jsonb_build_object('tasks',(select jsonb_agg(to_jsonb(t) order by id) from tasks t),'occurrences',(select jsonb_agg(to_jsonb(o) order by id) from task_occurrences o),'state',(select to_jsonb(s) from user_state s where user_id=auth.uid()))");
  const before=await snapshot(),all=await read();
  assert.deepEqual(all.rows.map(r=>r.id),[old.occurrence_id,current.occurrence_id,far.occurrence_id]);
@@ -33,6 +34,17 @@ try{
  assert.equal((await read('check TESTS',today,today)).rows.length,1);
  assert.deepEqual((await read('Archive me')).rows.map(r=>[r.id,r.archived]),[[other.occurrence_id,true]]);
  assert.equal((await read('Check % tests')).rows.length,1,'Percent is literal, not a wildcard');
+ const partial=await search(' CHECK ');
+ assert.equal(partial.match,'contains');assert.equal(partial.rows.length,5);assert(partial.rows.some(r=>r.title==='Check % tests'));assert(partial.rows.some(r=>r.id===far.occurrence_id));
+ assert.equal((await search('% t')).rows.length,1,'Percent is literal in partial search');
+ assert.equal((await search('check',today,today)).rows.length,3);
+ assert.equal((await search('Check test',start,end,A,today,'UTC','exact')).rows.length,0);
+ assert.equal((await search('Many')).outcome,'too_many');
+ await assert.rejects(search('a'),/invalid_title/);
+ await assert.rejects(search('Check',start,end,A,today,'UTC','unknown'),/invalid_title/);
+ await assert.rejects(search('Check',shift(today,-31),today),/calendar_changed/);
+ await assert.rejects(search('Check',start,end,A,today,'Asia/Karachi'),/calendar_changed/);
+
  const carryRows=(await read('Carry notes')).rows;assert.equal(carryRows.length,2);assert.equal(carryRows[0].id,carry.occurrence_id);assert.equal(carryRows[0].carried_on,today);assert.equal(carryRows[0].archived,true);
  const routine=(await read('Daily notes')).rows;assert(routine.length>=1);assert(routine.every(r=>r.kind==='routine'&&r.day<=shift(today,6)));assert.equal((await read('Daily notes',shift(today,60),shift(today,60))).rows.length,0,'Do not materialize future routine occurrences during lookup');
  assert.equal((await read('Check test')).rows.length,0);
@@ -55,13 +67,13 @@ try{
  assert.equal(ownOccurrences.find(row=>row.id===current.occurrence_id).status,'pending');
  assert.deepEqual((await db.query("select user_id,timezone from profiles where user_id=$1",[A])).rows,[{user_id:A,timezone:'UTC'}]);
  assert.deepEqual(await snapshot(),before,'Lookup must not modify any owner task, occurrence or game state');
- await actor(B);await assert.rejects(read(),/account_changed/);const b=await read('Check tests',today,today,B);assert.equal(b.rows.length,1);assert.notEqual(b.rows[0].id,current.occurrence_id);
+ await actor(B);await assert.rejects(search('Check'),/account_changed/);const partialB=await search('Check',today,today,B);assert.equal(partialB.rows.length,1);assert.notEqual(partialB.rows[0].id,current.occurrence_id);await assert.rejects(read(),/account_changed/);const b=await read('Check tests',today,today,B);assert.equal(b.rows.length,1);assert.notEqual(b.rows[0].id,current.occurrence_id);
  assert.deepEqual(await linkedTasks(A,[current.task_id,other.task_id]),[]);
  assert.deepEqual(await linkedOccurrences(A,[current.occurrence_id,other.occurrence_id]),[]);
  assert.deepEqual(await linkedTasks(B,[current.task_id,other.task_id]),[]);
  assert.deepEqual(await linkedOccurrences(B,[current.occurrence_id,other.occurrence_id]),[]);
  assert.deepEqual((await db.query("select user_id,timezone from profiles where user_id=$1",[A])).rows,[]);
- await db.exec('reset role;set role anon');await assert.rejects(read(),/permission denied/);
+ await db.exec('reset role;set role anon');await assert.rejects(read(),/permission denied/);await assert.rejects(search('Check'),/permission denied/);
  await assert.rejects(linkedTasks(A,[current.task_id]),/permission denied/);
  await assert.rejects(linkedOccurrences(A,[current.occurrence_id]),/permission denied/);
  console.log('PASS named task read: exact date/name/correction/archived/carry and materialized routines, overflow, owner/calendar, literal wildcard, exact linked Agenda RLS reads and no writes');

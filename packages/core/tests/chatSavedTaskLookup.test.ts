@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {savedTaskLookupIntent,parseSavedTaskLookup,type SavedTaskQuery,type SavedTaskRow} from '../src';
+import {savedTaskLookupIntent,agendaSavedTaskQuery,parseSavedTaskLookup,type SavedTaskQuery,type SavedTaskRow} from '../src';
 const day='2026-12-23',owner='owner',zone='Asia/Karachi';
 const query:SavedTaskQuery={title:'Check tests',start:'2026-11-23',end:'2027-12-23'};
 const row=(n=1):SavedTaskRow=>({id:'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),task_id:'00000000-0000-4000-8000-000000000101',day,title:'Check tests',kind:'one_off',status:'pending',archived:false,important:true,minutes:15,clock:null,at:null,corrected_status:null,carried_on:null});
@@ -26,5 +26,25 @@ describe('exact read-only saved task search',()=>{
    payload([{...row(),corrected_status:'done'}]),payload([{...row(),carried_on:day}]),payload([{...row(),clock:'25:10'}]),payload([{...row(),at:'2026-12-23'}]),payload([{...row(),minutes:0}]),payload([{...row(),status:'maybe'}]),
    {...payload([row()]),outcome:'too_many'},payload(Array.from({length:25},(_,i)=>row(i+1)))];
   for(const value of variants)expect(parseSavedTaskLookup(value,owner,day,zone,query)).toBeNull();
+ });
+});
+
+describe('ordinary Agenda fragment search',()=>{
+ it('bounds a literal name and supports exact calendar ranges without interpreting its wording',()=>{
+  expect(agendaSavedTaskQuery('  Plan  tomorrow ',day,'all','')).toEqual({title:'Plan tomorrow',start:'2026-11-23',end:'2027-12-23'});
+  expect(agendaSavedTaskQuery('test',day,'past','')).toEqual({title:'test',start:'2026-11-23',end:'2026-12-22'});
+  expect(agendaSavedTaskQuery('test',day,'upcoming','')).toEqual({title:'test',start:day,end:'2027-12-23'});
+  expect(agendaSavedTaskQuery('% t',day,'date','2027-12-23')).toEqual({title:'% t',start:'2027-12-23',end:'2027-12-23'});
+  for(const bad of ['','x','a'.repeat(121),'test\nother'])expect(agendaSavedTaskQuery(bad,day,'all','')).toBeNull();
+  for(const bad of ['2026-02-30','2026-11-22','2027-12-24',''])expect(agendaSavedTaskQuery('test',day,'date',bad)).toBeNull();
+ });
+ it('accepts only literal matching titles and an echoed fragment result, not exact or wildcard responses',()=>{
+  const q={...query,title:'test'};
+  const result={...payload([{...row(),title:'Check tests'},{...row(2),title:'Prepare test notes'}]),title:q.title,match:'contains'};
+  expect(parseSavedTaskLookup(result,owner,day,zone,q,'contains')?.rows.map(r=>r.title)).toEqual(['Check tests','Prepare test notes']);
+  expect(parseSavedTaskLookup(result,owner,day,zone,q)).toBeNull();
+  for(const variant of [{...result,match:'exact'},{...result,match:undefined},{...result,owner_id:'other'}, {...result,rows:[{...row(),title:'Check notes'}]}, {...result,rows:[row(),row()]}, {...result,rows:[row()],outcome:'too_many'}])expect(parseSavedTaskLookup(variant,owner,day,zone,q,'contains')).toBeNull();
+  expect(parseSavedTaskLookup({...result,rows:[],outcome:'too_many'},owner,day,zone,q,'contains')?.outcome).toBe('too_many');
+  expect(parseSavedTaskLookup({...result,title:'% t',rows:[row()]},owner,day,zone,{...q,title:'% t'},'contains')).toBeNull();
  });
 });

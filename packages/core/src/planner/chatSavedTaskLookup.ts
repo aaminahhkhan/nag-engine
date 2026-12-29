@@ -6,6 +6,21 @@ export type SavedTaskQuery={title:string;start:string;end:string};
 export type SavedTaskQueryIntent={kind:'lookup';query:SavedTaskQuery}|{kind:'clarify'};
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const exactTitle=(s:string)=>s.trim().replace(/\s+/g,' ').toLowerCase();
+export type AgendaSavedTaskRange='all'|'past'|'upcoming'|'date';
+/** Ordinary Agenda search uses a literal name fragment and explicitly selected
+ * range. Unlike chat, a name ending in date words has no special meaning. */
+export function agendaSavedTaskQuery(phrase:string,today:string,range:AgendaSavedTaskRange,day:string):SavedTaskQuery|null{
+ if(!validProjectDate(today)||typeof phrase!=='string'||/[\u0000-\u001f\u007f]/.test(phrase))return null;
+ const title=phrase.trim().replace(/\s+/g,' ');
+ if(title.length<2||title.length>120)return null;
+ const low=shift(today,-30),high=shift(today,365);
+ if(range==='date')return validProjectDate(day)&&day>=low&&day<=high?{title,start:day,end:day}:null;
+ if(range==='all')return {title,start:low,end:high};
+ if(range==='past')return {title,start:low,end:shift(today,-1)};
+ if(range==='upcoming')return {title,start:today,end:high};
+ return null;
+}
+
 /** Explicit read only. A statement such as "I finished Read notes" remains
  * the separate reviewed mutation intent. Quoted names keep date words literal. */
 export function savedTaskLookupIntent(message:string,today:string):SavedTaskQueryIntent|null{
@@ -33,13 +48,13 @@ export type SavedTaskRow={id:string;task_id:string;day:string;title:string;kind:
 export type SavedTaskResult={outcome:'found'|'too_many';rows:SavedTaskRow[]};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const status=(value:unknown)=>value==='pending'||value==='done'||value==='skipped';
-export function parseSavedTaskLookup(value:unknown,owner:string,today:string,zone:string,query:SavedTaskQuery):SavedTaskResult|null{
+export function parseSavedTaskLookup(value:unknown,owner:string,today:string,zone:string,query:SavedTaskQuery,match:'exact'|'contains'='exact'):SavedTaskResult|null{
  if(!value||typeof value!=='object'||!validProjectDate(today)||!owner||!zone||!validProjectDate(query.start)||!validProjectDate(query.end)||query.start<shift(today,-30)||query.end>shift(today,365)||query.end<query.start)return null;
  const r=value as Record<string,unknown>;
- if(r.owner_id!==owner||r.today!==today||r.zone!==zone||r.title!==query.title||r.start!==query.start||r.end!==query.end||(r.outcome!=='found'&&r.outcome!=='too_many')||!Array.isArray(r.rows)||r.rows.length>24||r.outcome==='too_many'&&r.rows.length)return null;
+ if((match==='contains'&&(r.match!=='contains'||exactTitle(query.title).length<2)||match==='exact'&&r.match!==undefined)||r.owner_id!==owner||r.today!==today||r.zone!==zone||r.title!==query.title||r.start!==query.start||r.end!==query.end||(r.outcome!=='found'&&r.outcome!=='too_many')||!Array.isArray(r.rows)||r.rows.length>24||r.outcome==='too_many'&&r.rows.length)return null;
  const rows:SavedTaskRow[]=[];let previous='';const seen=new Set<string>();
  for(const row of r.rows){
-  if(!row||typeof row!=='object'||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.task_id!=='string'||!uuid.test(row.task_id)||seen.has(row.id.toLowerCase())||!validProjectDate(row.day)||row.day<query.start||row.day>query.end||typeof row.title!=='string'||exactTitle(row.title)!==exactTitle(query.title)||
+  if(!row||typeof row!=='object'||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.task_id!=='string'||!uuid.test(row.task_id)||seen.has(row.id.toLowerCase())||!validProjectDate(row.day)||row.day<query.start||row.day>query.end||typeof row.title!=='string'||(match==='exact'?exactTitle(row.title)!==exactTitle(query.title):!exactTitle(row.title).includes(exactTitle(query.title)))||
     (row.kind!=='one_off'&&row.kind!=='routine')||!status(row.status)||typeof row.important!=='boolean'||typeof row.archived!=='boolean'||row.archived&&row.day>=today||
     !(row.minutes===null||Number.isInteger(row.minutes)&&row.minutes>=1&&row.minutes<=1440)||
     !(row.clock===null||typeof row.clock==='string'&&validReminderTime(row.clock))||

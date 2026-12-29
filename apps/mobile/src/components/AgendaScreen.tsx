@@ -65,6 +65,7 @@ type AgendaScreenProps = {
   onResumeMixedTaskPlan?:()=>void;
   savedPlanningWindows?:MixedPlanningWindowsPanelProps;
   onOpenLaterAgenda?:()=>void;
+  onFindSavedTask?:(section:'Today'|'Coming up')=>void;
   onReviewEditRecovery?:()=>void;
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
@@ -107,7 +108,7 @@ export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
-  todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
+  todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onFindSavedTask,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,reminderReviewSource,onReminderSettings,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,onFocusStudy,
@@ -415,6 +416,7 @@ export default function AgendaScreen({
               {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(0)}
                 style={({pressed})=>[review.lightButton,styles.planningAction,pressed&&buttonArt.pressed]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
             </View>}
+            {!showingPlan&&onFindSavedTask&&<Pressable accessibilityRole="button" accessibilityLabel="Find saved task across dates" onPress={()=>onFindSavedTask('Today')} style={styles.findAcrossDates}><Text style={styles.findAcrossDatesText}>Find saved task across dates ›</Text></Pressable>}
           </View>}
           {!!savedPlanningWindows&&!loading&&!focusedAlert&&!showingPlan&&!studyPlannerOpen&&(section==='Today'||section==='Study'||section==='Coming up')&&<MixedPlanningWindowsPanel {...savedPlanningWindows}/>}
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
@@ -433,6 +435,7 @@ export default function AgendaScreen({
               {!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda} style={[review.lightButton,styles.planningAction]}><Text style={review.actionText}>See later dates</Text></Pressable>}
             </View>
             {!!onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
+            {!!onFindSavedTask&&<Pressable accessibilityRole="button" accessibilityLabel="Find saved task across dates" onPress={()=>onFindSavedTask('Coming up')} style={styles.findAcrossDates}><Text style={styles.findAcrossDatesText}>Find saved task across dates ›</Text></Pressable>}
           </View>}
           {blueHourReview&&showScheduled&&!loading&&!catalogFocused&&onReminderSettings&&<TaskReminderReview source={reminderReviewSource} now={now} zone={timeZone} onSettings={onReminderSettings}/>}
           {showScheduled && !loading && savedScheduled.rows.length>0 && <View style={styles.upcomingGroups} testID="agenda-upcoming-scheduled">
@@ -696,6 +699,8 @@ export default function AgendaScreen({
 }
 
 const styles = StyleSheet.create({
+  findAcrossDates:{minHeight:44,justifyContent:"center",alignSelf:"flex-start",paddingHorizontal:4},
+  findAcrossDatesText:{fontSize:13,lineHeight:18,fontWeight:"800",color:meaning.paperLink},
   routineCard:{gap:6,padding:10,borderWidth:1,borderRadius:9,borderColor:meaning.plan.border,backgroundColor:theme.colors.surface},
   routineTiming:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border,borderWidth:1,borderRadius:6,padding:7},
   routineTimingText:{fontSize:13,fontWeight:'800',color:meaning.plan.ink},

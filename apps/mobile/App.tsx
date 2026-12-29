@@ -81,6 +81,7 @@ import MedicationScreen from './src/components/MedicationScreen';
 import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
 import AgendaBatchPlannerScreen,{type SingleDayPlannerSeed} from './src/components/AgendaBatchPlannerScreen';
+import AgendaSavedTaskFinder from './src/components/AgendaSavedTaskFinder';
 import LaterAgendaScreen from './src/components/LaterAgendaScreen';
 import ReviewedOneOffEditor from './src/components/ReviewedOneOffEditor';
 import TaskMoveForm from './src/components/TaskMoveForm';
@@ -129,7 +130,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'agenda-batch' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda-batch' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -138,6 +139,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return process.env.EXPO_PUBLIC_DEV_TOOLS==='true'?'dev':'home';
   for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
   if (hash === '#/agenda-batch') return 'agenda-batch';
+  if (hash === '#/agenda-find') return 'agenda-find';
   if (hash === '#/agenda-later') return 'agenda-later';
   if (hash === '#/focus-earn') return 'focus-earn';
   if (hash === '#/study-focus') return 'study-focus';
@@ -217,11 +219,12 @@ function SignedInShell({
   const [relatedAgendaReturn,setRelatedAgendaReturn]=useState<'Today'|'Coming up'|undefined>();
   useEffect(()=>{if(route!=='cards')setRelatedAgendaReturn(undefined);},[route]);
   useEffect(()=>{if(route!=='agenda')setReturnToUpcoming(false);},[route]);
-  const [laterAgendaBack,setLaterAgendaBack]=useState<'agenda'|'chat'>('agenda');
+  const [finderOrigin,setFinderOrigin]=useState<'Today'|'Coming up'>('Today');
+  const [laterAgendaBack,setLaterAgendaBack]=useState<'agenda'|'chat'|'agenda-find'>('agenda');
   const [laterAgendaSeed,setLaterAgendaSeed]=useState<LaterAgendaSeed|undefined>();
   const [laterCardReturn,setLaterCardReturn]=useState<LaterAgendaSeed|undefined>();
   useEffect(()=>{if(route!=='cards')setLaterCardReturn(undefined);},[route]);
-  const openLaterAgenda=(back:'agenda'|'chat'='agenda',date?:string,includeCards=false)=>{setLaterAgendaBack(back);setLaterAgendaSeed(date?{owner:session.user.id,today:data.todayDate,zone:data.timezone,date,includeCards}:undefined);setRoute('agenda-later');};
+  const openLaterAgenda=(back:'agenda'|'chat'|'agenda-find'='agenda',date?:string,includeCards=false)=>{setLaterAgendaBack(back);setLaterAgendaSeed(date?{owner:session.user.id,today:data.todayDate,zone:data.timezone,date,includeCards}:undefined);setRoute('agenda-later');};
   useEffect(()=>{if(route!=='agenda-later')setLaterAgendaSeed(undefined);},[route]);
   const [agendaBatchBack,setAgendaBatchBack]=useState<'agenda'|'chat'>('agenda');
   const [agendaBatchSeed,setAgendaBatchSeed]=useState<ChatAgendaWindowSeed|undefined>();
@@ -255,7 +258,7 @@ function SignedInShell({
   const [initialRecovery,setInitialRecovery]=useState(false);
   const [initialRecoveryDay,setInitialRecoveryDay]=useState<string|undefined>();
   const [initialRecoveryOverview,setInitialRecoveryOverview]=useState<import('@foundation/core').RecentRecoveryScope>();
-  const [recoveryOrigin,setRecoveryOrigin]=useState<'promises'|'chat'|'progress'|null>(null);
+  const [recoveryOrigin,setRecoveryOrigin]=useState<'promises'|'chat'|'progress'|'agenda-find'|null>(null);
   const [progressReturnDay,setProgressReturnDay]=useState<string|undefined>();
   const [progressChatSeed,setProgressChatSeed]=useState<{owner:string;day:string;zone:string;window:ProgressWindow}>();
   useEffect(()=>{if(route!=='progress'&&route!=='agenda')setProgressChatSeed(undefined);},[route]);
@@ -332,7 +335,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
+  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const deviceAlerts=useDeviceAlertPreferences(session.user.id);
   const quietPause=useInAppQuietPause(session.user.id);
@@ -942,7 +945,7 @@ function SignedInShell({
       ) : route==='agenda-later' ? (
         <LaterAgendaScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
           ready={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable} initialSeed={laterAgendaSeed}
-          backLabel={laterAgendaBack==='chat'?'Chat':'Agenda'} onBack={()=>{setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(laterAgendaBack==='agenda');setRoute(laterAgendaBack);}}
+          backLabel={laterAgendaBack==='chat'?'Chat':laterAgendaBack==='agenda-find'?'Find task':'Agenda'} onBack={()=>{setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(laterAgendaBack==='agenda');setRoute(laterAgendaBack);}}
           cardSource={{owner:projects.ownerId,cards:projects.cards,ready:projects.ready&&!projects.error,verify:projects.verifyCurrent,retry:projects.retryLoad}}
           protectedSource={{owner:session.user.id,rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving,verify:protectedPlan.verifyCurrent,retry:protectedPlan.retry}}
           privateReminderSource={{owner:session.user.id,store:medications.store,ready:medications.ready&&!medications.error&&!medications.saving,verify:medications.verifyCurrent,retry:medications.retry}}
@@ -955,6 +958,18 @@ function SignedInShell({
           creationNotice={laterDateTaskNotice&&laterDateTaskNotice.owner===session.user.id&&laterDateTaskNotice.day===data.todayDate&&laterDateTaskNotice.zone===data.timezone?laterDateTaskNotice:undefined}
           onDismissCreation={()=>setLaterDateTaskNotice(undefined)}
           onRefreshProfile={()=>void data.refreshData({silent:true})} revision={laterRevision} onReviewTask={id=>setOneOffEditor({id})} onReviewRecovery={()=>setOneOffEditor({id:null})}/>
+      ) : route==='agenda-find' ? (
+        <AgendaSavedTaskFinder key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
+          ready={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.agendaUnavailable&&!data.loading&&!data.busy&&!data.error}
+          onBack={()=>{setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(finderOrigin==='Coming up');setRoute('agenda');}}
+          canOpen={day=>day<data.todayDate||weeklyOverviewContainsDate(data.todayDate,day)||laterAgendaOffset(data.todayDate,day)!==null}
+          onOpen={day=>{
+            if(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||data.error||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;
+            setAgendaAlert(null);setReturnToStudy(false);setReturnToUpcoming(false);setInitialRecovery(false);setInitialRecoveryDay(undefined);setInitialRecoveryOverview(undefined);
+            if(day<data.todayDate){setReturnToTimeline(false);setInitialRecoveryDay(day);setInitialRecovery(true);setRecoveryOrigin('agenda-find');setRoute('agenda');}
+            else if(weeklyOverviewContainsDate(data.todayDate,day)){setReturnToTimeline(true);setTimelineChatFocus({owner:session.user.id,today:data.todayDate,zone:data.timezone,date:day,back:'home'});setRecoveryOrigin('agenda-find');setRoute('agenda');}
+            else if(laterAgendaOffset(data.todayDate,day)!==null){setReturnToTimeline(false);openLaterAgenda('agenda-find',day,true);}
+          }}/>
       ) : route === 'agenda' ? (
         <AgendaScreen key={session.user.id+':'+agendaEntryVersion}
           savedPlanningWindows={{scope:windowScope,windows:savedWindows.windows,ready:savedWindows.ready,busy:savedWindows.saving,error:savedWindows.error,canResume:windowReady,damaged:savedWindows.damaged,onDiscardDamaged:()=>savedWindows.discardDamaged(()=>liveWindows.current.scope.owner===session.user.id),onResume:resumePlanningWindow,onRemove:removePlanningWindow,onReload:savedWindows.retry}}
@@ -982,7 +997,7 @@ function SignedInShell({
             const seed=mixedStudyReturn,offset=Array.from({length:7},(_,n)=>studySlotDay(data.todayDate,n)).indexOf(seed.day);
             if(offset<0||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;
             setMixedStudyReturn(undefined);openAgendaBatch(offset,'agenda',undefined,false,seed);
-          }:undefined} onOpenLaterAgenda={()=>openLaterAgenda('agenda')} onPreviewMove={(task,reply)=>previewMove({task},reply)}
+          }:undefined} onOpenLaterAgenda={()=>openLaterAgenda('agenda')} onFindSavedTask={section=>{setFinderOrigin(section);setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda-find');}} onPreviewMove={(task,reply)=>previewMove({task},reply)}
           onReviewSuggestion={(suggestion,reply)=>previewMove({
             task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,
           },reply)}
@@ -1007,7 +1022,7 @@ function SignedInShell({
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
-          backLabel={recoveryOrigin==='promises'?'← Promises':recoveryOrigin==='progress'?'← Journal':recoveryOrigin==='chat'||!agendaAlert&&agendaTaskSpotlight?.owner===session.user.id||returnToTimeline&&timelineChatFocus&&timelineChatFocus.back!=='home'?'← Chat':undefined} onBackHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);if(recoveryOrigin==='progress')setProgressReturnDay(initialRecoveryDay??data.todayDate);setRoute(recoveryOrigin??(!agendaAlert&&agendaTaskSpotlight?.owner===session.user.id?'chat':returnToTimeline&&timelineChatFocus?timelineChatFocus.back??'chat':'home'));}}
+          backLabel={recoveryOrigin==='agenda-find'?'← Find task':recoveryOrigin==='promises'?'← Promises':recoveryOrigin==='progress'?'← Journal':recoveryOrigin==='chat'||!agendaAlert&&agendaTaskSpotlight?.owner===session.user.id||returnToTimeline&&timelineChatFocus&&timelineChatFocus.back!=='home'?'← Chat':undefined} onBackHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);if(recoveryOrigin==='progress')setProgressReturnDay(initialRecoveryDay??data.todayDate);setRoute(recoveryOrigin??(!agendaAlert&&agendaTaskSpotlight?.owner===session.user.id?'chat':returnToTimeline&&timelineChatFocus?timelineChatFocus.back??'chat':'home'));}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onStopRoutine={data.stopReviewedRoutine} onRoutineStopActive={setRoutineStopQuiet}
           onDeleteTask={(taskId) => {const task=data.occurrences.find(t=>t.task_id===taskId);if(task?.kind==='routine'||data.routines.some(r=>r.task_id===taskId))return;if(task?.kind==='one_off'&&task.status==='pending')setOneOffEditor({id:task.id,archive:true});else if(task?.kind==='one_off')void data.deleteTask(taskId);}}
