@@ -2549,6 +2549,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     setDevClockOffset,
     loading,
     agendaUnavailable,lastConfirmedAgenda:agendaReadback.snapshot,
+    calendarSnapshotReady:!!profile?.onboarded_at&&!agendaUnavailable&&!loading&&!busy&&!calendarChanging&&taskSnapshotReadyRef.current&&loadedAgendaDateRef.current===localDateForTimezone(timezone,nowTick)&&localDateForTimezone(timezone,new Date())===localDateForTimezone(timezone,nowTick),
     busy,
     error,
     nagHistoryNotice:nagHistoryStatus==='partial'?'X is restoring recent activity. Automatic nags are held until history is ready.':nagHistoryStatus==='error'?'X could not restore recent activity. Automatic nags pause until reconnection; Agenda still works.':null,

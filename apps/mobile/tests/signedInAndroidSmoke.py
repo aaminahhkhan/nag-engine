@@ -475,9 +475,14 @@ def reviewed_agenda_schedule():
     button("Save changes",scroll=True)
     ui.scroll_find("I’ve saved the reviewed future routine",exact=False)
     ui.capture("chat-routine-series-saved")
+    rest_anchor=datetime.now(timezone.utc).date()
     fill("Message X","Protect time for rest tomorrow at 8 pm for 30 minutes",clear=True);button("Send message")
     ui.scroll_find("Review personal time")
     assert ui.editable_input("Window start").get("text")=="20:00"
+    rest_date=ui.editable_input("Window date").get("text")
+    # Relative language must resolve to the actual date at authoring. The
+    # same exact saved date is used throughout the subsequent filter test.
+    assert rest_date in {(rest_anchor+timedelta(days=1)).isoformat(),(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()}
     ui.capture("protected-time-fixed-action");button("Save window");button("Chat",scroll=True);ui.find("Message X")
     fill("Message X","Change protected time: Rest to 8:30 pm",clear=True);button("Send message")
     ui.scroll_find("Edit window");assert ui.editable_input("Window start").get("text")=="20:30"
@@ -492,20 +497,37 @@ def reviewed_agenda_schedule():
     ui.scroll_find("Saved “Rest”. I’ll use the updated protected window when planning.")
     ui.capture("chat-protected-window-saved")
     # Open the actual selected day from the recap, not a full week then scroll.
-    tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")
-    fill("Message X","What do I have tomorrow?",clear=True);button("Send message")
+    timeline_day=datetime.now(timezone.utc).date()
+    tomorrow_label=datetime.fromisoformat(rest_date).strftime("%-d %b %Y")
+    # Keep the date that was really saved even if relative "tomorrow"
+    # changes during the long domain phase.
+    fill("Message X","What do I have on "+rest_date+"?",clear=True);button("Send message")
     ui.scroll_find("Your plan for "+tomorrow_label);button("Open Agenda timeline",scroll=True)
     ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("chat-exact-agenda-date")
+    def reopen_timeline_if_day_changed():
+        nonlocal timeline_day
+        current_day=datetime.now(timezone.utc).date()
+        if current_day==timeline_day:return
+        assert current_day>timeline_day and current_day<=datetime.fromisoformat(rest_date).date(),"Unexpected profile day change"
+        ui.scroll_find("Your profile calendar changed.")
+        ui.capture("native-timeline-stale-date")
+        button("Reopen "+tomorrow_label,scroll=True)
+        ui.scroll_find("Agenda for "+tomorrow_label)
+        timeline_day=current_day
+        print("PASS: real profile-day rollover, explicitly reopened the same saved Agenda date.",flush=True)
     # Source filter is view-only and remains within the selected exact profile day.
+    reopen_timeline_if_day_changed()
     button("Filter timeline sources",scroll=True);ui.study_tap("Protected time",exact=True)
     ui.scroll_find("Open Rest ·",exact=False);ui.capture("native-timeline-protected-filter")
+    reopen_timeline_if_day_changed()
     button("Filter timeline sources",scroll=True);ui.study_tap("Prayer",exact=True)
     ui.scroll_find("No matching entries");ui.capture("native-timeline-empty-source")
+    reopen_timeline_if_day_changed()
     button("Clear source filter",scroll=True);ui.scroll_find("Open Rest ·",exact=False)
 
+    reopen_timeline_if_day_changed()
     button("Add task on selected date");ui.scroll_find("New task for "+tomorrow_label)
-    tomorrow_iso=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
-    assert ui.editable_input("Task date").get("text")==tomorrow_iso
+    assert ui.editable_input("Task date").get("text")==rest_date
     ui.capture("selected-date-task-prefill");button("Close")
 
     button("Show all dates",scroll=True);ui.scroll_find("Today and ahead")
@@ -535,10 +557,13 @@ def reviewed_agenda_schedule():
     fill("Message X",text,clear=True);button("Send message");ui.scroll_find("Review your schedule")
     ui.scroll_find("09:00 – 10:00 · 60 min");ui.capture("native-protected-batch-review")
     button("Cancel review");ui.find("Message X")
-    fill("Message X",text,clear=True);button("Send message");ui.scroll_find("Review your schedule")
+    batch_date=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    batch_label=datetime.fromisoformat(batch_date).strftime("%-d %b %Y")
+    exact_batch="I have class on "+batch_date+" from 9 am to 10 am; work on "+batch_date+" from 4 pm to 5 pm"
+    fill("Message X",exact_batch,clear=True);button("Send message");ui.scroll_find("Review your schedule")
     button("Save 2 selected windows");ui.scroll_find("Time reserved");ui.capture("native-protected-batch-saved")
     button("Return to X");ui.find("Message X")
-    fill("Message X","What do I have tomorrow?",clear=True);button("Send message")
+    fill("Message X","What do I have on "+batch_date+"?",clear=True);button("Send message")
     ui.scroll_find("09:00 · Class");ui.scroll_find("16:00 · Work");ui.capture("native-protected-batch-agenda-readback")
     button("Open Agenda timeline",scroll=True);button("Manage protected time",scroll=True)
     button("Remove Class",scroll=True);button("Confirm remove window",scroll=True)
@@ -547,7 +572,7 @@ def reviewed_agenda_schedule():
     # Retain its exact route and explicitly close the old recap before the
     # next unrelated planning command (c90c969 screenshot shows ← Chat).
     button("Agenda");button("← Chat")
-    ui.scroll_find("Your plan for "+tomorrow_label);button("Close day overview",scroll=True);ui.find("Message X")
+    ui.scroll_find("Your plan for "+batch_label);button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed X natural fixed windows, cancel, atomic save and actual Agenda readback; temporary QA windows removed.",flush=True)
     # Actual recurring tuition retains every other day while one future
     # occurrence is cancelled. No task/reward or alarm is created.

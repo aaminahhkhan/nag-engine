@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {weeklyOverview,outstandingDaySections,weeklyOverviewContainsDate,weeklyOverviewIntent,datedOverviewIntent,type HomeTaskItem,type ProjectCard,type ProtectedTime} from '../src';
+import {weeklyOverview,outstandingDaySections,weeklyOverviewContainsDate,reopenDatedTimelineFocus,weeklyOverviewIntent,datedOverviewIntent,type HomeTaskItem,type ProjectCard,type ProtectedTime} from '../src';
 const today='2026-12-23',zone='Asia/Karachi';
 const task=(id:string,day:string,status:HomeTaskItem['status']='pending'):HomeTaskItem=>({id,task_id:id,title:id,kind:'one_off',effort:2,important:false,occurrence_date:day,status,xp_awarded:0,coins_awarded:0});
 const plan:ProjectCard={id:'course',kind:'project',title:'Kotlin',dueDate:'2026-12-25',nextStep:'Learn basics',progress:[],studyPlan:{targetMinutes:30,sessions:[
@@ -83,5 +83,22 @@ describe('whole-life weekly recap',()=>{
   expect(week[0].entries.find(e=>e.source==='study')).toMatchObject({linkedToAgenda:false});expect(week[1].entries.find(e=>e.source==='study')).toMatchObject({linkedToAgenda:true});
   expect(week[2].deadlines).toBe(1);expect(week[3].entries).toEqual([]);expect(week[4].entries).toEqual([]);
   expect(week[5].protectedWindows).toBe(1);expect(JSON.stringify([tasks,plan,fixed])).toBe(before);
+ });
+});
+
+
+describe('explicit dated Timeline re-open',()=>{
+ const previous={owner:'A',today:'2026-12-23',zone:'UTC',date:'2026-12-24',back:'chat' as const};
+ const scope={owner:'A',today:'2026-12-24',zone:'UTC',ready:true};
+ const now=new Date('2026-12-24T00:03:00Z');
+ it('retains the exact selected date and return route after a verified rollover',()=>{
+  expect(reopenDatedTimelineFocus(previous,scope,now)).toEqual({...previous,today:scope.today,zone:scope.zone});
+  expect(reopenDatedTimelineFocus(previous,{...scope,zone:'Asia/Karachi'},now)).toEqual({...previous,today:scope.today,zone:'Asia/Karachi'});
+ });
+ it('refuses foreign owners, unverified/readback calendar, changed live date, and past or invalid selections',()=>{
+  for(const changed of [{...scope,owner:'B'},{...scope,ready:false},{...scope,today:'2026-12-25'},{...scope,zone:'America/Los_Angeles'},{...scope,zone:'unknown'}])expect(reopenDatedTimelineFocus(previous,changed,now)).toBeNull();
+  for(const date of ['2026-12-23','2026-12-30','tomorrow',''])expect(reopenDatedTimelineFocus({...previous,date},scope,now)).toBeNull();
+  expect(reopenDatedTimelineFocus(previous,{owner:'A',today:previous.today,zone:previous.zone,ready:true},new Date('2026-12-23T23:59:00Z'))).toBeNull();
+  expect(reopenDatedTimelineFocus(undefined,scope,now)).toBeNull();
  });
 });

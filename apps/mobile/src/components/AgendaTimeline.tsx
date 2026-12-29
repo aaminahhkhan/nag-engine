@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatProjectDate } from '@foundation/core';
-import { agendaTimeline, filterAgendaTimeline, timelineSources, type TimelineSourceFilter, type TimelineEntry } from '@foundation/core';
+import { agendaTimeline, filterAgendaTimeline, timelineSources, weeklyOverviewContainsDate, type TimelineSourceFilter, type TimelineEntry } from '@foundation/core';
 import type { HomeTaskItem, PrayerOccurrenceItem, ProjectCard,ProtectedTime,NamedStudyBlock } from '@foundation/core';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -16,10 +16,10 @@ const filterOptions:TimelineSourceFilter[]=['all',...timelineSources];
 const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus,onReopenFocus}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
-  focus?:{date:string;valid:boolean};onClearFocus?:()=>void;
+  focus?:{date:string;valid:boolean;calendarReady?:boolean};onClearFocus?:()=>void;onReopenFocus?:()=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
   projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
 }) {
@@ -36,9 +36,13 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
   return <View testID="agenda-timeline" style={styles.root}>
     <View style={styles.intro}>
       <Text accessibilityRole="header" style={styles.introHeading}>{focus?'Agenda for '+formatProjectDate(focus.date):'Today and ahead'}</Text>
-      <Text style={styles.introCopy}>{focus?'Showing this saved calendar date. Unlinked study remains in Cards.':'Open a row for details. Only today’s tasks and study can be checked here.'}</Text>
-      {focus&&<Pressable accessibilityRole="button" onPress={onClearFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show all dates</Text></Pressable>}
-      {focus&&!focus.valid&&<Text accessibilityRole="alert" style={styles.invalid}>Your profile calendar changed. Show all dates to refresh the view.</Text>}
+      <Text style={styles.introCopy}>{focus?(focus.valid?'Showing this saved calendar date. Unlinked study remains in Cards.':'The selected date has not changed. The earlier calendar is no longer current.'):'Open a row for details. Only today’s tasks and study can be checked here.'}</Text>
+      {focus&&!focus.valid?<View testID="timeline-stale-date" style={styles.stalePanel}>
+        <Text accessibilityRole="alert" style={styles.staleTitle}>Your profile calendar changed.</Text>
+        <Text style={styles.staleCopy}>{onReopenFocus?'Reopen this exact date in '+timeZone+'. No plan or task will change.':focus.calendarReady&&!weeklyOverviewContainsDate(today,focus.date)?'This date is outside your current seven-day Timeline. Show all dates to return to your plan.':'Refresh to verify your calendar, or select a new date through Show all dates.'}</Text>
+        {!!onReopenFocus&&<Pressable accessibilityRole="button" accessibilityLabel={'Reopen '+formatProjectDate(focus.date)} onPress={onReopenFocus} style={[buttons.primary,styles.reopenButton]}><Text style={buttons.label}>{'Reopen '+formatProjectDate(focus.date)}</Text></Pressable>}
+        <Pressable accessibilityRole="button" onPress={onClearFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show all dates</Text></Pressable>
+      </View>:focus&&<Pressable accessibilityRole="button" onPress={onClearFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show all dates</Text></Pressable>}
     </View>
     {(!focus||focus.valid)&&<View style={styles.actions}>
     {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.managementAction,styles.careAction]}><Text style={[review.actionText,styles.managementText,styles.careActionText]}>Manage protected time</Text></Pressable>}
@@ -107,7 +111,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
 const styles=StyleSheet.create({
   root:{gap:8},
   intro:{paddingHorizontal:4,gap:3},introHeading:{color:blue.cream,fontSize:18,fontWeight:'800'},introCopy:{color:blue.cream,fontSize:13,lineHeight:18},
-  actions:{flexDirection:'row',gap:8},focusClear:{alignSelf:'flex-start',minHeight:44,justifyContent:'center'},invalid:{color:blue.cream,fontWeight:'700',fontSize:13,lineHeight:18},
+  actions:{flexDirection:'row',gap:8},focusClear:{alignSelf:'flex-start',minHeight:44,justifyContent:'center'},stalePanel:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:10,gap:7},staleTitle:{color:semantic.pending.ink,fontWeight:'800',fontSize:15,lineHeight:20},staleCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:19},reopenButton:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},
   managementAction:{flex:1,minWidth:0,minHeight:44,justifyContent:'center',paddingHorizontal:6,paddingVertical:4},managementText:{fontSize:13,textAlign:'center'},
   filterPanel:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:10,padding:8,gap:6},
   filterSummary:{flexDirection:'row',alignItems:'center',gap:8},

@@ -1,0 +1,19 @@
+# Reopen the same Agenda date after a profile-calendar change
+
+## Reproduction and design
+
+The installed Android domain job at ece0750 (162123962342, artifact 18097869478) arrived at "Calendar changed" while the user had selected a date and filtered to source Prayer. The existing refusal was correct, but the only escape was Show all dates. Reproduced on actual credential browser at 320 px using an authored protected Rest, midnight in the profile, and the actual frozen loopback server clock advanced in lockstep. The stale view discarded rows and disabled Add; the old date could not be reopened directly. Without synchronized fixture clocks, the server correctly refused the changed calendar (not a product failure).
+
+The refreshed screen now keeps the exact originally chosen date visible with one focused action **Reopen [date]**, only when the current owned task/calendar snapshot has been confirmed, the date is still within the current seven-day Timeline, and the old and new scope are consistent. Owner, actual profile-zone day and calendar readiness are checked again on action. No automatic refresh of the old focus, no guessed new date, no task/study/protected-time/reward mutation. The old source filter remains view-only and can be cleared after reopen. If the selected date has passed out of the current week, the UI explains that and offers Show all dates; while verification is pending, the same old date remains disabled.
+
+## Verification
+
+Exact credential bundle index-344e3c5240721ca24bd4b35f32edafe4.js, SHA256 2efb9fa76abdfc5077729a791464b786b00e7d2d14134af30f6b6d9d6baafec2. Three real signed-in phone journeys 320/390/430 (normal motion + reduced motion and keyboard Enter at 430): actual protected Rest authoring, exact tomorrow date, protected/prayer filtering, coordinated true profile day rollover and stale refusal, no old rows/actions, explicit reopen in current calendar, same filter preserved, clear to exact saved Rest, correct date Add re-enabled with no writes. Independent 430 past-date journey proves no reopen is offered once the date is outside this week; all dates escape works. Actual screenshots inspected. Existing protected dates, Home schedule and fixed exam/overnight journeys replayed at three sizes (9). Four new + nine adjacent = 13 journeys.
+
+Test-only loopback advance requires an expressly frozen QA fixture, no authorization header, exact expected clock, explicit control header, bounded forward step; protected from real/native clocks and repeat advances, affects no account records. Core tests cover same-date/foreign/readiness/zone/live day/past and stale date rejection and exact protected batch after rollover; 1,251 core tests / 211 files, 34 notification tests, 75 auth/native fixture + 32 Agenda/integration partition and scroll checks pass; both TS and JS/Python syntax pass. Hosted exact/native rerun pending.
+
+Native domain QA now retains the date actually authored from "tomorrow", queries that exact date, and verifies a real profile-day change before selecting the new exact reopen action. The atomic batch case still exercises natural relative input in its cancel pass, then explicit exact date in the save pass to avoid an unrelated stale day. No source-filter, task prefill, batch, or other original assertion removed. Native rollover will be checked when the exact run reaches it. Separate learning, care and account date-sensitive failures remain in the queue.
+
+Prior ece0750 encrypted device-folder independent Node sender → installed Android receiver **passed** (job 162123962338, artifact 18101015104, actual review/save screenshots and exact log confirming decrypt, explicit saved clue, consumed code and no reward); this establishes isolated emulator evidence, not physical laptop/phone or production deployment.
+
+Main/private preview/production unchanged; all 62 full owner and physical acceptance groups remain open.

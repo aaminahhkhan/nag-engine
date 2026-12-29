@@ -5,6 +5,8 @@ import {laterAgendaOffset} from './laterAgenda';
 import type {NamedStudyBlock} from './taskMove';
 import type {ProtectedTime} from './protectedTime';
 import type {HomeTaskItem} from '../home/taskOrdering';
+import {profileDayKey} from '../clock/profileDay';
+import {validLifeQuestTimezone} from './onboarding';
 
 /** Read-only exact intents; "plan my week" is not silently interpreted as a recap. */
 export function weeklyOverviewIntent(message:string):boolean{
@@ -48,6 +50,19 @@ export function weeklyOverviewContainsDate(today:string,day:string):boolean{
  if(!validProjectDate(today)||!validProjectDate(day))return false;
  const offset=(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
  return Number.isInteger(offset)&&offset>=0&&offset<7;
+}
+export type DatedTimelineFocus={owner:string;today:string;zone:string;date?:string;back?:'home'|'chat'};
+export type TimelineCalendarScope={owner:string;today:string;zone:string;ready:boolean};
+/** Only an explicit re-open may rebind an old date to a newly confirmed
+ * profile calendar. Never reuse a foreign selection, infer another date,
+ * or permit a stale snapshot/past date to become actionable. */
+export function reopenDatedTimelineFocus(previous:DatedTimelineFocus|undefined,scope:TimelineCalendarScope,now:Date):DatedTimelineFocus|null{
+ if(!previous?.date||!scope.ready||!scope.owner||previous.owner!==scope.owner||!validLifeQuestTimezone(scope.zone)||!validLifeQuestTimezone(previous.zone)||
+    !weeklyOverviewContainsDate(previous.today,previous.date)||
+    !weeklyOverviewContainsDate(scope.today,previous.date)||
+    profileDayKey(now,scope.zone)!==scope.today||
+    (previous.today===scope.today&&previous.zone===scope.zone))return null;
+ return {...previous,owner:scope.owner,today:scope.today,zone:scope.zone,date:previous.date};
 }
 export type WeeklyOverviewEntry=TimelineEntry&{linkedToAgenda?:boolean};
 export type WeeklyOverviewDay={day:string;entries:WeeklyOverviewEntry[];openTasks:number;checkedTasks:number;skippedTasks:number;studyBlocks:number;studyMinutes:number;protectedWindows:number;deadlines:number};

@@ -766,6 +766,20 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or b!={}:
                     return self.reject("QA control required",403)
                 return self.respond({"posts":LOCAL_CONVERSATION_POSTS})
+            # Deterministic browser-only civil day rollover. A real-clock
+            # native fixture is ineligible, and the exact expected clock
+            # prevents accidental repeated steps. No account records change.
+            if self.command=="POST" and u.path=="/qa/advance-calendar":
+                global _FROZEN_CLOCK
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or self.headers.get("Authorization") is not None or _FROZEN_CLOCK is None:
+                    return self.reject("Frozen QA clock control required",403)
+                seconds=b.get("seconds")
+                if set(b)!={"expected_now","seconds"} or type(seconds) is not int or not 1<=seconds<=26*3600:
+                    return self.reject("Invalid calendar clock step")
+                if b["expected_now"]!=_FROZEN_CLOCK.isoformat():
+                    return self.reject("Synthetic calendar clock changed",409)
+                _FROZEN_CLOCK+=timedelta(seconds=seconds)
+                return self.respond({"now":_FROZEN_CLOCK.isoformat()})
             # Test harness only: advance the synthetic focus clock, not the
             # app's device clock, other records, or a real service.
             if self.command == "POST" and u.path == "/qa/advance-focus":

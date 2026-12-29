@@ -106,7 +106,7 @@ import {offlineWorkGroups} from '@foundation/core';
 import {useOfflineAgendaDraft} from './src/lib/useOfflineAgendaDraft';
 import {useOfflineTaskStatus} from './src/lib/useOfflineTaskStatus';
 import {useOfflineMoveIntent} from './src/lib/useOfflineMoveIntent';
-import {profileDayKey,weeklyOverviewContainsDate,laterAgendaOffset,appendOfflineAgendaDraft,type ChatTaskBatch} from '@foundation/core';
+import {profileDayKey,weeklyOverviewContainsDate,reopenDatedTimelineFocus,laterAgendaOffset,appendOfflineAgendaDraft,type DatedTimelineFocus,type ChatTaskBatch} from '@foundation/core';
 import {useProtectedTime} from './src/lib/useProtectedTime';
 import {protectedTimeBlocks,unresolvedProtectedTimes,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft,type ProtectedBatchSeed,type ChatProtectedEditSeed,type EarlyDepartureSeed,applyReviewedEarlyDeparture,type ChatPrivateReminderSeed,type ChatDailyCareSeed,type ChatDailyCareReadSeed,validCareReadTarget,blankChatCareInput} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
@@ -270,7 +270,7 @@ function SignedInShell({
   const [dueRecallSeed,setDueRecallSeed]=useState<RecallNavigationSeed|undefined>();
   useEffect(()=>{if(route!=='cards'){setCardArchiveSeed(undefined);archiveChatReply.current=null;setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);}},[route]);
   const [returnToTimeline,setReturnToTimeline] = useState(false);
-  const [timelineChatFocus,setTimelineChatFocus]=useState<{owner:string;today:string;zone:string;date?:string;back?:'home'|'chat'}>();
+  const [timelineChatFocus,setTimelineChatFocus]=useState<DatedTimelineFocus>();
   useEffect(()=>{if(!returnToTimeline)setTimelineChatFocus(undefined);},[returnToTimeline]);
   const [returnToProofPromise,setReturnToProofPromise]=useState(false);
   useEffect(()=>{if(route!=='achievements')setReturnToProofPromise(false);},[route]);
@@ -317,6 +317,18 @@ function SignedInShell({
   const savedWindows=useMixedPlanningWindows(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
   const draftDay=draftZone?profileDayKey(data.now,draftZone):null;
+  const timelineCalendar={owner:session.user.id,today:data.todayDate,zone:data.timezone,ready:data.calendarSnapshotReady};
+  const liveTimeline=useRef({focus:timelineChatFocus,calendar:timelineCalendar,route,returnToTimeline});
+  liveTimeline.current={focus:timelineChatFocus,calendar:timelineCalendar,route,returnToTimeline};
+  const timelineReopen=returnToTimeline?reopenDatedTimelineFocus(timelineChatFocus,timelineCalendar,new Date()):null;
+  const reopenTimelineDate=()=>{
+    const latest=liveTimeline.current;
+    if(latest.route!=='agenda'||!latest.returnToTimeline||latest.focus!==timelineChatFocus||!data.reminderTaskSourceReady())return;
+    const next=reopenDatedTimelineFocus(latest.focus,latest.calendar,new Date());
+    if(!next)return;
+    setTimelineChatFocus(current=>current===latest.focus?next:current);
+    setAgendaDateTaskNotice(undefined);
+  };
   const draftOnline=!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.loading&&!data.calendarChanging;
   const offlineStatus=useOfflineTaskStatus({owner:session.user.id,online:draftOnline,today:draftDay,zone:draftZone,snapshot:data.lastConfirmedAgenda,onConfirmed:()=>void data.refreshData({silent:true})});
   const offlineMoves=useOfflineMoveIntent({owner:session.user.id,online:draftOnline,today:draftDay,zone:draftZone,snapshot:data.lastConfirmedAgenda,onReview:(seed,note)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,offlineMoveId:note.id}),onRecover:note=>setOneOffEditor({id:null,offlineMoveId:note.id})});
@@ -896,8 +908,9 @@ function SignedInShell({
           initialSelectedStudy={returnToStudy&&studyRecallReturn?.owner===session.user.id&&studyRecallReturn.day===data.todayDate&&studyRecallReturn.zone===data.timezone?{cardId:studyRecallReturn.cardId,sessionId:studyRecallReturn.sessionId}:undefined}
           onOpenRecall={seed=>{if(!verifyStudyRecallSeed(seed,session.user.id,data.todayDate,data.timezone,projects.cards)||!projects.ready||projects.saving||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;setStudyRecallSeed(seed);setStudyRecallReturn({owner:seed.owner,day:seed.day,zone:seed.zone,cardId:seed.original.id,sessionId:seed.session.id});setReturnToTimeline(false);setReturnToStudy(true);setRoute('study-recall');}}
           reminderFocus={agendaAlert?{key:JSON.stringify(agendaAlert),taskId:alertFocus?.kind==='task'?alertFocus.task.id:null,checking:data.loading}:undefined} onClearReminderFocus={()=>setAgendaAlert(null)}
-          timelineFocus={returnToTimeline&&timelineChatFocus?.date?{date:timelineChatFocus.date,valid:timelineChatFocus.owner===session.user.id&&timelineChatFocus.today===data.todayDate&&timelineChatFocus.zone===data.timezone&&!data.calendarChanging&&profileDayKey(new Date(),data.timezone)===data.todayDate&&weeklyOverviewContainsDate(data.todayDate,timelineChatFocus.date)}:undefined}
+          timelineFocus={returnToTimeline&&timelineChatFocus?.date?{date:timelineChatFocus.date,calendarReady:data.calendarSnapshotReady,valid:timelineChatFocus.owner===session.user.id&&timelineChatFocus.today===data.todayDate&&timelineChatFocus.zone===data.timezone&&!data.calendarChanging&&profileDayKey(new Date(),data.timezone)===data.todayDate&&weeklyOverviewContainsDate(data.todayDate,timelineChatFocus.date)}:undefined}
           onClearTimelineFocus={()=>{setTimelineChatFocus(current=>current?{...current,date:undefined}:undefined);setAgendaDateTaskNotice(undefined);}}
+          onReopenTimelineFocus={timelineReopen?reopenTimelineDate:undefined}
           dateCreationNotice={agendaDateTaskNotice&&agendaDateTaskNotice.owner===session.user.id&&agendaDateTaskNotice.day===data.todayDate&&agendaDateTaskNotice.zone===data.timezone?{message:agendaDateTaskNotice.message,date:agendaDateTaskNotice.date,canOpen:weeklyOverviewContainsDate(data.todayDate,agendaDateTaskNotice.date)}:undefined}
           onOpenCreatedDay={date=>{if(agendaDateTaskNotice?.owner===session.user.id&&agendaDateTaskNotice.day===data.todayDate&&agendaDateTaskNotice.zone===data.timezone&&agendaDateTaskNotice.date===date&&weeklyOverviewContainsDate(data.todayDate,date)&&profileDayKey(new Date(),data.timezone)===data.todayDate&&!data.calendarChanging)setTimelineChatFocus({owner:session.user.id,today:data.todayDate,zone:data.timezone,date});}}
           onDismissDateCreation={()=>setAgendaDateTaskNotice(undefined)} initialStudySlots={studySlotsDraft} onStudySlotsActive={onStudySlotsActive} initialDayWindow={dayWindowDraft} onDayWindowActive={onDayWindowActive}

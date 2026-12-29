@@ -100,3 +100,11 @@ describe('natural fixed commitments and combined review',()=>{
   expect(reviewProtectedBatch([{...items[0],draft:{...items[0].draft,reminderEnabled:true}}],[],'2026-12-31','Asia/Karachi')).toHaveProperty('error');
  });
 });
+
+it('keeps a native rollover batch on the explicitly selected date',()=>{
+ const text='I have class on 2026-12-24 from 9 am to 10 am; work on 2026-12-24 from 4 pm to 5 pm';
+ for(const today of ['2026-12-23','2026-12-24']){
+  const batch=captureProtectedTime(text,today,'UTC');
+  expect(batch).toMatchObject({kind:'batch',drafts:[{day:'2026-12-24',time:'09:00',minutes:'60'},{day:'2026-12-24',time:'16:00',minutes:'60'}]});
+ }
+});

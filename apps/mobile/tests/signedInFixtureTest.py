@@ -408,6 +408,25 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(base,token,{"quiet_hours_start":None},"PATCH")[0],400)
         self.assertEqual(self.call("/rest/v1/profiles",token)[1],saved)
 
+    def test_frozen_calendar_clock_advance_requires_exact_control(self):
+        from datetime import datetime,timezone
+        start=datetime(2026,12,23,23,58,tzinfo=timezone.utc)
+        action="/qa/advance-calendar"
+        body={"expected_now":start.isoformat(),"seconds":300}
+        control="local-fixture-clock"
+        with patch.object(fixture,"_FROZEN_CLOCK",None):
+            self.assertEqual(self.call(action,data=body,control=control)[0],403)
+        with patch.object(fixture,"_FROZEN_CLOCK",start):
+            self.assertEqual(self.call(action,data=body)[0],403)
+            self.assertEqual(self.call(action,token="private-token",data=body,control=control)[0],403)
+            self.assertEqual(self.call(action,data={**body,"seconds":0},control=control)[0],400)
+            self.assertEqual(self.call(action,data={**body,"seconds":26*3600+1},control=control)[0],400)
+            self.assertEqual(fixture.now(),start)
+            result=self.call(action,data=body,control=control)
+            self.assertEqual(result,(200,{"now":"2026-12-24T00:03:00+00:00"}))
+            self.assertEqual(self.call(action,data=body,control=control)[0],409)
+            self.assertEqual(fixture.now().isoformat(),"2026-12-24T00:03:00+00:00")
+
     def test_focus_receipts(self):
         from uuid import uuid4
         token,owner=self.login(fixture.EXISTING)
