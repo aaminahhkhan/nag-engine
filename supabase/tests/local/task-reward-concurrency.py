@@ -1490,3 +1490,48 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from lifequest_private.folder_handoff where owner_id=%s",(PAIR_OWNER,)).fetchone()==(0,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(PAIR_OWNER,)).fetchone()==before
 print("PASS: real concurrent one-time folder offers and claims serialize per owner; opaque payload only, separate owner unaffected and no reward.")
+
+# A paired folder is a directional, independently approved connection, not a
+# permission to inspect a folder remotely. Race actual database transactions
+# at invitation, receiver claim, and single-message consumption.
+PEER_OWNER,PEER_OTHER=uuid4(),uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    import hashlib
+    control.execute("insert into auth.users(id,email) values(%s,'peer-owner@example.invalid'),(%s,'peer-other@example.invalid')",(PEER_OWNER,PEER_OTHER))
+    def peer(conn,owner,op,req=None):
+        return actor(conn,owner,"select public.lifequest_folder_peer(%s,%s,%s::jsonb)",(owner,op,json.dumps(req or {})))[0]
+    def invitation():
+        return {"generation":0,"pair_id":str(uuid4()),"scope_id":str(uuid4()),"device_id":str(uuid4()),"proof":"a"*64,"invite_hash":hashlib.sha256(("c"*64).encode()).hexdigest()}
+    invites=[invitation(),invitation()]
+    def race(op,req1,req2):
+        with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+            try:
+                gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest-folder-peer:'||%s,0))",(str(PEER_OWNER),))
+                f1=pool.submit(peer,a,PEER_OWNER,op,req1);wait_pair_lock(a,f1)
+                f2=pool.submit(peer,b,PEER_OWNER,op,req2);wait_pair_lock(b,f2)
+                assert peer(control,PEER_OTHER,"list")["status"]=="none"
+                gate.commit();return [f1.result(timeout=10),f2.result(timeout=10)]
+            finally:gate.rollback()
+    outcomes=race("invite",*invites)
+    assert sorted(r["status"] for r in outcomes)==["changed","invited"]
+    won=invites[next(i for i,r in enumerate(outcomes) if r["status"]=="invited")]
+    receivers=[{"pair_id":won["pair_id"],"device_id":str(uuid4()),"proof":s*64,"join_proof":"c"*64} for s in ("b","d")]
+    outcomes=race("join",*receivers)
+    assert sorted(r["status"] for r in outcomes)==["requested","unavailable"]
+    recv={k:v for k,v in receivers[next(i for i,r in enumerate(outcomes) if r["status"]=="requested")].items() if k!="join_proof"}
+    sender={k:won[k] for k in ("pair_id","device_id","proof")}
+    assert peer(control,PEER_OWNER,"status",recv)["phase"]=="requested"
+    assert peer(control,PEER_OWNER,"approve",{**sender,"receiver_id":recv["device_id"]})["phase"]=="active"
+    payloads=[{**sender,"scope_id":won["scope_id"],"sequence":1,"message_id":str(uuid4()),"sealed":opaque} for _ in range(2)]
+    outcomes=race("publish",*payloads)
+    assert sorted(r["status"] for r in outcomes)==["changed","published"]
+    published=payloads[next(i for i,r in enumerate(outcomes) if r["status"]=="published")]
+    claim={**recv,"sequence":1,"message_id":published["message_id"]}
+    outcomes=race("receive",claim,claim)
+    assert sorted(r["status"] for r in outcomes)==["received","unavailable"]
+    assert [r["sealed"] for r in outcomes if r["status"]=="received"]==[opaque]
+    assert peer(control,PEER_OWNER,"publish",published)["message_outcome"]=="received"
+    assert peer(control,PEER_OWNER,"revoke",{"pair_id":won["pair_id"]})["status"]=="revoked"
+    assert peer(control,PEER_OWNER,"invite",won)["status"]=="changed"
+    assert control.execute("select phase,sealed,sender_hash,receiver_hash from lifequest_private.folder_peer_connection where owner_id=%s",(PEER_OWNER,)).fetchone()==("none",None,None,None)
+print("PASS: real paired-device invite, join, publish and receive races serialize, exact revoke invalidates stale invitation, independent owner unaffected.")

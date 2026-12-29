@@ -2271,6 +2271,41 @@ def native_agenda_estimate_repair():
     print("PASS: real native planner repair, cancel, exact estimate and cold non-rewarding readback.",flush=True)
 
 
+def native_peer_privacy_revoke():
+    """Real installed native revoke of a fictional browser pairing. Native
+    persistent crypto is not implemented here; this is owner-only management."""
+    import uuid,hashlib,base64
+    def call(path,body=None,token=None):
+        headers={"apikey":KEY,"Content-Type":"application/json"}
+        if token:headers["Authorization"]="Bearer "+token
+        request=Request(f"http://127.0.0.1:{PORT}"+path,json.dumps(body).encode() if body is not None else None,headers)
+        with urlopen(request,timeout=5) as response:return json.load(response)
+    session=call("/auth/v1/token?grant_type=password",{"email":EXISTING,"password":"fixturepass123"})
+    owner=session["user"]["id"];token=session["access_token"]
+    def peer(op,req=None):return call("/rest/v1/rpc/lifequest_folder_peer",{"expected_owner":owner,"operation":op,"request":req or {}},token)
+    initial=peer("list");assert initial["status"]=="none"
+    pair,scope,sender_id,receiver_id,mid=(str(uuid.uuid4()) for _ in range(5))
+    sender={"pair_id":pair,"device_id":sender_id,"proof":"a"*64}
+    receiver={"pair_id":pair,"device_id":receiver_id,"proof":"b"*64}
+    join_proof="c"*64
+    assert peer("invite",{**sender,"scope_id":scope,"generation":initial["generation"],"invite_hash":hashlib.sha256(join_proof.encode()).hexdigest()})["status"]=="invited"
+    assert peer("join",{**receiver,"join_proof":join_proof})["status"]=="requested"
+    assert peer("approve",{**sender,"receiver_id":receiver_id})["phase"]=="active"
+    assert peer("publish",{**sender,"scope_id":scope,"sequence":1,"message_id":mid,"sealed":base64.b64encode(bytes([7])*50).decode()})["status"]=="published"
+    button("Settings");button("Your data & privacy",scroll=True);ui.find("Your data")
+    button("Manage paired connection",scroll=True);ui.scroll_find("Connection "+pair[-8:]+" · paired")
+    ui.capture("native-paired-browser-management")
+    button("Revoke paired connection",scroll=True);button("Keep paired connection",scroll=True)
+    assert peer("status",sender)["message_outcome"]=="pending"
+    button("Revoke paired connection",scroll=True);button("Confirm revoke paired connection",scroll=True)
+    ui.scroll_find("Pairing revoked. Its pending encrypted list was erased.")
+    assert peer("list")["status"]=="none"
+    assert peer("receive",{**receiver,"sequence":1,"message_id":mid})["status"]=="unavailable"
+    ui.capture("native-paired-browser-revoked")
+    button("Settings");ui.find("Profile & Settings");button("Done");ui.find("Returning River")
+    print("PASS: installed Android privacy explicitly revokes exact fictional paired browser and queued ciphertext; cancel preserves it.",flush=True)
+
+
 def account_phase():
     credentials("returning@example.invalid", "incorrect123")
     ui.find("Invalid login credentials")
@@ -2295,6 +2330,7 @@ def account_phase():
     ui.find("River private task", exact=False)
     native_agenda_estimate_repair()
     profile_settings_peer()
+    native_peer_privacy_revoke()
     sign_out()
     fresh_cedar()
     # Home's primary destinations and X remain visible without a swipe.

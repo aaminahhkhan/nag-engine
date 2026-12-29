@@ -16,6 +16,7 @@ import base64
 import re
 import threading
 import uuid
+from folderPeerFixture import folder_peer_reply
 
 PORT = 18765
 KEY = "local-signed-in-fixture-only"
@@ -1000,6 +1001,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
+        if action=="lifequest_folder_peer":
+            with LOCK:
+                result,status=folder_peer_reply(a["user"]["id"],a,b,now())
+                return self.respond(result,status)
+
         if action=="lifequest_folder_handoff":
             owner=a["user"]["id"]
             if set(b)!={"expected_owner","operation","token_hash","sealed","offer_id"} or b["expected_owner"]!=owner:

@@ -130,7 +130,7 @@ export default function RememberedFolderPanel({owner,scope,disabled,onResult,man
    <Text style={styles.kicker}>SAVED ON THIS BROWSER</Text><Text style={styles.label}>{folder.label}</Text>
    {!managementOnly&&!!onResult&&!forget&&action(busy?'Checking connection…':'Check remembered folder',check,'primary')}
    {!forget?action('Forget remembered folder',()=>setForget(true)):<>
-    <Text style={styles.note}>Forget this exact connection? Previously saved filename clues and original files stay unchanged.</Text>
+    <Text style={styles.note}>Forget this exact connection? Saved clues and original files stay unchanged. If it was paired, revoke that pairing separately to erase any pending shared list.</Text>
     {action('Confirm forget folder',remove,'danger')}
     {action('Keep folder connection',()=>setForget(false))}
    </>}

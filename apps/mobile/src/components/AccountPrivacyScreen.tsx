@@ -6,6 +6,7 @@ import {prepareAccountArchive,verifyArchiveOwner,type PreparedArchive} from '../
 import {canSaveArchive,saveArchiveFile} from '../lib/archiveFile';
 import BlueHourHeader from './BlueHourHeader';
 import QuestArtBadge from './QuestArtBadge';
+import FolderPeerPrivacyControl from './FolderPeerPrivacyControl';
 import RememberedFolderPanel,{computerFolderManagementAvailable} from './RememberedFolderPanel';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -141,6 +142,7 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
         <Text style={styles.copy}>A remembered browser folder is separate from exported records. Review or forget its local read permission here.</Text>
         {folderManage?<RememberedFolderPanel owner={owner} scope={owner+'|privacy-folder'} disabled={!!busy} managementOnly/>:<Pressable accessibilityRole="button" disabled={!!busy} onPress={()=>setFolderManage(true)} style={styles.secondary}><Text style={styles.secondaryLabel}>Manage remembered folder</Text></Pressable>}
       </View>}
+      {source==='device'&&<View style={styles.card}><FolderPeerPrivacyControl key={owner} owner={owner} disabled={!!busy}/></View>}
       <View style={[styles.card,styles.dangerPanel]} testID="account-removal-section">
         <Text accessibilityRole="header" style={[styles.heading,styles.dangerInk]}>Account management</Text>
         <Text style={[styles.copy,styles.dangerInk]}>Need to remove your account? Review what deletion means before you decide.</Text>

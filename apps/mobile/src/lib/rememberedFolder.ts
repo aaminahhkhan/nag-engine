@@ -1,7 +1,7 @@
 import {FILE_SCAN_LIMIT,normalizeFileClue,type FileClue} from '@foundation/core';
 import type {FolderPickResult} from './folderMetadata';
+import {browserOwnerId as ownerPattern,ownerBrowserTransaction} from './ownedBrowserRecordStore';
 
-const ownerPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const database='lifequest-private-folder-grants-v1',store='grants';
 type ReadPermission={mode:'read'};
 export type ReadDirectory={
@@ -37,17 +37,6 @@ export function createRememberedFolder(owner:string,handle:ReadDirectory):Rememb
  if(!label||label.name!==handle.name)throw Error('Choose a folder with a simple name.');
  return {owner,revision:crypto.randomUUID(),label:label.name,handle};
 }
-function open():Promise<IDBDatabase>{
- return new Promise((resolve,reject)=>{
-  if(typeof indexedDB==='undefined'){reject(Error('Browser folder storage is unavailable.'));return;}
-  const request=indexedDB.open(database,1);
-  let closed=false;
-  request.onupgradeneeded=()=>request.result.createObjectStore(store,{keyPath:'owner'});
-  request.onblocked=()=>{closed=true;reject(Error('Close other LifeQuest tabs and retry.'));};
-  request.onerror=()=>reject(request.error??Error('Could not open folder storage.'));
-  request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();if(closed)db.close();else resolve(db);};
- });
-}
 function validateRow(owner:string,row:unknown):Row|null{
  if(row===undefined)return null;
  const r=row as Partial<RememberedFolder>&{retired?:boolean};
@@ -59,17 +48,8 @@ function validateRow(owner:string,row:unknown):Row|null{
 /** Single IndexedDB transaction for each revision-checked edit. A deleted
  * owner's tombstone and connection live in the same store, so even an older
  * tab cannot recreate a deleted owner's grant. Handles never leave the browser. */
-async function transact<T>(owner:string,mode:IDBTransactionMode,fn:(row:Row|null,objectStore:IDBObjectStore,raw:unknown)=>T,validate=true):Promise<T>{
- if(!ownerPattern.test(owner))throw Error('Invalid account.');
- const db=await open();
- try{return await new Promise<T>((resolve,reject)=>{
-  const tx=db.transaction(store,mode),os=tx.objectStore(store),req=os.get(owner);
-  let result:T,problem:unknown;
-  req.onsuccess=()=>{try{result=fn(validate?validateRow(owner,req.result):null,os,req.result);}catch(e){problem=e;tx.abort();}};
-  tx.oncomplete=()=>resolve(result);
-  tx.onabort=()=>reject(problem??tx.error??Error('Folder storage changed.'));
-  tx.onerror=()=>reject(problem??tx.error??Error('Folder storage failed.'));
- });}finally{db.close();}
+function transact<T>(owner:string,mode:IDBTransactionMode,fn:(row:Row|null,objectStore:IDBObjectStore,raw:unknown)=>T,validate=true):Promise<T>{
+ return ownerBrowserTransaction(database,store,owner,mode,(raw,os)=>fn(validate?validateRow(owner,raw):null,os,raw));
 }
 export function readRememberedFolder(owner:string):Promise<RememberedFolder|null>{
  return transact(owner,'readonly',row=>row&&'retired'in row?null:row);

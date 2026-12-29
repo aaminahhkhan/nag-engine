@@ -12,6 +12,7 @@ import FolderMetadataPicker,{folderPickerAvailable} from './FolderMetadataPicker
 import {folderPickNotice,formatFileTimestamp,type FolderPickResult} from '../lib/folderMetadata';
 import FolderTransferPanel,{folderTransferAvailable} from './FolderTransferPanel';
 import DeviceFolderPairPanel from './DeviceFolderPairPanel';
+import PairedFolderPanel,{pairedFolderAvailable} from './PairedFolderPanel';
 import RememberedFolderPanel,{computerFolderSupported} from './RememberedFolderPanel';
 import type {FolderTransfer} from '@foundation/core';
 import type {useProjectCards} from '../lib/useProjectCards';
@@ -24,7 +25,7 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [transferOpen,setTransferOpen]=useState(false),[pairOpen,setPairOpen]=useState(false),[rememberOpen,setRememberOpen]=useState(false);
+ const [transferOpen,setTransferOpen]=useState(false),[pairOpen,setPairOpen]=useState(false),[rememberOpen,setRememberOpen]=useState(false),[persistentOpen,setPersistentOpen]=useState(false);
  const [review,setReview]=useState<FolderReview|null>(null);
  const [section,setSection]=useState<'matches'|'attention'>('matches');
  const [selection,setSelection]=useState<FolderReviewSelection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
@@ -34,7 +35,7 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
  const live=useRef(true),lock=useRef(false),scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  const pickerScope=JSON.stringify([context.owner,context.day,context.zone,projects.cards.filter(c=>!c.completed).map(c=>[c.id,c.title,c.fileEvidence??null])]);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
- useEffect(()=>{setReview(null);setSelection([]);setStatus('');setTransferOpen(false);setPairOpen(false);setRememberOpen(false);},[context.owner,context.day,context.zone]);
+ useEffect(()=>{setReview(null);setSelection([]);setStatus('');setTransferOpen(false);setPairOpen(false);setRememberOpen(false);setPersistentOpen(false);},[context.owner,context.day,context.zone]);
  const pickerAvailable=folderPickerAvailable();
  const available=projects.cards.filter(c=>!c.completed).length;
  const disabled=busy||projects.saving||!projects.ready;
@@ -49,7 +50,7 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
   setSection(result.review.rows.some(row=>row.kind==='exact'||row.kind==='suggested')?'matches':'attention');
   setReview(result.review);
  }
- function importTransfer(snapshot:FolderTransfer){setTransferOpen(false);setPairOpen(false);setRememberOpen(false);read({status:'ok',files:snapshot.files},snapshot.capturedAt);}
+ function importTransfer(snapshot:FolderTransfer){setTransferOpen(false);setPairOpen(false);setRememberOpen(false);setPersistentOpen(false);read({status:'ok',files:snapshot.files},snapshot.capturedAt);}
  function choose(cardId:string,file:FileClue){
   if(disabled)return;
   setSelection(before=>{
@@ -96,7 +97,7 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
  const visibleRows=review?.rows.filter(row=>section==='matches'?(row.kind==='exact'||row.kind==='suggested'):(row.kind!=='exact'&&row.kind!=='suggested'))??[];
  return <View style={styles.root} testID="folder-evidence-review">
   <View style={styles.header}>
-   <Text accessibilityRole="header" style={styles.heading}>{review?'Review before saving':transferOpen?'Transfer folder list':pairOpen?'Device transfer':rememberOpen?'Computer folder':'Check work in a folder'}</Text>
+   <Text accessibilityRole="header" style={styles.heading}>{review?'Review before saving':transferOpen?'Transfer folder list':pairOpen?'Device transfer':rememberOpen?'Computer folder':persistentOpen?'Paired folder':'Check work in a folder'}</Text>
    <StudyAction label="Close folder review" disabled={disabled} onPress={onClose}/>
   </View>
   {review&&rowCounts&&<>
@@ -109,7 +110,8 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
    {!review&&transferOpen&&<FolderTransferPanel scope={pickerScope} zone={context.zone} disabled={disabled} onImport={importTransfer} onClose={()=>setTransferOpen(false)}/>}
    {!review&&pairOpen&&<DeviceFolderPairPanel owner={context.owner} scope={pickerScope} zone={context.zone} canReceive={available>0} disabled={disabled} onImport={importTransfer} onClose={()=>setPairOpen(false)}/>}
    {!review&&rememberOpen&&<RememberedFolderPanel owner={context.owner} scope={pickerScope+'|remembered-direct'} disabled={disabled} onResult={picked=>{setRememberOpen(false);read(picked);}} onClose={()=>setRememberOpen(false)}/>}
-   {!review&&!transferOpen&&!pairOpen&&!rememberOpen&&<View style={styles.panel}>
+   {!review&&persistentOpen&&<PairedFolderPanel owner={context.owner} scope={pickerScope+'|persistent-pair'} zone={context.zone} canReceive={available>0} disabled={disabled} onImport={importTransfer} onClose={()=>setPersistentOpen(false)}/>}
+   {!review&&!transferOpen&&!pairOpen&&!rememberOpen&&!persistentOpen&&<View style={styles.panel}>
     <Text style={styles.kicker}>YOUR FILES · YOUR CHOICE</Text>
     <Text style={styles.note}>{available?('Review filenames for '+available+' active '+(available===1?'card':'cards')+' at once.'): ('No active cards here. Add or reopen a card before receiving a list.'+(pickerAvailable?' You can still send a chosen folder to another device.':''))}</Text>
     <Text style={styles.note}>Direct checks stay on this device. No file contents or paths are read. A filename is not proof that work is finished.</Text>
@@ -119,6 +121,7 @@ export default function FolderEvidenceReview({projects,today,onClose}:Props){
     {computerFolderSupported()&&available>0&&<StudyAction label="Use a remembered computer folder" disabled={disabled} onPress={()=>setRememberOpen(true)}/>}
     {available>0&&folderTransferAvailable()&&<StudyAction label="Use a folder list from another device" disabled={disabled} onPress={()=>setTransferOpen(true)}/>}
     {(available>0||pickerAvailable)&&<StudyAction label="Send once between devices" disabled={disabled} onPress={()=>setPairOpen(true)}/>}
+    {pairedFolderAvailable()&&<StudyAction label="Pair computer and another browser" disabled={disabled} onPress={()=>setPersistentOpen(true)}/>}
     <Text style={styles.note}>Existing clues are checked by full filename. Cards without clues may show possible matches. You choose which clues to save.</Text>
     {!!status&&<Text accessibilityLiveRegion="polite" style={styles.note}>{status}</Text>}
    </View>}
