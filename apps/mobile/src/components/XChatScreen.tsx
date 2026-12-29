@@ -44,6 +44,8 @@ import ChatSyllabusReview from './ChatSyllabusReview';
 import {useChatSyllabusReview} from '../lib/useChatSyllabusReview';
 import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabusStatusQuery,syllabusTargets,chapterStudySummary,type ChapterImport,type ChapterImportOutcome} from '@foundation/core';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
+import TaskListFilePicker,{taskListFilePickerAvailable} from './TaskListFilePicker';
+import type {TaskFileDraft} from '@foundation/core';
 import TaskPlanAdvicePanel from './TaskPlanAdvicePanel';
 import {useTaskPlanAdvice,type LaterAdvicePrivateReader} from '../lib/useTaskPlanAdvice';
 import DailyReviewPanel from './DailyReviewPanel';
@@ -673,6 +675,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const quickButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
   const historyButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
   const [toolsOpen,setToolsOpen]=useState(false),[toolGroup,setToolGroup]=useState('today');
+  const taskFileScope=JSON.stringify([ownerId,today,timeZone]);
+  const [taskFileOpen,setTaskFileOpen]=useState<string|null>(null);
+  const liveTaskFile=taskFileOpen===taskFileScope&&active;
+  useEffect(()=>{setTaskFileOpen(null);},[taskFileScope,active]);
   const [pendingTemplate,setPendingTemplate]=useState<{text:string;hint?:string}|null>(null);
   const auxiliaryOpen=toolsOpen||historyOpen;
   const auxiliaryLive=useRef(auxiliaryOpen);auxiliaryLive.current=auxiliaryOpen;
@@ -855,10 +861,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     composerRef.current?.blur();Keyboard.dismiss();
     const node=webFeed();
     const anchor=taskReviewAnchor.current;
-    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
+    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
     if(node&&typeof document!=='undefined'){
       const focused=document.activeElement as HTMLElement|null;
-      if(focused&&(node.contains(focused)||['Go to task review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update','Go to syllabus review','Go to card review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
+      if(focused&&(node.contains(focused)||['Go to task review','Go to task file review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update','Go to syllabus review','Go to card review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
     }
     const align=()=>{
       if(attempt!==latestScrollAttempt.current||!scrollActive.current||auxiliaryLive.current||taskReviewAnchor.current!==anchor)return;
@@ -1257,6 +1263,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    if(liveTaskFile){say('Finish or close the task file review first. I’ve kept what you typed.');return;}
     const previousClock=clockChoiceRef.current;
     const chosenClock=previousClock&&currentClockChoice(previousClock)?taskClockChoiceReply(previousClock,trimmed):null;
     keepClockChoice(null);keepTaskSpotlight(null);
@@ -2761,6 +2768,24 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     submit(text);
     if(prior.trim()&&prior.trim()!==text.trim())setInput(prior);
   };
+  const taskFileReady=()=>{const live=learningDraftLive.current;return live.active&&!!live.ownerId&&!live.blocked&&!live.agendaLoading&&!live.busy&&!live.taskError&&!live.offlineAgenda&&!saving&&!sendLock.current&&!aiOffer&&!aiPending&&!localConversation&&!localQuiz&&!archiveContext&&!historyChoiceRef.current&&!checkIn&&!restFollowUp&&!restSuggestionPending&&!breakRef.current&&profileDayKey(new Date(),live.timeZone)===live.today;};
+  const openTaskFile=()=>{
+    if(!taskFileReady()||liveTaskFile)return;
+    composerRef.current?.blur();Keyboard.dismiss();
+    revealNewTaskReview.current=true;setTaskFileOpen(taskFileScope);
+  };
+  const importTaskFile=(file:TaskFileDraft,scope:string)=>{
+    if(!liveTaskFile||scope!==taskFileScope||file.day!==today)return;
+    if(!taskFileReady()){setTaskFileOpen(null);say('Your plan or calendar changed. Choose the file again when Agenda is ready. Nothing was added.');return;}
+    // File name/raw bytes stay in the private picker. Only the explicit task
+    // descriptors enter the existing editable, selected-row canonical review.
+    setTaskFileOpen(null);setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
+    setBatchDismissConfirm(false);setBatchError('');
+    datedBatchScope.current={owner:ownerId,day:today,zone:timeZone};
+    revealNewTaskReview.current=true;
+    setBatchRows(file.rows.map((row,index)=>({...row,key:String(index),selected:true,compact:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
+    say('I have '+file.rows.length+' tasks for review. Choose the ones you want and check their dates. I haven’t added anything yet.');
+  };
   const toolGroups:ChatToolGroup[]=[
     {id:'today',label:'Today',description:'Make sense of this day.',tools:[
       {label:'What’s left today?',keywords:["remaining tasks","what to do","daily summary"],action:()=>quickSubmit('What’s left today?')},
@@ -2788,6 +2813,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onProtectedEdit?[{label:'Edit protected time',keywords:["class appointment rest schedule"],disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
       ...(onProtectedDate?[{label:'Move one protected window time',keywords:["reschedule class appointment"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('Move protected window: ','Enter the exact name | date | new 24-hour time, e.g. Tuition | tomorrow | 17:00. Restore regular time: Tuition | tomorrow will undo a one-date clock change.')}]:[]),
       ...(onProtectedDate?[{label:'Cancel one protected window date',keywords:["cancel class appointment"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('Cancel protected window: ','Enter the exact saved name and date, e.g. Tuition | tomorrow. To restore a cancelled date, use Restore protected window: with the same name and date.')}]:[]),
+      ...(taskListFilePickerAvailable()?[{label:'Import a task list',hint:'Choose your own local text file and review each task. No automatic save.',keywords:['file text import upload list assignments batch'],disabled:!taskFileReady()||liveTaskFile,action:openTaskFile}]:[]),
       {label:'Draft several tasks',keywords:["batch add multiple responsibilities"],disabled:!batchReady,action:()=>fillComposer('Add tasks: ','Try “Add tasks: Mark tests tomorrow, important, effort: 4; Read notes for 25 minutes”. You can review each one.')},
       {label:'Draft mixed plans',keywords:["exam project task responsibilities"],disabled:!mixedPlanReady()||!!mixed,action:()=>fillComposer('Add to my plans: ','Try “Add to my plans: task: Review notes tomorrow; exam: Networks due Friday; project: Portfolio”. Review each group separately.')},
 
@@ -2929,14 +2955,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Text selectable style={[styles.copy,message.from==='x'&&styles.xText]}>{message.text}</Text>
         </View>)}
         {history.past.length>0&&messages.length>0&&<Text style={styles.chatKicker}>This conversation</Text>}
-        {!hasConversation&&<View style={styles.welcome} testID="chat-empty-welcome">
+        {!hasConversation&&!liveTaskFile&&<View style={styles.welcome} testID="chat-empty-welcome">
           <XPortrait size={54} testID="chat-x-portrait"/>
           <View style={styles.welcomeCopy}>
             <Text style={styles.welcomeTitle}>Hey. What’s on your plate?</Text>
             <Text style={styles.intro}>Talk or ask me to plan. You approve changes first.</Text>
           </View>
         </View>}
-        {!hasConversation&&!mixed&&!liveProgress&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
+        {!hasConversation&&!liveTaskFile&&!mixed&&!liveProgress&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
           <Text style={styles.starterTitle}>A few ways to start</Text>
           <View style={styles.starterList}>
           <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,styles.starterCare,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
@@ -3231,6 +3257,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>
           <Pressable accessibilityRole="button" onPress={onOfflineDrafts} style={styles.primary}><Text style={styles.primaryText}>Open offline task drafts</Text></Pressable>
         </View>}
+        {liveTaskFile&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;
+          if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }}><TaskListFilePicker scope={taskFileScope} today={today} disabled={!taskFileReady()} onChoose={importTaskFile}
+          onClose={()=>{setTaskFileOpen(null);startFollowing(true);}}/></View>}
         {batchRows && <View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;
           if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
@@ -3266,7 +3297,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>
       </ScrollView>
       {auxiliaryOpen&&<ScrollView ref={utilityScroll} testID="chat-utility-feed" style={styles.utilityFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">
-        {auxiliaryOpen&&!!(liveProgress||mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
+        {auxiliaryOpen&&!!(liveTaskFile||liveProgress||mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
           onAction={action=>{closeQuickTools(false);startFollowing();action();}}/>}
         {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
@@ -3313,13 +3344,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         {/* Keep the feed height fixed when the scroll threshold changes. A
             late scroll event must not move an in-flight review button. */}
-        {!auxiliaryOpen&&(batchRows||mixed||liveProgress||liveStudyStatus||workload||syllabus.review)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':liveProgress?'Go to progress review':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'Go to chapter update':liveStudyStatus.kind==='learning'?'Go to learning check':'Go to study check'):mixed?'Go to mixed plan review':syllabus.review?'Go to syllabus review':'Go to card review'}
+        {!auxiliaryOpen&&(liveTaskFile||batchRows||mixed||liveProgress||liveStudyStatus||workload||syllabus.review)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':liveTaskFile?'Go to task file review':liveProgress?'Go to progress review':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'Go to chapter update':liveStudyStatus.kind==='learning'?'Go to learning check':'Go to study check'):mixed?'Go to mixed plan review':syllabus.review?'Go to syllabus review':'Go to card review'}
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={goToTaskReview}><Text numberOfLines={1} style={styles.jumpLabel}>Review</Text></Pressable>:
           !auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}
-        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving || history.mode==='loading'}
-          accessibilityState={{disabled:!input.trim() || saving || syllabus.saving || history.mode==='loading'}}
-          style={({pressed})=>[styles.primary,(!input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabled,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={[styles.primaryText,(!input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabledText]}>Send</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading'}
+          accessibilityState={{disabled:liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading'}}
+          style={({pressed})=>[styles.primary,(liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabled,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={[styles.primaryText,(liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabledText]}>Send</Text></Pressable>
       </View>
       </View>
       {workloadFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>

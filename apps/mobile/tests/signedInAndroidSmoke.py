@@ -1812,6 +1812,27 @@ def project_chat_capture():
     button("Add 2 selected tasks",scroll=True);ui.scroll_find("Saved 2 tasks to your Agenda. No reminders set.")
     button("Agenda");button("Coming up");ui.scroll_find("Cedar biology notes");ui.scroll_find("Cedar later review")
     ui.capture("native-dated-task-batch-agenda");button("← Home");ui.find("0 Coins")
+    # The same owner can choose a physical DocumentsUI text file, then
+    # use the existing task review. Unselected lines never get a task ID.
+    folder="/sdcard/Download/LifeQuestTextQA"
+    ui.adb("shell","mkdir","-p",folder)
+    source=ui.OUTPUT/"qa-authored-tasks.txt"
+    source.write_text("Add tasks:\nNative authored worksheet tomorrow for 25 minutes | important | effort: 4\nNative excluded outline tomorrow\n",encoding="utf-8")
+    ui.adb("push",str(source),folder+"/"+source.name)
+    button("Chat with X",scroll=True);button("Quick actions");button("Tasks")
+    button("Import a task list",scroll=True);ui.scroll_find("Bring your task list")
+    button("Choose task list file",scroll=True);ui.touch(locate_text_fixture_document(source.name))
+    ui.scroll_find("2 valid tasks · no reminder or completion set.",exact=False);ui.capture("native-task-file-preview")
+    button("Review imported tasks",scroll=True);button("Go to task review")
+    ui.scroll_find("2 of 2 selected");button("Edit task 1",scroll=True)
+    assert ui.editable_input("Task 1 date").get("text")==tomorrow.isoformat()
+    assert ui.editable_input("Task 1 minutes").get("text")=="25"
+    button("Close task editor 1",scroll=True);ui.touch(checked("Include task 2",True));ui.scroll_find("1 of 2 selected")
+    ui.capture("native-task-file-exact-selection")
+    button("Add 1 selected task",scroll=True);ui.scroll_find("Saved 1 task",exact=False)
+    button("Agenda");button("Coming up");ui.scroll_find("Native authored worksheet");absent("Native excluded outline")
+    ui.capture("native-task-file-saved-agenda");button("← Home");ui.find("0 Coins")
+    assert ui.adb("shell","cat",folder+"/"+source.name).decode("utf-8").replace("\r\n","\n")==source.read_text(encoding="utf-8")
     print("PASS: installed X multi-date task review, exact saved Agenda readback, no reward.",flush=True)
 
 
