@@ -4,7 +4,7 @@
 const ownerPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const root='@lifequest/';
 const kinds=new Set([
- 'agenda-readback','offline-agenda-draft','offline-status-intent','offline-move-intent','focus-reward-retry','agenda-schedule-retry','mixed-planning-windows','plan-advice-pacing','project-cards','project-card-recovery','planner-memory','day-reviews','daily-card-cue-dismissal','starter-plan','chat-task-review','chat-syllabus-review','desk-focus','onboarding-draft','protected-time','local-ai','device-alert-categories',
+ 'agenda-readback','offline-agenda-draft','offline-status-intent','offline-move-intent','focus-reward-retry','agenda-schedule-retry','mixed-planning-windows','plan-advice-pacing','project-cards','project-card-recovery','planner-memory','day-reviews','day-review-recovery','daily-card-cue-dismissal','starter-plan','chat-task-review','chat-syllabus-review','desk-focus','onboarding-draft','protected-time','local-ai','device-alert-categories',
  'room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing',
  'falling-stars','paper-star-jar','medications','daily-care','chat-voice-history','device-chat-history','promise-creation-review','task-creation-review','one-off-edit-review','account-event-queue','shutdown-recovery','toggle-lock-recovery',
 ]);
@@ -85,13 +85,19 @@ export class AccountLocalStorage {
    await this.raw.setItem(key,value);return true;
   });
  }
- /** A reviewed card repair must never destroy the damaged original. Copy
+ /** A reviewed private document repair must never destroy the damaged original. Copy
   * exact bytes first, verify them, then replace only the exact source under
   * the same account queue. A crash between writes permits a safe retry;
   * a different retained original is never overwritten automatically. */
- async preserveAndRecoverProjectCards(owner:string,expected:string,replacement:string,isCurrent:()=>boolean=()=>true):Promise<'recovered'|'stale'|'retained-copy-exists'|'unconfirmed'>{
+ async preserveAndRecoverProjectCards(owner:string,expected:string,replacement:string,isCurrent:()=>boolean=()=>true){
+  return this.preserveAndRecoverDocument(owner,'project-cards','project-card-recovery',expected,replacement,isCurrent);
+ }
+ async preserveAndRecoverDayReviews(owner:string,expected:string,replacement:string,isCurrent:()=>boolean=()=>true){
+  return this.preserveAndRecoverDocument(owner,'day-reviews','day-review-recovery',expected,replacement,isCurrent);
+ }
+ private async preserveAndRecoverDocument(owner:string,sourceKind:'project-cards'|'day-reviews',backupKind:'project-card-recovery'|'day-review-recovery',expected:string,replacement:string,isCurrent:()=>boolean):Promise<'recovered'|'stale'|'retained-copy-exists'|'unconfirmed'>{
   if(!ownerPattern.test(owner))throw Error('Invalid account identity.');
-  const source=root+'project-cards/v1/'+owner,backup=root+'project-card-recovery/v1/'+owner;
+  const source=root+sourceKind+'/v1/'+owner,backup=root+backupKind+'/v1/'+owner;
   if(this.blocked(owner))throw Error('Account records are unavailable or deleted.');
   return this.serial(owner,async()=>{
    const valid=()=>!this.blocked(owner)&&isCurrent();

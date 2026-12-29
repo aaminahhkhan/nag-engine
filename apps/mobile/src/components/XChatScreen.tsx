@@ -85,8 +85,8 @@ type ChatProps = {
   restCheckInAllowed?:boolean;
   restQuietHours?:{start:string;end:string};
   onRefreshRestPlan?:()=>Promise<void>;
-  morningRequest?:{owner:string;day:string;id:string}|null;
-  onMorningRequestHandled?:()=>void;
+  dailyReviewRequest?:{owner:string;day:string;zone:string;id:string;mode:'morning'|'history'}|null;
+  onDailyReviewRequestHandled?:()=>void;
   localAI?:LocalAIConfig|null;
   ownerId: string;
   voice?:{trust:number;intensity:number};
@@ -150,7 +150,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -2458,16 +2458,16 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     }
   };
 
-  const handledMorning=useRef<string|null>(null);
+  const handledDailyReview=useRef<string|null>(null);
   useEffect(()=>{
-    if(!active||!morningRequest||handledMorning.current===morningRequest.id)return;
-    if(morningRequest.owner!==ownerId||morningRequest.day!==today){handledMorning.current=morningRequest.id;onMorningRequestHandled?.();return;}
+    if(!active||!dailyReviewRequest||handledDailyReview.current===dailyReviewRequest.id)return;
+    if(dailyReviewRequest.owner!==ownerId||dailyReviewRequest.day!==today||dailyReviewRequest.zone!==timeZone||profileDayKey(new Date(),timeZone)!==today){handledDailyReview.current=dailyReviewRequest.id;onDailyReviewRequestHandled?.();return;}
     if(!batchReady||!syllabus.loaded||saving||syllabus.saving)return;
-    handledMorning.current=morningRequest.id;
-    onMorningRequestHandled?.();
+    handledDailyReview.current=dailyReviewRequest.id;
+    onDailyReviewRequestHandled?.();
     // Use the exact typed intent so any existing review is protected.
-    submit('Morning check-in');
-  },[active,morningRequest,ownerId,today,batchReady,syllabus.loaded,saving,syllabus.saving]);
+    submit(dailyReviewRequest.mode==='morning'?'Morning check-in':'Daily review history');
+  },[active,dailyReviewRequest,ownerId,today,timeZone,batchReady,syllabus.loaded,saving,syllabus.saving]);
   async function saveWorkload() {
     if (sendLock.current || !workload || !projectsReady) return;
     const scope=relativeWorkloadScope.current;

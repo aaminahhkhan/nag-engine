@@ -104,6 +104,29 @@ export function readDailyReviews(raw:string|null):DailyReviewEntry[]{
   if(!Array.isArray(entries)||entries.length>730||!entries.every(validEntry)||new Set(entries.map(e=>e.day+'/'+e.stage)).size!==entries.length)throw new Error('Saved daily reviews are unreadable.');
   return entries;
 }
+/** Recover only independently verified snapshots. Do not infer the right
+ * half of a duplicate identity, repair malformed JSON or silently reset an
+ * entirely unreadable journal. The caller must keep the entire exact raw
+ * original before any explicit replacement. */
+export type DailyReviewRecoveryReview={raw:string;entries:DailyReviewEntry[];total:number;rejected:{index:number;reason:'invalid'|'duplicate'}[]};
+export type DailyReviewDocument={kind:'valid';entries:DailyReviewEntry[]}|{kind:'recoverable';review:DailyReviewRecoveryReview}|{kind:'unreadable'};
+export function inspectDailyReviewDocument(raw:string|null):DailyReviewDocument{
+ try{return {kind:'valid',entries:readDailyReviews(raw)};}catch{/* inspect only a failed read */}
+ if(raw===null||raw.length>1024*1024)return {kind:'unreadable'};
+ let parsed:unknown;try{parsed=JSON.parse(raw);}catch{return {kind:'unreadable'};}
+ if(!Array.isArray(parsed)||!parsed.length||parsed.length>730)return {kind:'unreadable'};
+ const identity=(value:unknown):string|null=>{
+  if(!value||typeof value!=='object')return null;
+  const e=value as Partial<DailyReviewEntry>;
+  return typeof e.day==='string'&&validProjectDate(e.day)&&(e.stage==='morning'||e.stage==='evening')?e.day+'/'+e.stage:null;
+ };
+ const counts=new Map<string,number>();for(const value of parsed){const id=identity(value);if(id)counts.set(id,(counts.get(id)??0)+1);}
+ const entries:DailyReviewEntry[]=[],rejected:DailyReviewRecoveryReview['rejected']=[];
+ parsed.forEach((value,index)=>{const id=identity(value);if(id&&(counts.get(id)??0)>1)rejected.push({index,reason:'duplicate'});
+  else if(!validEntry(value))rejected.push({index,reason:'invalid'});else entries.push(value);});
+ if(!entries.length||!rejected.length)return {kind:'unreadable'};
+ return {kind:'recoverable',review:{raw,entries,total:parsed.length,rejected}};
+}
 export type DailyReviewHistoryFilter='all'|DailyReviewStage;
 /** Read-only exact saved date/stage lookup. Never project an old snapshot into
  * a different profile calendar or change its original stored bytes. */

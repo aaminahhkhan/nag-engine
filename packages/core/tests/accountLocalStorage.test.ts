@@ -156,3 +156,29 @@ it('does not claim a verified recovery if the storage adapter fails exact replac
  expect(await storage.preserveAndRecoverProjectCards(A,'private A','replacement')).toBe('unconfirmed');
  expect(values.get(backup)).toBe('private A');expect(values.get(source)).toBe('different replacement bytes');
 });
+
+describe('preserve exact private daily-review journal',()=>{
+ const source=key('day-reviews',A),backup=key('day-review-recovery',A);
+ it('persists the exact original before replacement, never touches the other owner, and purges originals only on confirmed own deletion',async()=>{
+  const {storage,values,raw}=fixture(),damaged='[ {"note":"سلام"} , "broken" ]',replacement='[{"note":"سلام"}]';
+  values.set(source,damaged);values.set(key('day-review-recovery',B),'private B original');
+  expect(await storage.preserveAndRecoverDayReviews(A,damaged,replacement)).toBe('recovered');
+  expect(raw.setItem.mock.calls).toEqual([[backup,damaged],[source,replacement]]);
+  expect(values.get(backup)).toBe(damaged);expect(values.get(source)).toBe(replacement);
+  expect(accountOwnerForStorageKey(backup)).toBe(A);expect(values.get(key('day-review-recovery',B))).toBe('private B original');
+  await storage.confirmRemoteDeletion(A);expect(values.has(backup)).toBe(false);expect(values.has(source)).toBe(false);
+  expect(values.get(key('day-review-recovery',B))).toBe('private B original');
+ });
+ it('refuses exact stale source and different preserved original, including blocked account deletion while preservation runs',async()=>{
+  const {storage,values,raw}=fixture();values.set(source,'active');values.set(backup,'previous');
+  expect(await storage.preserveAndRecoverDayReviews(A,'old','replacement')).toBe('stale');
+  expect(await storage.preserveAndRecoverDayReviews(A,'active','replacement')).toBe('retained-copy-exists');
+  expect(raw.setItem).not.toHaveBeenCalled();expect(values.get(source)).toBe('active');expect(values.get(backup)).toBe('previous');
+  await storage.compareAndRemoveItem(backup,'previous');
+  let start!:()=>void,release!:()=>void;const began=new Promise<void>(r=>start=r),wait=new Promise<void>(r=>release=r);
+  raw.setItem.mockImplementationOnce(async(k,v)=>{start();await wait;values.set(k,v)});
+  const pending=storage.preserveAndRecoverDayReviews(A,'active','replacement');await began;
+  const deletion=storage.confirmRemoteDeletion(A);release();expect(await pending).toBe('stale');expect((await deletion).failed).toBe(false);
+  expect(values.has(backup)).toBe(false);expect(values.has(source)).toBe(false);
+ });
+});

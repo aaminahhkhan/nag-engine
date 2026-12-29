@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,dailyReviewIntent,dailyReviewSnapshot,dailyExamCue,dailyReviewProtectedSummary,readDailyReviews,saveDailyReview,dailyReviewHistory,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,dailyReviewIntent,dailyReviewSnapshot,dailyExamCue,dailyReviewProtectedSummary,readDailyReviews,inspectDailyReviewDocument,saveDailyReview,dailyReviewHistory,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
 const day='2026-12-23';
 const task=(id:string,status:HomeTaskItem['status'],date=day):HomeTaskItem=>({id,task_id:id,title:id,occurrence_date:date,status,effort:2,important:false,xp_awarded:0,coins_awarded:0,duration_min:20});
 const card:ProjectCard={id:'exam',title:'Exam',kind:'exam',dueDate:'2026-12-24',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
@@ -101,5 +101,26 @@ describe('daily X review',()=>{
   expect(dailyReviewHistory(rows,'all','2026-02-30')).toEqual([]);
   expect(JSON.stringify(rows)).toBe(before);
 
+ });
+});
+
+describe('exact private daily-review recovery inspection',()=>{
+ const first:DailyReviewEntry={day,stage:'morning',energy:'low',note:'Fictional morning',focusTitle:'Saved reading',counts:{done:1,pending:2,skipped:0,studyDoneMinutes:10,studyPendingMinutes:20},updatedAt:day+'T08:00:00Z',timeZone:'UTC'};
+ const second:DailyReviewEntry={...first,stage:'evening',note:'Fictional evening',energy:'steady',timeZone:undefined};
+ it('keeps valid legacy/current snapshots and every field unchanged, preserves exact original',()=>{
+  const broken={...first,day:'2026-12-22',counts:{...first.counts,done:'wrong'}},raw=JSON.stringify([first,broken,second],null,2);
+  const result=inspectDailyReviewDocument(raw);
+  expect(result).toEqual({kind:'recoverable',review:{raw,entries:[first,JSON.parse(JSON.stringify(second))],total:3,rejected:[{index:1,reason:'invalid'}]}});
+  expect(inspectDailyReviewDocument(null)).toEqual({kind:'valid',entries:[]});
+  expect(inspectDailyReviewDocument(JSON.stringify([first]))).toEqual({kind:'valid',entries:[first]});
+ });
+ it('rejects every candidate sharing even a malformed duplicate identity',()=>{
+  const duplicate={...first,note:5},raw=JSON.stringify([first,second,duplicate,{}]);
+  const result=inspectDailyReviewDocument(raw);
+  expect(result).toMatchObject({kind:'recoverable',review:{entries:[JSON.parse(JSON.stringify(second))],rejected:[{index:0,reason:'duplicate'},{index:2,reason:'duplicate'},{index:3,reason:'invalid'}]}});
+  expect(inspectDailyReviewDocument(JSON.stringify([first,first]))).toEqual({kind:'unreadable'});
+ });
+ it('never makes an empty replacement for malformed, all-invalid or oversized bytes',()=>{
+  for(const raw of ['[{"note":"broken','{}','[{}]',JSON.stringify(Array(731).fill(first))])expect(inspectDailyReviewDocument(raw)).toEqual({kind:'unreadable'});
  });
 });

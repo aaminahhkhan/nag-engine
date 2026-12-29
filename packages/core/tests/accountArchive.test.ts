@@ -9,6 +9,11 @@ describe('account privacy archive',()=>{
   expect(archiveDeviceKeys(b,'device-plans',available)).toEqual([key('project-card-recovery',b)]);
   expect(archiveDeviceKeys(a,'device-health',available)).toEqual([]);
  });
+ it('includes the current-owner preserved check-in original only in explicit plans export',()=>{
+  const own=key('day-review-recovery',a),other=key('day-review-recovery',b),source=key('day-reviews',a);
+  expect(archiveDeviceKeys(a,'device-plans',[own,other,source,own+'/extra'])).toEqual([own,source].sort());
+  expect(archiveDeviceKeys(a,'device-health',[own,other,source])).toEqual([]);
+ });
  it('allows only selected exact current-account keys, never auth or similarly named owners',()=>{
   const available=[key('project-cards',a),key('project-cards',b),key('planner-memory',a),
    key('medications',a),key('daily-care',a),key('daily-care',b),key('project-cards',a)+'/extra',

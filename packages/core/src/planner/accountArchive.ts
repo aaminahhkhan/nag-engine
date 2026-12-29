@@ -4,7 +4,7 @@ import {parseMemorySyncView} from './memorySyncPolicy';
  * Never enumerate arbitrary installation keys or infer ownership by suffix.
  * The scope is a portable snapshot, not an import or account deletion. */
 export const archiveGroups = [
-  {id:'device-plans',label:'Plans and notes on this device',detail:'Project cards and any preserved original from card recovery, saved planning windows, plan advice acknowledgement dates, memory, daily reviews and card prompt dismissal date, first-plan, task, syllabus and promise review drafts, protected personal time, focus progress, device alert categories and local AI connection preferences.',source:'device'},
+  {id:'device-plans',label:'Plans and notes on this device',detail:'Project cards, daily reviews and any exact originals preserved during recovery, saved planning windows, plan advice acknowledgement dates, memory and card prompt dismissal date, first-plan, task, syllabus and promise review drafts, protected personal time, focus progress, device alert categories and local AI connection preferences.',source:'device'},
   {id:'device-chat',label:'Saved X chat on this device',detail:'Only your explicitly enabled local chat text and saved draft. No live action reviews or memory-note copies.',source:'device'},
   {id:'device-room',label:'X Room memories on this device',detail:'Room settings, notes, activities, paper stars, future letters, photos and drawings.',source:'device'},
   {id:'device-health',label:'Health and daily care records',detail:'Medication instructions, corrections, water, sleep and meal history. Only include if you want them in the file.',source:'device'},
@@ -21,7 +21,7 @@ type DeviceGroup=Extract<ArchiveGroup,`device-${string}`>;
 type CloudGroup=Extract<ArchiveGroup,`cloud-${string}`>;
 
 const devicePrefixes:Record<Exclude<DeviceGroup,'device-photos'>,readonly string[]>={
- 'device-plans':['offline-agenda-draft','offline-move-intent','mixed-planning-windows','plan-advice-pacing','project-cards','project-card-recovery','planner-memory','day-reviews','daily-card-cue-dismissal','starter-plan','chat-task-review','chat-syllabus-review','promise-creation-review','task-creation-review','one-off-edit-review','desk-focus','onboarding-draft','protected-time','local-ai','device-alert-categories'],
+ 'device-plans':['offline-agenda-draft','offline-move-intent','mixed-planning-windows','plan-advice-pacing','project-cards','project-card-recovery','planner-memory','day-reviews','day-review-recovery','daily-card-cue-dismissal','starter-plan','chat-task-review','chat-syllabus-review','promise-creation-review','task-creation-review','one-off-edit-review','desk-focus','onboarding-draft','protected-time','local-ai','device-alert-categories'],
  'device-chat':['device-chat-history'],
  'device-room':['room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing','falling-stars','paper-star-jar'],
  'device-health':['medications','daily-care'],

@@ -2,7 +2,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import AsyncStorage from '../lib/accountStorage';
 import {useEffect,useRef,useState} from 'react';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {dailyCarryoverTasks,dailyCardCue,formatProjectDate,dailyReviewSnapshot,dailyReviewProtectedSummary,dailyReviewHistory,validProjectDate,protectedLabels,careDuration,careSummary,readDailyReviews,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewHistoryFilter,type DailyReviewStage,type HomeTaskItem,type ProjectCard,type ProtectedTime,type ProtectedKind} from '@foundation/core';
+import {dailyCarryoverTasks,dailyCardCue,formatProjectDate,dailyReviewSnapshot,dailyReviewProtectedSummary,dailyReviewHistory,validProjectDate,protectedLabels,careDuration,careSummary,inspectDailyReviewDocument,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewRecoveryReview,type DailyReviewEnergy,type DailyReviewHistoryFilter,type DailyReviewStage,type HomeTaskItem,type ProjectCard,type ProtectedTime,type ProtectedKind} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
@@ -10,6 +10,7 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {useDailyCardCuePacing} from '../lib/useDailyCardCuePacing';
 import {useDailyCareLog} from '../lib/useDailyCareLog';
+import DailyReviewRecoveryPanel from './DailyReviewRecoveryPanel';
 
 const energyTone={low:meaning.care,steady:meaning.plan,high:meaning.pending,unspecified:meaning.muted} as const;
 const historySections=[{id:'all',label:'All'},{id:'morning',label:'Morning'},{id:'evening',label:'Evening'}] as const;
@@ -19,8 +20,11 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const key='@lifequest/day-reviews/v1/'+ownerId;
+  const key='@lifequest/day-reviews/v1/'+ownerId,backupKey='@lifequest/day-review-recovery/v1/'+ownerId;
   const [history,setHistory]=useState<DailyReviewEntry[]|null>(null);
+  const [recovery,setRecovery]=useState<DailyReviewRecoveryReview|null>(null),[original,setOriginal]=useState<string|null>(null),[backupReady,setBackupReady]=useState<boolean|null>(null),[recoveryNotice,setRecoveryNotice]=useState('');
+  const recoveryLive=useRef({ownerId,active,scope:'',recovery,original,backupReady});
+
   const [energy,setEnergy]=useState<DailyReviewEnergy>('unspecified');
   const [note,setNote]=useState('');
   const [focus,setFocus]=useState<string|null>(null);
@@ -38,24 +42,30 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const lock=useRef(false),savedBytes=useRef<string|null>(null),generation=useRef(0),loadedScope=useRef<string|null>(null);
   const [reload,setReload]=useState(0),[stale,setStale]=useState(false);
   const scope=key+'/'+day+'/'+mode+'/'+timeZone;
+  recoveryLive.current={ownerId,active,scope,recovery,original,backupReady};
+  useEffect(()=>{setRecoveryNotice('');},[scope]);
   const latest=useRef({scope,today,dataReady,evidence:''});
   const [historyFilter,setHistoryFilter]=useState<DailyReviewHistoryFilter>('all'),[historyDate,setHistoryDate]=useState('');
   const [replaceCalendar,setReplaceCalendar]=useState(false);
   const [deleteKey,setDeleteKey]=useState<string|null>(null);
   useEffect(()=>{
     const id=++generation.current;let active=true;loadedScope.current=null;
-    setHistory(null);setError('');setStale(false);setSaving(false);lock.current=false;
+    setHistory(null);savedBytes.current=null;setRecovery(null);setOriginal(null);setBackupReady(null);setError('');setStale(false);setSaving(false);lock.current=false;
     setFocus(null);setSavedFocus(null);setDeleteKey(null);setSaved(false);setDirty(false);setLeave(false);
     setVisibleCount(mode==='history'?8:5);setPersonalOpen(false);setHistoryFilter('all');setHistoryDate('');setReplaceCalendar(false);setCarryOpen(false);setCarryCount(4);setCarryBusy(false);setCarryNotice('');setDayLinkNotice('');
 
+    const still=()=>active&&id===generation.current;
+    void AsyncStorage.getItem(backupKey).then(raw=>{if(still()){setOriginal(raw);setBackupReady(true);}}).catch(()=>{if(still())setBackupReady(false);});
     void AsyncStorage.getItem(key).then(raw=>{
-      if(!active||id!==generation.current)return;
-      const entries=readDailyReviews(raw),existing=entries.find(e=>e.day===day&&e.stage===mode);
+      if(!still())return;
+      const document=inspectDailyReviewDocument(raw);
+      if(document.kind!=='valid'){if(document.kind==='recoverable')setRecovery(document.review);setError('The saved reviews could not be read. They were left untouched.');return;}
+      const entries=document.entries,existing=entries.find(e=>e.day===day&&e.stage===mode);
       savedBytes.current=raw;loadedScope.current=scope;setHistory(entries);setEnergy(existing?.energy??'unspecified');setNote(existing?.note??'');setSavedFocus(existing?.focusTitle??null);
       setSaved(!!existing);
-    }).catch(()=>{if(active)setError('The saved reviews could not be read. They were left untouched.');});
+    }).catch(()=>{if(still())setError('The saved reviews could not be read. They were left untouched.');});
     return()=>{active=false;++generation.current;loadedScope.current=null;};
-  },[key,day,mode,timeZone,reload]);
+  },[key,backupKey,day,mode,timeZone,reload]);
   const snapshot=dailyReviewSnapshot(tasks,historyProjects??projects,day,now);
   const current=day===today&&dataReady&&profileDayKey(new Date(),timeZone)===day,opened=loadedScope.current===scope&&history!==null;
   const pacing=useDailyCardCuePacing(ownerId,day,timeZone,active&&mode!=='history');
@@ -143,6 +153,41 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     }catch{if(id===generation.current)setError('Could not remove the saved review. Try again.');}
     finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
+  const reloadReviews=()=>{setRecoveryNotice('');setReload(n=>n+1);};
+  const refreshOriginal=async(still:()=>boolean)=>{
+    try{const bytes=await AsyncStorage.getItem(backupKey);if(still()){setOriginal(bytes);setBackupReady(true);}}catch{if(still())setBackupReady(false);}
+  };
+  const recoverReviews=async(review:DailyReviewRecoveryReview)=>{
+    if(lock.current||!active||backupReady!==true||opened||recovery!==review)return;
+    const id=generation.current,still=()=>{const live=recoveryLive.current;return id===generation.current&&live.active&&live.ownerId===ownerId&&live.scope===scope&&live.recovery===review;};
+    if(!still())return;
+    lock.current=true;setSaving(true);setRecoveryNotice('');
+    try{
+      const verified=inspectDailyReviewDocument(review.raw);
+      if(verified.kind!=='recoverable'||JSON.stringify(verified.review.entries)!==JSON.stringify(review.entries)||JSON.stringify(verified.review.rejected)!==JSON.stringify(review.rejected))return;
+      const commit=()=>AsyncStorage.preserveAndRecoverDayReviews(ownerId,review.raw,JSON.stringify(verified.review.entries),still);
+      const result=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,commit):await commit();
+      if(!still())return;
+      if(result==='recovered'){setRecoveryNotice('Readable check-ins recovered. The exact original stays private on this device.');setReload(n=>n+1);return;}
+      await refreshOriginal(still);
+      if(still())setRecoveryNotice(result==='retained-copy-exists'?'A different original is already preserved. Export it first and explicitly review its removal before recovering again.':result==='unconfirmed'?'The replacement could not be verified. Reload to check the saved reviews; the original stays preserved.':'The saved reviews changed. No old review was applied. Reload before trying again.');
+    }catch{if(still()){await refreshOriginal(still);if(still())setRecoveryNotice('Could not confirm recovery. Reload to inspect your saved reviews and original copy.');}}
+    finally{if(id===generation.current){lock.current=false;setSaving(false);}}
+  };
+  const removeOriginal=async()=>{
+    const expected=original;if(lock.current||!active||backupReady!==true||expected===null)return;
+    const id=generation.current,still=()=>{const live=recoveryLive.current;return id===generation.current&&live.active&&live.ownerId===ownerId&&live.scope===scope&&live.original===expected;};
+    if(!still())return;
+    lock.current=true;setSaving(true);setRecoveryNotice('');
+    try{
+      const commit=()=>AsyncStorage.compareAndRemoveItem(backupKey,expected,still);
+      const removed=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,commit):await commit();
+      if(!still())return;
+      if(removed){const remaining=await AsyncStorage.getItem(backupKey);if(!still())return;setOriginal(remaining);setRecoveryNotice(remaining===null?'Preserved check-in original removed. Active reviews are unchanged.':'Another original copy appeared. Reload before removing anything else.');}
+      else setRecoveryNotice('The preserved original changed. Reload before reviewing removal.');
+    }catch{if(still())setRecoveryNotice('Could not confirm original removal. Reload before trying again.');}
+    finally{if(id===generation.current){lock.current=false;setSaving(false);}}
+  };
   const button=(label:string,onPress:()=>void,primary=false,disabled=false,visibleLabel=label,secondary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.primary:secondary?styles.secondaryButton:art.tile,(disabled||saving)&&styles.disabled]}><Text style={secondary?styles.secondaryLabel:art.label}>{visibleLabel}</Text></Pressable>;
   const title=mode==='history'?'Your check-in history':mode==='morning'?'Morning check-in':'Evening wrap-up';
   const close=()=>{if(saving||lock.current)return;if(leave){setLeave(false);return;}if(dirty&&mode!=='history')setLeave(true);else onClose();};
@@ -153,6 +198,8 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Text style={styles.note}>{mode==='history'?'Private snapshots saved on this device. They are not current Agenda records.':day+' · '+timeZone}</Text>
     {!opened&&!error&&<Text style={styles.note}>Opening your saved reviews…</Text>}
+    {(mode==='history'||!opened)&&backupReady!==null&&<DailyReviewRecoveryPanel recovery={recovery} original={original!==null} backupReady={backupReady} unreadable={!opened&&!!error} saving={saving} notice={recoveryNotice} onRecover={review=>void recoverReviews(review)} onRemoveOriginal={()=>void removeOriginal()} onReload={reloadReviews}/>}
+    {mode!=='history'&&opened&&!!recoveryNotice&&<Text accessibilityLiveRegion="polite" style={styles.note}>{recoveryNotice}</Text>}
     {mode==='history'&&opened&&history!==null&&<>
       {!history.length&&<Text style={styles.note}>No check-ins saved yet.</Text>}
       {!!history.length&&<View style={styles.historyFilter}>
@@ -274,12 +321,12 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
         <View style={styles.actions}>{button('Open Agenda',onAgenda,false,false,'Open Agenda',true)}{button('Open study cards',onCards,false,false,'Open study cards',true)}</View>
       </>}
     </>}
-    {mode==='history'&&!!error&&<Text style={styles.note} accessibilityLiveRegion="polite">{error}</Text>}
-    {mode==='history'&&stale&&button('Reload saved check-ins',()=>setReload(n=>n+1))}
+    {mode==='history'&&!!error&&(opened||backupReady===null)&&<Text style={styles.note} accessibilityLiveRegion="polite">{error}</Text>}
+    {mode==='history'&&stale&&button('Reload saved check-ins',reloadReviews)}
     </ScrollView>
     {mode!=='history'&&<View style={styles.footer} testID="daily-review-actions">
-      {!!error&&<Text accessibilityRole="alert" style={styles.note}>{error}</Text>}
-      {stale&&button('Reload saved check-ins',()=>setReload(n=>n+1))}
+      {!!error&&(opened||backupReady===null)&&<Text accessibilityRole="alert" style={styles.note}>{error}</Text>}
+      {stale&&button('Reload saved check-ins',reloadReviews)}
       {saved&&!dirty&&<Text accessibilityLiveRegion="polite" style={styles.note}>{calendarChanged?'Earlier saved snapshot remains unchanged.':savedCountsMatch?'Check-in saved on this device.':'Saved check-in is unchanged. Your current counts have changed; updating is optional.'}</Text>}
       {current&&opened&&history!==null&&button(saving?'Saving…':history.some(entry=>entry.day===day&&entry.stage===mode)?'Update private check-in':'Save private check-in',()=>void save(),true,stale||calendarChanged&&!replaceCalendar)}
     </View>}

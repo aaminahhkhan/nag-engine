@@ -17,9 +17,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 const rangeLabels:Record<ProgressWindow,string>={7:'7 days',14:'14 days',30:'30 days'};
 type JournalView='overview'|'days'|'coins';
 const sections:readonly {id:JournalView;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
-export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,initialDay,initialWindow,backLabel='Home'}:{
+export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,onCheckinHistory,initialDay,initialWindow,backLabel='Home'}:{
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
- onHome:()=>void;onCards:()=>void;onRecovery:(day?:string,window?:ProgressWindow)=>void;initialDay?:string;initialWindow?:ProgressWindow;backLabel?:string;
+ onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onRecovery:(day?:string,window?:ProgressWindow)=>void;initialDay?:string;initialWindow?:ProgressWindow;backLabel?:string;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -150,7 +150,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    <View style={styles.card} testID="progress-local-summary">{cardHeading('Study & focus','focus',semantic.care)}
     {studyReady?<><View style={styles.metrics}>{metric('Study min logged',totalStudy,semantic.plan)}{metric('Finished timer min',totalFocus,semantic.care)}</View>
      <Text style={styles.copy}>Device-local records, including completed cards. Finished timers and study credits may describe the same time, so they are never added together.</Text></>:<Text style={styles.copy}>Your saved study records could not be opened yet.</Text>}
-    {!!localError&&<Text style={styles.error}>{localError}</Text>}
+    {!!localError&&<View style={styles.recoveryNotice} testID="journal-checkin-recovery"><Text style={styles.error}>{localError}</Text><Text style={styles.copy}>The saved original has not been changed.</Text>{onCheckinHistory&&action('Open X check-in history',onCheckinHistory,!profileReady)}</View>}
     {action('Open study and learning cards',onCards)}
    </View>
 
@@ -160,6 +160,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    </>)}
    {panel('days',<>
     {!visible&&<View style={styles.card}>{cardHeading('Daily records','agenda',semantic.plan)}{historyStatus}</View>}
+    {!!localError&&onCheckinHistory&&<View style={styles.card} testID="journal-checkin-recovery-days"><Text style={styles.error}>{localError}</Text><Text style={styles.copy}>Your original remains on this device. Review readable check-ins separately.</Text>{action('Open X check-in history',onCheckinHistory,!profileReady)}</View>}
    {!!visible&&<View style={styles.card}>{cardHeading('Day by day','agenda',semantic.plan)}
     <View style={styles.recordFilter} accessibilityRole="radiogroup" accessibilityLabel="Day records filter">
      {[false,true].map(only=><Pressable key={String(only)} accessibilityRole="radio" accessibilityLabel={only?'Days with records':'All calendar dates'} accessibilityState={{checked:only===activeRecordedFilter,disabled:only&&!recordedReady}} aria-checked={only===activeRecordedFilter} disabled={only&&!recordedReady} onPress={()=>{setOpenedReview(null);setRecordedFilter({owner,only});}} style={({pressed})=>[styles.recordChoice,only===activeRecordedFilter&&styles.recordActive,only&&!recordedReady&&styles.disabled,pressed&&buttons.pressed]}><Text style={only===activeRecordedFilter?styles.recordActiveLabel:styles.recordLabel}>{only?'With records':'All dates'}</Text></Pressable>)}
@@ -201,6 +202,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  </View>;
 }
 const styles=StyleSheet.create({
+ recoveryNotice:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:8,gap:6},
  recordFilter:{flexDirection:'row',gap:6},recordChoice:{...buttons.tile,minHeight:44,flex:1,alignItems:'center',justifyContent:'center',padding:6},recordActive:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:semantic.care.ink},recordLabel:{...buttons.label,fontSize:13,textAlign:'center'},recordActiveLabel:{fontSize:13,fontWeight:'800',textAlign:'center',color:semantic.care.ink},
  reflections:{marginTop:6,marginBottom:8,gap:6},reflectionAction:{minHeight:44,flexDirection:'row',alignItems:'center',gap:8,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:9,paddingHorizontal:8},reflectionLink:{flexShrink:1,color:semantic.care.ink,fontWeight:'800',fontSize:13},reflectionEntry:{backgroundColor:'#f7f2e7',borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:10,gap:4},reflectionTitle:{fontSize:14,fontWeight:'800',color:semantic.care.ink},reflectionNote:{fontSize:14,lineHeight:21,color:blue.ink},
  dayLink:{color:semantic.paperLink,fontSize:13,fontWeight:'800',lineHeight:19},

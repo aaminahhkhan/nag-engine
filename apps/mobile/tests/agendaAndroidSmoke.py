@@ -62,6 +62,17 @@ def foreground_package(window_dump):
     return None
 
 
+def pending_qa_focus(window_dump, package):
+    """A system transition can hold the exact QA ActivityRecord without a
+    current window. This is permission to observe longer, never foreground
+    acceptance or permission to send input/relaunch the app."""
+    focus=[line.strip() for line in window_dump.splitlines() if "mCurrentFocus=" in line]
+    apps=[line.strip() for line in window_dump.splitlines() if "mFocusedApp=" in line]
+    if focus!=["mCurrentFocus=null"] or len(apps)!=1:return False
+    match=re.search(r"\bu\d+\s+([A-Za-z0-9_.]+)/",apps[0])
+    return bool(match and match[1]==package)
+
+
 def launch_error(output):
     return bool(re.search(r"(?im)^\s*(?:Error(?: type [0-9]+)?[: ]|Exception|SecurityException)",output))
 
@@ -89,20 +100,35 @@ def launch_clean_qa():
             output="ADB am start timed out after 45 seconds; "+(partial.decode(errors="replace") if isinstance(partial,bytes) else str(partial))
         with log.open("a",encoding="utf-8") as f:f.write(f"{PACKAGE} launch {attempt} elapsed={time.monotonic()-started:.2f}s\n{output}\n")
         if launch_error(output):raise AssertionError("Native activity launch returned an explicit error: "+output[:500])
-        deadline=time.monotonic()+8
-        foreground=None
-        while time.monotonic()<deadline:
-            dump=adb("shell","dumpsys","window").decode(errors="replace")
-            foreground=foreground_package(dump)
-            if foreground==PACKAGE:
-                after=adb("shell","dumpsys","activity","exit-info",PACKAGE).decode(errors="replace")
-                if new_crash_exit(baseline,after):
-                    raise AssertionError("Native QA activity recorded a crash/ANR during launch")
-                with log.open("a",encoding="utf-8") as f:f.write("Verified foreground QA activity.\n")
-                return
-            time.sleep(.4)
+        def observe_foreground(seconds, pending_only=False):
+            deadline=time.monotonic()+seconds
+            foreground=None;dump=""
+            while time.monotonic()<deadline:
+                dump=adb("shell","dumpsys","window").decode(errors="replace")
+                foreground=foreground_package(dump)
+                if foreground==PACKAGE:
+                    after=adb("shell","dumpsys","activity","exit-info",PACKAGE).decode(errors="replace")
+                    if new_crash_exit(baseline,after):
+                        raise AssertionError("Native QA activity recorded a crash/ANR during launch")
+                    with log.open("a",encoding="utf-8") as f:f.write("Verified foreground QA activity.\n")
+                    return foreground,dump
+                if pending_only and not pending_qa_focus(dump,PACKAGE):break
+                time.sleep(.4)
+            return foreground,dump
+        foreground,dump=observe_foreground(8)
+        if foreground==PACKAGE:return
         after=adb("shell","dumpsys","activity","exit-info",PACKAGE).decode(errors="replace")
         crashed=new_crash_exit(baseline,after)
+        # Exact f85f8be care artifact 18104583345: null current focus,
+        # exact QA focused ActivityRecord, black screenshot and SystemUI
+        # initialization/lock contention, no app crash. Allow one bounded
+        # observation of that pending window, not another launch or input.
+        if not crashed and foreground is None and pending_qa_focus(dump,PACKAGE):
+            with log.open("a",encoding="utf-8") as f:f.write("Exact pending QA ActivityRecord; observing up to 25 additional seconds without input.\n")
+            foreground,dump=observe_foreground(25,pending_only=True)
+            if foreground==PACKAGE:return
+            after=adb("shell","dumpsys","activity","exit-info",PACKAGE).decode(errors="replace")
+            crashed=new_crash_exit(baseline,after)
         with log.open("a",encoding="utf-8") as f:f.write(f"Foreground after launch {attempt}: {foreground or 'unknown'}; new crash/ANR={crashed}\n")
         # One retry is allowed only for a verified launcher still on top,
         # and no evidence of a new app crash/ANR. This does not satisfy any
