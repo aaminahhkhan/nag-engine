@@ -2573,7 +2573,13 @@ def native_agenda_estimate_repair():
     button("Plan the rest of today",scroll=True);ui.scroll_find("No estimated minutes")
     assert not ui.matching_node(ui.ui_tree(),"Take a break. Your tasks will still be here.",exact=True,checkable=False)
     button("Suggest work for 25 minutes",scroll=True)
-    button("Review tasks needing details",scroll=True);ui.scroll_find("Needs details");checked("River private task",False)
+    button("Review tasks needing details",scroll=True)
+    ui.scroll_find("Open · Needs details");ui.scroll_find("Showing 1 of 1 tasks");checked("River private task",False)
+    button("Filter & find",scroll=True);ui.scroll_find("Show open tasks")
+    assert ui.find("Show open tasks",checkable=True).get("checked")=="true"
+    button("Filter by effort and time",scroll=True);ui.scroll_find("Filter needs details")
+    assert ui.find("Filter needs details",checkable=True).get("checked")=="true"
+    button("Filter & find",scroll=True)
     ui.capture("native-agenda-needs-details-filter");button("Clear task filters",scroll=True)
     button("Plan or rest",scroll=True);button("Plan the rest of today",scroll=True)
     ui.scroll_find("No estimated minutes")

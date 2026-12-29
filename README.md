@@ -42,7 +42,9 @@ npm run typecheck:core
 npm run typecheck --workspace mobile
 ```
 
-Hosted dev database (`calmbezfeoijulrrrfdt`) migration check, push, and pgTAP suite:
+Review-branch browser and Android release QA uses fictional loopback accounts, not the hosted database. See [credential QA groups and exact-build receipts](docs/lifequest-credential-browser-shards.md), [synthetic browser integration](docs/lifequest-integration-browser-shards.md) and the [complete-scope acceptance register](docs/LIFEQUEST_FEATURE_ACCEPTANCE_REGISTER.md) with its [latest evidence continuation](docs/LIFEQUEST_ACCEPTANCE_EVIDENCE_CONTINUATION.md). New real-credential browser journeys belong in `apps/mobile/tests/credentialBrowserManifest.json`; the required `web` gate verifies every group receipt.
+
+Hosted dev database (`calmbezfeoijulrrrfdt`) migration check, push, and pgTAP suite (only with explicit authorization for the named development project):
 
 ```powershell
 supabase migration list --project-ref calmbezfeoijulrrrfdt
