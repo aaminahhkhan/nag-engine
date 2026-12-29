@@ -12,7 +12,7 @@ const cards=[{id:'exam',title:'Software exam',kind:'exam',dueDate:tomorrow,nextS
  {id:'other',topic:'Boundary values',day:today,minutes:25,complete:false,onAgenda:true},
  {id:'missed',topic:'Old notes',day:'2026-12-22',minutes:15,complete:false,onAgenda:true},
  {id:'future',topic:'Mock exam',day:tomorrow,minutes:25,complete:false,onAgenda:true},
-]}},{id:'project',title:'Portfolio deadline',kind:'project',dueDate:today,nextStep:'',progress:[]}];
+]}},{id:'project',title:'Portfolio deadline',kind:'project',dueDate:today,nextStep:'',progress:[]},{id:'followup',title:'Chosen follow-up',kind:'project',dueDate:'',nextStep:'Discuss draft',checkInOn:tomorrow,progress:[]}];
 const sourceTasks=[['task','Review chapter','16:12','pending'],['done','Submit outline','15:45','done'],['skip','Old errand','17:20','skipped'],['clock','Unverified clock','16:55','pending']];
 const prayers=['fajr','dhuhr','asr','maghrib','isha'].map((prayer,i)=>({id:'prayer-'+prayer,user_id:owner,prayer,occurrence_date:today,status:i===0?'done':'pending',
  window_start:at(['05:00','12:00','15:30','17:30','19:00'][i]),window_end:at(['06:30','15:30','17:30','19:00','23:50'][i]),marked_at:null,within_window:null,xp_awarded:0,coins_awarded:0}));
@@ -60,8 +60,8 @@ const contrast=(bg,ink)=>{const l=s=>s.match(/[\d.]+/g).slice(0,3).map(v=>{let c
    const paint=async loc=>loc.evaluate(el=>{const box=el.parentElement,head=[...el.querySelectorAll('[dir="auto"]')].find(n=>n.textContent?.trim()===el.getAttribute('aria-label')?.slice(5).split(' · ')[0]);return {surface:getComputedStyle(box).backgroundColor,ink:head?getComputedStyle(head).color:null};});
    const studyPaint=async (name)=>page.getByText(name,{exact:true}).evaluate(el=>({surface:getComputedStyle(el.parentElement).backgroundColor,ink:getComputedStyle(el).color}));
    await page.goto(site+'#/agenda');await page.getByRole('checkbox',{name:/Review chapter/}).waitFor();await tab('Timeline').tap();
-   await row('Review chapter').waitFor();await row('Private reminder').getByText('16:10',{exact:true}).waitFor();await row('Asr').waitFor();await row('Dinner break').waitFor();await row('Portfolio deadline').waitFor();
-   assert.equal(await page.getByRole('checkbox',{name:/Private reminder|Dinner break|Asr|Old errand|Portfolio deadline|Mock exam/}).count(),0);
+   await row('Review chapter').waitFor();await row('Private reminder').getByText('16:10',{exact:true}).waitFor();await row('Asr').waitFor();await row('Dinner break').waitFor();await row('Portfolio deadline').waitFor();await row('Chosen follow-up').waitFor();
+   assert.equal(await page.getByRole('checkbox',{name:/Private reminder|Dinner break|Asr|Old errand|Portfolio deadline|Mock exam|Chosen follow-up/}).count(),0);
    assert.equal(await page.getByText(/DO-NOT-EXPOSE|OTHER OWNER SECRET/).count(),0);
    // Both actions move together during the deliberately animated section reveal.
    // Separate boundingBox calls may sample different frames (observed in CI).
@@ -73,25 +73,36 @@ const contrast=(bg,ink)=>{const l=s=>s.match(/[\d.]+/g).slice(0,3).map(v=>{let c
    const sources=page.getByTestId('timeline-source-filter');
    const openFilter=sources.getByRole('button',{name:'Filter timeline sources'});
    const initialRows=await page.getByTestId('agenda-timeline').getByRole('button',{name:/^Open /}).count();
-   await sources.getByText(initialRows+' of '+initialRows+' scheduled entries',{exact:true}).waitFor();
+   await sources.getByText(initialRows+' of '+initialRows+' saved entries',{exact:true}).waitFor();
    await openFilter.tap();await sources.getByRole('radio',{name:'All entries',exact:true}).waitFor();
    assert.equal(await sources.getByRole('radio',{name:'All entries',exact:true}).getAttribute('aria-checked'),'true');
    const filterRects=await sources.getByRole('radio').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.width,r.height,r.left,r.right];}));
-   assert.equal(filterRects.length,7);assert(filterRects.every(([width,height,left,right])=>width>=44&&height>=44&&left>=0&&right<=w));
+   const expectedSources=['All entries','Tasks & routines','Study','Deadlines','X check-ins','Protected time','Prayer','Private reminders'];
+   assert.deepEqual((await sources.getByRole('radio').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')))).sort(),expectedSources.sort());
+   assert.equal(filterRects.length,8);assert(filterRects.every(([width,height,left,right])=>width>=44&&height>=44&&left>=0&&right<=w));
    const sourcePaints=await sources.getByRole('radio').evaluateAll(nodes=>nodes.map(n=>({surface:getComputedStyle(n).backgroundColor,ink:getComputedStyle(n.querySelector('[dir=auto]')).color})));
    assert(new Set(sourcePaints.map(x=>x.surface)).size>=6);assert(sourcePaints.every(x=>contrast(x.surface,x.ink)>=4.5));
    await sources.scrollIntoViewIfNeeded();await shot('timeline-source-choices');
    await sources.getByRole('radio',{name:'Study',exact:true}).tap();await row('Regression').waitFor();
    assert.equal(await row('Review chapter').count(),0);assert.equal(await row('Dinner break').count(),0);
    assert.equal(await row('Portfolio deadline').count(),0);assert.equal(await row('Asr').count(),0);
-   await sources.getByText('4 of '+initialRows+' scheduled entries',{exact:true}).waitFor();
+   await sources.getByText('4 of '+initialRows+' saved entries',{exact:true}).waitFor();
    await sources.scrollIntoViewIfNeeded();await shot('timeline-study-filtered');
    await openFilter.tap();await sources.getByRole('radio',{name:'Private reminders',exact:true}).tap();
    await row('Private reminder').waitFor();assert.equal(await row('Regression').count(),0);
    assert.equal(await page.getByText(/DO-NOT-EXPOSE|OTHER OWNER SECRET/).count(),0);
    await openFilter.tap();await sources.getByRole('radio',{name:'Deadlines',exact:true}).tap();await row('Portfolio deadline').waitFor();
    assert.equal(await row('Review chapter').count(),0);assert.equal(await row('Private reminder').count(),0);
-   await sources.getByRole('button',{name:'Clear source filter'}).tap();await row('Review chapter').waitFor();
+   await openFilter.tap();await sources.getByRole('radio',{name:'X check-ins',exact:true}).tap();await row('Chosen follow-up').waitFor();
+   assert.equal(await row('Portfolio deadline').count(),0);assert.equal(await page.getByTestId('agenda-timeline').getByRole('checkbox').count(),0);
+   await sources.getByText('1 of '+initialRows+' saved entries',{exact:true}).waitFor();
+   assert.match(await row('Chosen follow-up').getAttribute('aria-label'),/Optional follow-up$/);
+   await row('Chosen follow-up').getByText('Check-in',{exact:true}).waitFor();
+   await row('Chosen follow-up').scrollIntoViewIfNeeded();await shot('timeline-checkin-filtered');
+   await row('Chosen follow-up').tap();await page.getByRole('heading',{name:'Chosen follow-up',exact:true}).waitFor();await b('Log progress').waitFor();await b('Back to Timeline').tap();await row('Chosen follow-up').waitFor();
+   // Returning to the canonical Timeline may recreate the source filter.
+   if(await sources.getByRole('button',{name:'Clear source filter'}).count())await sources.getByRole('button',{name:'Clear source filter'}).tap();
+   await row('Review chapter').waitFor();
    assert.equal(await page.getByTestId('agenda-timeline').getByRole('button',{name:/^Open /}).count(),initialRows);
    assert.deepEqual(writes,[]);
    await sources.scrollIntoViewIfNeeded();
@@ -101,7 +112,7 @@ const contrast=(bg,ink)=>{const l=s=>s.match(/[\d.]+/g).slice(0,3).map(v=>{let c
    await scrollParent(page.getByText('Old notes',{exact:true}).locator('..'));await shot('study-status');
    const sp=await Promise.all(['Regression','Test cases','Old notes','Mock exam'].map(studyPaint));assert.equal(new Set(sp.map(x=>x.surface)).size,4);assert(sp.every(x=>contrast(x.surface,x.ink)>=4.5));
    await tab('Timeline').tap();await row('Review chapter').waitFor();
-   const nameList=['Review chapter','Regression','Asr','Dinner break','Portfolio deadline','Private reminder','Submit outline','Old errand','Unverified clock'];
+   const nameList=['Review chapter','Regression','Asr','Dinner break','Portfolio deadline','Private reminder','Submit outline','Old errand','Unverified clock','Chosen follow-up'];
    const paints=await Promise.all(nameList.map(n=>paint(row(n))));assert(new Set(paints.map(x=>x.surface)).size>=7,'Distinct schedule sources and statuses');assert(paints.every(x=>x.ink&&contrast(x.surface,x.ink)>=4.5));
    assert.match(await row('Submit outline').getAttribute('aria-label'),/Done$/);assert.match(await row('Old errand').getAttribute('aria-label'),/Skipped$/);await row('Portfolio deadline').getByText('Due',{exact:true}).waitFor();
    await row('Unverified clock').getByText('Review',{exact:true}).waitFor();
