@@ -42,7 +42,7 @@ describe('verified private Android pending request review',()=>{
  });
  it('compares current saved choices only to verified pending requests, not actual delivery',()=>{
   const rows=inspectAndroidPhoneQueue([task(),study(),care()],'A',now)!;
-  const selections:DeviceAlertPreferences={task:false,study:true,care:true};
+  const selections:DeviceAlertPreferences={task:false,study:true,care:true,prayer:false};
   expect(pausedQueuedPhoneAlerts(rows,true,selections)).toBe(1);
   expect(pausedQueuedPhoneAlerts(rows,false,selections)).toBe(3);
   expect(pausedQueuedPhoneAlerts(rows,true,null)).toBe(0);

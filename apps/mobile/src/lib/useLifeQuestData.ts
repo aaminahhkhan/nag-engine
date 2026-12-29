@@ -276,6 +276,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const shutdownInFlightRef=useRef(false);
   const applyShutdownRef=useRef<((reason:string)=>Promise<void>)|null>(null);
   const prayerDataReadyRef=useRef(false);
+  const [prayerPhoneReadVersion,setPrayerPhoneReadVersion]=useState<number|null>(null);
   const historyScanRef=useRef<{watermark:string|null;nextBefore:HistoryCursor|null;scanNewest:string|null;logicalMs:number}>({watermark:null,nextBefore:null,scanNewest:null,logicalMs:0});
   const [bubbles, setBubbles] = useState<BubbleMessage[]>([]);
   const [activeRuleId, setActiveRuleId] = useState<string | null>(null);
@@ -627,6 +628,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     async (options?: { silent?: boolean }) => {
       if(calendarChangeRef.current)return;
       const version = ++refreshVersion.current;
+      setPrayerPhoneReadVersion(null);
       if(completionCueReadTimer.current!==null){clearTimeout(completionCueReadTimer.current);completionCueReadTimer.current=null;}
       taskSnapshotReadyRef.current=false;moveSnapshotReadyRef.current=false;rhythmSnapshot.current=null;planSnapshot.current=null;lateCompletionSnapshot.current=null;timedCompletionSnapshot.current=null;calmReturnSnapshot.current=null;
       // Resume, manual refresh and task mutations can fetch at the same time.
@@ -856,6 +858,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         if(carry)currentPrayerRows=[carry,...currentPrayerRows];
         prayerDataReadyRef.current=todayReady||!!carry;
         setPrayerOccurrences(currentPrayerRows);
+        setPrayerPhoneReadVersion(todayReady&&hasCoords&&loc?.enabled!==false?version:null);
 
         // M8a: Close each unclosed past local day (up to 7 days back) in chronological order on app open
         let latestDayCloseEvent: {
@@ -2550,6 +2553,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     setDevClockOffset,
     loading,
     agendaUnavailable,lastConfirmedAgenda:agendaReadback.snapshot,
+    prayerReminderSourceReady:prayerPhoneReadVersion===refreshVersion.current&&!!profile?.onboarded_at&&hasPrayerLocation&&prayersEnabled&&!profile.prayer_location?.timezone_review_required&&!agendaUnavailable&&!loading&&!busy&&!calendarChanging&&prayerDataReadyRef.current&&loadedAgendaDateRef.current===localDateForTimezone(timezone,nowTick)&&localDateForTimezone(timezone,new Date())===localDateForTimezone(timezone,nowTick)&&!devClockOffsetMinutes,
     calendarSnapshotReady:!!profile?.onboarded_at&&!agendaUnavailable&&!loading&&!busy&&!calendarChanging&&taskSnapshotReadyRef.current&&loadedAgendaDateRef.current===localDateForTimezone(timezone,nowTick)&&localDateForTimezone(timezone,new Date())===localDateForTimezone(timezone,nowTick),
     busy,
     error,

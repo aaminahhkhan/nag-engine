@@ -1,8 +1,9 @@
 import {parseTaskReminderTarget,parseStudyReminderIdentifier} from './plannerReminderTarget';
 import {parseProtectedReminderTarget} from './protectedReminders';
+import {parsePrayerReminderTarget,prayerReminderIdentifier} from './prayerReminders';
 import type {DeviceAlertCategory,DeviceAlertPreferences} from './deviceAlertCategories';
 
-export type QueuedPhoneAlert={category:DeviceAlertCategory;kind:'task-start'|'task-check-in'|'study'|'care';atMs:number};
+export type QueuedPhoneAlert={category:DeviceAlertCategory;kind:'task-start'|'task-check-in'|'study'|'care'|'prayer';atMs:number};
 export type AndroidPhoneQueueSnapshot={checkedAtMs:number;items:QueuedPhoneAlert[];unverified:boolean};
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 const ms=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0&&v<=8640000000000000;
@@ -21,6 +22,10 @@ function target(identifier:string,raw:unknown):OwnedTarget|null{
  if(data.kind==='study-reminder'){
   const t=parseStudyReminderIdentifier(identifier);
   return t?{category:'study',kind:'study',owner:t.owner,atMs:t.atMs}:null;
+ }
+ if(data.kind==='prayer-reminder'){
+  const t=parsePrayerReminderTarget(data);
+  return t&&identifier===prayerReminderIdentifier(t)?{category:'prayer',kind:'prayer',owner:t.owner,atMs:t.atMs}:null;
  }
  if(data.kind==='protected-reminder'){
   const t=parseProtectedReminderTarget(data);
@@ -42,12 +47,12 @@ export function inspectAndroidPhoneQueue(raw:unknown,owner:string,now:Date):Andr
  const seen=new Set<string>(),duplicates=new Set<string>();
  for(const entry of raw){
   const row=record(entry),identifier=row?.identifier;
-  if(typeof identifier!=='string'||!(identifier.startsWith('task_')||identifier.startsWith('lq-study:')||identifier.startsWith('lq-protected:')))continue;
+  if(typeof identifier!=='string'||!(identifier.startsWith('task_')||identifier.startsWith('lq-study:')||identifier.startsWith('lq-protected:')||identifier.startsWith('lq-prayer:')))continue;
   if(seen.has(identifier))duplicates.add(identifier);seen.add(identifier);
  }
  for(const entry of raw){
   const row=record(entry),identifier=row?.identifier;
-  if(typeof identifier!=='string'||!(identifier.startsWith('task_')||identifier.startsWith('lq-study:')||identifier.startsWith('lq-protected:')))continue;
+  if(typeof identifier!=='string'||!(identifier.startsWith('task_')||identifier.startsWith('lq-study:')||identifier.startsWith('lq-protected:')||identifier.startsWith('lq-prayer:')))continue;
   // Medication has an independent local reminder store, and its OS payload
   // does not encode account ownership. Never include it or other OS requests.
   const content=record(row!.content);

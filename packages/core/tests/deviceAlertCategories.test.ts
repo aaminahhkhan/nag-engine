@@ -11,13 +11,16 @@ describe('private phone alert categories',()=>{
   }
  });
  it('round trips exact selections and rejects malformed, partial or additional categories',()=>{
-  const prefs={task:false,study:true,care:false};
+  const prefs={task:false,study:true,care:false,prayer:true};
   expect(decodeDeviceAlertPreferences(encodeDeviceAlertPreferences(prefs))).toEqual(prefs);
   expect(deviceAlertEnabled(prefs,'task',true)).toBe(false);
   expect(deviceAlertEnabled(prefs,'study',true)).toBe(true);
   expect(deviceAlertEnabled(prefs,'care',true)).toBe(false);
+  expect(deviceAlertEnabled(prefs,'prayer',true)).toBe(true);
+  expect(deviceAlertEnabled(defaultDeviceAlertPreferences,'prayer',true)).toBe(false);
+  expect(decodeDeviceAlertPreferences('{"version":1,"task":false,"study":true,"care":false}')).toEqual({...prefs,prayer:false});
   for(const raw of ['null','[]','{','{"version":1,"task":false,"study":true}','{"version":1,"task":false,"study":true,"care":true,"medication":false}','{"version":1,"task":"false","study":true,"care":true}','{"version":2,"task":false,"study":true,"care":true}'])expect(()=>decodeDeviceAlertPreferences(raw)).toThrow();
-  expect(decodeDeviceAlertPreferences(encodeDeviceAlertPreferences(pausedDeviceAlertPreferences))).toEqual({task:false,study:false,care:false});
+  expect(decodeDeviceAlertPreferences(encodeDeviceAlertPreferences(pausedDeviceAlertPreferences))).toEqual({task:false,study:false,care:false,prayer:false});
   const profile={nags_enabled:true,timezone:'Asia/Karachi'};
   expect(accountStateForTaskPhoneAlerts(profile,false)).toEqual({...profile,nags_enabled:false});
   expect(profile.nags_enabled).toBe(true);

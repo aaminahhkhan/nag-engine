@@ -51,6 +51,7 @@ type ProfileSettingsModalProps = {
   owner?:string;
   localAI?:ReturnType<typeof useLocalAISettings>;
   deviceAlerts?:ReturnType<typeof useDeviceAlertPreferences>;
+  prayerPhoneStatus?:string;
   quietPause?:ReturnType<typeof useInAppQuietPause>;quietPauseEntry?:QuietPauseEntry;
   prayersEnabled: boolean;
   busy: boolean;
@@ -74,7 +75,7 @@ const settingsGlyphs:Record<SettingsSection,HomeQuestGlyphId>={profile:'cards',c
 type LeaveSettings='close'|'privacy'|'timezone'|'signOut'|'dev';
 
 export default function ProfileSettingsModal({
-  profile,owner,localAI,deviceAlerts,quietPause,quietPauseEntry,
+  profile,owner,localAI,deviceAlerts,prayerPhoneStatus,quietPause,quietPauseEntry,
   prayersEnabled,
   busy,
   error,
@@ -440,7 +441,7 @@ export default function ProfileSettingsModal({
 
             </>)}
             {deviceAlerts&&section('categories','Phone alert categories','Phone alert categories',deviceAlerts.preferences?Object.values(deviceAlerts.preferences).filter(Boolean).length+' selected · this device':deviceAlerts.error?'Selections not verified':'Checking device…',false,
-              openSection==='categories'&&visible?<DeviceAlertCategories settings={deviceAlerts} savedGlobal={profile.nags_enabled??true} busy={busy}/>:null)}
+              openSection==='categories'&&visible?<DeviceAlertCategories settings={deviceAlerts} prayerPhoneStatus={prayerPhoneStatus} savedGlobal={profile.nags_enabled??true} busy={busy}/>:null)}
             {section('checkins','Daily check-ins','Daily check-in settings','Morning '+summaryClock(morningTime)+' · Evening '+summaryClock(eveningTime),checkinsDirty,<>
             <View testID="settings-checkin-guide" style={styles.checkinGuide}>
               <Text style={styles.checkinGuideTitle}>In-app only · {profile.timezone}</Text>

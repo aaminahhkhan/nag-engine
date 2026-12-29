@@ -756,6 +756,66 @@ def prayer_break():
     credentials(PRAYER_USER, "fixturepass123")
     ui.find("Prayer Willow")
     ui.find("0 Coins")
+    # Independent real Android request check for safe opt-in. The fixture
+    # already supplies exact UTC prayer windows; never use guessed device
+    # clocks. Do not require a positive alarm if the current UTC day has no
+    # safely future start; retain the explicit empty/pause assertions.
+    prayer_permission_was_granted=bool(re.search(r"android\.permission\.POST_NOTIFICATIONS: granted=true",ui.adb("shell","dumpsys","package",ui.PACKAGE).decode(errors="replace")))
+    ui.adb("shell","pm","grant",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
+    def prayer_switch(label):
+        for down in (False,True):
+            for _ in range(10):
+                tree=ui.ui_tree()
+                node=ui.matching_node(tree,label,exact=True,checkable=True,min_height=28)
+                if node is not None and node.get("enabled")=="true":return node
+                if not ui.swipe_agenda_list(tree,down=down):break
+        raise AssertionError("Cannot reach switch "+label)
+    def prayer_categories():
+        button("Settings");button("Phone alert categories",scroll=True)
+    prayer_categories()
+    assert prayer_switch("Prayer start phone alerts").get("checked")=="false"
+    ui.touch(prayer_switch("Prayer start phone alerts"))
+    ui.wait_scrolled_either(["4 of 4 selected on this device"],min_height=15)
+    ui.scroll_find("Prayer alerts are held by your saved X or prayer settings.",exact=False)
+    ui.capture("prayer-phone-opt-in-global-off")
+    button("Reminder settings",scroll=True)
+    assert prayer_switch("X reminders").get("checked")=="false"
+    ui.touch(prayer_switch("X reminders"));ui.wait_scrolled_either(["Draft: On · Save changes to apply."],min_height=15)
+    button("Save changes",scroll=True);ui.find("Prayer Willow")
+    prayer_categories()
+    ui.scroll_find("allowed today",exact=False)
+    instant=datetime.now(timezone.utc)
+    upcoming=[datetime.fromisoformat(r["window_start"]) for r in prayer_day_rows("qa-owner",instant.date())
+              if datetime.fromisoformat(r["window_start"])>instant+timedelta(minutes=3)]
+    def prayer_pending(at,dump):
+        return bool(re.search(r"RTC_WAKEUP[^\n]*origWhen "+str(int(at.timestamp()*1000))+r"\b[^\n]*"+re.escape(ui.PACKAGE)+r"\}",dump))
+    def prayer_alarms(wanted):
+        deadline=time.monotonic()+35
+        while time.monotonic()<deadline:
+            dump=ui.adb("shell","dumpsys","alarm").decode(errors="replace")
+            if all(prayer_pending(at,dump)==wanted for at in upcoming):
+                (ui.OUTPUT/("prayer-phone-"+("armed" if wanted else "paused")+".txt")).write_text(dump);return
+            time.sleep(.4)
+        raise AssertionError("Exact prayer phone alarm state not observed")
+    prayer_alarms(True);ui.capture("prayer-phone-saved-plan")
+    button("Reminder settings",scroll=True);button("Review pending Android alerts",scroll=True)
+    ui.scroll_find("Pending phone alerts")
+    if all(datetime.fromisoformat(r["window_start"])<=instant or datetime.fromisoformat(r["window_start"])>instant+timedelta(minutes=3)
+           for r in prayer_day_rows("qa-owner",instant.date())):
+        ui.scroll_find("Prayer "+str(len(upcoming)),exact=False)
+    for at in upcoming:
+        ui.scroll_find("Prayer start")
+        ui.scroll_find(f"{at.day} {at.strftime('%b %Y')} · {at.strftime('%H:%M')}")
+    ui.capture("prayer-phone-actual-queue")
+    button("Close pending alert review",scroll=True);button("Phone alert categories",scroll=True)
+    ui.touch(prayer_switch("Prayer start phone alerts"));ui.wait_scrolled_either(["3 of 4 selected on this device"],min_height=15)
+    prayer_alarms(False)
+    button("Reminder settings",scroll=True);ui.touch(prayer_switch("X reminders"));ui.wait_scrolled_either(["Draft: Off · Save changes to apply."],min_height=15)
+    button("Save changes",scroll=True);ui.find("Prayer Willow");ui.find("0 Coins")
+    if not prayer_permission_was_granted:
+        ui.adb("shell","pm","revoke",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
+        ui.launch_clean_qa();ui.find("Prayer Willow");ui.find("0 Coins")
+    print("PASS: installed prayer category opt-in, verified queue and pause; positive future starts observed:",len(upcoming),flush=True)
     # Real installed Settings route; changing a draft never requests the
     # provider or changes the previously saved fictional timetable.
     button("Settings");button("Prayer and calendar settings",scroll=True)
@@ -4126,7 +4186,7 @@ def planner_reminders_phase():
     def flip_category(label,before,after_count):
         switch=exact_category_switch(label);assert switch.get("checked")==before
         ui.touch(switch)
-        ui.wait_scrolled_either([str(after_count)+" of 3 selected on this device"],min_height=15)
+        ui.wait_scrolled_either([str(after_count)+" of 4 selected on this device"],min_height=15)
         assert exact_category_switch(label).get("checked")!=before
     def wait_and_tap(label,name,at,cold=False):
         alarm_before=ui.adb("shell","dumpsys","alarm").decode(errors="replace")

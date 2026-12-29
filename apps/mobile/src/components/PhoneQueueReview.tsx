@@ -9,7 +9,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 
 type Reader=(owner:string,isCurrent:()=>boolean)=>Promise<AndroidPhoneQueueSnapshot|null>;
 type Props={owner:string;zone:string;savedGlobal:boolean;selected:DeviceAlertPreferences|null;quietStart?:string|null;quietEnd?:string|null;busy:boolean;platform?:typeof Platform.OS;read?:Reader};
-const labels:Record<QueuedPhoneAlert['kind'],string>={'task-start':'Task start','task-check-in':'Task check-in',study:'Study session',care:'Meal/water window'};
+const labels:Record<QueuedPhoneAlert['kind'],string>={'task-start':'Task start','task-check-in':'Task check-in',study:'Study session',care:'Meal/water window',prayer:'Prayer start'};
 const PAGE=12,MAX_AGE=2*60000;
 const dateLabel=(ms:number,zone:string)=>{const day=profileDayKey(new Date(ms),zone);return day?formatProjectDate(day):'Date unavailable';};
 const time=(ms:number,zone:string)=>new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms));
@@ -66,9 +66,9 @@ export default function PhoneQueueReview({owner,zone,savedGlobal,selected,quietS
      {!!notice&&<Text accessibilityRole="alert" style={s.warning}>{notice}</Text>}
      {value&&<>
       <View style={value.unverified||paused?s.notice:s.summary} testID="phone-queue-summary">
-       <Text accessibilityRole="header" style={value.unverified||paused?s.noticeTitle:s.summaryTitle}>{value.items.length?value.items.length+' verified queued '+(value.items.length===1?'alert':'alerts'):'No verified pending task, study or meal/water alerts'}</Text>
+       <Text accessibilityRole="header" style={value.unverified||paused?s.noticeTitle:s.summaryTitle}>{value.items.length?value.items.length+' verified queued '+(value.items.length===1?'alert':'alerts'):'No verified pending task, study, prayer or meal/water alerts'}</Text>
        <Text style={s.copy}>Checked {time(value.checkedAtMs,zone)} · {dateLabel(value.checkedAtMs,zone)} ({zone})</Text>
-       <Text style={s.copy}>Task {value.items.filter(r=>r.category==='task').length} · Study {value.items.filter(r=>r.category==='study').length} · Meal/water {value.items.filter(r=>r.category==='care').length}</Text>
+       <Text style={s.copy}>Task {value.items.filter(r=>r.category==='task').length} · Study {value.items.filter(r=>r.category==='study').length} · Meal/water {value.items.filter(r=>r.category==='care').length} · Prayer {value.items.filter(r=>r.category==='prayer').length}</Text>
       </View>
       {!!paused&&<Text accessibilityRole="alert" style={s.warning}>{paused} queued {paused===1?'request remains':'requests remain'} for a paused saved setting. Check again after the app updates. A queue entry does not mean delivery.</Text>}
       {selected===null&&<Text style={s.warning}>Device category selections are not verified. The numbers above are only the Android queue snapshot.</Text>}
@@ -79,7 +79,7 @@ export default function PhoneQueueReview({owner,zone,savedGlobal,selected,quietS
       })}
       {value.items.length>limit&&action('Show next '+Math.min(PAGE,value.items.length-limit)+' queued alerts',()=>setLimit(n=>n+PAGE),false,checking||busy)}
      </>}
-     <Text style={s.copy}>Only task, study, and meal/water requests with verified account identity and Android time are included. Medication alerts are handled separately. Request times, quiet hours, permission, alarm access and battery settings can affect delivery.</Text>
+     <Text style={s.copy}>Only task, study, prayer, and meal/water requests with verified account identity and Android time are included. Medication alerts are handled separately. Request times, quiet hours, permission, alarm access and battery settings can affect delivery.</Text>
      {action('Check pending Android alerts',()=>void check(),true,busy||checking)}
     </>}
     {action('Close pending alert review',()=>{invalidate('');setOpen(false);})}

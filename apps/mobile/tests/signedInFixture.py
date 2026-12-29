@@ -1003,6 +1003,20 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond({"code":"PGRST116","message":"Settings changed"},406)
                     a["profile"]["nags_enabled"]=b["nags_enabled"]
                     return self.respond({"user_id":owner})
+                # Exact opt-in prayer QA only: browser quiet-hour pair or
+                # installed global on/off, no other settings/provider writes.
+                if os.environ.get("LIFEQUEST_QA_PRAYER_PHONE_ALERTS")=="1" and email==PRAYER_USER and (
+                    (set(b)=={"nags_enabled"} and type(b["nags_enabled"]) is bool) or
+                    b=={"nags_enabled":True,"quiet_hours_start":"15:00:00","quiet_hours_end":"19:00:00"}):
+                    if q.get("user_id")!=["eq."+owner] or q.get("timezone")!=["eq."+a["profile"]["timezone"]]:
+                        return self.reject("Exact prayer Settings owner and zone required",403)
+                    for key in b:
+                        prior=a["profile"].get(key)
+                        expected="is.null" if prior is None else "eq."+str(prior).lower() if type(prior) is bool else "eq."+str(prior)
+                        if q.get(key)!=[expected]:
+                            return self.respond({"code":"PGRST116","message":"Settings changed"},406)
+                    a["profile"].update(b)
+                    return self.respond({"user_id":owner})
                 # Dedicated browser-only reminder overview: the actual user
                 # explicitly saves this precise synthetic profile change.
                 # No other owner or arbitrary field is accepted.

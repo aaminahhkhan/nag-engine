@@ -8,21 +8,23 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.en
   await page.clock.install({time:new Date('2026-12-23T11:00:00Z')});const url=new URL(site);url.searchParams.set('fixture','phone-queue-review');await page.goto(url.toString());
   await t('Fictional Android-shaped queue · visual QA only').waitFor();await t('Queue reads: 0').waitFor();assert.equal(await result.count(),0);
   step='explicit read exact fictional native trigger queue';
-  await b('Review pending Android alerts').tap();await summary.getByText('4 verified queued alerts',{exact:true}).waitFor();
-  await t('Queue reads: 1').waitFor();assert.equal(await rows.count(),4);assert.deepEqual(await rows.evaluateAll(n=>n.map(x=>x.textContent.match(/Task start|Task check-in|Study session|Meal\/water window/)[0])),['Task start','Task check-in','Study session','Meal/water window']);
-  for(const clock of ['12:00','12:15','12:30','13:00'])await rows.getByText('23 Dec 2026 · '+clock,{exact:true}).waitFor();
+  await b('Review pending Android alerts').tap();await summary.getByText('5 verified queued alerts',{exact:true}).waitFor();
+  await t('Queue reads: 1').waitFor();assert.equal(await rows.count(),5);assert.deepEqual(await rows.evaluateAll(n=>n.map(x=>x.textContent.match(/Task start|Task check-in|Study session|Meal\/water window|Prayer start/)[0])),['Task start','Task check-in','Study session','Meal/water window','Prayer start']);
+  for(const clock of ['12:00','12:15','12:30','13:00','13:15'])await rows.getByText('23 Dec 2026 · '+clock,{exact:true}).waitFor();
   assert.equal(await result.getByText(/Some app requests could not be matched/).count(),0);
   assert(!/PRIVATE TITLE|PRIVATE BODY|MEDICATION SECRET|foreign-secret/.test(await result.innerText()));
   await summary.scrollIntoViewIfNeeded();assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth));await page.screenshot({path:out+'/queue-preview-'+w+'.png'});
   const refresh=b('Check pending Android alerts');await refresh.scrollIntoViewIfNeeded();const box=await refresh.boundingBox();assert(box&&box.height>=44&&box.x>=0&&box.x+box.width<=w);
   if(w===390){
    step='actual changes invalidate previous snapshot and surface paused mismatch';
-   await b('Fixture controls').tap();await b('Include unverified fixture request').tap();await refresh.tap();await result.getByText(/Some app requests could not be matched/).waitFor();assert.equal(await rows.count(),4);
+   await b('Fixture controls').tap();await b('Include unverified fixture request').tap();await refresh.tap();await result.getByText(/Some app requests could not be matched/).waitFor();assert.equal(await rows.count(),5);
    await b('Pause fixture task category').tap();await result.getByText('Saved alert settings changed. Check the pending queue again.',{exact:true}).waitFor();assert.equal(await rows.count(),0);
    await refresh.tap();await summary.waitFor();await result.getByText(/2 queued requests remain for a paused saved setting/).waitFor();assert.equal(await rows.getByText('Saved setting paused',{exact:true}).count(),2);
+   await b('Pause fixture prayer category').tap();await result.getByText('Saved alert settings changed. Check the pending queue again.',{exact:true}).waitFor();await refresh.tap();await result.getByText(/3 queued requests remain for a paused saved setting/).waitFor();assert.equal(await rows.filter({hasText:'Prayer start'}).getByText('Saved setting paused',{exact:true}).count(),1);
    await b('Hide fixture controls').tap();await summary.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/paused-queue-'+w+'.png'});
+   await rows.filter({hasText:'Prayer start'}).evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:out+'/prayer-queue-'+w+'.png'});
    await b('Fixture controls').tap();
-   await b('Use empty fixture queue').tap();await refresh.tap();await summary.getByText('No verified pending task, study or meal/water alerts',{exact:true}).waitFor();assert.equal(await rows.count(),0);
+   await b('Use empty fixture queue').tap();await refresh.tap();await summary.getByText('No verified pending task, study, prayer or meal/water alerts',{exact:true}).waitFor();assert.equal(await rows.count(),0);
    await b('Fail fixture read').tap();await refresh.tap();await result.getByText('Could not verify the pending Android queue. Check again.',{exact:true}).waitFor();assert.equal(await summary.count(),0);
   }
   if(w===430){

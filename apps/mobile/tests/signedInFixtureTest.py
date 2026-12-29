@@ -416,6 +416,25 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(sum(t["title"]=="Spotlight review notes" for t,_ in rows),2)
         self.assertEqual(sum(t["title"].startswith("Spotlight") for t,_ in rows),7)
 
+    def test_prayer_phone_opt_in_fixture_is_exact_and_isolated(self):
+        fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
+        token,owner=self.login(fixture.PRAYER_USER)
+        foreign,_=self.login(fixture.AGENDA_USER)
+        base="/rest/v1/profiles?user_id=eq."+owner+"&timezone=eq.UTC&select=user_id"
+        path=base+"&nags_enabled=eq.false&quiet_hours_start=is.null&quiet_hours_end=is.null"
+        body={"nags_enabled":True,"quiet_hours_start":"15:00:00","quiet_hours_end":"19:00:00"}
+        with patch.dict(os.environ,{"LIFEQUEST_QA_PRAYER_PHONE_ALERTS":"0"}):
+            self.assertEqual(self.call(path,token,body,"PATCH")[0],400)
+        with patch.dict(os.environ,{"LIFEQUEST_QA_PRAYER_PHONE_ALERTS":"1"}):
+            self.assertNotEqual(self.call(path,foreign,body,"PATCH")[0],200)
+            self.assertEqual(self.call(base,token,body,"PATCH")[0],406)
+            self.assertEqual(self.call(path,token,{**body,"intensity":3},"PATCH")[0],400)
+            self.assertEqual(self.call(path,token,body,"PATCH")[0],200)
+            self.assertEqual(self.call(path,token,body,"PATCH")[0],406)
+            self.assertEqual(self.call(base+"&nags_enabled=eq.true",token,{"nags_enabled":False},"PATCH")[0],200)
+            saved=self.call("/rest/v1/profiles",token)[1]
+            self.assertEqual((saved["nags_enabled"],saved["quiet_hours_start"],saved["quiet_hours_end"]),(False,"15:00:00","19:00:00"))
+
     def test_task_reminder_review_fixture_exact_profile_edit(self):
         token,owner=self.login(fixture.AGENDA_USER)
         foreign,_=self.login(fixture.EXISTING)

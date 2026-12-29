@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {computeProtectedReminderPlan,deviceAlertEnabled,applyProjectArchiveChange,type ProjectCard,type UserState} from '@foundation/core';
+import {computeProtectedReminderPlan,prayerReminderIdentifier,deviceAlertEnabled,applyProjectArchiveChange,type ProjectCard,type UserState} from '@foundation/core';
 import { confirmPausedPhoneCategories, clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,readAndroidPhoneQueue,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncTaskPhoneAlertCategory, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
+  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,readAndroidPhoneQueue,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncTaskPhoneAlertCategory, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, syncPrayerReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
 
 import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/studyReminderReconciliation';
 
@@ -442,7 +442,7 @@ it('pauses and resumes each device category without touching the other alarms or
  const card:ProjectCard={id:'exam',title:'Private exam',kind:'exam',dueDate:'2026-12-10',nextStep:'',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'session',day:'2026-12-09',minutes:25,topic:'private topic',complete:false,plannedTime:'20:00',reminderTime:'20:00'}]}};
  const row={id:'water',kind:'hydration' as const,title:'Private hydration note',day:'2026-12-08',time:'17:15',minutes:5,reminderEnabled:true};
  const owners='owner-a',snapshot={owner:owners,cards:[card],sourceReady:true,calendarReady:true,enabled:true,timeZone:'Asia/Karachi',verify:vi.fn(async()=>true)};
- const care=(chosen:boolean)=>syncProtectedReminders(computeProtectedReminderPlan([row],owners,now,{enabled:deviceAlertEnabled({task:true,study:true,care:chosen},'care',true),timeZone:'Asia/Karachi'}).items);
+ const care=(chosen:boolean)=>syncProtectedReminders(computeProtectedReminderPlan([row],owners,now,{enabled:deviceAlertEnabled({task:true,study:true,care:chosen,prayer:false},'care',true),timeZone:'Asia/Karachi'}).items);
  await scheduleMedicationSnooze({reminderId:'fictional',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
  await syncTaskPhoneAlertCategory([task],state,true,now);await reconcileCheckedStudyAlerts(snapshot,now,()=>true);await care(true);
  const before=[...phone.records.keys()].sort();
@@ -517,4 +517,29 @@ describe('owner-bound task and study tray navigation adapter',()=>{
   expect(open).toHaveBeenCalledTimes(1);
   expect(phone.schedule).not.toHaveBeenCalled();stop();
  });
+});
+
+it('independently reconciles exact prayer starts without permission prompts or touching other categories',async()=>{
+ const at=new Date('2026-12-08T13:00:00Z'),target={owner:'owner-a',occurrenceId:'prayer-one',day:'2026-12-08',zone:'UTC',prayer:'asr' as const,atMs:+at};
+ const item={target,at,id:prayerReminderIdentifier(target)};
+ await initNotifications();
+ expect(await phone.handler.mock.calls[0][0].handleNotification({request:{content:{data:{kind:'prayer-reminder'}}}})).toMatchObject({shouldShowAlert:true,shouldPlaySound:true});
+ await syncAllTaskReminders([task],state);phone.cancel.mockClear();phone.schedule.mockClear();
+ await syncPrayerReminders([item]);expect(phone.schedule).toHaveBeenCalledTimes(1);
+ const req=phone.schedule.mock.calls[0][0];expect(req.content).toMatchObject({title:'LifeQuest',body:'A verified prayer window is starting.',data:{kind:'prayer-reminder',...target}});
+ expect(req.trigger).toMatchObject({date:at,channelId:'task-reminders'});
+ // Expo returns the native DateTrigger shape rather than the scheduling input.
+ phone.records.set(item.id,{...req,trigger:{type:'date',repeats:false,value:+at,channelId:'task-reminders'}});
+ await syncPrayerReminders([item]);expect(phone.schedule).toHaveBeenCalledTimes(1);
+ expect((await readAndroidPhoneQueue('owner-a'))?.items).toContainEqual({category:'prayer',kind:'prayer',atMs:+at});
+ const nativeRecord=phone.records.get(item.id)!;phone.read.mockResolvedValueOnce([nativeRecord,nativeRecord,nativeRecord]);
+ await syncPrayerReminders([item]);expect(phone.cancel).toHaveBeenCalledTimes(1);expect(phone.schedule).toHaveBeenCalledTimes(2);
+ phone.records.set(item.id,{...req,trigger:{type:'date',repeats:false,value:+at+60000,channelId:'task-reminders'}});
+ await syncPrayerReminders([item]);expect(phone.cancel).toHaveBeenCalledWith(item.id);expect(phone.schedule).toHaveBeenCalledTimes(3);
+ expect(await confirmPausedPhoneCategories(['prayer'],()=>true)).toBe(true);expect(phone.records.has(item.id)).toBe(false);expect(phone.records.has(id)).toBe(true);
+ expect(phone.request).not.toHaveBeenCalled();
+ phone.permissions.mockResolvedValue({granted:false});expect(await syncPrayerReminders([item])).toBe('permission');expect(phone.records.has(item.id)).toBe(false);
+ phone.permissions.mockResolvedValue({granted:true});let current=true;phone.schedule.mockImplementationOnce(async req=>{phone.records.set(req.identifier,req);current=false;return req.identifier;});
+ await syncPrayerReminders([item],()=>current);expect(phone.records.has(item.id)).toBe(false);
+ phone.platform.OS='web';phone.read.mockClear();await syncPrayerReminders([item]);expect(phone.read).not.toHaveBeenCalled();
 });

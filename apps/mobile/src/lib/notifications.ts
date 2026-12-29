@@ -1,7 +1,7 @@
 import {readAlarmTiming,type AlarmTiming} from '../../modules/reminder-access';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  computeAllNotificationSchedules,type DeviceAlertCategory,inspectAndroidPhoneQueue,type AndroidPhoneQueueSnapshot,
+  computeAllNotificationSchedules,parsePrayerReminderTarget,prayerReminderIdentifier,type PrayerReminderItem,type DeviceAlertCategory,inspectAndroidPhoneQueue,type AndroidPhoneQueueSnapshot,
   parseTaskReminderTarget,parsePlannerReminderTarget,plannerReminderResponse,plannerReminderFresh,type PlannerReminderTarget,
   computeMedicationNotificationSchedules,
   diffMedicationNotificationSchedules,
@@ -42,7 +42,7 @@ export async function initNotifications() {
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
       const kind=notification.request.content.data?.kind;
-      const visible = !isForeground || kind === 'study-reminder' || kind === 'medication-reminder' || kind === 'medication-snooze' || kind === 'protected-reminder';
+      const visible = !isForeground || kind === 'study-reminder' || kind === 'medication-reminder' || kind === 'medication-snooze' || kind === 'protected-reminder' || kind === 'prayer-reminder';
       return {shouldShowAlert: visible, shouldPlaySound: visible, shouldSetBadge: false,
         shouldShowBanner: visible, shouldShowList: visible};
     },
@@ -515,14 +515,14 @@ export function scheduleMedicationSnooze(target:MedicationSlotTarget,now:Date=ne
  * control. No medication, visible tray content, or account records are touched. */
 export async function confirmPausedPhoneCategories(categories:readonly DeviceAlertCategory[],isCurrent:()=>boolean){
  if(Platform.OS==='web')return true;
- const outcomes=await Promise.allSettled(categories.map(category=>category==='task'?clearTaskReminders(isCurrent):category==='study'?syncStudyReminders([],isCurrent):syncProtectedReminders([],isCurrent)));
+ const outcomes=await Promise.allSettled(categories.map(category=>category==='task'?clearTaskReminders(isCurrent):category==='study'?syncStudyReminders([],isCurrent):category==='prayer'?syncPrayerReminders([],isCurrent):syncProtectedReminders([],isCurrent)));
  return isCurrent()&&outcomes.every(r=>r.status==='fulfilled'&&r.value==='ok');
 }
 
 /** Clear queued and visible app notifications only when no new signed-in
  * account owns the device's current reminder queues. */
 export async function clearDeletedAccountAlerts(isCurrent:()=>boolean){
- const results=await Promise.allSettled([clearTaskReminders(isCurrent),syncStudyReminders([],isCurrent),clearMedicationReminders(isCurrent),syncProtectedReminders([],isCurrent)]);
+ const results=await Promise.allSettled([clearTaskReminders(isCurrent),syncStudyReminders([],isCurrent),clearMedicationReminders(isCurrent),syncProtectedReminders([],isCurrent),syncPrayerReminders([],isCurrent)]);
  let ok=results.every(result=>result.status==='fulfilled'&&result.value!=='error'&&result.value!=='permission');
  if(Platform.OS!=='web'&&isCurrent()){
    try{await Notifications.dismissAllNotificationsAsync();if(isCurrent()){await AsyncStorage.removeItem(MEDICATION_NOTIFICATION_OPEN_KEY);await AsyncStorage.removeItem(PROTECTED_NOTIFICATION_OPEN_KEY);await AsyncStorage.removeItem(PLANNER_NOTIFICATION_OPEN_KEY);}}
@@ -531,6 +531,48 @@ export async function clearDeletedAccountAlerts(isCurrent:()=>boolean){
  return ok;
 }
 
+
+/** Only Android is supported by this explicit prayer category. Permission
+ * is read, never prompted. Reconcile only owned app prayer requests and use
+ * the exact registry trigger, rather than trusting a matching identifier. */
+let prayerSync:Promise<void>=Promise.resolve();
+export function syncPrayerReminders(items:readonly PrayerReminderItem[],isCurrent:()=>boolean=()=>true):Promise<'ok'|'permission'|'error'>{
+ if(Platform.OS!=='android')return Promise.resolve('ok');
+ const run=prayerSync.then(async()=>{
+  if(!isCurrent())return 'ok' as const;
+  const existing=await Notifications.getAllScheduledNotificationsAsync();
+  const permitted=!items.length||hasNotificationPermission(await Notifications.getPermissionsAsync());
+  if(!isCurrent())return 'ok' as const;
+  const desired=new Map((permitted?items:[]).filter(i=>i.at>new Date()).map(i=>[i.id,i]));
+  const retained=new Set<string>(),counts=new Map<string,number>(),cancelled=new Set<string>();
+  for(const entry of existing)if(entry.identifier.startsWith('lq-prayer:'))counts.set(entry.identifier,(counts.get(entry.identifier)??0)+1);
+  for(const entry of existing){
+   if(!entry.identifier.startsWith('lq-prayer:')||cancelled.has(entry.identifier))continue;
+   if(!isCurrent())return 'ok' as const;
+   const item=desired.get(entry.identifier);
+   const trigger=entry.trigger as unknown as Record<string,unknown>|null;
+   const content=entry.content as unknown as Record<string,unknown>;
+   const direct=parsePrayerReminderTarget(content.data);
+   let serialized:ReturnType<typeof parsePrayerReminderTarget>=null;
+   if(typeof content.dataString==='string'&&content.dataString.length<=8192){
+    try{serialized=parsePrayerReminderTarget(JSON.parse(content.dataString));}catch{/* not a verified payload */}
+   }
+   const data=direct??serialized,agrees=!direct||!serialized||prayerReminderIdentifier(direct)===prayerReminderIdentifier(serialized);
+   if(item&&counts.get(entry.identifier)===1&&data&&agrees&&prayerReminderIdentifier(data)===item.id&&trigger?.type==='date'&&trigger.repeats===false&&
+    trigger.channelId===CHANNEL_ID&&trigger.value===+item.at&&!retained.has(item.id)){retained.add(item.id);continue;}
+   await Notifications.cancelScheduledNotificationAsync(entry.identifier);
+   cancelled.add(entry.identifier);retained.delete(entry.identifier);
+  }
+  for(const item of desired.values()){
+   if(!isCurrent())return 'ok' as const;
+   if(retained.has(item.id)||item.at<=new Date())continue;
+   await scheduleLocalDateNotification(item.id,item.at,{title:'LifeQuest',body:'A verified prayer window is starting.',data:{kind:'prayer-reminder',...item.target}});
+   if(!isCurrent()){await Notifications.cancelScheduledNotificationAsync(item.id);return 'ok' as const;}
+  }
+  return permitted?'ok' as const:'permission' as const;
+ }).catch(()=>'error' as const);
+ prayerSync=run.then(()=>{});return run;
+}
 
 let protectedSync:Promise<void>=Promise.resolve();
 export function syncProtectedReminders(items:readonly ProtectedReminderItem[],isCurrent:()=>boolean=()=>true):Promise<'ok'|'permission'|'error'|'queue-full'>{

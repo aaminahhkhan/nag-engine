@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "domain-outcomes" || "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "all" ]]; then
+  export LIFEQUEST_QA_PRAYER_PHONE_ALERTS=1
+fi
 mkdir -p /tmp/lifequest-signed-in-android
 if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == reminders || "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == all ]]; then
   export LIFEQUEST_QA_PLANNER_ALERTS=1
