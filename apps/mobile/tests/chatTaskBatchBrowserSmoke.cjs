@@ -146,8 +146,15 @@ fs.mkdirSync(out,{recursive:true});
     assert.equal(attempts,3);assert.equal(canonical.length,2);
     await goChat();
     assert.equal(await review.count(),0);
+    // Reload begins asynchronous calendar/recovery checks. Wait for the same
+    // timed-task readiness that the actual clock clarification uses.
+    await page.getByRole('button',{name:'Quick actions',exact:true}).tap();
+    await page.getByRole('tab',{name:'Tasks',exact:true}).tap();
+    await page.getByRole('button',{name:'Draft timed task',exact:true}).waitFor();
+    await page.waitForFunction(()=>{const node=document.querySelector('[aria-label="Draft timed task"]');return !!node&&node.getAttribute('aria-disabled')!=='true';});
+    await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();
     await send('Add task: Read tomorrow at 3');
-    await page.getByText(/Tell me the exact day and time/).waitFor();assert.equal(await review.count(),0);assert.equal(attempts,3);
+    const clockChoice=page.getByTestId('chat-task-clock-choice');await clockChoice.waitFor();await clockChoice.getByRole('button',{name:'Use 3:00 PM'}).waitFor();assert.equal(await review.count(),0);assert.equal(attempts,3);await clockChoice.getByRole('button',{name:'Cancel clock choice'}).tap();await clockChoice.waitFor({state:'hidden'});
     const beforeNamedDate=attempts;
     await send('Add task: Submit HCI report on January 29, 2027');await review.waitFor();
     assert.equal(await review.getByRole('textbox',{name:'Task 1 title',exact:true}).inputValue(),'Submit HCI report');

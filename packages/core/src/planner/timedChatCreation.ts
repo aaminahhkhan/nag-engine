@@ -105,3 +105,41 @@ export function taskReminderClockFollowup(title:string,reply:string,today:string
  const result=parseTimedChatCreation('Remind me to '+title+' '+value,today);
  return result?.kind==='draft'&&result.draft.title===title?result:null;
 }
+
+/** One otherwise exact task request with a missing meridiem can retain
+ * both explicitly reviewed possibilities. This is not an inferred clock,
+ * an automatic reminder, or a separate parser for task metadata. */
+export type TaskClockChoice={am:ChatTaskCreationDraft;pm:ChatTaskCreationDraft;amLabel:string;pmLabel:string};
+const clockChoiceLabel=(clock:string,period:'AM'|'PM')=>String(Number(clock.slice(0,2))%12||12)+':'+clock.slice(3)+' '+period;
+export function ambiguousTaskClockChoice(message:string,today:string):TaskClockChoice|null{
+ if(/[;\r\n]/.test(message)||parseTimedChatCreation(message,today)?.kind!=='clarify')return null;
+ // An ambiguous 'remind me to take ...' may be a medicine even if its
+ // name is not in the explicit private-care vocabulary. Do not propose
+ // clocks in that case; retain the existing exact user-entered review.
+ if(/^(?:please )?remind me to take\b/i.test(message.trim()))return null;
+ const clean=message.trim().replace(/\s+/g,' ');
+ const matches=[...clean.matchAll(/\bat\s+(0?[1-9]|1[0-2])(?::([0-5]\d))?(?=$|\s|[,.!?])/gi)];
+ if(matches.length!==1)return null;
+ const m=matches[0],start=m.index!,end=start+m[0].length;
+ if(/^\s*[ap]\.?m\.?\b/i.test(clean.slice(end)))return null;
+ const clock=m[1]+(m[2]?':'+m[2]:'');
+ const explicit=(period:'am'|'pm')=>{
+  const text=clean.slice(0,start)+'at '+clock+' '+period+clean.slice(end);
+  const result=parseTimedChatCreation(text,today);
+  if(result?.kind!=='draft'||!result.draft.clock)return null;
+  return naturalPracticeRoutine(text,today)?.kind==='draft'?{...result.draft,practiceRoutine:true as const}:result.draft;
+ };
+ const am=explicit('am'),pm=explicit('pm');
+ if(!am?.clock||!pm?.clock||am.clock===pm.clock||JSON.stringify({...am,clock:null})!==JSON.stringify({...pm,clock:null}))return null;
+ return {am,pm,amLabel:clockChoiceLabel(am.clock,'AM'),pmLabel:clockChoiceLabel(pm.clock,'PM')};
+}
+/** The user may pick a displayed option or type an exact matching reply.
+ * No yes, number-only, different clock, new command or conversational
+ * text can apply a retained task. */
+export function taskClockChoiceReply(choice:TaskClockChoice,message:string):ChatTaskCreationDraft|null{
+ const text=message.trim().replace(/[.!?]+$/,'').trim().toLowerCase();
+ if(/^a\.?m\.?$/.test(text))return choice.am;
+ if(/^p\.?m\.?$/.test(text))return choice.pm;
+ const clock=normalizeChatClock(text);
+ return clock&&clock===choice.am.clock?choice.am:clock&&clock===choice.pm.clock?choice.pm:null;
+}

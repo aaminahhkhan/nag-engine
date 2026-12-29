@@ -915,6 +915,12 @@ def quick_chat_tools():
         assert node.get("text")==value,f"Natural clock review {label}: {node.get('text')!r}"
     ui.capture("chat-natural-time-reviewed")
     button("Close");ui.find("Message X")
+    fill_chat_command("Add task: Cedar clock choice tomorrow at 7 for 25 minutes");button("Send message")
+    ui.scroll_find("Which time did you mean?");ui.scroll_find("Use 7:00 AM");ui.capture("native-clock-choice")
+    button("Use 7:00 PM",scroll=True)
+    for label,value in [("Task title","Cedar clock choice"),("Task date",(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()),("Schedule time","19:00"),("Work time in minutes","25")]:
+        assert ui.editable_input(label).get("text")==value
+    ui.capture("native-clock-choice-reviewed");button("Close");ui.find("Message X")
     fill_chat_command("Practice Native Kotlin 20 minutes a day");button("Send message")
     ui.find("Make time to learn")
     assert ui.editable_input("Task title").get("text")=="Practice Native Kotlin"

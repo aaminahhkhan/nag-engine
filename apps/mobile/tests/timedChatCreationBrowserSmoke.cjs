@@ -69,7 +69,8 @@ async function check(browser,width,height){
   const save=async()=>dialog().getByRole('button',{name:'Add task',exact:true}).tap();
   const goChat=async()=>{await page.goto(url+'#/chat');await page.reload();await msg.waitFor();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();};
   await goChat();
-  for(const text of ['Add task: Read notes tomorrow at 3','Add task: Read notes at 13pm','Add task: Read notes on Thursday at 3 pm','Add task: Read notes next Friday at 3 pm','Add task: Read notes tomorrow at 3pm for about an hour']){
+  await send('Add task: Read notes tomorrow at 3');const clockChoice=page.getByTestId('chat-task-clock-choice');await clockChoice.waitFor();await clockChoice.getByRole('button',{name:'Use 3:00 AM'}).waitFor();await clockChoice.getByRole('button',{name:'Use 3:00 PM'}).waitFor();assert.equal(await dialog().count(),0);assert.equal(calls.length,0);await clockChoice.getByRole('button',{name:'Cancel clock choice'}).tap();await clockChoice.waitFor({state:'hidden'});
+  for(const text of ['Add task: Read notes at 13pm','Add task: Read notes on Thursday at 3 pm','Add task: Read notes next Friday at 3 pm','Add task: Read notes tomorrow at 3pm for about an hour']){
    await send(text);await page.getByText(/Tell me the exact day and time/).last().waitFor();assert.equal(await dialog().count(),0);assert.equal(calls.length,0);
   }
   await send('Add task: Submit HCI report on January 29, 2027 at 3 pm for an hour');

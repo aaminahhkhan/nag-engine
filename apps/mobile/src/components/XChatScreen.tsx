@@ -62,7 +62,7 @@ import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,lat
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
-import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
+import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,ambiguousTaskClockChoice,taskClockChoiceReply,type TaskClockChoice,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
@@ -1229,11 +1229,27 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!next)say('That’s all the rounds for now. Want to do something else?');
   };
   const closeBreak=()=>{keepBreak(null);setBreakMenu(false);say('Alright. We can leave it there.')};
+  type ClockChoiceContext=TaskClockChoice&{owner:string;day:string;zone:string;openedAt:number};
+  const [clockChoice,setClockChoice]=useState<ClockChoiceContext|null>(null);
+  const clockChoiceRef=useRef<ClockChoiceContext|null>(null);
+  const keepClockChoice=(choice:ClockChoiceContext|null)=>{clockChoiceRef.current=choice;setClockChoice(choice);};
+  const currentClockChoice=(choice:ClockChoiceContext|null)=>{
+    const live=learningDraftLive.current,now=Date.now();
+    return !!choice&&live.active&&live.ownerId===choice.owner&&live.today===choice.day&&live.timeZone===choice.zone&&profileDayKey(new Date(now),choice.zone)===choice.day&&now>=choice.openedAt&&now-choice.openedAt<=120_000&&!live.blocked&&timedDraftReady();
+  };
+  useEffect(()=>{keepClockChoice(null);return()=>{clockChoiceRef.current=null;};},[ownerId,today,timeZone,active]);
+  useEffect(()=>{if(!clockChoice)return;const timer=setTimeout(()=>{if(clockChoiceRef.current===clockChoice)keepClockChoice(null);},Math.max(0,120_000-(Date.now()-clockChoice.openedAt)));return()=>clearTimeout(timer);},[clockChoice]);
+  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active')keepClockChoice(null);});return()=>subscription.remove();},[]);
   const reminderContext=useRef<{title:string;owner:string;day:string;zone:string;openedAt:number}|null>(null);
   useEffect(()=>{reminderContext.current=null;return()=>{reminderContext.current=null;};},[ownerId,today,timeZone,active]);
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    const previousClock=clockChoiceRef.current;
+    const chosenClock=previousClock&&currentClockChoice(previousClock)?taskClockChoiceReply(previousClock,trimmed):null;
+    keepClockChoice(null);
+    const clockContinuation=chosenClock?{kind:'draft' as const,draft:chosenClock}:null;
+
     if(liveStudyStatus&&!detectChatSupport(trimmed)){say('Your '+(liveStudyStatus.kind==='chapter'?'chapter update':liveStudyStatus.kind==='study'?'study check':'learning check')+' is still open. Confirm or close it first; I’ve kept what you typed.');return;}
     if(liveProgress&&!detectChatSupport(trimmed)){say('Your progress review is still open. Finish or discard it first; I’ve kept what you typed.');return;}
     if(mixed&&!detectChatSupport(trimmed)){say('Your mixed plan is still open. Finish or close it first; I’ve kept what you typed.');return;}
@@ -2237,11 +2253,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       return;
     }
     const practiceCreation=naturalPracticeRoutine(trimmed,today);
-    const timedCreation=practiceCreation??parseTimedChatCreation(trimmed,today)??followupReminder;
+    const timedCreation=practiceCreation??parseTimedChatCreation(trimmed,today)??followupReminder??clockContinuation;
     if(timedCreation){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving||((practiceCreation||followupReminder||isTaskReminderRequest(trimmed))&&learningDraftLive.current.blocked)){say('Let’s finish the review that is already open. No task was added.');return;}
+      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving||((practiceCreation||followupReminder||clockContinuation||isTaskReminderRequest(trimmed))&&learningDraftLive.current.blocked)){say('Let’s finish the review that is already open. No task was added.');return;}
       if(timedCreation.kind==='clarify'){
+        const ambiguous=ambiguousTaskClockChoice(trimmed,today);
+        if(ambiguous&&active&&ownerId&&timedDraftReady()&&!learningDraftLive.current.blocked&&!breakRef.current&&profileDayKey(new Date(),timeZone)===today){
+          setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);cancelRestFollow();setBreakMenu(false);setShowCardsLink(false);
+          if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+          revealNewTaskReview.current=true;
+          keepClockChoice({...ambiguous,owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()});
+          say('Which did you mean, '+ambiguous.amLabel+' or '+ambiguous.pmLabel+'? I kept the rest of the task. Nothing is scheduled yet.');return;
+        }
         const reminderTitle=plainTaskReminderTitle(trimmed);
         if(reminderTitle&&active&&ownerId&&timedDraftReady()&&profileDayKey(new Date(),timeZone)===today){
           reminderContext.current={title:reminderTitle,owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()};
@@ -2251,7 +2275,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       }
       if(!timedDraftReady()||!onTaskCreationDraft){say('I can’t check your saved calendar right now. Nothing was scheduled. Try again when Agenda is ready.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
-      say(practiceCreation?'Here’s a repeating practice routine for '+routineDaysLabel(timedCreation.draft.routineDays??[])+' with '+timedCreation.draft.durationMinutes+' minutes each time. '+(timedCreation.draft.clock?'Check the time you gave me.':'I left the clock blank so you can choose when it fits.')+' It won’t mark any learning step complete. Review it before saving.':timedCreation.draft.reminderRequested?'I can put that on your Agenda with a start reminder. Check the date and clock first. Phone alerts still follow your settings and permission; nothing is saved yet.':'Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
+      say(practiceCreation||timedCreation.draft.practiceRoutine?'Here’s a repeating practice routine for '+routineDaysLabel(timedCreation.draft.routineDays??[])+' with '+timedCreation.draft.durationMinutes+' minutes each time. '+(timedCreation.draft.clock?'Check the time you gave me.':'I left the clock blank so you can choose when it fits.')+' It won’t mark any learning step complete. Review it before saving.':timedCreation.draft.reminderRequested?'I can put that on your Agenda with a start reminder. Check the date and clock first. Phone alerts still follow your settings and permission; nothing is saved yet.':'Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
       onTaskCreationDraft(practiceCreation?{...timedCreation.draft,practiceRoutine:true}:timedCreation.draft,saved=>{
         startFollowing(true);
         const task=saved.task,day=task.target_day??saved.day;
@@ -2991,6 +3015,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
               onPress={()=>{if(historyChoiceRef.current===historyChoice&&currentHistoryChoice(historyChoice))quickSubmit(label);}}><Text style={styles.linkText}>{label}</Text></Pressable>)}
           </View>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={()=>{if(historyChoiceRef.current===historyChoice){keepHistoryChoice(null);say('Okay. We can leave the history for later.');}}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
+        </View>}
+        {clockChoice&&currentClockChoice(clockChoice)&&<View testID="chat-task-clock-choice" style={styles.freeChoicePanel}>
+          <Text accessibilityRole="header" style={styles.freeChoiceHeading}>Which time did you mean?</Text>
+          <Text style={styles.freeChoiceHint}>{clockChoice.am.title} · {formatProjectDate(clockChoice.am.targetDay)}{clockChoice.am.durationMinutes!==null?' · '+clockChoice.am.durationMinutes+' min':''}</Text>
+          {clockChoice.am.kind==='routine'&&<Text style={styles.freeChoiceHint}>Repeats: {routineDaysLabel(clockChoice.am.routineDays??[])}</Text>}
+          <View style={styles.freeChoiceRow}>
+            {[clockChoice.amLabel,clockChoice.pmLabel].map(label=><Pressable key={label} accessibilityRole="button" accessibilityLabel={'Use '+label}
+              style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceWork,pressed&&buttonArt.pressed]}
+              onPress={()=>{if(clockChoiceRef.current===clockChoice&&currentClockChoice(clockChoice))quickSubmit(label);}}>
+              <Text style={styles.freeChoiceWorkLabel}>{label}</Text></Pressable>)}
+          </View>
+          <Text style={styles.freeChoiceHint}>Pick or type AM or PM. You will still review the task before saving it.</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel clock choice" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={()=>{if(clockChoiceRef.current===clockChoice){keepClockChoice(null);say('Okay. I haven’t added the task.');}}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
         </View>}
         {freeUntil !== null && <View testID="chat-free-time-choice" style={styles.freeChoicePanel}>
           <Text accessibilityRole="header" style={styles.freeChoiceHeading}>Your free time</Text>
