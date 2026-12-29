@@ -1119,6 +1119,13 @@ async function checkRainZoomLayout(browser,width,height) {
         }
         await touch('touchEnd');
         await page.getByText('1 stroke kept', { exact: true }).waitFor();
+        await button('Clear').focus();
+        await page.keyboard.press('Enter');
+        await button('Confirm clear').waitFor();
+        await button('Return to window').tap();
+        await button('Clear').waitFor();
+        await page.getByTestId('rain-illustrated-frame').waitFor();
+        await page.getByText('1 stroke kept', { exact: true }).waitFor();
         await button('Return to window').click();
         await page.getByText('1 stroke kept', { exact: true }).waitFor();
         await button('‹ Back').click();

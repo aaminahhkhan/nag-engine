@@ -2,6 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
+import {useRoomAndroidBack} from '../lib/useRoomAndroidBack';
 import {
   roomActivityAlbum, keepsakeProgress, huntProgress, decodeRoomActivitySave, initialRoomActivitySave, mergeRoomActivityProgress,
   inspectHuntSpot, playRps, rotatePuzzleDial,
@@ -149,6 +150,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   onChangeSide: (resume?: 'hunt') => void;
 }) {
   const [game, setGame] = useState<Game>(initialGame ?? 'menu');
+  useRoomAndroidBack(game==='menu' ? onClose : null);
   const [data, setData] = useState<Save>(initial);
   const baseline=useRef<Save|null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);

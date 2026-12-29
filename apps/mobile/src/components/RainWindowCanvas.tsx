@@ -1,3 +1,4 @@
+import {useRoomAndroidBack} from '../lib/useRoomAndroidBack';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
@@ -68,6 +69,7 @@ function OwnerRainWindow({ ownerKey, onClose }: {
   const cursorRef = useRef(guideBeads[0]);
   const keyboardStroke = useRef<readonly RainPoint[]>([]);
   const panel=usePanelKeyboard('rain-window',dismiss,zoomed?'zoomed':'natural');
+  useRoomAndroidBack(dismiss);
   const [size, setSize] = useState<Size>({ width: 1, height: 1 });
   const sizeRef = useRef(size);
   const glassRef = useRef<ComponentRef<typeof View>>(null);
@@ -312,6 +314,7 @@ function OwnerRainWindow({ ownerKey, onClose }: {
       {zoomed && <Image source={roomArt} resizeMode="stretch" pointerEvents="none"
         accessible={false} style={styles.zoomRoomArt}/>}
       <View ref={glassRef} style={[styles.glass,zoomed&&{position:'absolute',...glassInsideZoom}]} testID="room-rain-window-glass"
+        accessible={Platform.OS==='android'?true:undefined}
         accessibilityLabel={Platform.OS==='web'
           ? 'Rain on X’s window. Arrows move. Enter starts or keeps a trace. Escape cancels.'
           : 'Rain on X’s window. Draw with a finger.'} onLayout={event => {
@@ -332,7 +335,10 @@ function OwnerRainWindow({ ownerKey, onClose }: {
     </View>
     <View style={styles.header}>
       <Text style={styles.heading} accessibilityRole="header">Rain at the window</Text>
-      {act(zoomed?'Return to window':'‹ Back',zoomed?()=>setZoomed(false):onClose,saving)}
+      <Pressable accessibilityRole="button" onPress={dismiss} disabled={saving}
+        style={({pressed})=>[styles.button,saving&&styles.disabled,pressed&&styles.pressed]}>
+        <Text style={styles.buttonLabel}>{zoomed?'Return to window':'‹ Back'}</Text>
+      </Pressable>
     </View>
     <View style={styles.dock}>
       <Text accessibilityLiveRegion="polite" style={styles.intro}>

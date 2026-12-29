@@ -1,3 +1,4 @@
+import {useRoomAndroidBack} from '../lib/useRoomAndroidBack';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useCallback,useEffect,useRef,useState} from 'react';
@@ -80,6 +81,7 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
   const mounted=useRef(false);
   const key='@lifequest/falling-stars/v1/'+ownerKey;
   const panel=usePanelKeyboard('falling-stars',dismiss,phase);
+  useRoomAndroidBack(dismiss);
 
   useEffect(()=>{
     let active=true;
@@ -155,7 +157,7 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
       reduceMotion={reduceMotion} onCatch={catchStar}/>}
     {phase!=='playing'&&<View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>Falling stars</Text>
-      {button('‹ Back',()=>{finish();onClose();})}
+      {button('‹ Back',dismiss)}
     </View>}
     <View style={styles.dock} pointerEvents="box-none">
       <View style={styles.scoreRow}>
