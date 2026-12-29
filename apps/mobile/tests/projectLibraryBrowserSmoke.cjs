@@ -76,7 +76,17 @@ const seed=[
    await detail.getByText('1 of 2 marked reviewed · 0 cards due',{exact:true}).waitFor();await cardSection(page,'Overview');
    await detail.getByText('1 of 2 chapters reviewed',{exact:true}).waitFor();await b('Show all cards').tap();await lib.waitFor();
    await b('Open card: Past exam').getByText('1 of 2 chapters reviewed',{exact:true}).waitFor();assert.deepEqual(await saved(owner),seed);
-   if(w===430){await r('Exam cards').focus();await page.keyboard.press('Space');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards'&&document.activeElement?.getAttribute('aria-checked')==='true');await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Project cards'&&document.activeElement?.getAttribute('aria-checked')==='true');await page.keyboard.press('ArrowLeft');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards'&&document.activeElement?.getAttribute('aria-checked')==='true');}else await r('Exam cards').tap();assert.equal(await r('Exam cards').getAttribute('aria-checked'),'true');assert.equal(await b('Open card: Kotlin course').count(),0);
+   if(w===430){
+    // Unlike Playwright tap(), page.keyboard.press() does not wait for
+    // actionability. Returning from the detail intentionally disables the
+    // library until hydration and its layout frame settle.
+    const examFilter=r('Exam cards');await examFilter.waitFor();
+    await page.waitForFunction(()=>{const e=document.querySelector('[role="radio"][aria-label="Exam cards"]');return !!e&&e.getAttribute('aria-disabled')!=='true'&&!e.hasAttribute('disabled');});
+    await examFilter.focus();await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards');
+    await page.keyboard.press('Space');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards'&&document.activeElement?.getAttribute('aria-checked')==='true');
+    await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Project cards'&&document.activeElement?.getAttribute('aria-checked')==='true');
+    await page.keyboard.press('ArrowLeft');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards'&&document.activeElement?.getAttribute('aria-checked')==='true');
+   }else await r('Exam cards').tap();assert.equal(await r('Exam cards').getAttribute('aria-checked'),'true');assert.equal(await b('Open card: Kotlin course').count(),0);
    await r('Project cards').tap();await b('Open card: Kotlin course').waitFor();assert.equal(await b('Open card: Networks exam').count(),0);
    await f('Search cards').fill('nothing');await lib.getByText('No matching cards. Try another search.',{exact:true}).waitFor();
    await f('Search cards').fill('collections');await b('Open card: Kotlin course').waitFor();await f('Search cards').fill('');
