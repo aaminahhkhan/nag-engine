@@ -6,16 +6,21 @@ import {validLifeQuestTimezone} from './onboarding';
  * saved responsibility may be worth checking: today's date, a near project
  * deadline, or a recently elapsed date on a still-active card. An elapsed
  * date is not proof that work was missed or incomplete. */
+type DailyCardCueCard={id:string;title:string;kind:ProjectCard['kind'];day:string;days:number;nextStep:string|null};
 export type DailyCardCue={type:'upcoming-exam';cue:DailyExamCue}|
- {type:'card-date';id:string;title:string;kind:ProjectCard['kind'];day:string;days:number;nextStep:string|null};
+ ({type:'card-date'}&DailyCardCueCard)|({type:'card-check-in';otherCheckIns:DailyCardCueCard[]}&DailyCardCueCard);
 export function dailyCardCue(cards:readonly ProjectCard[],day:string):DailyCardCue|null{
  if(!validProjectDate(day))return null;
+ const ids=new Map<string,number>();for(const card of cards)ids.set(card.id,(ids.get(card.id)??0)+1);
+ const eligible=cards.filter(card=>!card.archived&&!card.completed&&!!card.id&&ids.get(card.id)===1&&!!card.title.trim()&&['exam','project'].includes(card.kind));
+ // A user-authored follow-up for today outranks inferred deadline advice.
+ // It is not repeated on subsequent dates, and never implies missed work.
+ const [chosen,...otherCheckIns]=eligible.filter(card=>card.checkInOn===day).sort((a,b)=>Number(b.important===true)-Number(a.important===true)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id)).map(card=>({id:card.id,title:card.title,kind:card.kind,day,days:0,nextStep:card.nextStep.trim()||null}));
+ if(chosen)return {type:'card-check-in',...chosen,otherCheckIns};
  const exam=dailyExamCue(cards,day);
  if(exam)return {type:'upcoming-exam',cue:exam};
- const ids=new Map<string,number>();for(const card of cards)ids.set(card.id,(ids.get(card.id)??0)+1);
  const rows:Extract<DailyCardCue,{type:'card-date'}>[]=[];
- for(const card of cards){
-  if(card.archived||card.completed||!card.id||ids.get(card.id)!==1||!card.title.trim()||!['exam','project'].includes(card.kind))continue;
+ for(const card of eligible){
   const date=projectDeadlineState(card,day);
   if(date.kind==='today'||date.kind==='upcoming'&&card.kind==='project'&&date.days<=3||date.kind==='past'&&date.days>=-7){
    rows.push({type:'card-date',id:card.id,title:card.title,kind:card.kind,day:card.dueDate,days:date.days,nextStep:card.nextStep.trim()||null});

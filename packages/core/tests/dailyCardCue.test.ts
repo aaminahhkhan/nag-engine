@@ -18,6 +18,14 @@ describe('one truthful card check-in cue, separate from task nags',()=>{
   expect(dailyCardCue([{...project,id:'past',dueDate:'2026-12-22'},project],day)).toMatchObject({id:'p',days:1});
   expect(dailyCardCue([{...project,id:'past',dueDate:'2026-12-19'},{...project,id:'recent',dueDate:'2026-12-22'}],day)).toMatchObject({id:'recent',days:-1});
  });
+ it('uses the user-selected follow-up without turning it into a deadline or repeating it',()=>{
+  const ongoing={...project,dueDate:'',checkInOn:day};
+  expect(dailyCardCue([ongoing,exam],day)).toEqual({type:'card-check-in',id:'p',title:'Portfolio',kind:'project',day,days:0,nextStep:'Draft outline',otherCheckIns:[]});
+  for(const wrong of [{...ongoing,checkInOn:'2026-12-24'},{...ongoing,checkInOn:'2026-12-22'},{...ongoing,checkInOn:''},{...ongoing,checkInOn:'2026-02-30'},{...ongoing,completed:true},{...ongoing,archived:{day,zone}}])expect(dailyCardCue([wrong],day)).toBeNull();
+  expect(dailyCardCue([ongoing,ongoing],day)).toBeNull();
+  expect(dailyCardCue([ongoing,{...exam,checkInOn:day,important:true}],day)).toMatchObject({type:'card-check-in',id:'e',otherCheckIns:[{id:'p',title:'Portfolio',day}]});
+  expect(dailyCardCue([ongoing], '2026-12-24')).toBeNull();
+ });
  it('only an exact date and valid zone can persist Not today; never reopen early or erase damaged bytes',()=>{
   const raw=JSON.stringify({day,zone});
   expect(decodeDailyCardCueDismissal(null)).toEqual({status:'empty'});

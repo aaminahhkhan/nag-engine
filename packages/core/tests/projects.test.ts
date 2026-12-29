@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, interpretPlannerMessage, nextDatedProject, sortProjectCards, validateProject, projectDeadlineState, projectChecklistProgress, importantProjectCards, type ProjectCard } from '../src';
+import { checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, interpretPlannerMessage, nextDatedProject, sortProjectCards, validateProject, validProjectCheckInChange, projectDeadlineState, projectChecklistProgress, importantProjectCards, type ProjectCard } from '../src';
 
 const exam = (title: string, dueDate: string, extras: Partial<ProjectCard> = {}): ProjectCard => ({
   id: title, title, kind: 'exam', dueDate, nextStep: '', progress: [], ...extras,
@@ -13,6 +13,20 @@ describe('project cards', () => {
   });
   it('lets you leave the deadline unknown', () => {
     expect(validateProject(exam('  NCST  ', ''))).toMatchObject({ value: { dueDate: '', title: 'NCST' } });
+  });
+  it('keeps an explicitly chosen follow-up separate from an unknown deadline and validates new dates',()=>{
+    const card=exam('Long-term learning','',{checkInOn:'2027-01-02'});
+    expect(validateProject(card)).toMatchObject({value:{dueDate:'',checkInOn:'2027-01-02'}});
+    expect(validateProject({...card,checkInOn:''})).toMatchObject({value:{dueDate:'',checkInOn:''}});
+    expect(validateProject({...card,checkInOn:'2027-02-30'})).toHaveProperty('error');
+    expect(validateProject(exam('Legacy',''))).toMatchObject({value:{dueDate:''}});
+    expect('checkInOn' in (validateProject(exam('Legacy','')) as {value:ProjectCard}).value).toBe(false);
+    expect(validProjectCheckInChange('2026-12-31',undefined,'2026-12-31')).toBe(true);
+    expect(validProjectCheckInChange('2027-12-31',undefined,'2026-12-31')).toBe(true);
+    expect(validProjectCheckInChange('2028-01-01',undefined,'2026-12-31')).toBe(false);
+    expect(validProjectCheckInChange('2026-12-30',undefined,'2026-12-31')).toBe(false);
+    expect(validProjectCheckInChange('2026-12-30','2026-12-30','2026-12-31')).toBe(true);
+    expect(validProjectCheckInChange('','2026-12-30','2026-12-31')).toBe(true);
   });
   it('finds the next saved exam, skipping projects, past dates, and completed cards', () => {
     const cards = [

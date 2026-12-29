@@ -8,11 +8,12 @@ import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type Compo
 import CardCalendarScreen,{type CalendarChoice} from './CardCalendarScreen';
 import ProjectCardLibrary,{type ProjectLibraryFilter} from './ProjectCardLibrary';
 import ProjectCardStatus from './ProjectCardStatus';
+import ProjectCheckInField from './ProjectCheckInField';
 import ProjectArchivePanel from './ProjectArchivePanel';
 import {ProjectDraftContext} from './ProjectDraftGuard';
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardReviewSeed, verifyChatCardProgressSeed, verifyChatCardFileSeed, type ChatCardFileSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput, applyProjectProgressChange,validProjectProgressDate,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, validProjectCheckInChange, verifyChatCardReviewSeed, verifyChatCardProgressSeed, verifyChatCardFileSeed, type ChatCardFileSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput, applyProjectProgressChange,validProjectProgressDate,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { theme } from '../theme/theme';
@@ -174,6 +175,9 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     }
     const result = validateProject(editing.form);
     if ('error' in result) { setValidation(result.error); return; }
+    if(ordinary&&!validProjectCheckInChange(result.value.checkInOn,ordinary.original?.checkInOn,today)){
+      setValidation('Choose an X check-in date from today through the next 365 days, or clear it.');return;
+    }
     // The only editable field of a Chat deadline draft is the date. Keep exact authored strings.
     const value=seed?{...result.value,title:seed.original.title,kind:seed.original.kind,...('nextStep'in seed?{dueDate:seed.original.dueDate}:{nextStep:seed.original.nextStep})}:result.value;
     if(seed&&'deadline'in seed&&(!validProjectDate(value.dueDate)||value.dueDate<today||editing.form.title!==seed.original.title||editing.form.kind!==seed.original.kind||editing.form.nextStep!==seed.original.nextStep)){
@@ -492,6 +496,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep=>updateForm({nextStep})} placeholder={editing.form.kind==='exam'?'e.g. Review subnetting':'e.g. Sketch the first screen'} placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving&&!ordinaryStale}/>
             <Text style={styles.muted}>One small step. This does not create an Agenda task.</Text>
           </View>
+          <ProjectCheckInField key={editing.id??'new'} value={editing.form.checkInOn} today={today} disabled={saving||ordinaryStale||!profileReady} onChange={checkInOn=>updateForm({checkInOn})}/>
         </View>:<>
         {(projectDateOnly||nextStepOnly)?<View style={styles.field}><Text style={styles.label}>{deadlineKind==='project'?'Project':'Exam'}</Text><Text style={styles.copy}>{editing.form.title}</Text>{nextStepOnly?<Text style={styles.muted}>Current next step: {chatDeadline.original.nextStep||'Not set'}</Text>:!!editing.form.nextStep&&<Text style={styles.muted}>Next: {editing.form.nextStep}</Text>}</View>:<>
         <Text style={styles.label}>Card type: {editing.form.kind === 'exam' ? 'Exam' : 'Project'}</Text>
@@ -597,7 +602,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           </>}
         </View>
         {detailSection==='overview'&&<View style={styles.row}>
-          <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep,important:card.important},ordinary:openOrdinaryReview(card)});setProgress(null);setValidation('');})} />
+          <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep,important:card.important,checkInOn:card.checkInOn},ordinary:openOrdinaryReview(card)});setProgress(null);setValidation('');})} />
           <Action label="Log progress" primary disabled={saving} onPress={()=>beginProgress(card)} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving||childDrafts.size>0} onPress={() => {
             if (!card.completed && card.focusSession) {

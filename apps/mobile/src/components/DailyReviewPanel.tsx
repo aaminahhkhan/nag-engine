@@ -75,6 +75,8 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const candidateIdentity=candidate?JSON.stringify([scope,candidate]):null;
   const [verifiedExam,setVerifiedExam]=useState<{identity:string;cards:ProjectCard[]}|null>(null);
   const [examNotice,setExamNotice]=useState(''),[examOpening,setExamOpening]=useState(false);
+  const [otherCheckInOpen,setOtherCheckInOpen]=useState(false);
+  useEffect(()=>{setOtherCheckInOpen(false);},[candidateIdentity]);
   const examLive=useRef({candidateIdentity,projects,active,current,examCueAllowed,scope});examLive.current={candidateIdentity,projects,active,current,examCueAllowed,scope};
   const examSerial=useRef(0),examLock=useRef(false);
   useEffect(()=>{
@@ -87,14 +89,17 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
    return()=>{live=false;++examSerial.current;examLock.current=false;};
   },[candidateIdentity,projects,verifyCards]);
   const cue=candidate&&verifiedExam?.identity===candidateIdentity&&verifiedExam.cards===projects?candidate:null;
-  const reviewCard=async()=>{
+  const reviewCard=async(targetId?:string)=>{
    if(!cue||!onReviewCard||!verifyCards||examLock.current||saving)return;
+   const primaryId=cue.type==='upcoming-exam'?cue.cue.id:cue.id;
+   const chosen=targetId??primaryId;
+   if(chosen!==primaryId&&(cue.type!=='card-check-in'||!cue.otherCheckIns.some(row=>row.id===chosen)))return;
    const start=examLive.current,serial=++examSerial.current;
    const still=()=>{const live=examLive.current;return serial===examSerial.current&&live.active&&live.current&&live.examCueAllowed&&live.scope===start.scope&&live.projects===start.projects&&live.candidateIdentity===start.candidateIdentity&&profileDayKey(new Date(),timeZone)===day;};
    examLock.current=true;setExamOpening(true);setExamNotice('');
    try{
     if(!still()||!await verifyCards(projects)||!still()){if(serial===examSerial.current){setVerifiedExam(null);setExamNotice('The saved card changed. Reopen the check-in to review it.');}return;}
-    onReviewCard(cue.type==='upcoming-exam'?cue.cue.id:cue.id);
+    onReviewCard(chosen);
    }catch{if(serial===examSerial.current){setVerifiedExam(null);setExamNotice('Could not confirm that saved card. Nothing changed.');}}
    finally{if(serial===examSerial.current){examLock.current=false;setExamOpening(false);}}
   };
@@ -251,17 +256,28 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
               {button('Review saved exam plan',()=>void reviewCard(),false,examOpening,'Review exam plan',true)}
               <Pressable accessibilityRole="button" accessibilityLabel="Skip card check-in today" disabled={examOpening||saving} onPress={()=>void pacing.dismiss()} style={[styles.disclosure,(examOpening||saving)&&styles.disabled]}><Text style={styles.paperLink}>Not today</Text></Pressable>
             </View>
-          </View>:cue?.type==='card-date'?<View style={styles.cardCue} testID="daily-card-cue">
-            <Text style={styles.cardCueKicker}>X NOTICED · {cue.kind==='exam'?'EXAM':'PROJECT'}</Text>
-            <Text style={styles.cardCueTitle}>{cue.days<0?'How did '+cue.title+' go?':cue.title+(cue.days===0?' has a saved date today.':cue.days===1?' is due tomorrow.':' is due in '+cue.days+' days.')}</Text>
-            <Text style={styles.workNote}>{formatProjectDate(cue.day)}{cue.days<0?' · The saved date has passed. I don’t know whether you finished.':' · That’s the date you saved. Want to take a look?'}</Text>
+          </View>:(cue?.type==='card-date'||cue?.type==='card-check-in')?<View style={styles.cardCue} testID="daily-card-cue">
+            <Text style={styles.cardCueKicker}>{cue.type==='card-check-in'?'YOUR CHOSEN CHECK-IN':'X NOTICED'} · {cue.kind==='exam'?'EXAM':'PROJECT'}</Text>
+            <Text style={styles.cardCueTitle}>{cue.type==='card-check-in'?'How is '+cue.title+' going?':cue.days<0?'How did '+cue.title+' go?':cue.title+(cue.days===0?' has a saved date today.':cue.days===1?' is due tomorrow.':' is due in '+cue.days+' days.')}</Text>
+            <Text style={styles.workNote}>{formatProjectDate(cue.day)}{cue.type==='card-check-in'?' · You chose to check in today. No deadline or completed work is assumed.':cue.days<0?' · The saved date has passed. I don’t know whether you finished.':' · That’s the date you saved. Want to take a look?'}</Text>
             {!!cue.nextStep&&<Text style={styles.workNote}>Your saved next step: {cue.nextStep}</Text>}
             <View style={styles.actions}>
               {button('Review this saved card',()=>void reviewCard(),false,examOpening,'Open card',true)}
               <Pressable accessibilityRole="button" accessibilityLabel="Skip card check-in today" disabled={examOpening||saving} onPress={()=>void pacing.dismiss()} style={[styles.disclosure,(examOpening||saving)&&styles.disabled]}><Text style={styles.paperLink}>Not today</Text></Pressable>
             </View>
+            {cue.type==='card-check-in'&&cue.otherCheckIns.length>0&&<>
+              <Pressable accessibilityRole="button" accessibilityLabel="Other chosen check-ins" accessibilityState={{expanded:otherCheckInOpen,disabled:examOpening||saving}} aria-expanded={otherCheckInOpen} disabled={examOpening||saving} onPress={()=>setOtherCheckInOpen(v=>!v)} style={[styles.disclosure,(examOpening||saving)&&styles.disabled]}>
+                <Text style={styles.paperLink}>{otherCheckInOpen?'Hide':'Show'} {cue.otherCheckIns.length} other chosen {cue.otherCheckIns.length===1?'check-in':'check-ins'}</Text>
+              </Pressable>
+              {otherCheckInOpen&&cue.otherCheckIns.map(row=><View key={row.id} style={styles.historyFilter}>
+                <Text style={styles.workTitle}>{row.title} · {row.kind==='exam'?'Exam':'Project'}</Text>
+                {!!row.nextStep&&<Text style={styles.workNote}>Next: {row.nextStep}</Text>}
+                {button('Review check-in: '+row.title+' ('+row.kind+')',()=>void reviewCard(row.id),false,examOpening,'Open card',true)}
+              </View>)}
+              <Text style={styles.workNote}>Not today hides all card check-in prompts for today on this device.</Text>
+            </>}
           </View>:null}
-          {snapshot.deadline&&(!cue||(cue.type==='upcoming-exam'?cue.cue.title!==snapshot.deadline.title||cue.cue.day!==snapshot.deadline.day:cue.title!==snapshot.deadline.title||cue.day!==snapshot.deadline.day))&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
+          {snapshot.deadline&&(!cue||cue.type==='card-check-in'||(cue.type==='upcoming-exam'?cue.cue.title!==snapshot.deadline.title||cue.cue.day!==snapshot.deadline.day:cue.title!==snapshot.deadline.title||cue.day!==snapshot.deadline.day))&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
           {!!(examNotice||pacing.notice)&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{examNotice||pacing.notice}</Text>}
           <Text style={styles.workNote}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. Rest is allowed.'}</Text>
         </View>

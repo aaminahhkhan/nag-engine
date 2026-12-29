@@ -6,7 +6,7 @@ import type {ProjectReference} from './projectReferences';
 import type { ExamChapter, RevisionSchedule, RevisionRound, PausedRevisionRound } from './revisionPlan';
 import type { StudyPlan, StudySession } from './studyWeek';
 
-export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string; important?: boolean };
+export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string; important?: boolean; checkInOn?: string };
 export type ProjectProgress = { id: string; date: string; note: string; recordedOn?:string; revisionRound?: RevisionRound; focusLog?:FocusLogRecord };
 export type RevisionQuestion = { id: string; prompt: string; answer: string; explanation?:string; chapterId?: string; schedule?: RevisionSchedule; choices?: string[]; correctChoice?: number };
 export type ProjectArchive={day:string;zone:string};
@@ -22,11 +22,21 @@ export function validateProject(input: ProjectInput): { value: ProjectInput } | 
   const title = input.title.trim();
   const dueDate = input.dueDate.trim();
   const nextStep = input.nextStep.trim();
+  if(input.checkInOn!==undefined&&(typeof input.checkInOn!=='string'||input.checkInOn!==''&&!validProjectDate(input.checkInOn)))return {error:'Enter a real X check-in date as YYYY-MM-DD, or leave it blank.'};
   if (!title || title.length > 100) return { error: 'Enter a name of up to 100 characters.' };
   if (dueDate && !validProjectDate(dueDate)) return { error: 'Enter a real date as YYYY-MM-DD, or leave it blank.' };
   if (nextStep.length > 200) return { error: 'Keep the next step under 200 characters.' };
   if (input.important !== undefined && typeof input.important !== 'boolean') return { error: 'Choose a valid importance setting.' };
-  return { value: { title, dueDate, nextStep, kind: input.kind, ...(input.important === undefined ? {} : {important:input.important}) } };
+  return { value: { title, dueDate, nextStep, kind: input.kind, ...(input.important === undefined ? {} : {important:input.important}), ...(input.checkInOn===undefined?{}:{checkInOn:input.checkInOn}) } };
+}
+
+// A follow-up is an explicitly chosen profile-calendar day, not a deadline or
+// a scheduled alarm. Existing elapsed dates may be retained when editing
+// unrelated fields; only a new date is restricted to the upcoming year.
+export function validProjectCheckInChange(next:string|undefined,previous:string|undefined,today:string):boolean{
+  if(next===undefined||next===''||next===previous)return true;
+  if(!validProjectDate(next)||!validProjectDate(today)||next<today)return false;
+  return (Date.parse(next+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000<=365;
 }
 
 export function sortProjectCards(cards: readonly ProjectCard[]): ProjectCard[] {

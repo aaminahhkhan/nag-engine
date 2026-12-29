@@ -31,14 +31,14 @@ try{
  await importance().scrollIntoViewIfNeeded();await page.screenshot({path:out+'/card-important-edit-'+w+'.png',animations:'disabled'});await b('Save card').tap();
  await detail.getByRole('heading',{name:'Cedar editor portfolio',exact:true}).waitFor();const original=await cards();assert.equal(original.find(c=>c.title==='Cedar editor portfolio').nextStep,'Draft original outline');assert.equal(original[0].important,true);await detail.getByTestId('card-important').waitFor();
  step='same-owner change during unsaved ordinary edit';
- await b('Edit Cedar editor portfolio').tap();assert.equal(await importance().getAttribute('aria-checked'),'true');await importance().tap();await f('Next step').fill('My unsaved outline');
+ await b('Edit Cedar editor portfolio').tap();assert.equal(await importance().getAttribute('aria-checked'),'true');await importance().tap();await f('Next step').fill('My unsaved outline');await b('X check-in date').tap();await b('Today check-in').tap();
  const peer=await ctx.newPage(),url=site+'card-editor-peer.html';await ctx.route(url,r=>r.fulfill({contentType:'text/html',body:'<title>Fictional second tab</title>'}));await peer.goto(url);
- const newer=await peer.evaluate(k=>{const rows=JSON.parse(localStorage.getItem(k));const row=rows.find(c=>c.title==='Cedar editor portfolio');row.nextStep='Peer saved outline';row.dueDate='2027-01-18';localStorage.setItem(k,JSON.stringify(rows));return rows;},key);await peer.close();
+ const newer=await peer.evaluate(k=>{const rows=JSON.parse(localStorage.getItem(k));const row=rows.find(c=>c.title==='Cedar editor portfolio');row.nextStep='Peer saved outline';row.dueDate='2027-01-18';row.checkInOn='2027-01-19';localStorage.setItem(k,JSON.stringify(rows));return rows;},key);await peer.close();
  await b('Save card').tap();await page.getByText(/Saved cards or the review changed/).waitFor();assert.deepEqual(await cards(),newer);
  await b('Try again').tap();await t('Loading cards…').waitFor({state:'hidden'});await f('Next step').waitFor();
 
- assert.equal(await f('Next step').inputValue(),'My unsaved outline');await page.getByText('This card changed while you were editing. Your draft is still here; cancel and reopen the saved card before editing it again.',{exact:true}).waitFor();assert.equal(await b('Save card').isEnabled(),false);assert.deepEqual(await cards(),newer);
- await page.screenshot({path:out+'/stale-card-'+w+'.png',animations:'disabled'});await b('Cancel').tap();await detail.getByText('Next: Peer saved outline',{exact:true}).waitFor();await b('Edit Cedar editor portfolio').tap();assert.equal(await f('Deadline').inputValue(),'2027-01-18');await f('Next step').fill('Reviewed new outline');await b('Save card').tap();await detail.getByText('Next: Reviewed new outline',{exact:true}).waitFor();assert.equal((await cards()).find(c=>c.title==='Cedar editor portfolio').dueDate,'2027-01-18');assert.equal((await cards())[0].important,true);
+ assert.equal(await f('Next step').inputValue(),'My unsaved outline');assert.equal(await f('Follow-up date').inputValue(),day(0));await page.getByText('This card changed while you were editing. Your draft is still here; cancel and reopen the saved card before editing it again.',{exact:true}).waitFor();assert.equal(await b('Save card').isEnabled(),false);assert.deepEqual(await cards(),newer);
+ await page.screenshot({path:out+'/stale-card-'+w+'.png',animations:'disabled'});await b('Cancel').tap();await detail.getByText('Next: Peer saved outline',{exact:true}).waitFor();await b('Edit Cedar editor portfolio').tap();assert.equal(await f('Deadline').inputValue(),'2027-01-18');assert.equal(await f('Follow-up date').inputValue(),'2027-01-19');await f('Next step').fill('Reviewed new outline');await b('Save card').tap();await detail.getByText('Next: Reviewed new outline',{exact:true}).waitFor();assert.equal((await cards()).find(c=>c.title==='Cedar editor portfolio').dueDate,'2027-01-18');assert.equal((await cards())[0].important,true);assert.equal((await cards())[0].checkInOn,'2027-01-19');
  step='flagged card filter and exact cold restoration';
  await b('Show all cards').tap();await lib.waitFor();await b('New card').tap();await f('Card name').fill('Alder ordinary exam');await f('Deadline').fill('2027-01-18');await b('Save card').tap();await detail.getByRole('heading',{name:'Alder ordinary exam'}).waitFor();
  await b('Show all cards').tap();await lib.waitFor();
@@ -70,10 +70,10 @@ try{
 
  if(w===430&&clock.getUTCHours()===23){
    step='open ordinary draft across profile midnight';
-   const confirmed=await cards();await b('Edit Cedar editor portfolio').tap();await f('Next step').fill('Unconfirmed after midnight');
+   const confirmed=await cards();await b('Edit Cedar editor portfolio').tap();await f('Next step').fill('Unconfirmed after midnight');await b('Tomorrow check-in').tap();
    await page.clock.fastForward(5*60*1000);
    await t('The profile day or time zone changed. Cancel this draft and start again.').waitFor();
-   assert.equal(await b('Save card').isEnabled(),false);assert.deepEqual(await cards(),confirmed);
+   assert.equal(await b('Save card').isEnabled(),false);assert.equal(await f('Follow-up date').isEditable(),false);assert.deepEqual(await cards(),confirmed);
  }
  assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS '+w+' ordinary editor, exact importance filter/order, cold restoration, cancel/clear and stale peer refusal');
 }catch(e){console.error('FAILED',step,{errors,writes,external},(await page.locator('body').innerText().catch(()=>'' )).slice(-3000));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}

@@ -19,6 +19,7 @@ export type ProjectCardDocumentResult=
 
 function checkStudyDetails(card: ProjectCard,ownerId:string) {
   if(card.important!==undefined&&typeof card.important!=='boolean')return false;
+  if(card.checkInOn!==undefined&&(typeof card.checkInOn!=='string'||card.checkInOn!==''&&!validProjectDate(card.checkInOn)))return false;
   if(card.pausedRevision!==undefined&&(!validPausedRevision(card.pausedRevision)||card.pausedRevision.ownerId!==ownerId||card.pausedRevision.cardId!==card.id))return false;
   if(card.references!==undefined&&!validProjectReferences(card.references))return false;
   if(card.learningPath!==undefined&&(!validLearningPath(card.learningPath)||card.kind!=='project'&&card.learningPath.length>0))return false;
