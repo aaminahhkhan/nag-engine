@@ -1,7 +1,7 @@
 import {useRoomAndroidBack} from '../lib/useRoomAndroidBack';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import {usePanelKeyboard} from '../lib/usePanelKeyboard';
@@ -48,9 +48,62 @@ function RainAction({ label, onPress, disabled = false, controlRef }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  controlRef?: React.Ref<ComponentRef<typeof View>>;
+  controlRef?: RefObject<ComponentRef<typeof View> | null>;
 }) {
-  return <Pressable ref={controlRef} accessibilityRole="button" onPress={onPress} disabled={disabled}
+  const ownRef = useRef<ComponentRef<typeof View>>(null);
+  const ref = controlRef ?? ownRef;
+  const activate = useEffectEvent(onPress);
+
+  // Web browsers can omit the synthesized click immediately after a glass
+  // drag. Accept a completed single-finger tap on the actual control.
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web' || disabled || !(ref.current instanceof HTMLElement)) return;
+    const button = ref.current;
+    const doc = button.ownerDocument;
+    const tapSlop = 10;
+    let start: Touch | null = null;
+    let moved = false;
+    const invalidateMultipleFingers = (event: TouchEvent) => {
+      if (event.touches.length > 1) moved = true;
+    };
+    const begin = (event: TouchEvent) => {
+      start = event.touches.length === 1 ? event.changedTouches.item(0) : null;
+      moved = false;
+    };
+    const withinSlop = (touch: Touch, origin: Touch) =>
+      touch.identifier === origin.identifier &&
+      Math.hypot(touch.clientX - origin.clientX, touch.clientY - origin.clientY) <= tapSlop;
+    const move = (event: TouchEvent) => {
+      const touch = event.touches.item(0);
+      if (start && (!touch || event.touches.length !== 1 || !withinSlop(touch, start))) moved = true;
+    };
+    const cancel = () => { start = null; };
+    const end = (event: TouchEvent) => {
+      const origin = start;
+      const touch = event.changedTouches.item(0);
+      cancel();
+      if (!origin || !event.cancelable) return;
+      // Cancel the compatibility click before changing controls in the
+      // review. It must never activate the next action a second time.
+      event.preventDefault();
+      if (moved || event.touches.length || !touch || !withinSlop(touch, origin)) return;
+      if (button.contains(doc.elementFromPoint(touch.clientX, touch.clientY))) activate();
+    };
+    doc.addEventListener('touchstart', invalidateMultipleFingers, { capture: true, passive: true });
+    button.addEventListener('touchstart', begin, { passive: true });
+    button.addEventListener('touchmove', move, { passive: true });
+    button.addEventListener('touchcancel', cancel);
+    button.addEventListener('touchend', end, { passive: false });
+    return () => {
+      doc.removeEventListener('touchstart', invalidateMultipleFingers, true);
+      button.removeEventListener('touchstart', begin);
+      button.removeEventListener('touchmove', move);
+      button.removeEventListener('touchcancel', cancel);
+      button.removeEventListener('touchend', end);
+    };
+  }, [disabled, ref]);
+
+  return <Pressable ref={ref} accessibilityRole="button" onPress={onPress} disabled={disabled}
     style={({ pressed }) => [styles.button, disabled && styles.disabled, pressed && styles.pressed]}>
     <Text style={styles.buttonLabel}>{label}</Text>
   </Pressable>;
@@ -352,10 +405,7 @@ function OwnerRainWindow({ ownerKey, onClose }: {
     </View>
     <View style={styles.header}>
       <Text style={styles.heading} accessibilityRole="header">Rain at the window</Text>
-      <Pressable accessibilityRole="button" onPress={dismiss} disabled={saving}
-        style={({pressed})=>[styles.button,saving&&styles.disabled,pressed&&styles.pressed]}>
-        <Text style={styles.buttonLabel}>{zoomed?'Return to window':'‹ Back'}</Text>
-      </Pressable>
+      <RainAction label={zoomed ? 'Return to window' : '‹ Back'} onPress={dismiss} disabled={saving} />
     </View>
     <View style={styles.dock}>
       <Text accessibilityLiveRegion="polite" style={styles.intro}>

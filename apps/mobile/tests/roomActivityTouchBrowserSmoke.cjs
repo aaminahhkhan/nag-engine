@@ -1159,8 +1159,36 @@ async function checkRainZoomLayout(browser,width,height) {
         await button('Clear').waitFor();
         await page.getByTestId('rain-illustrated-frame').waitFor();
         await page.getByText('1 stroke kept', { exact: true }).waitFor();
+
+        // Some browsers omit the compatibility click after a recent drag.
+        // Exercise the actual touch sequence with that click suppressed.
+        await button('Clear').evaluate(element => {
+          window.addEventListener('click', event => {
+            if (element.contains(event.target)) event.stopImmediatePropagation();
+          }, { capture: true, once: true });
+        });
+        await touch('touchStart', clearPoint);
+        await touch('touchEnd');
+        const confirm = button('Confirm clear');
+        await confirm.waitFor();
+        const confirmTarget = await confirm.boundingBox();
+        assert.ok(confirmTarget);
+        const confirmPoint = { x: confirmTarget.x + confirmTarget.width / 2, y: confirmTarget.y + confirmTarget.height / 2 };
+        await touch('touchStart', confirmPoint);
+        await touch('touchCancel');
+        await touch('touchStart', confirmPoint);
+        await touch('touchMove', { x: confirmPoint.x + 24, y: confirmPoint.y });
+        await touch('touchMove', confirmPoint);
+        await touch('touchEnd');
+        await confirm.waitFor();
+        await page.getByText('1 stroke kept', { exact: true }).waitFor();
+        await button('Return to window').tap();
+        await confirm.waitFor({ state: 'hidden' });
         await button('Return to window').click();
         await page.getByText('1 stroke kept', { exact: true }).waitFor();
+        await button('Clear').tap();
+        await confirm.tap();
+        await page.getByText('Trace the mist on the glass.', { exact: true }).waitFor();
         await button('‹ Back').click();
         // The activity chooser's back returns to ordinary room interactions.
         await button('✕').click();
