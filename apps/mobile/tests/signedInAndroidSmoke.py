@@ -2140,6 +2140,52 @@ def native_selected_text_evidence():
     print("PASS: installed explicit text document picker, cancel/oversize/invalid UTF-8 refusal, literal search and multi-line review/cancel, exact selected note save/cold restore, owner isolation, no filename, unchosen line, fixture modification or Coins.",flush=True)
 
 
+def native_recall_file_import():
+    # Selected synthetic UTF-8 authored quiz and flashcard in actual
+    # Android DocumentsUI, no file/path metadata retained in the app.
+    folder="/sdcard/Download/LifeQuestTextQA"
+    ui.adb("shell","mkdir","-p",folder)
+    source=ui.OUTPUT/"qa-mixed-recall-source.txt"
+    flash="Q: Native subnet draft? | A: Logical division"
+    quiz="Q: Native join quiz? | A: Inner | B: Left | Correct: B | Why: Preserve left rows"
+    skipped="Q: Native discarded card? | A: DO NOT SAVE"
+    source.write_text(flash+"\n"+quiz+"\n"+skipped+"\n",encoding="utf-8")
+    ui.adb("push",str(source),folder+"/"+source.name)
+    def open_batch():
+        button("Agenda");button("Study");button("Open project cards",scroll=True)
+        button("Open card: Cedar relative exam",scroll=True);ui.study_card_section("Practice")
+        button("Open revision practice",scroll=True);button("Add several recall cards",scroll=True)
+        ui.scroll_find("Draft several recall cards")
+    open_batch()
+    fill("Recall card list","Q: Keep this draft? | A: Original",clear=True,verify_focus=True)
+    button("Choose recall text file",scroll=True);ui.touch(locate_text_fixture_document(source.name))
+    ui.scroll_find("3 valid cards · 2 flashcards · 1 quiz.",exact=False)
+    ui.capture("native-recall-file-private-preview")
+    button("Discard selected file",scroll=True)
+    assert ui.editable_input("Recall card list").get("text")=="Q: Keep this draft? | A: Original"
+    button("Choose recall text file",scroll=True);ui.touch(locate_text_fixture_document(source.name))
+    button("Review imported recall cards",scroll=True);ui.scroll_find("Review recall cards")
+    ui.scroll_find("B. Left");ui.scroll_find("Correct")
+    ui.touch(checked("Include Native discarded card?",True));ui.scroll_find("2 selected · 1 flashcard · 1 quiz")
+    ui.capture("native-mixed-recall-reviewed")
+    button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved. Start a practice round whenever you like.")
+    ui.scroll_find("Native subnet draft?");ui.scroll_find("Native join quiz?");absent("Native discarded card?")
+    ui.launch_clean_qa();ui.find("Fresh Cedar")
+    button("Agenda");button("Study");button("Open project cards",scroll=True);button("Open card: Cedar relative exam",scroll=True)
+    ui.study_card_section("Practice");button("Open revision practice",scroll=True)
+    ui.scroll_find("Native subnet draft?");ui.scroll_find("Native join quiz?");absent("Native discarded card?");absent(source.name)
+    ui.capture("native-mixed-recall-cold")
+    button("Practice only: Native join quiz?",scroll=True)
+    ui.scroll_find("Native join quiz?");ui.scroll_find("Inner",exact=False);ui.touch(checked("Inner",False));button("Check answer",scroll=True)
+    ui.scroll_find("Not quite.");ui.scroll_find("Answer: Left");ui.scroll_find("Preserve left rows")
+    ui.capture("native-imported-quiz-graded")
+    button("Next question",scroll=True);ui.scroll_find("0 of 1 correct")
+    button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
+    button("Back to questions");button("Home");ui.find("0 Coins")
+    assert ui.adb("shell","cat",shlex.quote(folder+"/"+source.name)).decode(errors="replace")==source.read_text(encoding="utf-8")
+    print("PASS: installed real mixed recall text picker, discard, exact selective save, cold readback and quiz grading without source mutation or Coins.",flush=True)
+
+
 def native_folder_transfer():
     # A fictional foreign-device list, written only to the isolated emulator.
     # The real ACTION_OPEN_DOCUMENT picker reads this file; no injected app
@@ -3270,6 +3316,7 @@ def evidence_phase(existing=False):
     relative_exam_review()
     native_folder_evidence()
     native_selected_text_evidence()
+    native_recall_file_import()
     native_folder_transfer()
     native_encrypted_folder_pair()
     project_chat_capture()

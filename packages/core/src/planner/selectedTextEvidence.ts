@@ -5,6 +5,7 @@ export const MAX_SELECTED_TEXT_BYTES=16_384;
 export type TextEvidenceLine={number:number;text:string};
 export type TextEvidencePreview={name:string;lines:TextEvidenceLine[];skipped:number};
 export type TextEvidenceResult={preview:TextEvidencePreview}|{error:string};
+export type DecodedSelectedText={name:string;text:string}|{error:string};
 
 export function checkSelectedTextFile(name:string,type:string,size:number):string|undefined{
  const clue=normalizeFileClue(name,null);
@@ -15,10 +16,9 @@ export function checkSelectedTextFile(name:string,type:string,size:number):strin
   return 'Choose a nonempty text file of at most 16 KB.';
 }
 
-/** A bounded UTF-8 view of exactly one explicitly selected file.
- * The source is never parsed as markup or an instruction. Long rows are
- * omitted, not cut into potentially misleading partial notes. */
-export function previewSelectedText(name:string,type:string,expectedSize:number,bytes:Uint8Array):TextEvidenceResult{
+/** Bounded UTF-8 decoding shared by selected text evidence and authored
+ * recall imports. No path or other file is accessed. */
+export function decodeSelectedTextFile(name:string,type:string,expectedSize:number,bytes:Uint8Array):DecodedSelectedText{
  const validation=checkSelectedTextFile(name,type,expectedSize);
  if(validation)return {error:validation};
  if(bytes.byteLength!==expectedSize)return {error:'The selected file changed or could not be read completely.'};
@@ -33,6 +33,13 @@ export function previewSelectedText(name:string,type:string,expectedSize:number,
  catch{return {error:'This file is not valid UTF-8 plain text.'};}
  if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text))
   return {error:'This file contains unsupported control characters.'};
+ return {name,text};
+}
+
+/** Literal line view for evidence; long lines are omitted rather than cut. */
+function previewDecodedText(decoded:DecodedSelectedText):TextEvidenceResult{
+ if('error'in decoded)return decoded;
+ const {name,text}=decoded;
  const lines:TextEvidenceLine[]=[];let skipped=0;
  for(const [index,line] of text.split(/\r\n|\n|\r/u).entries()){
   if(!line.trim())continue;
@@ -44,9 +51,13 @@ export function previewSelectedText(name:string,type:string,expectedSize:number,
  return {preview:{name,lines,skipped}};
 }
 
+export function previewSelectedText(name:string,type:string,expectedSize:number,bytes:Uint8Array):TextEvidenceResult{
+ return previewDecodedText(decodeSelectedTextFile(name,type,expectedSize,bytes));
+}
+
 /** Validate the bounded native payload again before creating a view. A native
  * picker status is not proof of successful read, and no URI/path is accepted. */
-export function previewNativeSelectedText(value:unknown):TextEvidenceResult{
+export function decodeNativeSelectedText(value:unknown):DecodedSelectedText{
  if(!value||typeof value!=='object')return {error:'Could not read the selected file. Nothing was saved.'};
  const result=value as Record<string,unknown>;
  const messages:Record<string,string>={cancelled:'File selection cancelled. Nothing was saved.',busy:'Another file picker is open. Try again when it closes.',invalid_type:'Choose one plain-text .txt or .md file.',too_large:'Choose a nonempty text file of at most 16 KB.',changed:'The selected file changed or could not be read completely.'};
@@ -57,7 +68,10 @@ export function previewNativeSelectedText(value:unknown):TextEvidenceResult{
  if(validation)return {error:validation};
  if(result.bytes.length!==result.size||result.bytes.some(b=>typeof b!=='number'||!Number.isInteger(b)||b<0||b>255))
   return {error:'The selected file changed or could not be read completely.'};
- return previewSelectedText(result.name,result.mimeType,result.size,Uint8Array.from(result.bytes));
+ return decodeSelectedTextFile(result.name,result.mimeType,result.size,Uint8Array.from(result.bytes));
+}
+export function previewNativeSelectedText(value:unknown):TextEvidenceResult{
+ return previewDecodedText(decodeNativeSelectedText(value));
 }
 
 /** Literal, local-only search of the already selected file. No inferred

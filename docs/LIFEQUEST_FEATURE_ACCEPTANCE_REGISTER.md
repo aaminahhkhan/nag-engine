@@ -1702,3 +1702,5 @@ Final real credential export index-06a2fe4513907e56896108231185f78b.js SHA256 bc
 **29 Dec — optional prayer starts (issue #7 items 47/58):** [Implementation and exact checks](lifequest-prayer-phone-starts.md). Default-off per-device control for complete verified current-day prayer windows, quiet/global/date/owner guards, Android one-shot reconciliation and read-only queue inclusion. No future provider call or marking/rewards. Browser and adapter checked, installed/physical and beyond-today acceptance pending. All 62 release gates remain open.
 
 **29 Dec — reviewed tomorrow prayer alerts (issue #7 47/58):** [Exact owner workflow, scope and checks](lifequest-reviewed-tomorrow-prayer-alerts.md). Explicit next-day consent and local one-shot review; no automatic forecast, marking, or reward. Physical delivery/release still pending.
+
+**29 Dec — authored recall file import:** [Exact workflow, tests and privacy](lifequest-authored-recall-file-import.md). Explicit local mixed flashcard/MCQ preview and selected save; installed/physical acceptance pending.
