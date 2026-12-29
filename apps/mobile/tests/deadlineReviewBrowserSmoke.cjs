@@ -61,7 +61,9 @@ const original={id:'exam',title:'Sample deadline exam',kind:'exam',dueDate:'2026
  if(w===430){
    await page.clock.fastForward(16*60*60*1000);
    await t('The profile day or time zone changed. Cancel this draft and start again.').waitFor();
-   await t('This review is no longer current. Cancel below and reopen the card. Nothing was saved.').waitFor();
+   const stalePanel=page.getByTestId('stale-ordinary-card-banner');await stalePanel.waitFor();
+   const cancelTarget=await stalePanel.getByRole('button',{name:'Cancel',exact:true}).boundingBox();
+   assert(cancelTarget&&cancelTarget.height>=44&&cancelTarget.y>=0&&cancelTarget.y+cancelTarget.height<=h,'Cancel stays visible above the stale move review');
    assert.equal(await b('Confirm exam and study moves').isEnabled(),false);
    assert.equal(await f('New date for Arrays on 2026-12-29').count(),0);
    assert.equal(await b('Back to date choices').isEnabled(),false);

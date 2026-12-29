@@ -378,6 +378,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>
     <BlueHourHeader title={archiveReview?(archiveReview.action==='archive'?"Archive card":"Restore card"):archivedCard?"Archived card":dueQueueOpen?"Recall practice":calendarVisible?"Card calendar":"Project cards"} back={{label:calendarVisible?'Cards':returnToLater?'Saved plan':returnToCheckin||initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>calendarVisible?setCalendarOpen(false):askLeave(returnToLater?'return to saved plan':returnToCheckin||initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
       action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:(!calendarVisible&&!dueQueueOpen&&!folderOpen&&!editorOpen&&!archivedCard&&(!libraryOpen||libraryFilter!=='archived'))?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
+    {ordinaryStale&&!leave&&<View style={styles.staleCardBanner} testID="stale-ordinary-card-banner">
+      <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.staleCardMessage}>{ordinaryCalendarStale?changedCardCalendar:changedCardDraft}</Text>
+      <Action label="Cancel" secondary disabled={saving} onPress={()=>{Keyboard.dismiss();setEditing(null);setChatDeadline(undefined);setValidation('');clearMoves();}}/>
+    </View>}
     {leave&&<View style={styles.leavePanel} accessibilityRole="alert" testID="project-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished draft?</Text><Text style={styles.copy}>Your saved card will stay unchanged. The current unsaved choices will be lost if you {leave.label}.</Text><Action label="Keep editing" onPress={()=>setLeave(null)}/><Action label="Discard draft and continue" danger onPress={discardAndLeave}/></View>}
     {detailOpen&&!leave&&<FocusedSectionTabs label="Card sections" selected={detailSection} disabled={saving}
       sections={[{id:'overview',label:'Overview',accessibleLabel:'Card overview'},{id:'plan',label:'Plan',accessibleLabel:'Card plan'},{id:'practice',label:'Practise',accessibleLabel:'Card practice'},{id:'records',label:'Records',accessibleLabel:'Card records'}]}
@@ -475,7 +479,6 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep=>updateForm({nextStep})} placeholder={editing.form.kind==='exam'?'e.g. Review subnetting':'e.g. Sketch the first screen'} placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving&&!ordinaryStale}/>
             <Text style={styles.muted}>One small step. This does not create an Agenda task.</Text>
           </View>
-          {ordinaryStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>{ordinaryCalendarStale?changedCardCalendar:changedCardDraft}</Text>}
         </View>:<>
         {(projectDateOnly||nextStepOnly)?<View style={styles.field}><Text style={styles.label}>{deadlineKind==='project'?'Project':'Exam'}</Text><Text style={styles.copy}>{editing.form.title}</Text>{nextStepOnly?<Text style={styles.muted}>Current next step: {chatDeadline.original.nextStep||'Not set'}</Text>:!!editing.form.nextStep&&<Text style={styles.muted}>Next: {editing.form.nextStep}</Text>}</View>:<>
         <Text style={styles.label}>Card type: {editing.form.kind === 'exam' ? 'Exam' : 'Project'}</Text>
@@ -526,16 +529,14 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             <Text style={styles.muted}>{session.reminderTime?'Old reminder and time removed.':session.plannedTime?'Old planned time removed.':'No time or reminder added.'}</Text>
           </View>)}
           <Text style={styles.muted}>Completed study and other sessions stay unchanged. These moves and the exam date save together.</Text>
-          {ordinaryStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>{ordinaryCalendarStale?changedCardCalendar:changedCardDraft}</Text>}
           {chatDeadlineStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved exam or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
-          {ordinaryStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>This review is no longer current. Cancel below and reopen the card. Nothing was saved.</Text>}
           <Action label="Confirm exam and study moves" primary disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={()=>void confirmDeadline()}/>
-          <View style={styles.row}><Action label="Back to date choices" secondary disabled={saving||ordinaryStale||chatDeadlineStale} onPress={()=>setDeadlineReview(null)}/><Action label="Cancel" disabled={saving} onPress={()=>{setEditing(null);setChatDeadline(undefined);setValidation('');clearMoves();}}/></View>
+          <View style={styles.row}><Action label="Back to date choices" secondary disabled={saving||ordinaryStale||chatDeadlineStale} onPress={()=>setDeadlineReview(null)}/>{!ordinaryStale&&<Action label="Cancel" disabled={saving} onPress={()=>{setEditing(null);setChatDeadline(undefined);setValidation('');clearMoves();}}/>}</View>
         </View>}
         {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
         {!deadlineReview&&<View style={ordinaryReview?styles.editorFooter:styles.row}>
           <Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={() => void saveCard()} />
-          <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />
+          {!ordinaryStale&&<Action label="Cancel" disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />}
         </View>}
       </View>}
         {progress&&<View style={styles.card} testID={progress.seed&&!progress.fileSource?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.fileSource?'Review note from your file':progress.fileChatSeed?'Review file for saved card':progress.seed?'Review progress note from Chat':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
@@ -783,6 +784,8 @@ const styles = StyleSheet.create({
   editorNextLabel:{fontSize:14,fontWeight:'800',color:semantic.care.ink},
   editorTypeRow:{flexDirection:'row',gap:6},editorType:{flex:1,minWidth:0,alignItems:'center'},
   editorDateAction:{flex:1,minWidth:0,paddingHorizontal:4,alignItems:'center'},
+  staleCardBanner:{paddingHorizontal:12,paddingVertical:8,gap:5,backgroundColor:semantic.pending.surface,borderBottomWidth:1,borderBottomColor:semantic.pending.border},
+  staleCardMessage:{color:semantic.pending.ink,fontSize:14,lineHeight:19,fontWeight:'700'},
   editorFooter:{flexDirection:'row',gap:8,flexWrap:'wrap',paddingTop:3},
 
   action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:9 },

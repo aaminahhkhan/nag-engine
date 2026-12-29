@@ -2774,11 +2774,29 @@ def focused_task_plan_advice():
     print("PASS: installed exact comparable skipped record, closed-week heavy advice discard/keep, one daily acknowledgement across cold restart, parked-draft C2 and no Coins.",flush=True)
     # Actual normal card and Agenda/Chat, not an injected timer. This short
     # independent engagement scenario reuses the existing fictional owner.
-    button("Cards",scroll=True);button("New card");button("Project",scroll=True)
-    fill_exact("Card name","Focus guard QA");button("Today",scroll=True)
-    saved_deadline=datetime.fromisoformat(ui.editable_input("Deadline").get("text")).date()
-    assert saved_deadline==datetime.now(timezone.utc).date(), "Expected the real fictional profile date"
-    button("Save card",scroll=True)
+    button("Cards",scroll=True)
+    for attempt in range(2):
+        entered_day=datetime.now(timezone.utc).date()
+        button("New card");button("Project",scroll=True)
+        fill_exact("Card name","Focus guard QA");button("Today",scroll=True)
+        try:
+            saved_deadline=datetime.fromisoformat(ui.editable_input("Deadline").get("text")).date()
+        except AssertionError:
+            # ece0750 showed the editor correctly became stale at UTC
+            # midnight, with disabled fields but an offscreen explanation.
+            # The real native profile-day change is the only valid retry.
+            assert datetime.now(timezone.utc).date()!=entered_day,"Deadline became unreadable without a real calendar change"
+            ui.find("The profile day or time zone changed. Cancel this draft and start again.")
+            ui.capture("native-card-midnight-visible-cancel");button("Cancel")
+            continue
+        if saved_deadline!=datetime.now(timezone.utc).date():
+            assert datetime.now(timezone.utc).date()!=entered_day,"Unexpected date without a calendar change"
+            ui.find("The profile day or time zone changed. Cancel this draft and start again.")
+            ui.capture("native-card-midnight-visible-cancel");button("Cancel")
+            continue
+        button("Save card",scroll=True)
+        break
+    else:raise AssertionError("Could not complete a fresh card review after genuine profile-day rollover")
     ui.scroll_find("Focus guard QA");ui.study_card_section("Practice")
     if focus_live_enabled=="1":
         os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+60
