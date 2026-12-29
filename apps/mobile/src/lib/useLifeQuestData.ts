@@ -1553,17 +1553,18 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   },[session.user.id,refreshData]);
 
   const submitReviewedTaskBatch=useCallback(async(batch:ChatTaskBatch):Promise<'saved'|'stale'|'unconfirmed'>=>{
-    if(!supabase || !validateChatTaskBatch(batch)) {setError('The task review is invalid.');return 'unconfirmed';}
+    if(!supabase || !validateChatTaskBatch(batch) || batch.calendar&&batch.calendar.owner!==session.user.id) {setError('The task review is invalid.');return 'unconfirmed';}
     setBusy(true);setError(null);
     try {
       const {data,error:rpcError}=await supabase.rpc('create_chat_task_batch',{
         p_expected_owner:session.user.id,p_request_id:batch.id,p_rows:batch.rows,
+        p_expected_zone:batch.calendar?.zone??null,p_expected_day:batch.calendar?.day??null,
       });
       if(rpcError){
         // The canonical RPC checks an existing receipt before rejecting
         // outdated dates. This exact rejection therefore proves no batch
         // was committed, even after a lost response and midnight rollover.
-        if(rpcError.code==='22023'&&(/Choose a date from today|starter routine begins on the current profile date/i.test(rpcError.message))){
+        if(rpcError.code==='40001'&&/saved calendar changed|saved task batch has no verified calendar/i.test(rpcError.message)||rpcError.code==='22023'&&(/Choose a date from today|starter routine begins on the current profile date/i.test(rpcError.message))){
           setError(rpcError.message);return 'stale';
         }
         throw rpcError;

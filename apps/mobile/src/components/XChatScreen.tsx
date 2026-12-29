@@ -67,7 +67,7 @@ import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,lat
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,type ReportedDeparturePlace,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
-import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,ambiguousTaskClockChoice,taskClockChoiceReply,type TaskClockChoice,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
+import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,taskBatchCalendarCurrent,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,ambiguousTaskClockChoice,taskClockChoiceReply,type TaskClockChoice,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch,type TaskBatchCalendar } from '@foundation/core';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
@@ -83,7 +83,7 @@ import {useChatVoiceHistory} from '../lib/useChatVoiceHistory';
 const defaultAIConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
 
 type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[]; topicRecall?: boolean; learningDay?:{owner:string;day:string;zone:string;targetDay:string} };
-type TaskDraft = {title:string;duration:string;day:string};
+type TaskDraft = {title:string;duration:string;day:string;calendar:TaskBatchCalendar};
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
   active?: boolean;
@@ -298,10 +298,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
   const datedBatchScope=useRef<{owner:string;day:string;zone:string}|null>(null);
   const datedBatchLive=useRef({owner:ownerId,day:today,zone:timeZone,active});datedBatchLive.current={owner:ownerId,day:today,zone:timeZone,active};
+  function reviewCalendarCurrent(calendar:TaskBatchCalendar|undefined){
+    const live=datedBatchLive.current;
+    return live.active&&taskBatchCalendarCurrent(calendar,live.owner,live.day,live.zone,new Date());
+  }
   function datedBatchCurrent(){
-    if(!batchRows?.some(row=>row.compact)||frozenBatch)return true;
-    const scope=datedBatchScope.current,live=datedBatchLive.current;
-    return !!scope&&live.active&&scope.owner===live.owner&&scope.day===live.day&&scope.zone===live.zone&&profileDayKey(new Date(),scope.zone)===scope.day;
+    return !!frozenBatch||reviewCalendarCurrent(datedBatchScope.current??undefined);
   }
   const [batchReady,setBatchReady]=useState(false);
   const adviceRows=batchRows?batchRows.filter(row=>row.selected).map(row=>({title:row.title,day:row.day.trim(),duration:row.duration,kind:'one_off' as const})):
@@ -317,21 +319,21 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   async function reloadBatch(reset=false){
     if(!reset)finishMixedGroup('tasks',{kind:'unconfirmed'});
     const g=++batchGeneration.current;setBatchReady(false);setBatchError('');setBatchDamaged(false);setDamagedConfirm(false);
-    if(reset){sendLock.current=false;setSaving(false);setFrozenBatch(null);setBatchRows(null);setDraft(null);batchBytes.current=null;}
+    if(reset){datedBatchScope.current=null;sendLock.current=false;setSaving(false);setFrozenBatch(null);setBatchRows(null);setDraft(null);batchBytes.current=null;}
     try{
       const raw=await AsyncStorage.getItem(batchKey);
       if(g!==batchGeneration.current||batchOwner.current!==ownerId)return;
       if(raw!==null){
         let value:unknown;
         try{value=JSON.parse(raw);}catch{value=null;}
-        if(!validateChatTaskBatch(value)){
+        if(!validateChatTaskBatch(value)||value.calendar&&value.calendar.owner!==ownerId){
           // Keep the exact bytes until the owner explicitly closes this
           // unreadable technical copy. No request identity can be guessed.
           batchBytes.current=raw;setBatchDamaged(true);
           if(frozenBatch)setBatchRows(null);setFrozenBatch(null);
           setBatchError('The saved task review could not be read. It was left untouched.');return;
         }
-        setFrozenBatch(value);setBatchRows(rowsForBatch(value));
+        datedBatchScope.current=value.calendar??null;setFrozenBatch(value);setBatchRows(rowsForBatch(value));
       }else{
         if(frozenBatch)setBatchRows(null);
         setFrozenBatch(null);
@@ -1074,7 +1076,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(aiRequest.current!==controller || controller.signal.aborted||latestAIIdentity.current!==identity)return;
     aiRequest.current=null;setAIPending(false);
     if(result.kind==='draft'){
-      setDraft({title:result.title,duration:result.durationMinutes===null?'':String(result.durationMinutes),day:today});setShowError(false);
+      setDraft({calendar:{owner:ownerId,day:today,zone:timeZone},title:result.title,duration:result.durationMinutes===null?'':String(result.durationMinutes),day:today});setShowError(false);
       say('Local AI suggested a task for today. Check the title and adjust the duration before saving. Nothing was added.');
     }else if(result.kind==='reply'&&conversationRequest){
       // Keep the exact exchange ephemeral: never add these words to X's
@@ -1966,7 +1968,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           }
           if(current.duplicate){say('You already have “'+current.step.title+'” in today’s Agenda. I won’t draft another copy.');return;}
           if(live.input.trim()&&live.input.trim()!==trimmed){say('You started another message. I’ve kept it; ask for the learning draft again when you’re ready.');return;}
-          setDraft({title:current.step.title,duration:current.step.minutes===null?'':String(current.step.minutes),day:today});setShowError(false);
+          setDraft({calendar:{owner:ownerId,day:today,zone:timeZone},title:current.step.title,duration:current.step.minutes===null?'':String(current.step.minutes),day:today});setShowError(false);
           say('I drafted “'+current.step.title+'” from '+current.card.title+(current.step.minutes===null?' without an estimate': ' for '+current.step.minutes+' min')+'. Edit or add it to Agenda if it suits you. This task is separate from your learning progress.');
         }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify your saved learning path. Nothing was added.');});
         return;
@@ -2360,7 +2362,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!batchReady||agendaLoading||busy||taskError){say('I can’t verify your profile calendar yet. Refresh Agenda and ask again.');return;}
       const row=datedTask.row;revealNewTaskReview.current=Platform.OS!=='web';setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
-      setBatchRows([{...row,key:'0',selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}]);
+      datedBatchScope.current={owner:ownerId,day:today,zone:timeZone};setBatchRows([{...row,key:'0',selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}]);
       say('I drafted “'+row.title+'” for '+formatProjectDate(row.day)+'. Check the date and effort before saving. No reminder was scheduled.'+((Date.parse(row.day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000>=7?' That date is beyond the current seven-day view.':''));return;
     }
     if(/^(?:please )?add\s+(?:these\s+)?tasks\b/i.test(trimmed)){
@@ -2373,7 +2375,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
       const compact=list.hasExplicitDates||list.rows.some(row=>row.important||row.effort!==2);
-      datedBatchScope.current=compact?{owner:ownerId,day:today,zone:timeZone}:null;
+      datedBatchScope.current={owner:ownerId,day:today,zone:timeZone};
       revealNewTaskReview.current=Platform.OS!=='web';
       setBatchRows(list.rows.map((row,index)=>({...row,key:String(index),selected:true,compact,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
       say('Here are '+list.rows.length+' separate tasks. '+(list.hasExplicitDates?'I kept the dates you gave me; undated tasks are on today’s date. ':'')+'Pick what to keep, change the date, importance or effort, and review before adding them.');
@@ -2509,7 +2511,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         return;
       }
       setShowError(false);
-      setDraft({title:intent.title,duration:intent.durationMinutes===null?'':String(intent.durationMinutes),day:today});
+      setDraft({calendar:{owner:ownerId,day:today,zone:timeZone},title:intent.title,duration:intent.durationMinutes===null?'':String(intent.durationMinutes),day:today});
       say('I drafted a task for today. Check it before I put it on your list.');
     } else if (intent.kind === 'free_time') {
       cancelRestFollow();
@@ -2667,14 +2669,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     try{
       if(await AsyncStorage.getItem(batchKey)!==batchBytes.current||!live()){if(live())batchChanged();return;}
       if(!alreadyFrozen){
-        if(!datedBatchCurrent()){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
+        if(!reviewCalendarCurrent(batch.calendar)){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
         if(batchBytes.current!==null){batchChanged();return;}
         try{if(!await replaceBatch(null,JSON.stringify(batch),g)){if(live())batchChanged();return;}}
         catch{if(live()){setBatchError('Could not save the recovery copy on this device. Nothing was sent.');if(singleTitle)setShowError(true);}return;}
-        setFrozenBatch(batch);setBatchRows(rowsForBatch(batch));if(singleTitle)setDraft(null);
+        datedBatchScope.current=batch.calendar??null;setFrozenBatch(batch);setBatchRows(rowsForBatch(batch));if(singleTitle)setDraft(null);
       }else if(batchBytes.current===null){batchChanged();return;}
       if(!live())return;
-      if(!alreadyFrozen&&!datedBatchCurrent()){setBatchError('Your calendar changed before sending. The exact recovery copy is here; check its dates before choosing to retry. Nothing was sent.');return;}
+      if(!alreadyFrozen&&!reviewCalendarCurrent(batch.calendar)){setBatchError('Your calendar changed before sending. The exact recovery copy is here; check its dates before choosing to retry. Nothing was sent.');return;}
       const result=await onCreateBatch(batch);
       if(!live())return;
       if(result==='unconfirmed'){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');return;}
@@ -2682,7 +2684,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       catch{if(live())setBatchError(result==='saved'?'The tasks were confirmed, but the recovery copy could not be cleared. Retry to confirm and clear it safely.':'Nothing was added, but the retry copy could not be cleared. Retry to clear it safely.');return;}
       if(!live())return;
       setFrozenBatch(null);
-      if(result==='stale'){setBatchError('Those dates are no longer valid. Review the dates and send again. Nothing was added.');return;}
+      if(result==='stale'){setBatchError('Those dates are no longer valid for the saved calendar. Review the dates and send again. Nothing was added.');return;}
       setBatchRows(null);finishMixedGroup('tasks',{kind:'saved',count:batch.rows.length});sayAction(singleTitle?{kind:'task_created',title:singleTitle}:{kind:'batch_saved',count:batch.rows.length});
     }catch{if(live()){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');if(singleTitle&&!batchBytes.current)setShowError(true);}}
     finally{if(live()){sendLock.current=false;setSaving(false);}}
@@ -2695,7 +2697,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     try{
       if(await AsyncStorage.getItem(batchKey)!==batchBytes.current||!live()){if(live())batchChanged();return;}
       if(batchBytes.current!==null){batchChanged();return;}
-      if(!datedBatchCurrent()){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
+      if(!reviewCalendarCurrent(batch.calendar)){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
       const saved=await onParkDraft(batch);
       if(!live())return;
       if(!saved){setBatchError('Could not keep these tasks. Check saved drafts, their dates and the eight-task limit. Your current draft is unchanged.');if(single)setShowError(true);return;}
@@ -2708,14 +2710,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!draft||draft.day!==today||batchRows)return;
     const minutes=draft.duration.trim();
     if(minutes!==''&&!/^\d{1,4}$/.test(minutes)){setShowError(true);setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
-    void parkReview({id:Crypto.randomUUID(),rows:[{title:draft.title.trim(),day:draft.day,effort:2,important:false,durationMinutes:minutes===''?null:Number(minutes)}]},true);
+    void parkReview({id:Crypto.randomUUID(),calendar:draft.calendar,rows:[{title:draft.title.trim(),day:draft.day,effort:2,important:false,durationMinutes:minutes===''?null:Number(minutes)}]},true);
   }
   function parkBatch(){
     if(!batchRows||frozenBatch)return;
     if(!datedBatchCurrent()){setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
     const selected=batchRows.filter(row=>row.selected);
     if(selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
-    void parkReview({id:Crypto.randomUUID(),rows:selected.map(row=>({title:row.title.trim(),day:row.day.trim(),effort:row.effort,important:row.important,durationMinutes:row.duration===''?null:Number(row.duration)}))},false);
+    void parkReview({id:Crypto.randomUUID(),calendar:datedBatchScope.current??undefined,rows:selected.map(row=>({title:row.title.trim(),day:row.day.trim(),effort:row.effort,important:row.important,durationMinutes:row.duration===''?null:Number(row.duration)}))},false);
   }
   async function saveBatch(){
     if(offlineAgenda){setBatchError('Connect to review this request. You can open the local task draft queue instead.');return;}
@@ -2726,7 +2728,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!frozenBatch && selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){
       setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;
     }
-    const batch:ChatTaskBatch=frozenBatch??{id:Crypto.randomUUID(),rows:selected.map(row=>({
+    const batch:ChatTaskBatch=frozenBatch??{id:Crypto.randomUUID(),calendar:datedBatchScope.current??undefined,rows:selected.map(row=>({
       title:row.title.trim(),day:row.day.trim(),effort:row.effort,important:row.important,
       durationMinutes:row.duration===''?null:Number(row.duration)
     }))};
@@ -2760,9 +2762,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const saveDraft=async()=>{
     if(offlineAgenda){say('Live Agenda is unavailable. Your text is still here; open local task drafts to save a task on this device.');return;}
     if(sendLock.current||!draft||!draft.title.trim()||busy||!batchReady||batchRows||draft.day!==today)return;
+    if(!reviewCalendarCurrent(draft.calendar)){setShowError(true);setBatchError('Your profile day or time zone changed. Discard and ask again. Nothing was saved.');return;}
     const minutes=draft.duration.trim();
     if(minutes!==''&&!/^\d{1,4}$/.test(minutes)){setShowError(true);setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
-    const batch:ChatTaskBatch={id:Crypto.randomUUID(),rows:[{title:draft.title.trim(),day:draft.day,effort:2,important:false,durationMinutes:minutes===''?null:Number(minutes)}]};
+    const batch:ChatTaskBatch={id:Crypto.randomUUID(),calendar:draft.calendar,rows:[{title:draft.title.trim(),day:draft.day,effort:2,important:false,durationMinutes:minutes===''?null:Number(minutes)}]};
     if(!validateChatTaskBatch(batch)){setShowError(true);setBatchError('Check the title and whole minutes (1–1440).');return;}
     if(!await taskAdvisor.beforeSave()||sendLock.current)return;
     await commitReviewedBatch(batch,false,batch.rows[0].title);
@@ -3273,12 +3276,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {batchRows && <View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;
           if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
-        }}><ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving||taskAdvisor.checking} blocked={!batchReady} error={batchError} today={today}
+        }}><ChatTaskBatchReview rows={batchRows} calendar={frozenBatch?frozenBatch.calendar:datedBatchScope.current??undefined} frozen={!!frozenBatch} saving={saving||taskAdvisor.checking} blocked={!batchReady} error={batchError} today={today}
           advice={!frozenBatch?<TaskPlanAdvicePanel advisor={taskAdvisor}/>:undefined} saveLabel={taskAdvisor.keep?'Keep and add selected tasks':undefined}
           onChange={(key,patch)=>{setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null);if(!frozenBatch&&/^(?:Check each title|Enter whole minutes|Choose a date from today|Those dates are no longer valid)/.test(batchError))setBatchError('');}}
           onPark={!frozenBatch&&onParkDraft?parkBatch:undefined} onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/></View>}
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>
+          <Text style={styles.freeChoiceHint}>Reviewed · {formatProjectDate(draft.calendar.day)} · {draft.calendar.zone}</Text>
           <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
             editable={!saving&&!syllabus.saving} onChangeText={(title) => setDraft({ ...draft, title })} style={styles.input} />
           <Text style={styles.draftInfo}>Estimated minutes (optional)</Text>

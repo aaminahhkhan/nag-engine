@@ -74,7 +74,7 @@ export default function OfflineAgendaScreen(props:Props){
   const origin=latest.current,cur=origin.drafts.record;
   const selected=rows.filter(row=>row.selected);
   if(!uncertain&&selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){setNotice('Enter whole minutes from 1 to 1440.');return;}
-  const batch:ChatTaskBatch=uncertain&&cur?cur.batch:{id:Crypto.randomUUID(),rows:selected.map(row=>({
+  const batch:ChatTaskBatch=uncertain&&cur?cur.batch:{id:Crypto.randomUUID(),...(origin.online&&origin.today&&origin.zone?{calendar:{owner:origin.owner,day:origin.today,zone:origin.zone}}:{}),rows:selected.map(row=>({
    title:row.title.trim(),day:row.day.trim(),durationMinutes:row.duration===''?null:Number(row.duration),effort:row.effort,important:row.important}))};
   if(!validateChatTaskBatch(batch)){setNotice('Check the title, exact date, effort and optional minutes for each selected task.');return;}
   if(origin.online&&!uncertain){
@@ -104,7 +104,7 @@ export default function OfflineAgendaScreen(props:Props){
     setNotice(removed?'Tasks confirmed in Agenda. No reminders were created.':'Tasks were confirmed, but the retry copy remains. Retry the exact request to clear it safely.');
     if(removed){setRows([]);setEditing(false);}
    }else if(result==='stale'){
-    const updated={...next,stage:'draft' as const};
+    const updated={...next,stage:'draft' as const,batch:{id:batch.id,rows:batch.rows}};
     const ok=await latest.current.drafts.write(updated,()=>alive.current&&latest.current.owner===origin.owner,batch.id);
     setNotice(ok?'Those dates have changed. Review them and send again; nothing was added.':'The review needs rechecking; the local copy remains.');
    }else setNotice('The server result could not be confirmed. Keep and retry the exact request to avoid duplicates.');
@@ -193,7 +193,7 @@ export default function OfflineAgendaScreen(props:Props){
     <Text style={review.body}>{props.online?'Review the exact dates in your current profile calendar, then choose what to add.':'You can write up to eight dated tasks. They stay private on this device until you explicitly review and send them when connected.'}</Text>
     {!props.online&&!!props.zone&&<Text style={review.body}>Last known calendar: {props.zone}{props.today?' · '+formatProjectDate(props.today):''}</Text>}
     {!props.zone&&<Text style={review.body}>No verified profile timezone. Enter an exact date and review it after reconnecting.</Text>}
-    {!!record&&<OfflineReviewStatus tone={record.stage==='uncertain'?'plan':'muted'} label={record.stage==='uncertain'?'Exact request awaiting confirmation':'Saved local draft'} copy={record.stage==='uncertain'?'Retry the same request, not a new draft.':record.savedZone?'Original calendar: '+record.savedZone+'. You can revise the dates before sending.':'Review the exact dates before sending.'}/>}
+    {!!record&&<OfflineReviewStatus tone={record.stage==='uncertain'?'plan':'muted'} label={record.stage==='uncertain'?'Exact request awaiting confirmation':'Saved local draft'} copy={record.stage==='uncertain'?(record.batch.calendar?'Retry the same request, not a new draft. Reviewed '+formatProjectDate(record.batch.calendar.day)+' · '+record.batch.calendar.zone+'.':'Older recovery copy: check the existing receipt only. Nothing new will be sent.') :record.savedZone?'Original calendar: '+record.savedZone+'. You can revise the dates before sending.':'Review the exact dates before sending.'}/>}
     {!!props.drafts.error&&<><Text style={review.body} accessibilityLiveRegion="polite">{props.drafts.error}</Text>{action('Reload task drafts',props.drafts.retry,busy)}</>}
     {rowsReady&&!uncertain&&rows.length<8&&action(editing?'Add another draft':'New task draft',addRow,busy)}
     {!!notice&&<Text style={review.body} accessibilityLiveRegion="polite">{notice}</Text>}

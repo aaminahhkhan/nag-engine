@@ -1628,7 +1628,9 @@ class Handler(BaseHTTPRequestHandler):
             saved={**envelope,"outcome":"saved","review":review,"rows":result};a["schedule_receipts"][rid]=saved
             return self.respond(saved)
         if action == "create_chat_task_batch":
-            if set(b) != {"p_expected_owner", "p_request_id", "p_rows"} or b.get("p_expected_owner") != a["user"]["id"]:
+            legacy_fields = {"p_expected_owner", "p_request_id", "p_rows"}
+            scoped = set(b) == legacy_fields | {"p_expected_zone", "p_expected_day"}
+            if (set(b) != legacy_fields and not scoped) or b.get("p_expected_owner") != a["user"]["id"]:
                 return self.reject("Exact owner and reviewed batch required", 403)
             request_id, rows = b["p_request_id"], b["p_rows"]
             try:
@@ -1644,6 +1646,10 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(rows, list) or not 1 <= len(rows) <= 8:
                 return self.reject("Invalid bounded task review")
             current = now().astimezone(ZoneInfo(a["profile"]["timezone"])).date()
+            if scoped and (b["p_expected_zone"] is None or b["p_expected_day"] is None):
+                return self.respond({"message":"The saved task batch has no verified calendar. Review the tasks again.","code":"40001"},400)
+            if scoped and (b["p_expected_zone"] != a["profile"]["timezone"] or b["p_expected_day"] != current.isoformat()):
+                return self.respond({"message":"The saved calendar changed. Refresh and review the task again.","code":"40001"},400)
             validated = []
             base_fields={"title","day","effort","important","durationMinutes"}
             # The current canonical RPC also accepts explicit kind and

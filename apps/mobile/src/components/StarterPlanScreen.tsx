@@ -140,8 +140,8 @@ function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,regis
  </View>;
 }
 
-export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,onAgenda,onCards,onFirstPromise,taskError,dataReady,registerLeave,protectedCount,onProtected}:{
- plan:ReturnType<typeof useStarterPlan>;today:string;projects:ReturnType<typeof useProjectCards>;
+export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubmit,onHome,onAgenda,onCards,onFirstPromise,taskError,dataReady,registerLeave,protectedCount,onProtected}:{
+ plan:ReturnType<typeof useStarterPlan>;today:string;owner:string;zone:string;projects:ReturnType<typeof useProjectCards>;
  onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;onHome:()=>void;onAgenda:()=>void;onCards:()=>void;onFirstPromise?:()=>void;taskError:string|null;dataReady:boolean;protectedCount:number|null;onProtected:()=>void;registerLeave?:(guard:LeaveGuard|null)=>void;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
@@ -159,11 +159,13 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
   const result=previewStarter(draft,today,{batch:Crypto.randomUUID(),goal:Crypto.randomUUID()});
   if('error' in result){setError(result.error);return false;}
   setError('');
-  return plan.save({version:1,stage:'review',draft,review:result.review},'draft');
+  const review=result.review;
+  if(review.batch)review.batch={...review.batch,calendar:{owner,day:today,zone}};
+  return plan.save({version:1,stage:'review',draft,review},'draft');
  };
  const confirm=async()=>{
   if(!state?.review||inflight.current||plan.stale)return;
-  const stale=state.stage==='review'&&starterReviewStale(state.review,today);
+  const stale=state.stage==='review'&&starterReviewStale(state.review,today)||state.stage==='review'&&!!state.review.batch&&!state.review.tasksSaved&&(!state.review.batch.calendar||state.review.batch.calendar.owner!==owner||state.review.batch.calendar.zone!==zone||state.review.batch.calendar.day!==today);
   if(stale){setError('Your plan date changed. Edit the preview before saving.');return;}
   inflight.current=true;setSaving(true);setError('');
   let r={...state.review};
@@ -204,6 +206,8 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
    :state.review&&<>
     <View style={styles.card}>
      <Text accessibilityRole="header" style={styles.heading}>{state.stage==='done'?'Your plan is saved':'Review first plan'}</Text>
+     {state.review.batch?.calendar&&<Text style={styles.copy} testID="starter-review-calendar">Reviewed · {formatProjectDate(state.review.batch.calendar.day)} · {state.review.batch.calendar.zone}</Text>}
+     {state.stage==='pending'&&state.review.batch&&!state.review.batch.calendar&&!state.review.tasksSaved&&<Text style={styles.copy}>Older recovery copy: checking an existing task receipt only.</Text>}
      {state.review.batch?.rows.map((row,index)=><View key={index} style={[styles.previewRow,row.kind==='routine'?styles.routineHead:styles.taskHead]} testID={'starter-review-'+row.kind}>
       <QuestArtBadge id={row.kind==='routine'?'plan':'agenda'} tone={row.kind==='routine'?meaning.care:meaning.plan} compact inset/>
       <View style={styles.previewBody}>

@@ -46,6 +46,7 @@ const otherDraft={version:1,owner:B,stage:'draft',savedDay:today,savedZone:zone,
     if(action){
      const args=route.request().postDataJSON();data={};
      if(action==='create_chat_task_batch'){
+      assert.equal(args.p_expected_zone,zone);assert.equal(args.p_expected_day,current);
       assert.equal(args.p_expected_owner,A);sends.push(args);
       if(receipts.has(args.p_request_id)){assert.deepEqual(receipts.get(args.p_request_id).rows,args.p_rows);return reply({task_ids:receipts.get(args.p_request_id).ids});}
       const ids=args.p_rows.map((r,i)=>'saved-'+i);receipts.set(args.p_request_id,{rows:args.p_rows,ids});
@@ -86,6 +87,7 @@ const otherDraft={version:1,owner:B,stage:'draft',savedDay:today,savedZone:zone,
    assert.equal(await page.getByTestId('chat-task-spotlight').count(),0);assert.equal(await btn('Ask local AI').count(),0);assert.deepEqual(mutations,[]);
    await field('Message X').fill('Add: Draft notes');
    await btn('Send message').tap();await field('Draft task title').waitFor();
+   await t('Reviewed · 23 Dec 2026 · '+zone).waitFor();
    await field('Draft task minutes').fill('20');
    await btn('Keep draft on device').tap();
    await t('Kept your tasks on this device. Nothing was added to Agenda. Open saved task drafts when you’re ready.').waitFor();

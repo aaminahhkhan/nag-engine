@@ -13,7 +13,7 @@ export function validOfflineAgendaDraft(value:unknown,owner:string):value is Off
  return only(v,['version','owner','stage','savedDay','savedZone','batch'])&&v.version===1&&v.owner===owner&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(owner)&&['draft','uncertain'].includes(v.stage)&&
   (v.savedDay===null||typeof v.savedDay==='string'&&validProjectDate(v.savedDay))&&
   (v.savedZone===null||typeof v.savedZone==='string'&&validLifeQuestTimezone(v.savedZone))&&
-  validateChatTaskBatch(v.batch)&&only(v.batch,['id','rows'])&&v.batch.rows.every(r=>only(r,['title','day','effort','important','durationMinutes','kind'])&&(r.kind===undefined||r.kind==='one_off')&&!r.routineDays);
+  validateChatTaskBatch(v.batch)&&only(v.batch,['id','rows','calendar'])&&(!v.batch.calendar||v.batch.calendar.owner===owner&&v.batch.calendar.day===v.savedDay&&v.batch.calendar.zone===v.savedZone&&v.stage==='uncertain')&&v.batch.rows.every(r=>only(r,['title','day','effort','important','durationMinutes','kind'])&&(r.kind===undefined||r.kind==='one_off')&&!r.routineDays);
 }
 export function decodeOfflineAgendaDraft(raw:string|null,owner:string):OfflineAgendaDraft|null{
  if(raw===null)return null;
@@ -25,7 +25,7 @@ export function decodeOfflineAgendaDraft(raw:string|null,owner:string):OfflineAg
 /** Park an explicitly reviewed set of date-only tasks in the existing private
  * device queue. Never extend an uncertain request or silently rebase dates. */
 export function appendOfflineAgendaDraft(current:OfflineAgendaDraft|null,owner:string,day:string|null,zone:string|null,batch:ChatTaskBatch):OfflineAgendaDraft|null{
- if(!day||!zone||!validProjectDate(day)||!validLifeQuestTimezone(zone)||!validateChatTaskBatch(batch))return null;
+ if(!day||!zone||!validProjectDate(day)||!validLifeQuestTimezone(zone)||!validateChatTaskBatch(batch)||batch.calendar&&(batch.calendar.owner!==owner||batch.calendar.day!==day||batch.calendar.zone!==zone))return null;
  if(current&&(!validOfflineAgendaDraft(current,owner)||current.stage!=='draft'||current.savedDay!==day||current.savedZone!==zone))return null;
  const limit=new Date(Date.parse(day+'T00:00Z')+365*86400000).toISOString().slice(0,10);
  if(batch.rows.some(r=>r.day<day||r.day>limit))return null;

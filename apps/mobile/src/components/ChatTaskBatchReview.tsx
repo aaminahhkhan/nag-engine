@@ -4,12 +4,12 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as art } from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
-import {formatProjectDate,validProjectDate,type ChatTaskBatchRow} from '@foundation/core';
+import {formatProjectDate,validProjectDate,type ChatTaskBatchRow,type TaskBatchCalendar} from '@foundation/core';
 
 export type ChatTaskReviewRow = Omit<ChatTaskBatchRow,'durationMinutes'> & { key:string; duration:string; selected:boolean; compact?:boolean };
 
-export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false, error, today, saveLabel, saveDisabled=false, note, discardLabel, advice, onChange, onSave, onDiscard, onAgenda,onPark}: {
-  rows:ChatTaskReviewRow[]; frozen:boolean; saving:boolean; blocked?:boolean; error:string; today:string; saveLabel?:string;saveDisabled?:boolean;note?:string;discardLabel?:string;advice?:ReactNode;
+export default function ChatTaskBatchReview({rows, calendar, frozen, saving, blocked=false, error, today, saveLabel, saveDisabled=false, note, discardLabel, advice, onChange, onSave, onDiscard, onAgenda,onPark}: {
+  rows:ChatTaskReviewRow[]; calendar?:TaskBatchCalendar; frozen:boolean; saving:boolean; blocked?:boolean; error:string; today:string; saveLabel?:string;saveDisabled?:boolean;note?:string;discardLabel?:string;advice?:ReactNode;
   onChange:(key:string,patch:Partial<ChatTaskReviewRow>)=>void; onSave:()=>void; onDiscard:()=>void; onAgenda:()=>void;onPark?:()=>void;
 }) {
   const art=usePaletteStyles(paletteBase_art);
@@ -21,6 +21,8 @@ export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false
   const disabled=frozen||saving||blocked;
   return <View style={styles.panel} testID="chat-task-batch">
     <View style={styles.intro}><Text style={styles.kicker}>X · YOUR PLAN</Text><Text accessibilityRole="header" style={styles.heading}>Review your tasks</Text><Text style={styles.count}>{count} of {rows.length} selected</Text></View>
+    {calendar&&<Text style={styles.summary} testID="task-batch-calendar">Reviewed · {formatProjectDate(calendar.day)} · {calendar.zone}</Text>}
+    {frozen&&!calendar&&<Text accessibilityLiveRegion="polite" style={styles.note}>Older recovery copy: checking an existing receipt only. No new tasks will be added from this copy.</Text>}
     <Text style={styles.note}>{note??(frozen
       ? 'This exact review is saved on this device. Retry safely without creating another copy.'
       : compact?'Check each date, estimate, effort and importance. Edit a task or leave it out. No reminder is set.':'Choose what to add, the date, estimated effort and time. Nothing has been saved yet; these tasks will have no reminder.')}</Text>

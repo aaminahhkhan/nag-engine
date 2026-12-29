@@ -42,6 +42,12 @@ fs.mkdirSync(out,{recursive:true});
         if(action==='create_chat_task_batch'){
           const input=route.request().postDataJSON();attempts++;sent.push(input);
           assert.equal(input.p_expected_owner,user.id);
+          if(input.p_rows[0].title==='Old review only'){
+            assert.equal(input.p_expected_zone,null);assert.equal(input.p_expected_day,null);
+            return reply({code:'40001',message:'The saved task batch has no verified calendar. Review the tasks again.'},400);
+          }
+          assert.equal(input.p_expected_zone,'Asia/Karachi');assert.equal(input.p_expected_day,today);
+          if(input.p_rows[0].title==='Stale server calendar')return reply({code:'40001',message:'The saved calendar changed. Refresh and review the task again.'},400);
           if(input.p_rows[0].title==='Prepare notes'){
             assert.deepEqual(input.p_rows,[{title:'Prepare notes',day:tomorrow,effort:2,important:false,durationMinutes:25}]);
             assert(!canonical.some(x=>x.id==='dated-task'));
@@ -85,6 +91,16 @@ fs.mkdirSync(out,{recursive:true});
     await compact.getByRole('button',{name:'Add 2 selected tasks',exact:true}).tap();
     await compact.getByText(/profile day or time zone changed/).waitFor();assert.equal(attempts,0);
     await compact.getByRole('button',{name:'Discard task review',exact:true}).tap();await compact.waitFor({state:'hidden'});
+    await page.clock.setSystemTime(new Date(today+'T23:50:00+05:00'));await goChat();
+    // Even a plain review with every edited row still in the future is
+    // calendar-bound; it is not reinterpreted after profile midnight.
+    await send('Add tasks: Plain calendar one; Plain calendar two');await compact.waitFor();
+    await compact.getByRole('textbox',{name:'Task 1 date'}).fill(tomorrow);
+    await compact.getByRole('textbox',{name:'Task 2 date'}).fill(tomorrow);
+    await page.clock.setSystemTime(new Date(tomorrow+'T00:01:00+05:00'));
+    await compact.getByRole('button',{name:'Add 2 selected tasks',exact:true}).tap();
+    await compact.getByText(/profile day or time zone changed/).waitFor();assert.equal(attempts,0);
+    await compact.getByRole('button',{name:'Discard task review',exact:true}).tap();
     await page.clock.setSystemTime(new Date(today+'T23:50:00+05:00'));await goChat();
     await send('Add tasks: Read notes for an hour; Check tests and marks; Buy pencils');
     const review=page.getByTestId('chat-task-batch');
@@ -172,6 +188,19 @@ fs.mkdirSync(out,{recursive:true});
     assert.equal(attempts,4);assert.equal(canonical.length,3);
     await page.getByRole('button',{name:'Agenda',exact:true}).tap();await agenda.getByRole('tab',{name:'Coming up',exact:true}).tap();
     await agenda.getByText('Prepare notes',{exact:true}).waitFor();
+    // Simulate a peer calendar change between reviewed UI and server
+    // transaction. A definitive rejection removes the frozen retry only.
+    await goChat();await send('Add tasks: Stale server calendar tomorrow; Another future task tomorrow');
+    await review.waitFor();await review.getByRole('button',{name:'Add 2 selected tasks',exact:true}).tap();
+    await review.getByText(/Those dates are no longer valid/).waitFor();
+    assert.equal(attempts,5);assert.equal(canonical.length,3);
+    await review.getByRole('button',{name:'Discard task review',exact:true}).tap();await review.waitFor({state:'hidden'});
+    // Pre-upgrade unscoped review must be receipt-only, never promoted
+    // using whichever calendar happened to be current when it was loaded.
+    await page.evaluate(({owner,tomorrow})=>localStorage.setItem('@lifequest/chat-task-review/v1/'+owner,JSON.stringify({id:'00000000-0000-4000-8000-000000000088',rows:[{title:'Old review only',day:tomorrow,durationMinutes:25,effort:2,important:false}]})),{owner:user.id,tomorrow});
+    await goChat();await review.getByText(/Older recovery copy/).waitFor();
+    await review.getByRole('button',{name:'Retry same review',exact:true}).tap();await review.getByText(/Those dates are no longer valid/).waitFor();
+    assert.equal(attempts,6);assert.equal(canonical.length,3);
     assert.deepEqual(errors,[]);
     console.log('Chat task review '+w+'px: date + effort + selection, no premature write, ambiguous response recovery, account isolation, exact retry, Agenda, discard and definitive stale rejection PASS');
    }catch(error){const p=ctx.pages()[0];if(p){console.error('Chat task review failed at '+w+'px:',await p.locator('body').innerText().catch(()=>''));await p.screenshot({path:out+'/chat-task-failure-'+w+'.png'}).catch(()=>{});}throw error;}finally{await ctx.close()}

@@ -23,7 +23,7 @@ const key=id=>'@lifequest/chat-task-review/v1/'+id;
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),req=route.request().postDataJSON();data={};
      if(action==='create_chat_task_batch'){
-      assert.equal(actor,A);assert.equal(req.p_expected_owner,A);assert.deepEqual(req.p_rows,[{title:'Read chapter revised',day:today,effort:2,important:false,durationMinutes:35}]);attempts.push(req);
+      assert.equal(actor,A);assert.equal(req.p_expected_owner,A);assert.equal(req.p_expected_zone,zone);assert.equal(req.p_expected_day,today);assert.deepEqual(req.p_rows,[{title:'Read chapter revised',day:today,effort:2,important:false,durationMinutes:35}]);attempts.push(req);
       if(!receipt){canonical.push({...req.p_rows[0],id:'task-1'});receipt={task_ids:['task-1']};return reply({message:'loss after commit'},503);}
       assert.deepEqual(req,attempts[0]);data=receipt;
      }else if(action==='create_reviewed_task')throw Error('single draft must use canonical idempotent batch');

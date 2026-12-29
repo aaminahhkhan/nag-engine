@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseChatTaskList,parseDatedChatTaskList,parseDatedChatTask,validateChatTaskBatch} from '../src';
+import {parseChatTaskList,parseDatedChatTaskList,parseDatedChatTask,validateChatTaskBatch,validTaskBatchCalendar,taskBatchCalendarCurrent} from '../src';
 describe('explicit multi-task X review',()=>{
   it('preserves compound titles and separates explicit rows and estimates',()=>{
     expect(parseChatTaskList('Add tasks: Read notes for 20 minutes; Check tests and marks; Sketch UI')).toEqual([
@@ -68,4 +68,21 @@ describe('explicit multi-task X review',()=>{
     expect(validateChatTaskBatch({...valid,id:'wrong'})).toBe(false);
     expect(validateChatTaskBatch({...valid,rows:[]})).toBe(false);
   });
+});
+
+it('pins every authored review to exact owner, day and zone, rejecting stale or malformed calendar scope',()=>{
+ const owner='00000000-0000-4000-8000-000000000001',day='2026-12-23',zone='Asia/Karachi',cal={owner,day,zone};
+ const batch={id:'00000000-0000-4000-8000-000000000002',calendar:cal,rows:[{title:'Future task',day:'2026-12-25',durationMinutes:25,effort:2,important:false}]};
+ expect(validateChatTaskBatch(batch)).toBe(true);
+ expect(taskBatchCalendarCurrent(cal,owner,day,zone,new Date('2026-12-23T18:55:00Z'))).toBe(true);
+ expect(taskBatchCalendarCurrent(cal,owner,day,zone,new Date('2026-12-23T19:01:00Z'))).toBe(false);
+ expect(taskBatchCalendarCurrent(cal,owner,day,'UTC',new Date('2026-12-23T18:55:00Z'))).toBe(false);
+ expect(taskBatchCalendarCurrent(cal,batch.id,day,zone,new Date('2026-12-23T18:55:00Z'))).toBe(false);
+ expect(taskBatchCalendarCurrent(undefined,owner,day,zone,new Date('2026-12-23T18:55:00Z'))).toBe(false);
+ for(const bad of [{...cal,owner:'wrong'},{...cal,day:'2026-02-30'},{...cal,zone:'Not/AZone'},{...cal,zone:5},{...cal,extra:true},null]){
+  expect(validTaskBatchCalendar(bad)).toBe(false);
+  expect(validateChatTaskBatch({...batch,calendar:bad})).toBe(false);
+ }
+ // Legacy unscoped bytes remain readable for receipt-only recovery.
+ expect(validateChatTaskBatch({id:batch.id,rows:batch.rows})).toBe(true);
 });

@@ -46,7 +46,7 @@ const source='Add tasks:\n'+first+' tomorrow for 25 minutes | important | effort
   await f('Task 2 minutes').fill('35');await b('Close task editor 2').tap();await panel.getByRole('checkbox',{name:'Include task 3',exact:true}).tap();await panel.getByText('2 of 3 selected',{exact:true}).waitFor();
   assert.deepEqual(writes,[]);assert(!JSON.stringify(await stored()).includes(filename));assert(!JSON.stringify(await stored()).includes(skip));assert(!JSON.stringify(await stored()).includes(first));assert(!requests.some(x=>x.includes(filename)||x.includes(skip)||x.includes(source)));
   step='explicit save uses only selected canonical rows';await b('Add 2 selected tasks').tap();await t('Saved 2 tasks to your Agenda. No reminders set.').waitFor();await panel.waitFor({state:'hidden'});
-  assert.equal(writes.length,1,JSON.stringify(writes));assert.equal(writes[0].path,'/rest/v1/rpc/create_chat_task_batch');assert.equal(writes[0].body.p_expected_owner,owner);
+  assert.equal(writes.length,1,JSON.stringify(writes));assert.equal(writes[0].path,'/rest/v1/rpc/create_chat_task_batch');assert.equal(writes[0].body.p_expected_owner,owner);assert.equal(writes[0].body.p_expected_zone,"UTC");assert.equal(writes[0].body.p_expected_day,"2026-12-23");
   assert.deepEqual(writes[0].body.p_rows,[{title:first,day:'2026-12-24',durationMinutes:25,effort:4,important:true},{title:second,day:'2026-12-25',durationMinutes:35,effort:2,important:false}]);
   assert.equal(await f('Message X').inputValue(),unsent);
   assert(!JSON.stringify(await stored()).includes(filename));assert(!JSON.stringify(await stored()).includes(skip));assert(!requests.some(x=>x.includes(filename)||x.includes(skip)||x.includes(source)));

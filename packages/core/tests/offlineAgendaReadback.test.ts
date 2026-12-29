@@ -32,6 +32,12 @@ describe('reviewed offline task queue',()=>{
   expect(decodeOfflineAgendaDraft(JSON.stringify(draft),owner)).toEqual(draft);
   expect(()=>decodeOfflineAgendaDraft(JSON.stringify(draft),other)).toThrow();
   expect(validOfflineAgendaDraft({...draft,stage:'uncertain'},owner)).toBe(true);
+  const scoped={...draft,stage:'uncertain' as const,batch:{...draft.batch,calendar:{owner,day,zone}}};
+  expect(validOfflineAgendaDraft(scoped,owner)).toBe(true);
+  expect(validOfflineAgendaDraft({...scoped,stage:'draft'},owner)).toBe(false);
+  expect(validOfflineAgendaDraft({...scoped,savedZone:'UTC'},owner)).toBe(false);
+  expect(validOfflineAgendaDraft({...scoped,savedDay:'2026-12-24'},owner)).toBe(false);
+  expect(validOfflineAgendaDraft({...scoped,batch:{...scoped.batch,calendar:{owner:other,day,zone}}},owner)).toBe(false);
   expect(validOfflineAgendaDraft({...draft,savedDay:null,savedZone:null},owner)).toBe(true);
   expect(validOfflineAgendaDraft({...draft,batch:{...draft.batch,rows:[{...draft.batch.rows[0],kind:'routine',routineDays:[1]}]}},owner)).toBe(false);
   expect(validOfflineAgendaDraft({...draft,batch:{...draft.batch,rows:[{...draft.batch.rows[0],day:'bad'}]}},owner)).toBe(false);
@@ -43,6 +49,8 @@ describe('reviewed offline task queue',()=>{
   expect(appended.batch.rows.map(r=>r.title)).toEqual(['New lecture','New private idea']);
   expect(draft.batch.rows).toHaveLength(1);
   expect(appendOfflineAgendaDraft(null,owner,day,zone,batch)?.batch).toEqual(batch);
+  expect(appendOfflineAgendaDraft(null,owner,day,zone,{...batch,calendar:{owner,day,zone}})?.batch).toEqual(batch);
+  expect(appendOfflineAgendaDraft(null,owner,day,zone,{...batch,calendar:{owner:other,day,zone}})).toBeNull();
   expect(appendOfflineAgendaDraft({...draft,stage:'uncertain'},owner,day,zone,batch)).toBeNull();
   expect(appendOfflineAgendaDraft(draft,other,day,zone,batch)).toBeNull();
   expect(appendOfflineAgendaDraft(draft,owner,'2026-12-24',zone,batch)).toBeNull();

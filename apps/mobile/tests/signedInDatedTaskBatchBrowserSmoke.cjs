@@ -48,7 +48,7 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  await b('Add 2 selected tasks').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/dated-task-review-'+w+'.png'});
  step='explicit save and exact later Agenda readback';await b('Add 2 selected tasks').tap();await t('Saved 2 tasks to your Agenda. No reminders set.').waitFor();await panel.waitFor({state:'hidden'});
  assert.equal(writes.length,1,JSON.stringify(writes));assert.equal(writes[0].path,'/rest/v1/rpc/create_chat_task_batch');
- assert.equal(writes[0].body.p_expected_owner,owner);assert.deepEqual(writes[0].body.p_rows,[
+ assert.equal(writes[0].body.p_expected_owner,owner);assert.equal(writes[0].body.p_expected_zone,"UTC");assert.equal(writes[0].body.p_expected_day,"2026-12-23");assert.deepEqual(writes[0].body.p_rows,[
   {title:'QA draft teaching test',day:'2026-12-24',effort:3,important:true,durationMinutes:25},
   {title:'QA review HCI',day:'2026-12-25',effort:4,important:false,durationMinutes:60}]);
  await b('Agenda').tap();const agenda=page.getByTestId('agenda-blue-hour-review');

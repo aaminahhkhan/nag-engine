@@ -888,6 +888,25 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
 
+    def test_scoped_chat_batches_refuse_stale_calendar_and_reconcile_legacy_receipt(self):
+        token,owner=self.login(fixture.EXISTING)
+        day=fixture.now().date().isoformat()
+        path="/rest/v1/rpc/create_chat_task_batch"
+        payload={"p_expected_owner":owner,"p_request_id":str(uuid.uuid4()),
+                 "p_rows":[{"title":"Future authored task","day":(fixture.now().date()+fixture.timedelta(days=2)).isoformat(),"effort":2,"important":False,"durationMinutes":20}],
+                 "p_expected_day":day,"p_expected_zone":"UTC"}
+        for bad in [{"p_expected_zone":"Asia/Karachi"},{"p_expected_day":"2000-01-01"},{"p_expected_day":None,"p_expected_zone":None}]:
+            status,res=self.call(path,token,{**payload,**bad})
+            self.assertEqual((status,res["code"]),(400,"40001"))
+        self.assertEqual(self.call("/rest/v1/tasks",token)[1],[])
+        status,result=self.call(path,token,payload)
+        self.assertEqual(status,200)
+        self.assertEqual(self.call(path,token,{**payload,"p_expected_zone":"Asia/Karachi","p_expected_day":"2000-01-01"}),(status,result))
+        self.assertEqual(self.call(path,token,{**payload,"p_expected_day":None,"p_expected_zone":None}),(status,result))
+        self.assertEqual(self.call(path,token,{**payload,"p_rows":[{**payload["p_rows"][0],"title":"Changed"}]})[0],409)
+        self.assertEqual(len(self.call("/rest/v1/tasks",token)[1]),1)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
     def test_starter_batch_accepts_routines_with_exact_days_and_no_partial_write(self):
         token,owner=self.login(fixture.EXISTING)
         today=fixture.now().date()

@@ -35,7 +35,7 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),req=route.request().postDataJSON();data={};
      if(action==='create_chat_task_batch'){
-      assert.equal(req.p_expected_owner,user.id);requests.push(req);
+      assert.equal(req.p_expected_owner,user.id);assert.equal(req.p_expected_zone,profiles.get(user.id).timezone);assert.equal(req.p_expected_day,today);requests.push(req);
       const key=user.id+'/'+req.p_request_id,prior=receipts.get(key);
       if(prior){assert.deepEqual(prior.rows,req.p_rows);data={task_ids:prior.ids,created:false};}
       else{

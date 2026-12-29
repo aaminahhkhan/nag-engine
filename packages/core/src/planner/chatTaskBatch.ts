@@ -1,11 +1,14 @@
 import { validProjectDate } from './projects';
+import {validLifeQuestTimezone} from './onboarding';
+import {profileDayKey} from '../clock/profileDay';
 import {parseChatTaskMetadata} from './chatTaskMetadata';
 import { normalizeRoutineDays } from './routineDays';
 import {CHAT_DAY_SOURCE,splitChatDuration,resolveChatTaskDay,containsUnresolvedChatSchedule,hasChatCalendarDateHint} from './chatTimeWords';
 
 export type ChatTaskLine = { title: string; durationMinutes: number | null };
 export type ChatTaskBatchRow = ChatTaskLine & { effort: number; important: boolean; day: string; kind?:'one_off'|'routine'; routineDays?:number[] };
-export type ChatTaskBatch = { id: string; rows: ChatTaskBatchRow[] };
+export type TaskBatchCalendar = {owner:string;day:string;zone:string};
+export type ChatTaskBatch = { id: string; rows: ChatTaskBatchRow[]; calendar?:TaskBatchCalendar };
 const MAX_ROWS = 8;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -77,10 +80,18 @@ export function parseDatedChatTask(message:string,today:string):DatedChatTask|nu
  if(!title||title.length>120||containsUnresolvedChatSchedule(title)||!day)return {kind:'clarify'};
  return {kind:'draft',row:{title,durationMinutes:minutes,effort:2,important:false,day,...metadata}};
 }
+export function validTaskBatchCalendar(value:unknown):value is TaskBatchCalendar{
+ if(!value||typeof value!=='object')return false;
+ const cal=value as TaskBatchCalendar;
+ return Object.keys(cal).length===3&&typeof cal.owner==='string'&&uuid.test(cal.owner)&&typeof cal.day==='string'&&validProjectDate(cal.day)&&typeof cal.zone==='string'&&validLifeQuestTimezone(cal.zone);
+}
+export function taskBatchCalendarCurrent(calendar:TaskBatchCalendar|undefined,owner:string,day:string,zone:string,now:Date):boolean{
+ return validTaskBatchCalendar(calendar)&&calendar.owner===owner&&calendar.day===day&&calendar.zone===zone&&profileDayKey(now,zone)===day;
+}
 export function validateChatTaskBatch(value: unknown): value is ChatTaskBatch {
   if(!value || typeof value!=='object')return false;
   const batch=value as ChatTaskBatch;
-  return typeof batch.id==='string' && uuid.test(batch.id) && Array.isArray(batch.rows) && batch.rows.length>=1 && batch.rows.length<=MAX_ROWS &&
+  return typeof batch.id==='string' && uuid.test(batch.id) && (batch.calendar===undefined||validTaskBatchCalendar(batch.calendar)) && Array.isArray(batch.rows) && batch.rows.length>=1 && batch.rows.length<=MAX_ROWS &&
     batch.rows.every(row=>row && typeof row.title==='string' && row.title.trim().length>0 && row.title===row.title.trim() && row.title.length<=120 &&
       (row.durationMinutes===null || (Number.isInteger(row.durationMinutes) && row.durationMinutes!>=1 && row.durationMinutes!<=1440)) &&
       Number.isInteger(row.effort) && row.effort>=1 && row.effort<=5 && typeof row.important==='boolean' && typeof row.day==='string' && validProjectDate(row.day) && row.day.length===10 &&

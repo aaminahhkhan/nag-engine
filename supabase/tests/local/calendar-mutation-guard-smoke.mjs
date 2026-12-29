@@ -49,6 +49,39 @@ try{
  const repeat=await val('select close_day($1::date,$2::uuid,$3,$4::date)',[yesterday,A,'Asia/Karachi',day]);
  assert.equal(repeat.already_closed,true);
 
+ // Date-only batches also carry the exact review calendar. Even a future
+ // row which would otherwise still be valid must refuse a stale peer zone.
+ const future=new Date(Date.parse(day+'T00:00:00Z')+2*86400000).toISOString().slice(0,10);
+ const batchRows=[{title:'Calendar-pinned review',day:future,effort:2,important:false,durationMinutes:25}];
+ const batchId=await val('select gen_random_uuid()'),otherBatch=await val('select gen_random_uuid()');
+ const batchCall=(owner=A,id=batchId,rows=batchRows,zone='Asia/Karachi',date=day)=>val('select create_chat_task_batch($1,$2,$3::jsonb,$4,$5::date)',[owner,id,JSON.stringify(rows),zone,date]);
+ const beforeBatch=await val('select count(*) from tasks');
+ await assert.rejects(batchCall(B),/Authentication required/);
+ await assert.rejects(batchCall(A,batchId,batchRows,'UTC',day),/saved calendar changed/i);
+ await assert.rejects(batchCall(A,batchId,batchRows,'Asia/Karachi',yesterday),/saved calendar changed/i);
+ await assert.rejects(batchCall(A,batchId,batchRows,null,null),/no verified calendar/i);
+ await assert.rejects(batchCall(A,otherBatch,[batchRows[0],{...batchRows[0],effort:9}]),/invalid details/i);
+ assert.equal(await val('select count(*) from tasks'),beforeBatch);
+ const firstBatch=await batchCall();
+ assert(firstBatch.created);
+ const afterBatch=await val('select count(*) from tasks');
+ assert.equal(Number(afterBatch),Number(beforeBatch)+1);
+ for(const [zone,date] of [['UTC',yesterday],[null,null]]) {
+   const retry=await batchCall(A,batchId,batchRows,zone,date);
+   assert.equal(retry.created,false);assert.deepEqual(retry.task_ids,firstBatch.task_ids);
+ }
+ await assert.rejects(batchCall(A,batchId,[{...batchRows[0],title:'Wrong payload'}],null,null),/different review/i);
+ await assert.rejects(batchCall(A,otherBatch,batchRows,null,null),/no verified calendar/i);
+ assert.equal(await val('select count(*) from tasks'),afterBatch);
+ assert.equal(await val("select schedule_time from tasks where id=$1",[firstBatch.task_ids[0]]),null);
+ assert.deepEqual(await val("select jsonb_build_object('xp',xp_awarded,'coins',coins_awarded,'status',status) from task_occurrences where task_id=$1",[firstBatch.task_ids[0]]),{xp:0,coins:0,status:'pending'});
+ const legacyId=await val('select gen_random_uuid()');
+ const legacyRows=[{...batchRows[0],title:'Older app committed batch'}];
+ const legacy=await val('select create_chat_task_batch($1,$2,$3::jsonb)',[A,legacyId,JSON.stringify(legacyRows)]);
+ assert(legacy.created);
+ assert.deepEqual((await batchCall(A,legacyId,legacyRows,null,null)).task_ids,legacy.task_ids);
+ await actor(B);await assert.rejects(batchCall(A),/Authentication required/);
+ await actor(A);
  const task=(await db.query("select * from create_task('Example','one_off',1::smallint,false,null,10,null,$1::date)",[day])).rows[0];
  assert(task.task_id&&task.occurrence_id);
  await db.query("update tasks set title='Edited',effort=2 where id=$1",[task.task_id]);
@@ -75,6 +108,8 @@ try{
  await actor(A);
  await db.exec("update profiles set timezone='Pacific/Kiritimati',onboarded_at=null where user_id=auth.uid()");
  assert.equal(await val("select timezone from profiles where user_id=auth.uid()"),'Pacific/Kiritimati');
+ await assert.rejects(batchCall(A,otherBatch),/saved calendar changed/i);
+ assert.deepEqual((await batchCall()).task_ids,firstBatch.task_ids);
  await db.exec("reset role");await db.query("delete from auth.users where id=$1",[A]);
  assert.equal(await val("select count(*)::integer from profiles where user_id=$1",[A]),0);
  assert.equal(await val("select count(*)::integer from tasks where user_id=$1",[A]),0);
