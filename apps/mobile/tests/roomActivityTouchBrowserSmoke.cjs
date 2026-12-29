@@ -874,6 +874,7 @@ async function checkRotatedPlaneApproach(browser,width,height,reduceMotion) {
     await page.goto(url);
     await button("Fold paper airplane on X's desk").tap();
     const paper=button('Fold the paper');
+    await page.getByTestId('x-before-folding-plane').waitFor();
     await paper.waitFor();
     await page.evaluate(()=>{
       const scene=document.querySelector('[data-testid="room-plane-dialog"]');
@@ -933,6 +934,66 @@ async function checkRotatedPlaneApproach(browser,width,height,reduceMotion) {
     await dialog.waitFor({state:'detached'});
     await page.getByTestId('x-chair').waitFor();
     console.log(`PASS: ${width}px rotated ${reduceMotion?'reduced':'animated'} approach, desk handoff and throw`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkRotatedPlaneRelease(browser,width,height,tableShot) {
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true});
+  const button=name=>page.getByRole('button',{name,exact:true});
+  try {
+    await delayPlaneLayout(page);
+    await page.goto(url);
+    await button("Fold paper airplane on X's desk").tap();
+    await button('Fold the paper').tap();
+    const held=button('Throw folded airplane into room');
+    await held.waitFor();
+    if(tableShot){
+      for(const label of ['Balanced','High arc','Low glide'])await button('Aim: '+label).tap();
+      await button('Aim: Side table').waitFor();
+    }
+    await page.evaluate(()=>{
+      window.releaseTrace={};
+      const scene=document.querySelector('[data-testid="room-plane-dialog"]');
+      const observer=new MutationObserver(()=>{
+        const actor=scene.querySelector('[data-testid="x-releases-plane"]');
+        const plane=scene.querySelector('img[src*="paper-airplane-folded"]');
+        if(!actor||!plane)return;
+        const flying=scene.querySelector('[data-testid="plane-in-flight"]');
+        const stage=flying?'flight':'release';
+        if(window.releaseTrace[stage])return;
+        const body=actor.getBoundingClientRect();
+        const prop=(flying??plane).getBoundingClientRect();
+        window.releaseTrace[stage]={
+          x:prop.left+prop.width/2-(body.left+body.width*75/80),
+          y:prop.top+prop.height/2-(body.top+body.height*39/112),
+        };
+        if(flying)observer.disconnect();
+      });
+      observer.observe(scene,{subtree:true,childList:true});
+      window.pausePlaneLayout();
+    });
+    await page.setViewportSize({width:height,height:width});
+    await page.waitForFunction(shortSide=>document.querySelector('[data-testid="room-plane-dialog"]')
+      .getBoundingClientRect().height<=shortSide,width);
+    await held.tap();
+    await page.waitForFunction(()=>window.releaseTrace.flight);
+    const {release,flight}=await page.evaluate(()=>window.releaseTrace);
+    assert(release&&Math.hypot(release.x,release.y)<1,
+      'During aim the plane stays in the release hand after rotation: '+JSON.stringify(release));
+    assert(Math.hypot(flight.x,flight.y)<1,
+      'The first flight frame starts from the rendered release hand: '+JSON.stringify(flight));
+    await button(tableShot?'Pick up airplane from the side table':'Pick up airplane from the floor').waitFor();
+    const key='@lifequest/room-activities/v1/offline-room-preview';
+    if(!tableShot)await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.airplaneBest>0,key);
+    await page.evaluate(()=>window.releasePlaneLayout());
+    await button('‹ Back').tap();
+    await page.getByTestId('room-plane-dialog').waitFor({state:'detached'});
+    await page.reload();
+    assert.equal(await page.evaluate(key=>Boolean(JSON.parse(localStorage.getItem(key))?.airplaneBest),key),
+      !tableShot,'Only a floor landing keeps its score after reload');
+    console.log(`PASS: ${width}px rotated ${tableShot?'table':'rug'} launch starts in X’s hand and keeps the expected score`);
   } finally {
     await page.close();
   }
@@ -1211,6 +1272,8 @@ async function checkRainZoomLayout(browser,width,height) {
     for(const [width,height] of [[320,640],[390,844],[430,900]]) {
       for(const reduceMotion of [false,true])await checkRotatedPlaneApproach(browser,width,height,reduceMotion);
     }
+    for(const [w,h] of [[320,640],[390,844],[430,900]])await checkRotatedPlaneRelease(browser,w,h,false);
+    await checkRotatedPlaneRelease(browser,390,844,true);
     for(const [width,height,reduceMotion] of [[320,640,false],[390,844,false],[430,900,true],[640,320,false]]) {
       await checkPlaneTableShot(browser,width,height,reduceMotion);
     }
