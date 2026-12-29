@@ -1056,7 +1056,30 @@ async function checkRainZoomLayout(browser,width,height) {
       await button('Undo').click();
       await empty.waitFor();
     }
-    console.log(width+' px: repeated immediate zoom drags keep one real trace even during a delayed layout');
+    await button('Zoom window').click();
+    await page.getByTestId('rain-illustrated-frame').waitFor();
+    const reviewPane=await glass.boundingBox();
+    assert.ok(reviewPane);
+    await page.mouse.move(reviewPane.x+reviewPane.width*.22,reviewPane.y+reviewPane.height*.18);
+    await page.mouse.down();
+    await page.mouse.move(reviewPane.x+reviewPane.width*.37,reviewPane.y+reviewPane.height*.30,{steps:8});
+    await page.mouse.up();
+    await kept.waitFor();
+    await button('Clear').click();
+    await button('Keep it').waitFor();
+    await page.keyboard.press('Enter');
+    await kept.waitFor();
+    await button('Confirm clear').waitFor({state:'hidden'});
+    await button('Clear').click();
+    await button('Confirm clear').click();
+    await empty.waitFor();
+    await page.reload();
+    await page.getByTestId('lifequest-room-offline-preview').waitFor();
+    await button('More room actions').click();
+    await button('Play with X').click();
+    await button('Draw on the rainy window').click();
+    await empty.waitFor();
+    console.log(width+' px: repeated zoom drags survive delayed layout, and only a separate clear review erases the drawing after reload');
   }finally{await page.close();}
 }
 
@@ -1119,9 +1142,19 @@ async function checkRainZoomLayout(browser,width,height) {
         }
         await touch('touchEnd');
         await page.getByText('1 stroke kept', { exact: true }).waitFor();
-        await button('Clear').focus();
-        await page.keyboard.press('Enter');
+        const clearTarget = await button('Clear').boundingBox();
+        assert.ok(clearTarget && clearTarget.width >= 44 && clearTarget.height >= 44);
+        const clearPoint = { x: clearTarget.x + clearTarget.width / 2, y: clearTarget.y + clearTarget.height / 2 };
+        await touch('touchStart', clearPoint);
+        await touch('touchEnd');
         await button('Confirm clear').waitFor();
+        assert.equal(await button('Clear').isDisabled(), true, 'Clear is held during the separate review');
+        assert.equal(await button('Keep it').evaluate(element => element === document.activeElement), true,
+          'The safe choice receives focus first');
+        await touch('touchStart', clearPoint);
+        await touch('touchEnd');
+        await button('Confirm clear').waitFor();
+        await page.getByText('1 stroke kept', { exact: true }).waitFor();
         await button('Return to window').tap();
         await button('Clear').waitFor();
         await page.getByTestId('rain-illustrated-frame').waitFor();

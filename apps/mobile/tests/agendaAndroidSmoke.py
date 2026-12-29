@@ -926,8 +926,15 @@ def weather_activity_back_smoke():
     end = (round(left + (right - left) * .37), round(top + (bottom - top) * .30))
     adb("shell", "input", "swipe", *map(str, (*start, *end)), "450")
     find("1 stroke kept")
-    tap("Clear")
+    left, top, right, bottom = visible_bounds(find("Clear"))
+    clear_x, clear_y = (left + right) // 2, (top + bottom) // 2
+    adb("shell", "input", "tap", str(clear_x), str(clear_y))
+    review_left, review_top, review_right, review_bottom = visible_bounds(find("Confirm clear"))
+    if review_left <= clear_x < review_right and review_top <= clear_y < review_bottom:
+        raise AssertionError("Rain clear confirmation overlaps the first tap")
+    adb("shell", "input", "tap", str(clear_x), str(clear_y))
     find("Confirm clear")
+    find("1 stroke kept")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("Return to window")
     find("Clear")

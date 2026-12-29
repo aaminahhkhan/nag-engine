@@ -44,6 +44,18 @@ function safeDrawing(raw: string | null): RainDrawing | null {
   } catch { return null; }
 }
 
+function RainAction({ label, onPress, disabled = false, controlRef }: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  controlRef?: React.Ref<ComponentRef<typeof View>>;
+}) {
+  return <Pressable ref={controlRef} accessibilityRole="button" onPress={onPress} disabled={disabled}
+    style={({ pressed }) => [styles.button, disabled && styles.disabled, pressed && styles.pressed]}>
+    <Text style={styles.buttonLabel}>{label}</Text>
+  </Pressable>;
+}
+
 export default function RainWindowCanvas(props: {
   ownerKey: string; onClose: () => void;
 }) {
@@ -62,6 +74,9 @@ function OwnerRainWindow({ ownerKey, onClose }: {
   const [preview, setPreview] = useState<readonly RainPoint[]>([]);
   const [message, setMessage] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
+  const clearButton = useRef<ComponentRef<typeof View>>(null);
+  const keepButton = useRef<ComponentRef<typeof View>>(null);
+  const restoreClearFocus = useRef(false);
   const [zoomed, setZoomed] = useState(false);
   const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [keyboardCursor, setKeyboardCursor] = useState(guideBeads[0]);
@@ -83,8 +98,17 @@ function OwnerRainWindow({ ownerKey, onClose }: {
   const summary = rainDrawingSummary(drawing);
   const locked = summary.strokes >= 60;
   const lockedRef = useRef(locked);
-  lockedRef.current = locked;
-  readyRef.current = ready && !saving;
+  useLayoutEffect(() => {
+    lockedRef.current = locked;
+    readyRef.current = ready && !saving && !confirmClear;
+  }, [locked, ready, saving, confirmClear]);
+
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web' || !restoreClearFocus.current) return;
+    const control = confirmClear ? keepButton.current : clearButton.current;
+    if (control instanceof HTMLElement) control.focus({ preventScroll: true });
+    if (!confirmClear) restoreClearFocus.current = false;
+  }, [confirmClear]);
 
   useEffect(() => {
     let active = true;
@@ -157,8 +181,8 @@ function OwnerRainWindow({ ownerKey, onClose }: {
 
   function dismiss(){
     if (savingRef.current) return;
-    if(keyboardStroke.current.length)cancelKeyboardStroke();
-    else if(confirmClear)setConfirmClear(false);
+    if(confirmClear)setConfirmClear(false);
+    else if(keyboardStroke.current.length)cancelKeyboardStroke();
     else if(zoomed)setZoomed(false);
     else onClose();
   }
@@ -283,13 +307,6 @@ function OwnerRainWindow({ ownerKey, onClose }: {
     };
   },[key,zoomed]);
 
-  function act(label: string, onPress: () => void, disabled = false) {
-    return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
-      style={({ pressed }) => [styles.button, disabled && styles.disabled, pressed && styles.pressed]}>
-      <Text style={styles.buttonLabel}>{label}</Text>
-    </Pressable>;
-  }
-
   // Keep every saved stroke visible. Memoize the pane clipping so drawing
   // a new line does not recompute previously saved lines on each pointer move.
   const kept=useMemo(()=>ready?drawing.strokes.flatMap(stroke=>visibleRainSegments(stroke.points)):[],[drawing,ready]);
@@ -346,19 +363,27 @@ function OwnerRainWindow({ ownerKey, onClose }: {
       </Text>
       {keyboardFocused && <Text style={styles.intro}>Arrows move · Enter starts or keeps · Esc cancels</Text>}
       {!!message && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{message}</Text>}
+      {confirmClear && <View style={styles.clearReview}>
+        <Text accessibilityLiveRegion="polite" style={styles.intro}>Erase the saved drawing?</Text>
+        <View style={styles.actions}>
+          <RainAction label="Keep it" controlRef={keepButton} onPress={() => setConfirmClear(false)} />
+          <RainAction label="Confirm clear" disabled={!ready || saving || summary.empty} onPress={() => {
+            void changeDrawing(() => clearRainDrawing(Date.now()));
+            setConfirmClear(false);
+          }} />
+        </View>
+      </View>}
       <View style={styles.actions}>
-        {!ready && !!message && act('Reload drawing', () => setReload(attempt => attempt + 1))}
-        {!zoomed&&act('Zoom window',()=>setZoomed(true))}
-        {act('Undo', () => {
+        {!ready && !!message && <RainAction label="Reload drawing" onPress={() => setReload(attempt => attempt + 1)} />}
+        {!zoomed && <RainAction label="Zoom window" disabled={confirmClear} onPress={() => setZoomed(true)} />}
+        <RainAction label="Undo" disabled={!ready || saving || summary.empty || confirmClear} onPress={() => {
           void changeDrawing(previous => undoRainStroke(previous, Date.now()));
-          setConfirmClear(false);
-        }, !ready || saving || summary.empty)}
-        {act(confirmClear ? 'Confirm clear' : 'Clear', () => {
-          if (!confirmClear) { setConfirmClear(true); return; }
-          void changeDrawing(() => clearRainDrawing(Date.now()));
-          setConfirmClear(false);
-        }, !ready || saving || summary.empty)}
-        {confirmClear && act('Keep it', () => setConfirmClear(false))}
+        }} />
+        <RainAction label="Clear" controlRef={clearButton} disabled={!ready || saving || summary.empty || confirmClear}
+          onPress={() => {
+            restoreClearFocus.current = true;
+            setConfirmClear(true);
+          }} />
       </View>
     </View>
   </View>;
@@ -385,6 +410,7 @@ const styles = StyleSheet.create({
   cursor: { position:'absolute',width:8,height:8,borderRadius:4,borderWidth:2,borderColor:'#f5dc9b',backgroundColor:'#12212e' },
   bead: { position:'absolute',width:2,borderRadius:2,backgroundColor:'#b9dce890' },
   stroke: { position:'absolute',height:2,borderRadius:2,backgroundColor:'#f3ecce',opacity:.92 },
+  clearReview: { borderWidth:1,borderColor:'#aa8b67',borderRadius:8,padding:8,gap:6 },
   actions: { flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:6 },
   button: { ...buttonArt.tile, paddingHorizontal:10,paddingVertical:7,
     minHeight:44,
