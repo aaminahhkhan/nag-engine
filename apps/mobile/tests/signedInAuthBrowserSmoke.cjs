@@ -47,6 +47,18 @@ fs.mkdirSync(out,{recursive:true});
   await t('Returning River').waitFor();await t('River private task').waitFor();await assertCalendar(1);
   // Actual signed-in discoverability, using the normal Home → Chat path.
   const queryWrites=[];page.on('request',req=>{if(/\/rpc\/(create_task|save_reviewed_task|create_chat_task|complete_occurrence|uncomplete_occurrence|purchase|award|adjust_trust)/.test(req.url()))queryWrites.push(req.url());});
+  await b('Help').tap();
+  const guideSearch=page.getByRole('textbox',{name:'Find a LifeQuest feature',exact:true}),guideResults=page.getByTestId('help-search-results');
+  await guideSearch.fill('River private task');await guideResults.getByText('No matching feature.',{exact:true}).waitFor();
+  await guideSearch.fill('Where can I find exam date?');await guideResults.getByRole('button',{name:'Study & project cards',exact:true}).waitFor();
+  await page.screenshot({path:out+'/guide-find-exam-'+width+'.png'});
+  await guideResults.getByRole('button',{name:'Study & project cards',exact:true}).tap();await page.getByRole('heading',{name:'Project cards',exact:true}).waitFor();
+  await b('Home').tap();await t('Returning River').waitFor();
+  await b('Help').tap();assert.equal(await guideSearch.inputValue(),'');
+  await guideSearch.fill('phone alerts');await guideResults.getByRole('button',{name:'Settings',exact:true}).tap();await page.getByTestId('profile-settings-sheet').waitFor();
+  await b('Close settings').tap();await page.getByTestId('profile-settings-sheet').waitFor({state:'hidden'});assert.equal(await guideSearch.inputValue(),'phone alerts');
+  await b('Clear guide search').tap();await page.getByTestId('help-topic-plan').waitFor();
+  await b('Home').tap();await t('Returning River').waitFor();assert.deepEqual(queryWrites,[]);assert.deepEqual(settingsWrites,[]);
   await b('Chat with X').tap();const composer=page.getByRole('textbox',{name:'Message X',exact:true});await composer.waitFor();
   await composer.fill('Keep my unsent thought');await b('Quick actions').tap();
   const search=page.getByRole('textbox',{name:'Search X actions',exact:true}),results=page.getByTestId('chat-action-results');

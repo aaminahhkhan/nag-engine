@@ -62,9 +62,49 @@ async function check(browser,w,h){
     await openHelp();await tab(label).tap();await panel.waitFor();
    }
   }
+  // A real all-topic search replaces the long list without sending messages.
+  const search=page.getByRole('textbox',{name:'Find a LifeQuest feature',exact:true});
+  const results=page.getByTestId('help-search-results');
+  await tab('Study').tap();await search.fill('Where can I find medicine?');await results.waitFor();
+  assert.equal(await tab('Study').count(),0);
+  await results.getByText('1 matching feature',{exact:true}).waitFor();
+  assert.equal(await results.getByRole('button',{name:'Health reminders',exact:true}).count(),1);
+  await search.press('Enter');
+  await results.waitFor();
+  assert.deepEqual(mutations,[]);
+  await page.screenshot({path:out+'/help-search-medicine-'+w+'.png'});
+  await results.getByRole('button',{name:'Health reminders',exact:true}).tap();
+  await page.getByRole('heading',{name:'Medication & supplements',exact:true}).waitFor();
+  await openHelp();await tab('Study').tap();
+  await search.fill('chat with x');await results.getByText('1 matching feature',{exact:true}).waitFor();
+  assert.equal(await results.getByRole('button',{name:'Chat with X',exact:true}).count(),1);
+  await search.fill('paper plane');await results.getByRole('button',{name:'X’s room',exact:true}).waitFor();
+  await page.screenshot({path:out+'/help-search-room-'+w+'.png'});
+  await results.getByRole('button',{name:'X’s room',exact:true}).tap();
+  await page.getByTestId('room-chair-art').waitFor();
+  await openHelp();await tab('Study').tap();
+  await search.fill('phone alerts');await results.getByRole('button',{name:'Settings',exact:true}).waitFor();
+  await results.getByRole('button',{name:'Settings',exact:true}).tap();
+  await page.getByTestId('profile-settings-sheet').waitFor();
+  await b('Close settings').tap();await page.getByTestId('profile-settings-sheet').waitFor({state:'hidden'});
+  assert.equal(await search.inputValue(),'phone alerts');
+  await search.fill('impossible fake feature 123');await results.getByText('No matching feature.',{exact:true}).waitFor();
+  await page.screenshot({path:out+'/help-search-empty-'+w+'.png'});
+  const clear=b('Clear guide search');const target=await clear.boundingBox();assert(target&&target.width>=44&&target.height>=44);
+  await clear.tap();await page.getByTestId('help-topic-study').waitFor();assert.equal(await tab('Study').getAttribute('aria-selected'),'true');
+  await search.fill('a');await results.waitFor();
+  const more=b('Show more guide results');await more.waitFor();
+  assert.equal(await results.getByRole('button').count(),7);
+  await more.tap();assert(await results.getByRole('button').count()>7);
+  await search.fill('exam date');await results.getByRole('button',{name:'Study & project cards',exact:true}).waitFor();
+  assert.equal(await more.count(),0);
+  await page.screenshot({path:out+'/help-search-exam-'+w+'.png'});
+  await results.getByRole('button',{name:'Study & project cards',exact:true}).tap();
+  await page.getByRole('heading',{name:'Project cards',exact:true}).waitFor();
+  await openHelp();assert.equal(await search.inputValue(),'');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
-  console.log(w+'px focused guide: four exclusive topics, keyboard navigation, all real destinations, no business mutations PASS');
+  console.log(w+'px focused guide: four exclusive topics, keyboard navigation, all real destinations, cross-topic search, no business mutations PASS');
  }catch(e){await page.screenshot({path:out+'/help-failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }
 (async()=>{const browser=await chromium.launch({headless:true});try{const widths=process.env.LIFEQUEST_QA_WIDTH?[[+process.env.LIFEQUEST_QA_WIDTH,+process.env.LIFEQUEST_QA_HEIGHT]]:[[320,640],[390,844],[430,932]];for(const [w,h] of widths)await check(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

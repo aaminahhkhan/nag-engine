@@ -2652,6 +2652,13 @@ def account_phase():
         assert ui.visible_bounds(ui.find(label)), f"Missing visible Home destination: {label}"
     ui.capture("focused-home-dock")
     button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
+    fill_exact("Find a LifeQuest feature","medicine")
+    ui.find("1 matching feature")
+    ui.capture("native-guide-feature-search")
+    button("Health reminders",scroll=True);ui.find("Medication & supplements")
+    button("Home");ui.find("Fresh Cedar");ui.find("Add task")
+    button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
+    assert ui.editable_input("Find a LifeQuest feature").get("text","") in ("","Find a feature…")
     button("Home");ui.find("Fresh Cedar");ui.find("Add task")
     print("PASS: installed Home exposes the primary dock and reaches grouped Help without losing navigation.",flush=True)
     button("Add task")

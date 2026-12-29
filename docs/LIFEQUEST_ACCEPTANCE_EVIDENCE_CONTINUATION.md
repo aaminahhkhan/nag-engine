@@ -13,3 +13,7 @@ Issue #7 items 35, 40, 41, 44, 57 and 61; register groups 20, 23, 39 and 62. [Ex
 ## 29 December — private returning-user password recovery
 
 [Exact scope and recovery configuration](lifequest-password-recovery.md). Explicit recovery request and isolated verified HTTPS browser password-change flow (local HTTP only for the exact fictional fixture). No regular-session overwrite, no tokens persisted by the recovery client, no automatic sign-in, guarded malformed/replayed test links and matching password confirmation. Native request supported when configured; actual provider allowlist, email delivery and physical-owner acceptance remain open. No production or private preview changes.
+
+## 29 December — focused feature discovery and signed-in Agenda QA
+
+[Exact guide and test evidence](lifequest-feature-guide-search.md). Help has an ephemeral cross-topic feature finder, actual route navigation, ordinary aliases, six-result pages, no-match, existing topic restoration and no private text lookup or writes; standard and earned Plum screenshots inspected. Exact three-width credential and guide checks pass. Corrected the hosted Agenda estimate test to assert the actual **Open · Needs details** filter summary, count and both radio selections without weakening any subsequent cancel/reviewed save/no-reward assertion; all three credential widths passed. Previous corrected offline integration workflow fully passed hosted. Native installed and physical-owner acceptance remain open.
