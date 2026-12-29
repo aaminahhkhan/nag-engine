@@ -4,7 +4,7 @@ import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} f
 import * as Crypto from 'expo-crypto';
 import {
   createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTargetAt,medicationReminderStatus,setMedicationReminderActive,
-  medicationDateForReminder,medicationDateInZone,medicationZone,reviewMedicationSchedule,validLifeQuestTimezone,replaceMedicationReminder,
+  medicationDateForReminder,medicationDateInZone,medicationZone,reviewMedicationSchedule,medicationOccursOn,medicationRepeatLabel,firstMedicationDate,appendMedicationReminder,validLifeQuestTimezone,replaceMedicationReminder,
   validateMedicationInput,profileDayKey,type ChatPrivateReminderSeed,type MedicationInput,type MedicationOutcome,type MedicationReminder,type MedicationStore,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
@@ -24,6 +24,7 @@ const scheduleTone=(value:string)=>value==='active'?semantic.care:value==='sched
 const toneSurface=(tone:ReturnType<typeof recordTone>|ReturnType<typeof scheduleTone>)=>({backgroundColor:tone.surface,borderColor:tone.border});
 
 const medSections=[{id:'today',label:'Today',accessibleLabel:'Today’s reminders'},{id:'schedules',label:'Schedules',accessibleLabel:'Saved schedules'},{id:'history',label:'History',accessibleLabel:'Correction history'}] as const;
+const weekDays=[{day:1,label:'Mon',full:'Monday'},{day:2,label:'Tue',full:'Tuesday'},{day:3,label:'Wed',full:'Wednesday'},{day:4,label:'Thu',full:'Thursday'},{day:5,label:'Fri',full:'Friday'},{day:6,label:'Sat',full:'Saturday'},{day:0,label:'Sun',full:'Sunday'}] as const;
 const blank=(today:string):MedicationInput=>({name:'',dose:'',unit:'',instructions:'',times:[''],
   startDate:today,endDate:null,source:''});
 const outcomes:{value:MedicationOutcome;label:string}[]=[
@@ -79,7 +80,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const statusFor=(reminder:MedicationReminder)=>{const day=localDay(reminder);return day?medicationReminderStatus(reminder,day):'unavailable';};
   const slot=log.ready&&profileReady&&selected?resolveMedicationTargetAt(log.store,selected,now,timeZone):null;
   const schedules=log.ready&&profileReady&&!selected&&!chatSeed?log.store.reminders:[];
-  const active=!profileReady||!log.ready||!!chatSeed?[]:selected?(slot?[slot.reminder]:[]):log.store.reminders.filter(item=>statusFor(item)==='active');
+  const active=!profileReady||!log.ready||!!chatSeed?[]:selected?(slot?[slot.reminder]:[]):log.store.reminders.filter(item=>{const day=localDay(item);return !!day&&statusFor(item)==='active'&&medicationOccursOn(item,day);});
   const visibleSchedules=schedules.filter(item=>scheduleFilter==='all'||(scheduleFilter==='current'&&['active','scheduled'].includes(statusFor(item)))||(scheduleFilter==='inactive'&&['paused','ended','replaced'].includes(statusFor(item))));
   // Count scheduled records, not doses taken or adherence. Each reminder
   // retains its own calendar day; this is a display-only projection.
@@ -106,7 +107,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     setReplacement({source,store:log.store,owner,day:today,zone:timeZone});setReplacementPreview(null);
     // Only the name is copied. Date, dose, unit, instructions, source and
     // timing must be supplied from the user's current written instructions.
-    setForm({...blank(''),name:source.name});setFormZone(medicationZone(source,timeZone));
+    setForm({...blank(''),name:source.name,...(source.days!==undefined?{days:[]}:{})});setFormZone(medicationZone(source,timeZone));
     setShowDetails(false);setValidation('');setActionNotice('');setEditing(true);scroll.current?.scrollTo({y:0,animated:false});
   };
   const update=(change:Partial<MedicationInput>)=>{setValidation('');setReplacementPreview(null);setForm(value=>({...value,...change}));};
@@ -151,10 +152,10 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     try{
       if(chatSeed&&(!current()||!await log.verifyCurrent(chatSeed.store)||!current())){setValidation('Your private reminder records or calendar changed. Return to chat and open a fresh review.');return;}
       let changed=false;
-      const ok=await log.write(store=>{if(chatSeed&&store!==chatSeed.store)return store;changed=true;return {...store,reminders:[...store.reminders,reminder]};},current);
+      const ok=await log.write(store=>{if(chatSeed&&store!==chatSeed.store)return store;changed=true;return appendMedicationReminder(store,reminder);},current);
       if(!ok||!changed){if(chatSeed)setValidation('I couldn’t confirm the save. Reopen private reminders and check before trying again.');return;}
       if(!mounted.current)return;
-      setEditing(false);setForm(blank(today));setValidation('');setScheduleFilter('all');setSection(statusFor(reminder)==='active'?'today':'schedules');setActionNotice('Reminder saved. No intake record was added.');
+      setEditing(false);setForm(blank(today));setValidation('');setScheduleFilter('all');setSection(statusFor(reminder)==='active'&&medicationOccursOn(reminder,localDay(reminder)??'')?'today':'schedules');setActionNotice('Reminder saved. No intake record was added.');
       await askAlerts();
       if(chatSeed&&mounted.current)onChatSaved?.();
     }finally{saveLock.current=false;if(mounted.current)setReviewSaving(false);}
@@ -232,12 +233,14 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         <Text accessibilityRole="header" style={styles.safetyTitle}>Original schedule · stays in history</Text>
         <Text style={styles.copy}>{replacement.source.name} · {replacement.source.dose} {replacement.source.unit}</Text>
         <Text style={styles.cardMeta}>{replacement.source.times.join(', ')} · {medicationZone(replacement.source,replacement.zone)} · {replacement.source.source}</Text>
+        {replacement.source.days!==undefined&&<Text style={styles.cardMeta}>Repeat: {medicationRepeatLabel(replacement.source)}</Text>}
         <Text style={styles.safetyCopy}>Confirming retires this reminder immediately, even if the new schedule starts later. Previous recorded outcomes and instructions are preserved. Enter only the instructions you already have; a reminder is not advice to take another dose.</Text>
       </View>}
       {focused&&profileReady&&replacementPreview&&<View testID="medication-replacement-preview" style={styles.careIntro}>
         <Text accessibilityRole="header" style={styles.careHeading}>New reminder · review before saving</Text>
         <Text style={styles.copy}>{replacementPreview.name} · {replacementPreview.dose} {replacementPreview.unit}</Text>
         <Text style={styles.copy}>{replacementPreview.times.join(', ')} · {replacementPreview.timeZone}</Text>
+        {replacementPreview.days!==undefined&&<Text style={styles.cardMeta}>Repeat: {medicationRepeatLabel(replacementPreview)} · First date {firstMedicationDate(replacementPreview)}</Text>}
         <Text style={styles.cardMeta}>{replacementPreview.startDate}{replacementPreview.endDate?' to '+replacementPreview.endDate:' · no end date'}</Text>
         <Text style={styles.cardMeta}>Source: {replacementPreview.source}</Text>
         {!!replacementPreview.instructions&&<Text style={styles.copy}>{replacementPreview.instructions}</Text>}
@@ -257,7 +260,15 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
             <View style={styles.field}><Text style={styles.label}>Start date</Text><TextInput editable={!formBusy} accessibilityLabel="Medication start date" value={form.startDate} onChangeText={startDate=>update({startDate})} placeholder="YYYY-MM-DD" style={styles.input}/></View>
             <View style={styles.field}><Text style={styles.label}>End date (optional)</Text><TextInput editable={!formBusy} accessibilityLabel="Medication end date" value={form.endDate??''} onChangeText={value=>update({endDate:value||null})} placeholder="YYYY-MM-DD" style={styles.input}/></View>
           </View>
-          <Text style={styles.cardMeta}>Times use {formZone}. {form.endDate===form.startDate?'One date only.':form.endDate?'Repeats daily through the end date.':'Repeats daily until you pause it or set an end date.'}</Text>
+          <Text style={styles.label}>Repeat</Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Medication repeat type" style={styles.repeatModes}>
+           {[{label:'Every day',daily:true},{label:'Selected days',daily:false}].map(item=><Pressable key={item.label} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{checked:(form.days===undefined)===item.daily,disabled:formBusy}} aria-checked={(form.days===undefined)===item.daily} disabled={formBusy} onPress={()=>update({days:item.daily?undefined:form.days??[]})} style={[styles.repeatMode,(form.days===undefined)===item.daily&&styles.repeatChosen]}><Text style={(form.days===undefined)===item.daily?styles.repeatChosenText:styles.repeatText}>{item.label}</Text></Pressable>)}
+          </View>
+          {form.days!==undefined&&<View accessibilityLabel="Written reminder weekdays" testID="medication-weekdays" style={styles.repeatDays}>
+           {weekDays.map(item=>{const chosen=form.days!.includes(item.day);return <Pressable key={item.day} accessibilityRole="checkbox" accessibilityLabel={item.full} accessibilityState={{checked:chosen,disabled:formBusy}} aria-checked={chosen} disabled={formBusy} onPress={()=>update({days:chosen?form.days!.filter(day=>day!==item.day):[...form.days!,item.day]})} style={[styles.repeatDay,chosen&&styles.repeatChosen]}><Text style={chosen?styles.repeatChosenText:styles.repeatDayText}>{item.label}</Text></Pressable>;})}
+          </View>}
+          {form.days!==undefined&&<Text style={styles.cardMeta}>{form.days.length?'Repeat: '+medicationRepeatLabel(form)+(firstMedicationDate(form)?' · First date '+firstMedicationDate(form):''):'Choose the days from your written instructions.'}</Text>}
+          <Text style={styles.cardMeta}>Times use {formZone}. {form.endDate===form.startDate?'One date only.':form.days!==undefined?(form.endDate?'Only the selected weekdays through the end date.':'Only the selected weekdays until you pause or set an end date.'):form.endDate?'Repeats daily through the end date.':'Repeats daily until you pause it or set an end date.'}</Text>
         </View>
         <View style={styles.card}>
           <Text accessibilityRole="header" style={styles.heading}>Instructions</Text>
@@ -273,8 +284,8 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         </View>
         <Text style={styles.meta}>Private on this device. No task, reward or intake record is created by scheduling.</Text>
       </View>}
-      {log.ready&&profileReady&&todayView&&!active.length&&<View style={styles.card}><Text style={styles.heading}>No active reminders</Text>
-        <Text style={styles.copy}>Add only instructions you already have. LifeQuest will not infer them.</Text>{schedules.length>0&&<Action label="View saved schedules" onPress={()=>chooseSection('schedules')} disabled={log.saving}/>}</View>}
+      {log.ready&&profileReady&&todayView&&!active.length&&<View style={styles.card}><Text style={styles.heading}>{schedules.some(item=>statusFor(item)==='active')?'No reminders scheduled today':'No active reminders'}</Text>
+        <Text style={styles.copy}>{schedules.length?'Nothing is scheduled for today in your active reminders.':'Add only instructions you already have. LifeQuest will not infer them.'}</Text>{schedules.length>0&&<Action label="View saved schedules" onPress={()=>chooseSection('schedules')} disabled={log.saving}/>}</View>}
       {(todayView||!!selected)&&active.map(reminder=><View key={reminder.id} style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>{nameFor(reminder)}</Text>
         <Text style={styles.copy}>{reminder.dose} {reminder.unit}</Text>
@@ -312,6 +323,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
             <View testID="medication-schedule-status" style={[styles.statusStrip,toneSurface(tone)]}><Text style={[styles.today,{color:tone.ink}]}>{nameFor(reminder)} · {status==='scheduled'?'Scheduled':status==='paused'?'Paused':status==='ended'?'Ended':status==='active'?'Active':status==='replaced'?'Replaced':'Unavailable'}</Text></View>
             <Text style={styles.copy}>{reminder.dose} {reminder.unit} · {reminder.times.join(', ')}</Text>
             <Text style={styles.cardMeta}>{reminder.startDate}{reminder.endDate?' to '+reminder.endDate:' · no end date'} · {reminder.source} · {medicationZone(reminder,timeZone)}</Text>
+            {reminder.days!==undefined&&<Text style={styles.cardMeta}>Repeat: {medicationRepeatLabel(reminder)}</Text>}
             {status==='paused'&&<Action label={'Resume reminder: '+nameFor(reminder)} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,true)}/>}
             {(status==='scheduled'||status==='active')&&<Action label={'Pause reminder: '+nameFor(reminder)} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,false)}/>}
             {['scheduled','active','paused'].includes(status)&&<Action label={'Replace reminder: '+nameFor(reminder)} displayLabel="Replace from written instructions" disabled={log.saving||!owner} onPress={()=>beginReplacement(reminder)}/>}
@@ -343,6 +355,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   </View>;
 }
 const styles=StyleSheet.create({
+  repeatModes:{flexDirection:'row',gap:6},repeatMode:{...buttons.tile,flex:1,minWidth:0,minHeight:44,alignItems:'center',justifyContent:'center',padding:6},repeatDays:{flexDirection:'row',flexWrap:'wrap',gap:6},repeatDay:{flexBasis:'22%',flexGrow:1,maxWidth:'24%',minHeight:44,minWidth:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:7,backgroundColor:blue.paper,alignItems:'center',justifyContent:'center'},repeatChosen:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},repeatText:{color:blue.cream,fontWeight:'700',fontSize:13},repeatDayText:{color:blue.ink,fontWeight:'700',fontSize:13},repeatChosenText:{color:semantic.care.ink,fontWeight:'800',fontSize:13},
   root:{flex:1,minHeight:0,backgroundColor:blue.night},todayIntro:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8},introText:{flex:1,minWidth:0,gap:3},careHeading:{fontSize:18,fontWeight:'800',color:semantic.care.ink},careCopy:{fontSize:12,lineHeight:17,color:semantic.care.ink},careIntro:{gap:8,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:10,padding:9},lightHeading:{fontSize:18,fontWeight:'800',color:blue.cream},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:12,gap:10},focusedContent:{paddingBottom:16},formGroup:{gap:10},footer:{padding:12,gap:8,borderTopWidth:1,borderTopColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:8},footerPrimary:{flex:1.3},footerSecondary:{flex:1},footerError:{fontSize:13,lineHeight:18,color:'#ffe1c1'},disclosure:{minHeight:44,justifyContent:'center',borderTopWidth:1,borderTopColor:blue.paperBorder},disclosureLabel:{color:blue.ink,fontWeight:'700',fontSize:13},
   summary:{flexDirection:'row',flexWrap:'wrap',gap:7},summaryCell:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',borderRadius:6,padding:6,gap:5,borderWidth:1},summarySaved:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},summaryEmpty:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},summarySavedCount:{fontSize:17,fontWeight:'900',color:semantic.plan.ink},summaryEmptyCount:{fontSize:17,fontWeight:'900',color:semantic.muted.ink},summarySavedLabel:{flex:1,fontSize:11,fontWeight:'700',color:semantic.plan.ink},summaryEmptyLabel:{flex:1,fontSize:11,fontWeight:'700',color:semantic.muted.ink},summaryNote:{width:'100%',fontSize:11,lineHeight:15,color:semantic.care.ink},relatedCare:{alignSelf:'stretch'},statusStrip:{borderWidth:1,borderRadius:6,paddingHorizontal:8,paddingVertical:6},alertStatus:{backgroundColor:semantic.plan.surface,borderRadius:6,padding:7,borderWidth:1,borderColor:semantic.plan.border},alertCopy:{fontSize:12,lineHeight:17,color:semantic.plan.ink},
   safety:{backgroundColor:'#f9e4c2',borderRadius:10,padding:9,gap:4,borderWidth:1,borderColor:'#b98766'},

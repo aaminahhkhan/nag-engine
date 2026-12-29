@@ -3861,6 +3861,9 @@ def private_reminder_chat():
     fill("Medication reminder time","18:10",clear=True)
     replacement_day=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
     fill("Medication start date",replacement_day,clear=True)
+    button("Selected days",scroll=True)
+    replacement_weekday=datetime.fromisoformat(replacement_day).strftime("%A")
+    button(replacement_weekday,scroll=True)
     fill("Dose as written","written value",clear=True);fill("Dose unit","sample unit",clear=True)
     fill("Medication instruction source","New fictional label",clear=True)
     button("Review replacement",scroll=True);ui.scroll_find("New reminder · review before saving")
@@ -3871,7 +3874,9 @@ def private_reminder_chat():
     assert not ui.matching_node(ui.ui_tree(),"Resume reminder: Synthetic private reminder",exact=True,checkable=False)
     ui.capture("native-medication-replacement-retired")
     replacement_alarm=datetime.fromisoformat(replacement_day+"T18:10:00+00:00")
-    wait_medication_alarms([(original_alarm,False),(replacement_alarm,True),(independent_alarm,True)],"after")
+    wait_medication_alarms([(original_alarm,False),(replacement_alarm,True),
+        (replacement_alarm+timedelta(days=1),False),(replacement_alarm+timedelta(days=7),True),
+        (independent_alarm,True)],"after-weekday")
     button("Today’s reminders");button("Water & sleep log",scroll=True);ui.find("Daily care")
     ui.scroll_find("0 mL");button("Record water",scroll=True)
     assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Water time").get("text","")),"Actual water clock was not prefilled"

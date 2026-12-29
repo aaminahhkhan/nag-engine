@@ -8,6 +8,8 @@ export type MedicationInput = {
   unit:string;
   instructions:string;
   times:string[];
+  /** Explicit weekday selection in the pinned calendar (0 Sunday). Absent means daily. */
+  days?:number[];
   startDate:string;
   endDate:string|null;
   source:string;
@@ -36,7 +38,7 @@ export type MedicationRecord = {
 };
 
 export type MedicationStore = {
-  version:1;
+  version:1|2;
   reminders:MedicationReminder[];
   records:MedicationRecord[];
 };
@@ -52,6 +54,26 @@ const isDate=(value:string)=>{
   return parsed.getUTCFullYear()===y&&parsed.getUTCMonth()===m-1&&parsed.getUTCDate()===d;
 };
 const clean=(value:string,max:number)=>value.trim().slice(0,max);
+const validMedicationDays=(days:unknown):days is number[]=>Array.isArray(days)&&days.length>=1&&days.length<=7&&days.every(day=>Number.isInteger(day)&&day>=0&&day<=6)&&new Set(days).size===days.length;
+const weekday=(date:string)=>new Date(date+'T00:00:00Z').getUTCDay();
+export function medicationOccursOn(reminder:Pick<MedicationInput,'startDate'|'endDate'|'days'>,date:string):boolean{
+  return isDate(date)&&date>=reminder.startDate&&(!reminder.endDate||date<=reminder.endDate)&&
+    (reminder.days===undefined||validMedicationDays(reminder.days)&&reminder.days.includes(weekday(date)));
+}
+export function firstMedicationDate(reminder:Pick<MedicationInput,'startDate'|'endDate'|'days'>):string|null{
+  if(!isDate(reminder.startDate)||reminder.endDate!==null&&!isDate(reminder.endDate)||reminder.endDate&&reminder.endDate<reminder.startDate)return null;
+  for(let offset=0;offset<7;offset++){
+    const date=addMedicationDays(reminder.startDate,offset);
+    if(medicationOccursOn(reminder,date))return date;
+  }
+  return null;
+}
+export function medicationRepeatLabel(reminder:Pick<MedicationInput,'days'>):string{
+  if(reminder.days===undefined)return 'Every day';
+  const labels=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  return validMedicationDays(reminder.days)?[1,2,3,4,5,6,0].filter(day=>reminder.days!.includes(day)).map(day=>labels[day]).join(', '):'Choose days';
+}
+
 
 export function validateMedicationInput(input:MedicationInput):
   {value:MedicationInput}|{error:string}{
@@ -65,7 +87,11 @@ export function validateMedicationInput(input:MedicationInput):
   if(!isDate(startDate)||!!endDate&&!isDate(endDate))return {error:'Use valid start and end dates in YYYY-MM-DD format.'};
   if(endDate&&endDate<startDate)return {error:'End date cannot be before the start date.'};
   if(!times.length||times.some(value=>!timePattern.test(value)))return {error:'Enter at least one valid reminder time in HH:MM format.'};
-  return {value:{name,dose,unit,instructions,times,startDate,endDate,source}};
+  if(input.days!==undefined&&!validMedicationDays(input.days))return {error:'Choose at least one distinct weekday from your written schedule.'};
+  const value={name,dose,unit,instructions,times,startDate,endDate,source,...(input.days!==undefined?{days:[...input.days].sort((a,b)=>a-b)}:{})};
+  if(!firstMedicationDate(value))return {error:'The date range contains none of your selected weekdays. Review the written schedule.'};
+  return {value};
+
 }
 
 export function createMedicationReminder(input:MedicationInput,id:string,createdAt:string,timeZone?:string):MedicationReminder{
@@ -76,6 +102,12 @@ export function createMedicationReminder(input:MedicationInput,id:string,created
   return {...checked.value,id:id.trim(),active:true,createdAt,...(timeZone?{timeZone}:{})};
 }
 
+// Version 2 prevents older daily-only builds interpreting a weekly schedule
+// as a dose reminder on every day. Existing daily-only bytes stay v1.
+export function appendMedicationReminder(store:MedicationStore,reminder:MedicationReminder):MedicationStore{
+  if(store.reminders.some(r=>r.id===reminder.id))throw Error('This reminder already exists.');
+  return {...store,version:reminder.days!==undefined?2:store.version,reminders:[...store.reminders,reminder]};
+}
 export type MedicationSlotTarget={reminderId:string;scheduledDate:string;scheduledTime:string};
 /** Never reinterpret a delivered or historical alert as today's dose. */
 export function resolveMedicationTarget(store:MedicationStore,target:MedicationSlotTarget,today:string){
@@ -83,7 +115,7 @@ export function resolveMedicationTarget(store:MedicationStore,target:MedicationS
   const date=target.scheduledDate,time=target.scheduledTime;
   if(!reminder||!isDate(date)||!isDate(today)||date>today||
     (reminder.replacedBy&&!latestMedicationOutcome(store,reminder.id,date,time))||
-    date<reminder.startDate||(reminder.endDate!==null&&date>reminder.endDate)||
+    !medicationOccursOn(reminder,date)||
     !timePattern.test(time)||!reminder.times.includes(time))return null;
   return {reminder,date,time,canSnooze:reminder.active&&!reminder.replacedBy&&date===today};
 }
@@ -115,7 +147,7 @@ export function recordMedicationOutcome(store:MedicationStore,input:{
   const reminder=store.reminders.find(item=>item.id===input.reminderId);
   if(!reminder)throw new Error('Medication reminder not found.');
   if(!isDate(input.scheduledDate)||!timePattern.test(input.scheduledTime)||
-    input.scheduledDate<reminder.startDate||!!reminder.endDate&&input.scheduledDate>reminder.endDate||
+    !medicationOccursOn(reminder,input.scheduledDate)||
     !reminder.times.includes(input.scheduledTime)||!outcomes.includes(input.outcome)||!input.id.trim()||
     !Number.isFinite(Date.parse(input.recordedAt)))throw new Error('Invalid medication record.');
   const correction=input.correctionOf
@@ -144,7 +176,7 @@ export function medicationReminderStatus(reminder:MedicationReminder,today:strin
   return reminder.startDate>today?'scheduled':'active';
 }
 export function activeMedicationReminders(store:MedicationStore,date:string){
-  return store.reminders.filter(item=>medicationReminderStatus(item,date)==='active');
+  return store.reminders.filter(item=>medicationReminderStatus(item,date)==='active'&&medicationOccursOn(item,date));
 }
 /** Pause or resume the existing schedule only. No dose, date or history edits. */
 export function setMedicationReminderActive(store:MedicationStore,id:string,active:boolean,today:string):MedicationStore{
@@ -172,13 +204,15 @@ export function replaceMedicationReminder(store:MedicationStore,expected:Medicat
   const replacement=createMedicationReminder(input,newId,now.toISOString(),newZone);
   if(store.reminders.some(r=>r.id===replacement.id))throw Error('This replacement already exists.');
   if(replacement.startDate<newDay)throw Error('Choose today or a future date from your written instructions.');
-  const firstTimes=replacement.times.map(time=>uniqueWallTimeDate(replacement.startDate,time,newZone));
+  const firstDate=firstMedicationDate(replacement);
+  if(!firstDate)throw Error('No scheduled date in the written range.');
+  const firstTimes=replacement.times.map(time=>uniqueWallTimeDate(firstDate,time,newZone));
   if(firstTimes.some(time=>!time||time<=now))throw Error('Every first-day reminder time must be unique and still upcoming. Review your written date and times.');
   const originalZone=medicationZone(original,profileZone);
   if(store.records.some(record=>record.reminderId===original.id&&record.scheduledTime!==null&&
      firstTimes.some(time=>time?.getTime()===uniqueWallTimeDate(record.scheduledDate,record.scheduledTime!,originalZone)?.getTime())))
     throw Error('One replacement time matches an already recorded original slot. Review the saved record and written schedule.');
-  return {...store,reminders:[...store.reminders.map(r=>r.id===original.id?{...r,active:false,replacedBy:replacement.id,retiredAt:now.toISOString()}:r),replacement]};
+  return appendMedicationReminder({...store,reminders:store.reminders.map(r=>r.id===original.id?{...r,active:false,replacedBy:replacement.id,retiredAt:now.toISOString()}:r)},replacement);
 }
 
 
@@ -233,7 +267,7 @@ export function reviewMedicationSchedule(store:MedicationStore,profileZone:strin
     if(!first)continue;
     for(let offset=0;offset<horizonDays;offset++){
       const date=addMedicationDays(first,offset);
-      if(medicationReminderStatus(reminder,date)!=='active')continue;
+      if(medicationReminderStatus(reminder,date)!=='active'||!medicationOccursOn(reminder,date))continue;
       for(const time of reminder.times){
         if(recorded.has(JSON.stringify([reminder.id,date,time])))continue;
         const triggerTime=uniqueWallTimeDate(date,time,zone);
@@ -271,13 +305,13 @@ export function decodeMedicationStore(raw:string|null):MedicationStore{
   const parsed:unknown=JSON.parse(raw);
   if(!parsed||typeof parsed!=='object')throw new Error('Invalid medication store.');
   const value=parsed as Partial<MedicationStore>;
-  if(value.version!==1||!Array.isArray(value.reminders)||!Array.isArray(value.records))throw new Error('Invalid medication store.');
+  if((value.version!==1&&value.version!==2)||!Array.isArray(value.reminders)||!Array.isArray(value.records))throw new Error('Invalid medication store.');
   const reminderIds=new Set<string>();
   for(const item of value.reminders){
     if(!item||typeof item!=='object')throw new Error('Invalid medication reminder.');
     const reminder=item as MedicationReminder;
     const checked=validateMedicationInput(reminder);
-    if('error' in checked||typeof reminder.id!=='string'||!reminder.id||reminderIds.has(reminder.id)||
+    if('error' in checked||(reminder.days!==undefined&&(value.version!==2||JSON.stringify(reminder.days)!==JSON.stringify(checked.value.days)))||typeof reminder.id!=='string'||!reminder.id||reminderIds.has(reminder.id)||
       typeof reminder.active!=='boolean'||typeof reminder.createdAt!=='string'||
       !Number.isFinite(Date.parse(reminder.createdAt))||
       (reminder.timeZone!==undefined&&(typeof reminder.timeZone!=='string'||!validLifeQuestTimezone(reminder.timeZone))))throw new Error('Invalid medication reminder.');
@@ -298,8 +332,9 @@ export function decodeMedicationStore(raw:string|null):MedicationStore{
   for(const item of value.records){
     if(!item||typeof item!=='object')throw new Error('Invalid medication record.');
     const record=item as MedicationRecord;
+    const scheduledReminder=value.reminders.find(r=>r.id===record.reminderId);
     if(typeof record.id!=='string'||!record.id||recordIds.has(record.id)||!reminderIds.has(record.reminderId)||
-      !isDate(record.scheduledDate)||
+      !isDate(record.scheduledDate)||(scheduledReminder?.days!==undefined&&!medicationOccursOn(scheduledReminder,record.scheduledDate))||
       !(record.scheduledTime===null||record.scheduledTime===undefined||
         typeof record.scheduledTime==='string'&&timePattern.test(record.scheduledTime))||
       typeof record.scheduledTime==='string'&&!value.reminders.find(reminder=>reminder.id===record.reminderId)?.times.includes(record.scheduledTime)||

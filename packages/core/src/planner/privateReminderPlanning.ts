@@ -2,7 +2,7 @@ import {profileDayKey} from '../clock/profileDay';
 import {uniqueWallTimeDate} from '../notifications/studyReminders';
 import {validLifeQuestTimezone} from './onboarding';
 import {validProjectDate} from './projects';
-import {medicationReminderStatus,medicationZone,type MedicationStore} from './medication';
+import {medicationReminderStatus,medicationOccursOn,medicationZone,type MedicationStore} from './medication';
 import type {NamedStudyBlock} from './taskMove';
 import {laterAgendaOffset} from './laterAgenda';
 
@@ -35,7 +35,7 @@ function privateReminderRange(store:MedicationStore,today:string,profileZone:str
   // Two extra dates at either end allow even UTC-12 / UTC+14 combinations.
   for(let n=-2;n<=days+1;n++){
    const date=shift(today,n);
-   if(medicationReminderStatus(reminder,date)!=='active')continue;
+   if(medicationReminderStatus(reminder,date)!=='active'||!medicationOccursOn(reminder,date))continue;
    for(const time of reminder.times){
     const key=JSON.stringify([date,time,zone]);
     if(!exact.has(key))exact.set(key,uniqueWallTimeDate(date,time,zone));
