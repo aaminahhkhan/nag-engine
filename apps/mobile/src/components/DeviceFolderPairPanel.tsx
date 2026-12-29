@@ -8,6 +8,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import FolderMetadataPicker,{folderPickerAvailable} from './FolderMetadataPicker';
+import RememberedFolderPanel,{computerFolderSupported} from './RememberedFolderPanel';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {StudyAction} from './StudySessionForm';
 
@@ -21,11 +22,11 @@ export default function DeviceFolderPairPanel({owner,scope,zone,canReceive,disab
  const [mode,setMode]=useState<'send'|'receive'>(canReceive?'receive':'send'),[prepared,setPrepared]=useState<Prepared|null>(null),[page,setPage]=useState(0);
  const [receipt,setReceipt]=useState<Offer|null>(null),[generated,setGenerated]=useState<PreparedFolderCode|null>(null),[confirmed,setConfirmed]=useState(false);
  const [waitingClock,setWaitingClock]=useState<{scope:string;snapshot:FolderTransfer}|null>(null);
- const [code,setCode]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[revokeReview,setRevokeReview]=useState(false);
+ const [code,setCode]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[revokeReview,setRevokeReview]=useState(false),[rememberOpen,setRememberOpen]=useState(false);
  const latest=useRef({owner,scope,disabled,onImport});latest.current={owner,scope,disabled,onImport};
  const live=useRef(false),locked=useRef(false),epoch=useRef(0);
  useEffect(()=>{live.current=true;return()=>{live.current=false;epoch.current++;};},[]);
- useEffect(()=>{epoch.current++;setPrepared(null);setGenerated(null);setConfirmed(false);setReceipt(null);setCode('');setStatus('');setRevokeReview(false);setPage(0);setWaitingClock(null);if(!canReceive)setMode('send');},[scope,owner,canReceive]);
+ useEffect(()=>{epoch.current++;setPrepared(null);setGenerated(null);setConfirmed(false);setReceipt(null);setCode('');setStatus('');setRevokeReview(false);setPage(0);setWaitingClock(null);setRememberOpen(false);if(!canReceive)setMode('send');},[scope,owner,canReceive]);
  const run=async(fn:(current:()=>boolean)=>Promise<void>)=>{
   if(disabled||locked.current||!live.current)return;
   const at=++epoch.current;
@@ -91,10 +92,12 @@ export default function DeviceFolderPairPanel({owner,scope,zone,canReceive,disab
  });
  const action=(label:string,onPress:()=>void,inactive=false)=><Pressable accessibilityRole="button" disabled={disabled||busy||inactive} accessibilityState={{disabled:disabled||busy||inactive}} style={[buttons.primary,styles.action,(disabled||busy||inactive)&&styles.disabled]} onPress={onPress}><Text style={buttons.label}>{label}</Text></Pressable>;
  const canPick=folderPickerAvailable(),pages=Math.max(1,Math.ceil((prepared?.snapshot.files.length??0)/pageSize));
+ if(rememberOpen&&mode==='send'&&!prepared&&!receipt&&!generated)return <RememberedFolderPanel owner={owner} scope={scope+'|remembered-transfer'} disabled={disabled||busy}
+  onResult={result=>{setRememberOpen(false);pick(result);}} onClose={()=>setRememberOpen(false)}/>;
  return <View style={styles.panel} testID="device-folder-pair">
   <Text accessibilityRole="header" style={styles.heading}>Send once to another device</Text>
   <Text style={styles.note}>Use the same LifeQuest account on both devices. No live connection or background access; only an encrypted list you approve.</Text>
-  {canPick&&canReceive&&<FocusedSectionTabs paper label="Device transfer mode" selected={mode} sections={[{id:'receive',label:'Receive code'},{id:'send',label:'Send list'}]} disabled={busy||disabled||!!generated||!!receipt||!!waitingClock} onSelect={next=>{setMode(next);setCode('');setPrepared(null);setPage(0);setStatus('');}}/>}
+  {canPick&&canReceive&&<FocusedSectionTabs paper label="Device transfer mode" selected={mode} sections={[{id:'receive',label:'Receive code'},{id:'send',label:'Send list'}]} disabled={busy||disabled||!!generated||!!receipt||!!waitingClock} onSelect={next=>{setRememberOpen(false);setMode(next);setCode('');setPrepared(null);setPage(0);setStatus('');}}/>}
   {mode==='receive'&&canReceive&&!generated&&!waitingClock&&<View style={styles.card}>
     <Text style={styles.label}>On the receiving device</Text><Text style={styles.note}>Paste the private code from your other device. Receiving deletes the online offer and opens the usual card review. It does not save clues by itself.</Text>
     <TextInput accessibilityLabel="Private device code" value={code} onChangeText={setCode} editable={!busy&&!disabled} autoCapitalize="none" autoCorrect={false} maxLength={40} style={styles.input}/>
@@ -104,6 +107,7 @@ export default function DeviceFolderPairPanel({owner,scope,zone,canReceive,disab
    {!prepared&&<>
     <Text style={styles.label}>On your sending device</Text><Text style={styles.note}>Choose a narrow folder. Its filenames and reported dates will be included; no file contents or paths. You'll review the list before sharing.</Text>
     <FolderMetadataPicker scope={scope+'|encrypted-transfer'} label="Choose folder for encrypted transfer" disabled={disabled||busy} onResult={pick} inputTestId="folder-pair-source-input"/>
+    {computerFolderSupported()&&<StudyAction label="Use a remembered computer folder" disabled={disabled||busy} onPress={()=>setRememberOpen(true)}/>}
    </>}
    {!!prepared&&prepared.scope===scope&&<View testID="folder-pair-prepared" style={styles.receipt}>
     <Text accessibilityRole="header" style={styles.label}>Review {prepared.snapshot.files.length} filenames</Text>

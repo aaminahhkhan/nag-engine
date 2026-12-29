@@ -6,6 +6,7 @@ import {prepareAccountArchive,verifyArchiveOwner,type PreparedArchive} from '../
 import {canSaveArchive,saveArchiveFile} from '../lib/archiveFile';
 import BlueHourHeader from './BlueHourHeader';
 import QuestArtBadge from './QuestArtBadge';
+import RememberedFolderPanel,{computerFolderManagementAvailable} from './RememberedFolderPanel';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -20,6 +21,7 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [selection,setSelection]=useState<ArchiveGroup[]>([]);
+ const [folderManage,setFolderManage]=useState(false);
  const [source,setSource]=useState<'device'|'cloud'>('device');
  const [prepared,setPrepared]=useState<PreparedArchive|null>(null);
  const [busy,setBusy]=useState<'prepare'|'save'|'delete'|null>(null);
@@ -134,6 +136,11 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
       <View style={styles.card}>
         <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues and server-only receipts are not included. Cloud focus earning history, memory notes, saved room ownership and private achievement backups are included only when you choose their respective cloud categories. Expired or revoked synced notes are excluded. This is a personal export, not a restorable app backup.</Text>
       </View>
+      {source==='device'&&computerFolderManagementAvailable()&&<View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Computer folder access</Text>
+        <Text style={styles.copy}>A remembered browser folder is separate from exported records. Review or forget its local read permission here.</Text>
+        {folderManage?<RememberedFolderPanel owner={owner} scope={owner+'|privacy-folder'} disabled={!!busy} managementOnly/>:<Pressable accessibilityRole="button" disabled={!!busy} onPress={()=>setFolderManage(true)} style={styles.secondary}><Text style={styles.secondaryLabel}>Manage remembered folder</Text></Pressable>}
+      </View>}
       <View style={[styles.card,styles.dangerPanel]} testID="account-removal-section">
         <Text accessibilityRole="header" style={[styles.heading,styles.dangerInk]}>Account management</Text>
         <Text style={[styles.copy,styles.dangerInk]}>Need to remove your account? Review what deletion means before you decide.</Text>

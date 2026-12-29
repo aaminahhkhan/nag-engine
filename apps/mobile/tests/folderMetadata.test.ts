@@ -42,3 +42,30 @@ describe('explicit native folder listing bridge',()=>{
   expect(parseNativeFolderResult({status:'ok',files:[]})).toEqual({status:'ok',files:[]});
  });
 });
+
+import {scanRememberedFolder,type ReadDirectory} from '../src/lib/rememberedFolder';
+function directory(entries:unknown[],name='fixture'):ReadDirectory{
+ return {kind:'directory',name,requestPermission:async()=>{throw Error('Scanner never requests permission');},
+  async *values(){for(const e of entries)yield e as ReadDirectory;}};
+}
+function file(name:string,at=123){
+ return {kind:'file',name,async getFile(){return {name,lastModified:at,arrayBuffer(){throw Error('Private bytes read');},get webkitRelativePath(){throw Error('Private path read');}};}};
+}
+describe('explicit remembered-folder read',()=>{
+ it('keeps nested duplicate names and reads metadata only',async()=>{
+  const folder=directory([file('Exam.txt'),directory([file('Exam.txt',124),file('Report.pdf',125)])]);
+  expect(await scanRememberedFolder(folder,async()=>true)).toEqual({status:'ok',files:[{name:'Exam.txt',modifiedAt:123},{name:'Exam.txt',modifiedAt:124},{name:'Report.pdf',modifiedAt:125}]});
+ });
+ it('returns no partial list when permission or the exact connection is lost during reading',async()=>{
+  let current=true;
+  const folder=directory([file('First.txt'),{kind:'file',name:'Second.txt',async getFile(){current=false;return {name:'Second.txt',lastModified:123};}}, {kind:'file',name:'Must not read',getFile(){throw Error('Unexpected read');}}]);
+  expect(await scanRememberedFolder(folder,async()=>current)).toEqual({status:'unavailable'});
+ });
+ it('rejects an oversized listing, bad timestamps, path labels and deep/cyclic trees without partial evidence',async()=>{
+  expect(await scanRememberedFolder(directory(Array.from({length:FILE_SCAN_LIMIT+1},()=>file('Exam.txt'))),async()=>true)).toEqual({status:'too_large'});
+  expect(await scanRememberedFolder(directory([file('Good.txt'),file('../bad.txt')]),async()=>true)).toEqual({status:'unavailable'});
+  expect(await scanRememberedFolder(directory([file('Bad.txt',NaN)]),async()=>true)).toEqual({status:'unavailable'});
+  const loop:ReadDirectory={kind:'directory',name:'loop',requestPermission:async()=> 'granted',async *values(){yield loop;}};
+  expect(await scanRememberedFolder(loop,async()=>true)).toEqual({status:'too_large'});
+ });
+});

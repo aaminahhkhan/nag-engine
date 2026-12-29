@@ -53,6 +53,17 @@ describe('confirmed account deletion and device isolation',()=>{
   await expect(reopened.setItem(key('project-cards',A),'late')).rejects.toThrow();
   expect(values.get(key('medications',B))).toBe('B health');
  });
+ it('retains confirmed retirement and retries additional owner-scoped storage cleanup',async()=>{
+  const {values,raw}=fixture(),extra=vi.fn<(owner:string)=>Promise<void>>().mockRejectedValueOnce(Error('browser grant busy')).mockResolvedValue(undefined);
+  const storage=new AccountLocalStorage(raw,extra);
+  expect(await storage.confirmRemoteDeletion(A)).toMatchObject({receiptSaved:true,remaining:0,failed:true});
+  expect(extra).toHaveBeenCalledExactlyOnceWith(A);
+  expect(values.get(deletedAccountReceiptKey(A))).toBe('confirmed');
+  const reopened=new AccountLocalStorage(raw,extra);
+  expect(await reopened.restoreConfirmedDeletions()).toEqual({owners:1,failed:false});
+  expect(extra.mock.calls).toEqual([[A],[A]]);
+  expect(values.get(key('project-cards',B))).toBe('private B');
+ });
  it('does not erase data when a receipt is malformed or unreadable; fails closed on an unavailable scan',async()=>{
   const {values,raw}=fixture();
   values.set(deletedAccountReceiptKey(A),'not confirmed');

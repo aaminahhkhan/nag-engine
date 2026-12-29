@@ -46,7 +46,7 @@ export class AccountLocalStorage {
  private unresolved=new Set<string>();
  private scanFailed=false;
  private queues=new Map<string,Promise<unknown>>();
- constructor(private raw:AccountStorageAdapter){}
+ constructor(private raw:AccountStorageAdapter,private cleanExtraOwnedData?:(owner:string)=>Promise<void>){}
  isDeleted(owner:string){return this.retired.has(owner);}
  isUnavailable(owner:string){return this.scanFailed||this.unresolved.has(owner);}
  private blocked(owner:string){return this.isDeleted(owner)||this.isUnavailable(owner);}
@@ -144,6 +144,7 @@ export class AccountLocalStorage {
    remaining=accountKeysForDeletion(owner,await this.raw.getAllKeys()).length;
    if(remaining)failed=true;
   }catch{failed=true;}
+  try{await this.cleanExtraOwnedData?.(owner);}catch{failed=true;}
   return {receiptSaved,removed,remaining,failed};
  }
  /** Call only after an exact server confirmation of permanent deletion. */
