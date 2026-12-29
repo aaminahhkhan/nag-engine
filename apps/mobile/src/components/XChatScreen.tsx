@@ -61,7 +61,7 @@ import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
-import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
@@ -117,7 +117,7 @@ type ChatProps = {
   taskError: string | null;
   onHome: () => void;
   onAgenda: () => void;
-  onRecovery?:(day?:string)=>void;
+  onRecovery?:(day?:string,recent?:boolean)=>void;
   onFocusStudy?:(seed:StudyFocusSeed)=>void;onVerifyStudyOffer?:()=>Promise<boolean>;
   onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[],delay?:boolean,revision?:NamedRevisionSeed)=>void;
   onDayWindow?:(start:string,end:string)=>void;
@@ -1669,16 +1669,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(offlineAgenda||busy){say('Let’s check the server when you’re connected. No session was started.');return;}
       say('Choose a little time for yourself. I won’t start a session or grant a reward until you choose.');onFocusEarn();return;
     }
-    if(gentleReturnIntent(trimmed)||returnAction){
+    if(gentleReturnIntent(trimmed)||returnAction||recentRecoveryIntent(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
-      if(!returnAction){
+      if(!returnAction&&!recentRecoveryIntent(trimmed)){
         say('Hey, welcome back. You don’t have to make up for every day at once. Let’s take one small step, or leave it for later.');
         if(active&&ownerId&&profileDayKey(new Date(),timeZone)===today)keepHistoryChoice({kind:'return',owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()});
         return;
       }
       if(!active||!ownerId||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify the calendar right now. Let’s leave your plan unchanged.');return;}
+      if(returnAction==='recent'||recentRecoveryIntent(trimmed)){
+        if(!onRecovery){say('Open Day history from Agenda to look back when you are ready.');return;}
+        say('Here are the last three saved dates. Nothing is getting added to your plate. You can leave them in history.');onRecovery(undefined,true);return;
+      }
       if(returnAction==='today'){say('Here’s today’s saved plan. Pick what matters today; yesterday can stay in history.');onAgenda();return;}
       if(!projectsReady||!protectedReady){say('I can’t verify your study plans and protected time yet. Nothing moved.');return;}
       if(!countMissedStudy(projects,today)){say('I don’t see a past study session I can safely move. No need to create one.');return;}
@@ -2908,7 +2912,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {historyChoice?.kind==='return'&&currentHistoryChoice(historyChoice)&&<View testID="chat-return-choice" style={styles.freeChoicePanel}>
           <Text accessibilityRole="header" style={styles.freeChoiceHeading}>A small fresh start</Text>
           <Text style={styles.freeChoiceHint}>Your saved progress stays. Choose one next step, or leave it for later.</Text>
-          {(['Review today','Review one missed study session'] as const).map(label=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+          {(['Review today','Review the last 3 days','Review one missed study session'] as const).map(label=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
             disabled={offlineAgenda||agendaLoading||busy||!!taskError} accessibilityState={{disabled:offlineAgenda||agendaLoading||busy||!!taskError}}
             style={({pressed})=>[styles.freeChoiceButton,label==='Review today'?styles.freeChoiceRest:styles.freeChoiceWork,(offlineAgenda||agendaLoading||busy||!!taskError)&&{opacity:.5},pressed&&buttonArt.pressed]}
             onPress={()=>{if(historyChoiceRef.current===historyChoice&&currentHistoryChoice(historyChoice))quickSubmit(label);}}><Text style={label==='Review today'?styles.freeChoiceRestLabel:styles.freeChoiceWorkLabel}>{label}</Text></Pressable>)}

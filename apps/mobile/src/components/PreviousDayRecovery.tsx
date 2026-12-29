@@ -2,20 +2,23 @@ import * as Crypto from 'expo-crypto';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
-import {formatProjectDate,parseCarryReceipt,parseHistoryCorrectionReceipt,recoveryStatusLabel,parseRecoverySnapshot,recoveryDays,historyDays,recoveryStudy,recoveryTaskCounts,type ProjectCard,type CarryReview,type RecoverySnapshot,type RecoveryStudy,type HistoryCorrectionReview,type RecoveryStatus} from '@foundation/core';
+import {formatProjectDate,parseCarryReceipt,parseHistoryCorrectionReceipt,recoveryStatusLabel,recoveryDays,historyDays,recoveryStudy,recoveryTaskCounts,type ProjectCard,type CarryReview,type RecoverySnapshot,type RecoveryStudy,type HistoryCorrectionReview,type RecoveryStatus,type RecentRecoveryScope} from '@foundation/core';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import QuestArtBadge from './QuestArtBadge';
 import {supabase} from '../lib/supabase';
+import {readRecoveryDay} from '../lib/recoveryHistory';
+import RecentRecoveryOverview from './RecentRecoveryOverview';
 
-export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,onStudy,onTodayPlan,onViewToday,onRecovered,onActiveChange,initialOpen=false,initialDay}:{
- owner:string;today:string;zone:string;cards:readonly ProjectCard[];studyReady:boolean;onStudy:(study:RecoveryStudy)=>void;onTodayPlan:()=>void;onViewToday:()=>void;onRecovered?:()=>Promise<void>|void;onActiveChange?:(active:boolean)=>void;initialOpen?:boolean;initialDay?:string;
+export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,onStudy,onTodayPlan,onViewToday,onRecovered,onActiveChange,initialOpen=false,initialDay,initialOverview}:{
+ owner:string;today:string;zone:string;cards:readonly ProjectCard[];studyReady:boolean;onStudy:(study:RecoveryStudy)=>void;onTodayPlan:()=>void;onViewToday:()=>void;onRecovered?:()=>Promise<void>|void;onActiveChange?:(active:boolean)=>void;initialOpen?:boolean;initialDay?:string;initialOverview?:RecentRecoveryScope;
 }){
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [open,setOpen]=useState(initialOpen),[index,setIndex]=useState(()=>initialDay?historyDays(today).indexOf(initialDay):0),[reload,setReload]=useState(0);
+ const [overview,setOverview]=useState<RecentRecoveryScope|undefined>(initialOverview);
  const [snapshot,setSnapshot]=useState<RecoverySnapshot|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const request=useRef(0),savingRef=useRef(false),mounted=useRef(false);
  const [carry,setCarry]=useState<CarryReview|null>(null),[saving,setSaving]=useState(false),[carryNotice,setCarryNotice]=useState('');
@@ -32,35 +35,25 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
  useEffect(()=>{
   setSnapshot(null);setError('');
   const generation=++request.current;
-  if(!open||!day){setLoading(false);return;}
+  if(!open||!day||overview){setLoading(false);return;}
   setLoading(true);
   let active=true;
   const current=()=>active&&generation===request.current;
   void (async()=>{
    try{
-    const client=supabase;if(!client)throw Error();
-    const {data:auth,error:authError}=await client.auth.getSession();
-    if(authError||auth.session?.user.id!==owner)throw Error();
-    if(!current())return;
-    const {data,error}=await client.rpc('recovery_day_snapshot',{expected_owner:owner,expected_zone:zone,requested_day:day});
-    if(!current())return;
-    if(error)throw Error();
-    const result=parseRecoverySnapshot(data,owner,today,zone,day);
-    if(!result)throw Error();
-    const {data:after,error:afterError}=await client.auth.getSession();
-    if(!current())return;
-    if(afterError||after.session?.user.id!==owner)throw Error();
-    setSnapshot(result);
+    const result=await readRecoveryDay({owner,today,zone},day,current);
+    if(current())setSnapshot(result);
    }catch{if(current())setError('Couldn’t confirm the saved records for that day. They were not changed.');}
    finally{if(current())setLoading(false);}
   })();
   return()=>{active=false;};
- },[owner,today,zone,day,open,reload]);
+ },[owner,today,zone,day,open,reload,overview]);
  const displayed=snapshot?.day===day?snapshot:null;
  const counts=displayed?recoveryTaskCounts(displayed.rows):null;
  const study=studyReady&&day?recoveryStudy(cards,day):null;
  const resetCarry=()=>{setCarry(null);setCarryNotice('');setConfirmed(false)};
- const change=(next:number)=>{++request.current;setSnapshot(null);setError('');resetCarry();resetCorrection();setDateEntry(false);setDateError('');setIndex(next)};
+ const change=(next:number)=>{++request.current;setOverview(undefined);setSnapshot(null);setError('');resetCarry();resetCorrection();setDateEntry(false);setDateError('');setIndex(next)};
+ const openOverview=()=>{++request.current;setSnapshot(null);setError('');resetCarry();resetCorrection();setDateEntry(false);setDateError('');setOverview({owner,today,zone});setOpen(true);};
  const jump=()=>{const next=days.indexOf(dateInput.trim());if(next<0){setDateError('Choose a valid date in the last 30 past days (YYYY-MM-DD).');return;}if(next===index){setDateEntry(false);setDateError('');return;}change(next)};
  const confirmCarry=async()=>{
   if(!carry||!day||!displayed||!recent||savingRef.current)return;
@@ -123,11 +116,13 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
  const button=(label:string,action:()=>void,disabled=false,primary=false,visibleLabel=label,fill=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled||saving}
   accessibilityState={{disabled:disabled||saving}} onPress={action} style={({pressed})=>[styles.button,fill&&styles.navButton,primary&&buttonArt.primary,(disabled||saving)&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={[buttonArt.label,fill&&styles.navLabel]}>{visibleLabel}</Text></Pressable>;
  return <View style={styles.panel} testID="previous-day-recovery">
-  <View style={styles.row}><QuestArtBadge id="agenda" tone={meaning.plan} compact inset/><Text accessibilityRole="header" style={styles.heading}>{open?'Look back':'A fresh start'}</Text>
-   {button(open?'Close previous day review':'Review a previous day',()=>{++request.current;setSnapshot(null);resetCarry();resetCorrection();setDateEntry(false);setDateError('');setOpen(v=>!v)},!open&&!day&&index!==-1,false,open?'Close review':'Review a previous day')}</View>
+  <View style={styles.row}><QuestArtBadge id="agenda" tone={meaning.plan} compact inset/><Text accessibilityRole="header" style={styles.heading}>{open?(overview?'Recent days':'Look back'):'A fresh start'}</Text>
+   {button(open?'Close previous day review':'Review a previous day',()=>{++request.current;setSnapshot(null);resetCarry();resetCorrection();setDateEntry(false);setDateError('');setOverview(undefined);setOpen(v=>!v)},!open&&!day&&index!==-1,false,open?'Close review':'Review a previous day')}</View>
   {!open&&<Text style={styles.copy}>A rough day doesn’t erase your progress. Look back only if it helps you.</Text>}
-  {open&&!day&&<><Text accessibilityLiveRegion="polite" style={styles.error}>That exact date is outside the current review window. No other date was opened.</Text>{button('Choose a recent day',()=>change(0),!days.length)}</>}
-  {open&&day&&<>
+  {open&&overview&&<RecentRecoveryOverview scope={overview} owner={owner} today={today} zone={zone} cards={studyReady?cards:null} onDay={value=>{const next=days.indexOf(value);if(next>=0)change(next)}} onRefresh={openOverview} onToday={()=>{++request.current;setOverview(undefined);setOpen(false);onTodayPlan()}}/>}
+  {open&&!overview&&button('Review recent days',openOverview,!!carry||!!correction||!!choosing,false,'Last 3 days')}
+  {open&&!overview&&!day&&<><Text accessibilityLiveRegion="polite" style={styles.error}>That exact date is outside the current review window. No other date was opened.</Text>{button('Choose a recent day',()=>change(0),!days.length)}</>}
+  {open&&!overview&&day&&<>
    <View style={styles.day}><Text style={styles.date}>{formatProjectDate(day)}{index===0?' · Yesterday':''}</Text><Text style={styles.copy}>{zone} · {index+1} of 30 past days</Text>
     <View style={styles.dateNav}>{button('Earlier day',()=>change(index+1),index===days.length-1,false,'‹ Earlier',true)}{button('Later day',()=>change(index-1),index===0,false,'Later ›',true)}</View>
     <View style={styles.dateNav}>{button('Jump to date',()=>{setDateInput(day);setDateError('');setDateEntry(v=>!v)},false,false,'Jump to date',true)}{button('Refresh previous day',()=>{++request.current;setSnapshot(null);resetCarry();resetCorrection();setReload(v=>v+1)},loading,false,'Refresh',true)}</View>

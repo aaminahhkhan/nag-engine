@@ -34,6 +34,7 @@ describe('read-only progress history',()=>{
   expect(historyChoiceRead(choice,'yesterday')).toBeNull();
   expect(returnChoiceRead('Review today')).toBe('today');
   expect(returnChoiceRead('Review one missed study session')).toBe('study');
+  expect(returnChoiceRead('Review the last 3 days')).toBe('recent');
   for(const m of ['yes','3 days','move everything','review study'])expect(returnChoiceRead(m)).toBeNull();
   expect(historyChoiceCurrent(choice,owner,today,zone,1000+HISTORY_CHOICE_MS)).toBe(false);
   expect(historyChoiceCurrent(choice,'B',today,zone,1001)).toBe(false);

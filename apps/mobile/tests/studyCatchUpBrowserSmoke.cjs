@@ -50,7 +50,7 @@ const store='@lifequest/project-cards/v1/'+owner,privateKey='@lifequest/protecte
    await say('I missed three days');await returnPanel.waitFor();
    await returnPanel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/gentle-return-'+w+'.png'});
    assert.deepEqual(await saved(),returnBaseline);
-   for(const label of ['Review today','Review one missed study session','Not now']){
+   for(const label of ['Review today','Review the last 3 days','Review one missed study session','Not now']){
     const box=await returnPanel.getByRole('button',{name:label,exact:true}).boundingBox();assert(box&&box.height>=44&&box.width>=44);
    }
    await returnPanel.getByRole('button',{name:'Not now',exact:true}).tap();assert.equal(await returnPanel.count(),0);

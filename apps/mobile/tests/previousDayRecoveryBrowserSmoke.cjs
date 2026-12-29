@@ -87,6 +87,16 @@ async function until(test){for(let i=0;i<100;i++){if(test())return;await new Pro
  await t('40 min credited · 1 unfinished study block').waitFor();
  await panel.getByText('Saved Agenda history',{exact:true}).scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await page.screenshot({path:out+'/recovery-'+w+'.png'});
+ // Recent-day overview uses the same exact history and device-local credit
+ // dates. Choosing a date is read-only and does not lose the study plan.
+ const beforeRecent=reads.length;await b('Review recent days').tap();
+ const recent=page.getByTestId('recent-recovery-overview');
+ await recent.getByTestId('recent-recovery-'+yesterday).getByText('Study on this device: 40 min credited · 1 unfinished',{exact:true}).waitFor();
+ await recent.getByTestId('recent-recovery-'+earlier).getByText('Study on this device: 0 min credited · 0 unfinished',{exact:true}).waitFor();
+ assert.deepEqual(reads.slice(beforeRecent),[yesterday,earlier,'2026-12-20']);
+ assert.equal(await recent.getByTestId('recent-recovery-'+yesterday).getByText('1 done',{exact:true}).count(),1);
+ await recent.getByRole('button',{name:'Review 22 Dec 2026',exact:true}).tap();
+ await t('A pending historical task').waitFor();await t('40 min credited · 1 unfinished study block').waitFor();
  if(w===320){
   delayOlder=true;await b('Earlier day').tap();await until(()=>!!releaseOlder);
   assert.equal(await t('A pending historical task').count(),0,'old day hidden while new request pending');

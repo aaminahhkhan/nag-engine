@@ -1,6 +1,6 @@
 import {validProjectDate,type ProjectCard} from './projects';
 import type {DailyReviewEntry,DailyReviewEnergy} from './dailyReview';
-import {pastHistoryIntent} from './previousDayRecovery';
+import {pastHistoryIntent,recentRecoveryIntent} from './previousDayRecovery';
 
 export const progressWindows=[7,14,30] as const;
 export type ProgressWindow=typeof progressWindows[number];
@@ -27,9 +27,9 @@ export function gentleReturnIntent(message:string):boolean {
  const text=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/[’]/g,"'").replace(/\s+/g,' ');
  return /^(?:help me start again|i (?:missed|was away for|haven't studied for|haven't done anything for|haven't opened the app for) (?:[3-9]|[1-9][0-9]|three|four|five|six|seven|eight|nine|ten|a few|several) days|i(?:'m| am) back after (?:[3-9]|[1-9][0-9]|three|four|five|six|seven|eight|nine|ten|a few|several) days)(?:,? (?:help me catch up|what should i do now))?$/.test(text);
 }
-export function returnChoiceRead(message:string):'today'|'study'|null {
+export function returnChoiceRead(message:string):'today'|'study'|'recent'|null {
  const text=message.trim().toLowerCase().replace(/[.!?]+$/,'');
- return text==='review today'?'today':text==='review one missed study session'?'study':null;
+ return text==='review today'?'today':text==='review one missed study session'?'study':recentRecoveryIntent(text)?'recent':null;
 }
 export type HistoryChoice={kind:HistoryChoiceKind;owner:string;day:string;zone:string;openedAt:number};
 export const HISTORY_CHOICE_MS=120_000;

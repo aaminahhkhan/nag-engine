@@ -3508,6 +3508,19 @@ def focused_first_plan():
     button("Jump to date",scroll=True)
     assert ui.editable_input("History date").get("text")== (datetime.now(timezone.utc).date()-timedelta(days=12)).isoformat()
     button("Cancel date jump",scroll=True);button("← Chat");ui.find("Message X")
+    # Returning after a gap does not load missed records until the user chooses.
+    fill_chat_command("I missed three days");button("Send message")
+    ui.scroll_find("A small fresh start");button("Review the last 3 days",scroll=True)
+    ui.find("Day history");ui.scroll_find("A little perspective");ui.scroll_find("Plan or rest today")
+    ui.scroll_find("No saved task entries (not proof of an empty day).")
+    day=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    for distance in (1,2,3):
+        target=(day-timedelta(days=distance)).strftime("%-d %b %Y")
+        ui.scroll_find("Review "+target)
+    ui.capture("native-three-day-recovery")
+    button("Review "+(day-timedelta(days=2)).strftime("%-d %b %Y"),scroll=True)
+    ui.scroll_find("Saved Agenda history");ui.capture("native-recovery-exact-selected-day")
+    button("← Chat");ui.find("Message X")
     fill("Message X","What did I do last week?",clear=True);button("Send message")
     ui.scroll_find("Choose a period");button("14 days",scroll=True)
     ui.find("Progress journal");assert ui.find("14 days",checkable=True).get("checked")=="true"

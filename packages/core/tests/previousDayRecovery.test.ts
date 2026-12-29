@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {parseCarryReceipt,parseHistoryCorrectionReceipt,parseRecoverySnapshot,previousDayRecoveryIntent,pastHistoryIntent,historyDays,recoveryDays,recoveryStudy,recoveryTaskCounts} from '../src/planner/previousDayRecovery';
+import {parseCarryReceipt,parseHistoryCorrectionReceipt,parseRecoverySnapshot,previousDayRecoveryIntent,pastHistoryIntent,historyDays,recoveryDays,recoveryStudy,recoveryTaskCounts,recentRecoveryDates,recentRecoveryIntent,recentRecoverySummary} from '../src/planner/previousDayRecovery';
 import type {ProjectCard} from '../src/planner/projects';
 const today='2026-12-23',day='2026-12-22',owner='a',zone='Asia/Karachi';
 const row={id:'one',task_id:'task',status:'pending',title:'Unfinished',kind:'one_off',unavailable:false};
@@ -72,4 +72,28 @@ describe('read-only previous day recovery',()=>{
   expect(previousDayRecoveryIntent('i missed yesterday')).toBe(true);
   expect(previousDayRecoveryIntent('mark yesterday done')).toBe(false);
  });
+ it('summarizes exactly three dates without pretending missing or duplicate receipts are zero',()=>{
+  const eligible={...row,can_carry:true,effort:2,important:false,duration_min:20};
+  const snapshot=parseRecoverySnapshot({...base,rows:[eligible]},owner,today,zone,day)!;
+  const nextDay='2026-12-21',empty=parseRecoverySnapshot({...base,day:nextDay,rows:[]},owner,today,zone,nextDay)!;
+  const card:ProjectCard={id:'exam',kind:'exam',title:'Exam',dueDate:'2026-12-31',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
+   {id:'old',topic:'Old chapter',day,complete:false,minutes:30,onAgenda:true},
+   {id:'done',topic:'Completed',day:nextDay,completedOn:day,complete:true,minutes:20,onAgenda:true},
+   {id:'today',topic:'Today',day:today,complete:false,minutes:10,onAgenda:true}
+  ]}};
+  expect(recentRecoveryDates('2027-01-02')).toEqual(['2027-01-01','2026-12-31','2026-12-30']);
+  expect(recentRecoverySummary([snapshot,empty],today,[card])).toEqual([
+   {day,task:{done:0,pending:1,skipped:0,closed:true,eligible:1,corrected:0},study:{credited:20,unfinished:1}},
+   {day:nextDay,task:{done:0,pending:0,skipped:0,closed:true,eligible:0,corrected:0},study:{credited:0,unfinished:0}},
+   {day:'2026-12-20',task:null,study:{credited:0,unfinished:0}}
+  ]);
+  expect(recentRecoverySummary([snapshot,snapshot],today,null)[0]).toEqual({day,task:null,study:null});
+  expect(recentRecoverySummary([],today,null).every(r=>r.task===null&&r.study===null)).toBe(true);
+  expect(recentRecoveryDates('invalid')).toEqual([]);
+ });
+ it('recognizes explicit three-day read questions, never a request to move or mark work',()=>{
+  for(const message of ['Review the last 3 days','Show my previous three days of Agenda history','Please open the past three days!'])expect(recentRecoveryIntent(message)).toBe(true);
+  for(const message of ['Review yesterday','I missed 3 days','Mark last three days done','Show my progress for the last 3 days','Review the next three days','Review the last 30 days'])expect(recentRecoveryIntent(message)).toBe(false);
+ });
+
 });

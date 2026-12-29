@@ -120,3 +120,21 @@ export function recoveryStudy(cards:readonly ProjectCard[],day:string){
  }
  return {credited,missed};
 }
+
+/** A bounded, read-only return overview: exactly three prior profile days.
+ * A missing/unverified receipt is not an empty day. Carry eligibility is the
+ * server's existing closed-day rule, never inferred from pending counts. */
+export type RecentRecoveryScope={owner:string;today:string;zone:string};
+export function recentRecoveryDates(today:string){return recoveryDays(today).slice(0,3);}
+export function recentRecoveryIntent(message:string):boolean{
+ const text=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ return /^(?:please )?(?:review|show|open) (?:me )?(?:my |the )?(?:last|past|previous) (?:3|three) days(?: of (?:task |agenda )?history)?$/.test(text);
+}
+export function recentRecoverySummary(snapshots:readonly RecoverySnapshot[],today:string,cards:readonly ProjectCard[]|null){
+ return recentRecoveryDates(today).map(day=>{
+  const exact=snapshots.filter(s=>s.day===day),snapshot=exact.length===1?exact[0]:null;
+  const study=cards===null?null:recoveryStudy(cards,day);
+  return {day,task:snapshot?{...recoveryTaskCounts(snapshot.rows),closed:snapshot.closed,eligible:snapshot.rows.filter(row=>row.carryReview!==null).length,corrected:snapshot.rows.filter(row=>row.correction!==null).length}:null,
+    study:study?{credited:study.credited,unfinished:study.missed.length}:null};
+ });
+}
