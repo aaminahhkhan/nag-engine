@@ -7,7 +7,7 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-recent-recovery';fs.mkdirSync
 const label=day=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'));
 (async()=>{const browser=await chromium.launch({headless:true}),ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'Asia/Karachi':'UTC',reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
  const b=n=>page.getByRole('button',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true}),f=n=>page.getByRole('textbox',{name:n,exact:true});
- const panel=page.getByTestId('recent-recovery-overview'),row=day=>page.getByTestId('recent-recovery-'+day),reads=[],writes=[],external=[],errors=[];
+ const panel=page.getByTestId('recent-recovery-overview'),row=day=>page.getByTestId('recent-recovery-'+day),reads=[],progressReads=[],writes=[],external=[],errors=[];
  let wrong=false,delay=false,release,step='login';
  const send=async value=>{await f('Message X').fill(value);await b('Send message').tap();};
  const login=async(email,name)=>{await f('Email').fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();};
@@ -18,6 +18,7 @@ const label=day=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',ye
  await ctx.route('**/*',async route=>{
   const req=route.request(),u=new URL(req.url());if(u.origin===new URL(site).origin)return route.continue();
   if(u.origin!==fixture){external.push(u.origin);return route.abort();}
+  if(u.pathname.endsWith('/rpc/progress_history_snapshot'))progressReads.push(req.postDataJSON());
   if(u.pathname.endsWith('/rpc/recovery_day_snapshot')){
    const args=req.postDataJSON();reads.push(args);
    if(wrong&&args.requested_day===days[1]){const response=await route.fetch();const value=await response.json();return route.fulfill({response,json:{...value,owner_id:'another fictional owner'}});}
@@ -61,7 +62,21 @@ const label=day=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',ye
   step='history clarification restores viewport and accepts an explicit period';
   await f('Message X').fill('What did I do last week?');await f('Message X').press('Enter');
   await page.getByTestId('chat-history-choice').waitFor();await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')!=='Message X');
-  await b('14 days').tap();await t('Progress journal').waitFor();await b('Chat').tap();await f('Message X').waitFor();
+  await b('14 days').tap();await t('Progress journal').waitFor();
+  step='actual activity calendar opens one exact saved date and returns to the same view';
+  const calendar=page.getByTestId('progress-calendar'),dateTile=day=>calendar.getByTestId('progress-calendar-date-'+day),selected=page.getByTestId('progress-calendar-selection');
+  await dateTile(today).waitFor();assert.equal(progressReads.at(-1).window_days,14);
+  const previous=progressReads.length;await dateTile(days[1]).tap();
+  await selected.getByText(w===430?'No saved Agenda entries':'1 checked, 0 left open, 2 skipped',{exact:true}).waitFor();
+  assert.equal(progressReads.length,previous);
+  await calendar.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/activity-calendar-'+w+'.png'});
+  await b('Open saved records for '+label(days[1])).tap();
+  if(w===430)await t('No saved task entries for this date. That does not mean you had nothing to do.').waitFor();else await t('Carry exercise').waitFor();
+  assert.equal(reads.at(-1).requested_day,days[1]);
+  await b('← Journal').tap();await dateTile(days[1]).waitFor();
+  assert.equal(await dateTile(days[1]).getAttribute('aria-checked'),'true');
+  assert.equal(await page.getByRole('radio',{name:'14 days',exact:true}).getAttribute('aria-checked'),'true');
+  await b('Chat').tap();await f('Message X').waitFor();
   step='today planning is explicit';await open();await check();await b('Plan or rest today').tap();await panel.waitFor({state:'detached'});
   if(w===430&&clock.getUTCHours()===23){
    step='true profile midnight during exact read';await page.goto(site+'#/chat');await f('Message X').waitFor();

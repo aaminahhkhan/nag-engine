@@ -77,7 +77,7 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    }
    assert.ok(backBox&&refreshBox&&Math.abs(backBox.y-refreshBox.y)<3,'Journal toolbar controls share a row');
    const row=page.getByTestId('progress-day-2026-12-22');
-   if(w===390){await page.getByTestId('progress-panel-overview').getByText(/Couldn’t verify your saved Agenda history/).waitFor();assert.equal(await row.count(),0);assert.equal(await r('Days with records').count(),0);await b('Retry history').tap();}
+   if(w===390){await page.getByTestId('progress-panel-overview').getByText(/Couldn’t verify your saved Agenda history/).waitFor();assert.equal(await row.count(),0);assert.equal(await page.getByTestId('progress-calendar').count(),0);assert.equal(await r('Days with records').count(),0);await b('Retry history').tap();}
    await row.waitFor({state:'attached'});assert.equal(await row.isVisible(),false);assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');
    for(const name of ['Overview','Day by day','Coin history']){const rect=await tab(name).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44&&rect.y+rect.height<=h);}
    const overview=page.getByTestId('progress-panel-overview'),summary=page.getByTestId('progress-agenda-summary');
@@ -93,7 +93,44 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    for(const [label,id] of [['Level','progress'],['Total XP','xp'],['Wallet Coins','coin'],['Trust','promises']]){const art=overview.getByText(label,{exact:true}).locator('..').getByTestId('quest-glyph-'+id);await art.waitFor();const size=await art.boundingBox();assert(size&&size.width===28&&size.height===28,label+' icon is readable and not a separate action');}
    const statusTones=await Promise.all(['Checked','Left open','Skipped'].map(name=>color(summary.getByText(name,{exact:true}).locator('..'))));
    assert.deepEqual(statusTones.map(t=>t.bg),['rgb(220, 235, 220)','rgb(247, 228, 186)','rgb(233, 225, 239)']);assert.ok(statusTones.every(t=>contrast(t)>=4.5&&contrast({...t,fg:t.label})>=4.5));
-   await page.screenshot({path:out+'/progress-journal-'+w+'.png'});
+   const calendar=page.getByTestId('progress-calendar'),selected=page.getByTestId('progress-calendar-selection'),date=day=>calendar.getByTestId('progress-calendar-date-'+day);
+   await calendar.waitFor();
+   assert.equal(await calendar.locator('[data-testid^="progress-calendar-date-"]').count(),7);
+   assert.equal(await date(today).getAttribute('aria-checked'),'true');
+   await selected.getByText('No saved Agenda entries',{exact:true}).waitFor();
+   await selected.getByText('No study minutes logged',{exact:true}).waitFor();
+   assert.equal(await b('Earlier activity dates').isDisabled(),true);
+   assert.equal(await b('Later activity dates').isDisabled(),true);
+   for(const tile of await calendar.locator('[data-testid^="progress-calendar-date-"]').all()){
+    const rect=await tile.boundingBox();assert(rect&&rect.width>=44&&rect.height>=44&&rect.x>=0&&rect.x+rect.width<=w);
+   }
+   await date('2026-12-22').tap();assert.equal(await date('2026-12-22').getAttribute('aria-checked'),'true');
+   await selected.getByText('3 checked, 1 left open, 1 skipped',{exact:true}).waitFor();
+   await selected.getByText('25 min study logged',{exact:true}).waitFor();
+   await selected.getByText('25 min finished timer · separate from study',{exact:true}).waitFor();
+   assert.equal(await selected.getByText('Private morning wording',{exact:true}).count(),0);
+   const open=await b('Open saved records for 22 Dec 2026').boundingBox();assert(open&&open.width>=44&&open.height>=44);
+   const selectionColors=await selected.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.firstElementChild).color}));
+   assert(contrast(selectionColors)>=4.5,'Calendar selected date has readable text contrast');
+   await calendar.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/progress-journal-'+w+'.png'});
+   await b('Refresh').tap();await date('2026-12-22').waitFor();assert.equal(await date('2026-12-22').getAttribute('aria-checked'),'true');
+   await selected.getByText('25 min study logged',{exact:true}).waitFor();
+   // The calendar pages through the chosen snapshot, with no new query on date/page selection.
+   await r('14 days').tap();await date(today).waitFor();assert.equal(await date(today).getAttribute('aria-checked'),'true');
+   const readsOnPage=requests.length;await b('Earlier activity dates').tap();await date('2026-12-10').waitFor();
+   await date('2026-12-10').tap();assert.equal(await date('2026-12-10').getAttribute('aria-checked'),'true');
+   assert.equal(requests.length,readsOnPage);
+   await b('Later activity dates').tap();await date(today).waitFor();assert.equal(await date(today).getAttribute('aria-checked'),'true');
+   await b('Earlier activity dates').tap();await date('2026-12-10').tap();
+   await b('Open saved records for 10 Dec 2026').tap();await t('Saved exact journal task').waitFor();await b('← Journal').tap();
+   await calendar.waitFor();await date('2026-12-10').waitFor();assert.equal(await date('2026-12-10').getAttribute('aria-checked'),'true');
+   assert.equal(await r('14 days').getAttribute('aria-checked'),'true');assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');
+   await r('30 days').tap();await date(today).waitFor();
+   for(let i=0;i<4;i++)await b('Earlier activity dates').tap();
+   await date('2026-11-24').waitFor();assert.equal(await calendar.locator('[data-testid^="progress-calendar-date-"]').count(),2);assert.equal(await b('Earlier activity dates').isDisabled(),true);
+   await r('7 days').tap();await date(today).waitFor();await calendar.scrollIntoViewIfNeeded();
+   await b('See today in day by day').tap();await page.getByTestId('progress-day-'+today).waitFor();assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');await choose('Overview');
+
    if(w===430){await tab('Overview').focus();await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='tab'&&document.activeElement?.getAttribute('aria-label')==='Day by day');assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');}else await choose('Day by day');assert.equal(await page.getByTestId('progress-agenda-summary').isVisible(),false);await row.waitFor();await row.getByText('3 checked · 1 left open · 1 skipped',{exact:true}).waitFor();
    await row.getByText('Task credit: 30 XP · 5 Coins',{exact:true}).waitFor();
    await row.getByText('25 min studied · 25 min finished timer (local)',{exact:true}).waitFor();
@@ -166,7 +203,7 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    await ask('Show my progress');await choice.waitFor();await b('Home').tap();await b('Chat with X').tap();await choice.waitFor({state:'hidden'});await ask('14 days');assert.equal(requests.length,beforeDismiss);
    await ask('What did I accomplish in the last 14 days?');await r('14 days').waitFor();await page.getByTestId('progress-day-2026-12-10').waitFor({state:'attached'});assert.equal(requests.at(-1).window_days,14);await b('Chat').tap();
    await ask('Open my progress journal');await tab('Overview').waitFor();await choose('Day by day');await row.waitFor();
-   owner=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();await tab('Overview').waitFor();assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');assert.equal(await r('7 days').getAttribute('aria-checked'),'true');assert.equal(walletReads.includes(B),false,'New account does not inherit the old explicit Coin history opening');await choose('Day by day');await row.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();
+   owner=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();await tab('Overview').waitFor();assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');assert.equal(await r('7 days').getAttribute('aria-checked'),'true');await date(today).waitFor();await date('2026-12-22').tap();await selected.getByText('1 checked, 0 left open, 0 skipped',{exact:true}).waitFor();await selected.getByText('80 min study logged',{exact:true}).waitFor();assert.equal(await selected.getByText('25 min study logged',{exact:true}).count(),0);assert.equal(walletReads.includes(B),false,'New account does not inherit the old explicit Coin history opening');await choose('Day by day');await row.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();
    await row.getByText('80 min studied · 25 min finished timer (local)',{exact:true}).waitFor();assert.equal(await row.getByText(/Energy:/).count(),0);assert.equal(await b('Read saved check-ins for 22 Dec 2026').count(),0);assert.equal(await t('Private morning wording').count(),0);
    await choose('Coin history');assert.equal(await row.isVisible(),false);assert.equal(await r('7 days').count(),0);await wallet.getByTestId('wallet-receipt-b-1').getByText('+2 Coins',{exact:true}).waitFor();
    assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);

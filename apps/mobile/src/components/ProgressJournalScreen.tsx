@@ -9,6 +9,7 @@ import AsyncStorage from '../lib/accountStorage';
 import {supabase} from '../lib/supabase';
 import BlueHourHeader from './BlueHourHeader';
 import WalletHistoryPanel from './WalletHistoryPanel';
+import ProgressCalendar from './ProgressCalendar';
 import StreakGracePanel from './StreakGracePanel';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
@@ -17,14 +18,14 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 const rangeLabels:Record<ProgressWindow,string>={7:'7 days',14:'14 days',30:'30 days'};
 type JournalView='overview'|'days'|'coins';
 const sections:readonly {id:JournalView;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
-export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,onCheckinHistory,initialDay,initialWindow,backLabel='Home'}:{
+export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,onCheckinHistory,initialDay,initialWindow,initialView,backLabel='Home'}:{
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
- onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onRecovery:(day?:string,window?:ProgressWindow)=>void;initialDay?:string;initialWindow?:ProgressWindow;backLabel?:string;
+ onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onRecovery:(day?:string,window?:ProgressWindow,view?:'overview'|'days')=>void;initialDay?:string;initialWindow?:ProgressWindow;initialView?:'overview'|'days';backLabel?:string;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [navigation,setNavigation]=useState<{owner:string;section:JournalView;returnSection:Exclude<JournalView,'coins'>}>({owner,section:initialDay?'days':'overview',returnSection:initialDay?'days':'overview'});
+ const [navigation,setNavigation]=useState<{owner:string;section:JournalView;returnSection:Exclude<JournalView,'coins'>}>({owner,section:initialView??(initialDay?'days':'overview'),returnSection:initialView??(initialDay?'days':'overview')});
  const section=navigation.owner===owner?navigation.section:'overview';
  const returnSection=navigation.owner===owner?navigation.returnSection:'overview';
  // A different signed-in account must never inherit the previous account's
@@ -35,11 +36,13 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  useEffect(()=>{setOpenedReview(null);},[owner,zone,today,profileReady]);
  const selectSection=(next:JournalView)=>{setOpenedReview(null);setNavigation({owner,section:next,returnSection:next==='coins'&&section!=='coins'?section:returnSection});};
  const tabs=useRef<Partial<Record<JournalView,ComponentRef<typeof Pressable>|null>>>({});
+ const daysScroll=useRef<ComponentRef<typeof ScrollView>>(null);
  type TabKeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
  const tabKeys=(event:TabKeyEvent)=>{if(!('key' in event))return;const at=sections.findIndex(v=>v.id===section),key=event.key;const next=key==='ArrowRight'?(at+1)%sections.length:key==='ArrowLeft'?(at+sections.length-1)%sections.length:key==='Home'?0:key==='End'?sections.length-1:-1;if(next<0)return;event.preventDefault();event.stopPropagation();const id=sections[next].id;selectSection(id);requestAnimationFrame(()=>{(tabs.current[id] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});};
  const [range,setRange]=useState<{owner:string;days:ProgressWindow}>({owner,days:initialWindow??(initialDay&&!progressHistoryDays(today,7).includes(initialDay)?30:7)});
  const windowDays=range.owner===owner?range.days:7;
- const setWindowDays=(days:ProgressWindow)=>{setOpenedReview(null);setRange({owner,days});};
+ const [calendarSeed,setCalendarSeed]=useState(initialView==='overview'&&initialDay?{owner,today,zone,day:initialDay}:undefined);
+ const setWindowDays=(days:ProgressWindow)=>{setOpenedReview(null);setCalendarSeed(undefined);setRange({owner,days});};
  const [reload,setReload]=useState(0),
   [snapshot,setSnapshot]=useState<ProgressHistory|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),
   [localReviews,setLocalReviews]=useState<{owner:string;entries:DailyReviewEntry[]}|null>(null),[localError,setLocalError]=useState('');
@@ -114,7 +117,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const cardHeading=(label:string,icon:HomeQuestGlyphId,tone:{surface:string;border:string})=><View style={styles.titleRow}><QuestArtBadge id={icon} tone={tone}/><Text accessibilityRole="header" style={[styles.title,styles.titleFlexible]}>{label}</Text></View>;
  const historyStatus=<>{!profileReady?<Text style={styles.copy}>Waiting for your profile calendar.</Text>:busy?<View style={styles.row}><ActivityIndicator color={blue.violet}/><Text style={styles.copy}>Opening saved history…</Text></View>:null}
     {!!error&&<><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{action('Retry history',()=>{setOpenedReview(null);setReload(n=>n+1);},busy)}</>}</>;
- const panel=(id:Exclude<JournalView,'coins'>,children:ReactNode)=><ScrollView key={id} style={[styles.panel,section!==id&&styles.hiddenPanel]} pointerEvents={section===id?'auto':'none'}
+ const panel=(id:Exclude<JournalView,'coins'>,children:ReactNode)=><ScrollView key={id} ref={id==='days'?daysScroll:undefined} style={[styles.panel,section!==id&&styles.hiddenPanel]} pointerEvents={section===id?'auto':'none'}
    accessibilityElementsHidden={section!==id} importantForAccessibility={section!==id?'no-hide-descendants':'auto'} aria-hidden={section!==id}
    testID={'progress-panel-'+id} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
  const lifetimeProgress=<View style={styles.card}>{cardHeading('Your progress','progress',semantic.muted)}<Text style={styles.copy}>Empty days don’t erase what you've earned.</Text>
@@ -136,6 +139,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
   </View>}
   <View style={styles.stage}>
    {panel('overview',<>
+    {visible&&<ProgressCalendar key={owner+'|'+today+'|'+zone+'|'+windowDays} days={visible.days} localByDay={localByDay} studyReady={studyReady} today={today} selectedDate={calendarSeed?.owner===owner&&calendarSeed.today===today&&calendarSeed.zone===zone?calendarSeed.day:undefined} onSelectDate={day=>setCalendarSeed({owner,today,zone,day})} onOpenDay={day=>onRecovery(day,windowDays,'overview')} onToday={()=>{setRecordedFilter({owner,only:false});selectSection('days');requestAnimationFrame(()=>daysScroll.current?.scrollTo({y:0,animated:false}));}}/>}
     {!initialWindow&&lifetimeProgress}
    <View style={styles.card} testID="progress-agenda-summary">
     {cardHeading('Agenda records','agenda',semantic.plan)}

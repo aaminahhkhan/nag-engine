@@ -4112,6 +4112,13 @@ def focused_first_plan():
     assert_result_keyboard_closed();ui.scroll_find("Choose a period");ui.capture("native-period-choice-keyboard-clear")
     button("14 days",scroll=True)
     ui.find("Progress journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
+    ui.scroll_find("Your activity");button("Earlier activity dates",scroll=True)
+    activity_date=(datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()-timedelta(days=12)).strftime("%-d %b %Y")
+    button(activity_date+": 1 checked, 0 left open, 0 skipped; No study minutes logged",scroll=True)
+    ui.scroll_find("1 checked, 0 left open, 0 skipped");ui.capture("native-progress-activity-calendar")
+    button("Open saved records for "+activity_date,scroll=True);ui.scroll_find("Birch archived history")
+    button("← Journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
+    ui.scroll_find("1 checked, 0 left open, 0 skipped")
     ui.scroll_find("Agenda records");ui.scroll_find("Checked");ui.capture("native-progress-exact-period")
     button("Day by day");date=datetime.now(timezone.utc).date()-timedelta(days=12)
     label="View saved tasks for "+date.strftime("%d %b %Y").lstrip("0")
