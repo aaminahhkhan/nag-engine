@@ -1,11 +1,14 @@
 import {validProjectDate,type ProjectCard,type RevisionQuestion} from './projects';
-import {dueRevisionCards,revisionDue,validRevisionQuestion} from './revisionPlan';
+import {dueRevisionCards,revisionDue,validRevisionQuestion,latestRevisionAttempts} from './revisionPlan';
 
 export type DueRecallRow={id:string;title:string;kind:ProjectCard['kind'];deadline:string;due:number;total:number};
 export type DueRecallSeed={owner:string;day:string;zone:string;original:ProjectCard};
 export type RecallWeekDay={day:string;count:number;rows:DueRecallRow[]};
 export type RecallWeekSeed={kind:'week';owner:string;day:string;zone:string;week:RecallWeekDay[]};
-export type RecallNavigationSeed=DueRecallSeed|RecallWeekSeed;
+export type MissedRecallRow={id:string;title:string;kind:ProjectCard['kind'];deadline:string;missed:number;total:number};
+export type MissedRecallSeed={kind:'missed';owner:string;day:string;zone:string;rows:MissedRecallRow[];originals:ProjectCard[]};
+export type RecallNavigationSeed=DueRecallSeed|RecallWeekSeed|MissedRecallSeed;
+export const isMissedRecallSeed=(seed:RecallNavigationSeed|undefined):seed is MissedRecallSeed=>!!seed&&'kind'in seed&&seed.kind==='missed';
 export const isRecallWeekSeed=(seed:RecallNavigationSeed|undefined):seed is RecallWeekSeed=>!!seed&&'kind'in seed&&seed.kind==='week';
 
 /** The existing due-date ordering is the source of truth. Refuse ambiguous
@@ -71,5 +74,33 @@ export function verifyRecallWeekSeed(seed:RecallWeekSeed|undefined,owner:string,
  return !!current&&JSON.stringify(current.week)===JSON.stringify(seed.week);
 }
 export function verifyRecallNavigationSeed(seed:RecallNavigationSeed|undefined,owner:string,day:string,zone:string,cards:readonly ProjectCard[]):boolean{
- return isRecallWeekSeed(seed)?verifyRecallWeekSeed(seed,owner,day,zone,cards):!!verifyDueRecallSeed(seed,owner,day,zone,cards);
+ return isRecallWeekSeed(seed)?verifyRecallWeekSeed(seed,owner,day,zone,cards):isMissedRecallSeed(seed)?verifyMissedRecallSeed(seed,owner,day,zone,cards):!!verifyDueRecallSeed(seed,owner,day,zone,cards);
+}
+
+
+/** Current saved results, not mastery or a new due date. Keep unusable
+ * histories out of the count and distinguish no evidence from no misses. */
+export function missedRecallQueue(cards:readonly ProjectCard[],today:string):{rows:MissedRecallRow[];matched:number;unverified:number}{
+ const rows:MissedRecallRow[]=[];let matched=0,unverified=0;
+ if(!validProjectDate(today))return {rows,matched,unverified};
+ const active=eligibleRecallCards(cards);
+ unverified=cards.filter(c=>!c.archived&&!c.completed&&Array.isArray(c.revisionQuestions)&&c.revisionQuestions.length>0&&!active.includes(c)).length;
+ for(const c of active){
+  const review=latestRevisionAttempts(c.revisionQuestions!,c.progress,today);
+  if(!review){unverified++;continue;}
+  matched+=review.matched;
+  if(review.missed.length)rows.push({id:c.id,title:c.title,kind:c.kind,deadline:c.dueDate,missed:review.missed.length,total:c.revisionQuestions!.length});
+ }
+ rows.sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||b.missed-a.missed||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+ return {rows,matched,unverified};
+}
+export function makeMissedRecallSeed(cards:readonly ProjectCard[],owner:string,day:string,zone:string):MissedRecallSeed|null{
+ if(!owner||!zone||!validProjectDate(day))return null;
+ const {rows}=missedRecallQueue(cards,day);
+ return rows.length?{kind:'missed',owner,day,zone,rows,originals:rows.map(row=>cards.find(c=>c.id===row.id)!)}:null;
+}
+export function verifyMissedRecallSeed(seed:MissedRecallSeed|undefined,owner:string,day:string,zone:string,cards:readonly ProjectCard[]):boolean{
+ if(!seed||seed.owner!==owner||seed.day!==day||seed.zone!==zone)return false;
+ const current=makeMissedRecallSeed(cards,owner,day,zone);
+ return !!current&&JSON.stringify(current)===JSON.stringify(seed);
 }

@@ -1444,6 +1444,25 @@ def multi_day_study(review_free_study=False):
     ui.capture("recall-week-early-detail")
     button("Back to recall week",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X due recall handoff, explicit chosen question, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
+    # A later practice miss survives a cold process restart. X opens the
+    # saved missed-result queue; nothing is graded until explicitly logged.
+    button("Cards",scroll=True);button("Open card: Cedar roadmap",scroll=True);ui.study_card_section("Practice")
+    button("Open revision practice",scroll=True);button("Practice only: Array?",scroll=True)
+    ui.scroll_find("Array?");button("Reveal answer",scroll=True);button("Practise again",scroll=True)
+    ui.scroll_find("0 of 1 recalled");button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
+    button("Back to questions",scroll=True);ui.scroll_find("1 question to revisit")
+    ui.capture("native-last-missed-question")
+    button("Home");ui.find("0 Coins");ui.launch_clean_qa();ui.find("Fresh Cedar")
+    button("Chat with X",scroll=True);fill_chat_command("Which recall questions did I miss?");button("Send message")
+    ui.scroll_find("1 question to revisit across 1 saved card.",exact=False);button("Open missed recall review",scroll=True)
+    ui.scroll_find("Questions to revisit");ui.capture("native-missed-recall-queue")
+    button("Review missed card 1: Cedar roadmap",scroll=True);ui.scroll_find("1 selected");ui.scroll_find("1. Array?")
+    button("Start selected practice",scroll=True);ui.scroll_find("Array?");button("Reveal answer",scroll=True);button("I remembered",scroll=True)
+    button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
+    button("Back to questions",scroll=True);ui.scroll_find("No missed results to revisit")
+    button("Back to missed review",scroll=True);ui.scroll_find("No matching missed results to revisit.")
+    button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed saved missed recall, cold return, X queue, exact selected practice and updated evidence; no reward.",flush=True)
     # Author a separate exam with real chapter-linked recall; revision
     # reservation uses the same quiet planner, not the recall grading flow.
     deadline=(datetime.now(timezone.utc).date()+timedelta(days=4)).isoformat()

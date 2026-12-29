@@ -53,7 +53,7 @@ import {parseChatArchive,chatArchiveMatches,verifyChatArchiveSeed,type ChatArchi
 import ProjectBriefPanel from './ProjectBriefPanel';
 import ProjectHorizonPanel from './ProjectHorizonPanel';
 import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
-import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,verifyRecallNavigationSeed,type RecallNavigationSeed} from '@foundation/core';
+import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,isMissedRecallSeed,missedRecallQueue,makeMissedRecallSeed,verifyRecallNavigationSeed,type RecallNavigationSeed} from '@foundation/core';
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
@@ -657,7 +657,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(serial!==briefSerial.current)return;
       if(!ok||!exact()){setRevisionTarget(null);say('I couldn’t verify the saved recall cards. Reload Cards and ask again. Nothing was changed.');return;}
       setRevisionTarget(null);
-      if(onDueRecall)onDueRecall(seed);else onCards(isRecallWeekSeed(seed)?undefined:seed.original.id);
+      if(onDueRecall)onDueRecall(seed);else onCards(isRecallWeekSeed(seed)||isMissedRecallSeed(seed)?undefined:seed.original.id);
     }catch{if(serial===briefSerial.current){setRevisionTarget(null);say('I couldn’t open the saved recall cards. Nothing was changed.');}}
     finally{setOpeningDueRecall(false);}
   }
@@ -2193,6 +2193,23 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       say(daily==='morning'?'Let’s check the real plan before we choose anything. How much energy do you have?':daily==='evening'?'Let’s see what actually got done today. We don’t have to finish everything.':'Here are your private saved check-ins.');
       return;
     }
+    if(interpretPlannerMessage(trimmed).kind==='revision_missed'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      setRevisionTarget(null);
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||deadlineChoices||deadlineOpening||!batchReady||!syllabus.loaded){say('Close your current review first. Nothing was changed.');return;}
+      if(!projectsReady||projectsSaving||busy||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t check your saved recall results right now. Open Cards or try again when it loads.');return;}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      const serial=++briefSerial.current,original=projects;
+      const exact=()=>{const live=deadlineLive.current;return serial===briefSerial.current&&live.active&&live.projectsReady&&live.ownerId===ownerId&&live.today===today&&live.timeZone===timeZone&&live.projects===original&&profileDayKey(new Date(),timeZone)===today;};
+      void (async()=>{try{
+        if(!exact()||!await onVerifyCards(original)||!exact()){if(serial===briefSerial.current&&deadlineLive.current.active)say('Your saved recall results changed or could not be checked. Reopen Cards and ask again.');return;}
+        const review=missedRecallQueue(original,today),total=review.rows.reduce((n,c)=>n+c.missed,0);
+        const uncertain=review.unverified?' Some saved histories could not be checked.':'';
+        if(!total){say((review.matched?'No missed results to revisit in the matching saved answers. Not everything has necessarily been tested.':'I don’t see a matching saved recall result yet. Try a few questions and save the round.')+uncertain);return;}
+        say(total+' '+(total===1?'question':'questions')+' to revisit across '+review.rows.length+' '+(review.rows.length===1?'saved card':'saved cards')+'. '+review.rows.slice(0,3).map(c=>c.title+': '+c.missed).join(' · ')+(review.rows.length>3?' · and more.':'.')+' These are the last recorded attempts, not a grade.'+uncertain);
+        setRevisionTarget(makeMissedRecallSeed(original,ownerId,today,timeZone));
+      }catch{if(serial===briefSerial.current&&deadlineLive.current.active)say('I couldn’t check your saved recall results. Nothing changed.');}})();return;
+    }
     if (interpretPlannerMessage(trimmed).kind === 'revision_week') {
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(!projectsReady){say('I can’t open your saved recall dates right now.');return;}
@@ -2793,6 +2810,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Draft several cards',keywords:["multiple project exam goals"],disabled:!projectsReady||busy,action:()=>fillComposer('Add cards: ','Try “Add cards: exam: Networks due tomorrow; project: Portfolio due Friday”. Separate cards with semicolons.')},
       {label:'Show my projects',keywords:["project goals list"],action:()=>quickSubmit('Show my projects')},
       ...(historyProjects&&onCardArchive?[{label:'Archived cards',keywords:["closed completed history"],disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda,action:()=>quickSubmit('Show my archived cards')}]:[]),
+      {label:'Revisit missed recall',hint:'Choose questions missed in your last saved attempts.',keywords:['incorrect quiz flashcards questions wrong'],disabled:!projectsReady||busy,action:()=>quickSubmit('Show missed recall questions')},
       {label:'Review due recall',hint:'See saved questions that are due.',keywords:["flashcards quiz revision revise"],disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
       {label:'Recall this week',keywords:["flashcards revision revise spaced repetition"],disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise this week?')},
       ...(onStudySlots?[{label:'Plan chapter revision',keywords:["study schedule exam preparation"],disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda||!protectedReady||!!taskError,action:()=>fillComposer('Plan revision for ','Include the saved exam, chapter, day and free hours. Example: Plan revision for Networks exam chapter Subnetting tomorrow from 14:00 to 16:00 for 25 minutes.')}]:[]),
@@ -3143,9 +3161,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);relativeWorkloadScope.current=null;finishMixedGroup('cards',{kind:'discarded'});say('Discarded the review. Nothing was saved.');}}/></View>}
         {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!deadlineChoices&&!deadlineOpening&&
           recallTargetCurrent&&
-          <Pressable accessibilityRole="button" accessibilityLabel={isRecallWeekSeed(revisionTarget)?"Open recall week":"Open due revision card"} disabled={openingDueRecall||busy||saving}
+          <Pressable accessibilityRole="button" accessibilityLabel={isRecallWeekSeed(revisionTarget)?"Open recall week":isMissedRecallSeed(revisionTarget)?"Open missed recall review":"Open due revision card"} disabled={openingDueRecall||busy||saving}
             style={({pressed})=>[styles.link,pressed&&buttonArt.pressed,(openingDueRecall||busy||saving)&&{opacity:.5}]} onPress={()=>void openDueRecall()}>
-            <Text style={styles.linkText}>{openingDueRecall?'Checking saved cards…':isRecallWeekSeed(revisionTarget)?'Open recall week':'Review '+revisionTarget.original.title}</Text>
+            <Text style={styles.linkText}>{openingDueRecall?'Checking saved cards…':isRecallWeekSeed(revisionTarget)?'Open recall week':isMissedRecallSeed(revisionTarget)?'Open missed recall review':'Review '+revisionTarget.original.title}</Text>
           </Pressable>}
         {showCardsLink && !workload && !mixed && !liveProgress && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>

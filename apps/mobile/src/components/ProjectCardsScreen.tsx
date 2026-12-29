@@ -26,7 +26,7 @@ import {applyRevisionBatch,verifyChatRevisionBatchSeed,type ChatRevisionBatchSee
 import RevisionPractice from './RevisionPractice';
 import DueRecallQueuePanel from './DueRecallQueuePanel';
 import RecallWeekPanel from './RecallWeekPanel';
-import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isRecallWeekSeed,verifyRecallWeekSeed,type RecallNavigationSeed,type RevisionRound,type PausedRevisionRound,applyRevisionPause,pausedRevisionProblem} from '@foundation/core';
+import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isRecallWeekSeed,verifyRecallWeekSeed,isMissedRecallSeed,verifyMissedRecallSeed,missedRecallQueue,type RecallNavigationSeed,type RevisionRound,type PausedRevisionRound,applyRevisionPause,pausedRevisionProblem} from '@foundation/core';
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
@@ -110,8 +110,14 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [revisionNotice,setRevisionNotice]=useState(''),[revealRevision,setRevealRevision]=useState<string|null>(null);
   const [revisionOpen,setRevisionOpen]=useState(false);
   const initialWeek=ready&&isRecallWeekSeed(initialDueRecallSeed)&&verifyRecallWeekSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards);
-  const initialDueCard=ready&&!isRecallWeekSeed(initialDueRecallSeed)?verifyDueRecallSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards):null;
+  const missedSeed=isMissedRecallSeed(initialDueRecallSeed)?initialDueRecallSeed:undefined;
+  const [missedSeedPending,setMissedSeedPending]=useState(!!missedSeed);
+  const initialDueCard=ready&&!isRecallWeekSeed(initialDueRecallSeed)&&!isMissedRecallSeed(initialDueRecallSeed)?verifyDueRecallSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [dueQueueOpen,setDueQueueOpen]=useState(!!initialDueCard||initialWeek),[dueCardId,setDueCardId]=useState<string|null>(initialDueCard?.id??null),[dueRoundActive,setDueRoundActive]=useState(false);
+  const [missedScope,setMissedScope]=useState<{owner:string;day:string;zone:string}|null>(null);
+  const missedStale=!!missedScope&&(!profileReady||!ready||missedScope.owner!==projects.ownerId||missedScope.day!==today||missedScope.zone!==projects.timeZone);
+  const missedReview=useMemo(()=>ready&&profileReady?missedRecallQueue(cards,today):{rows:[],matched:0,unverified:0},[ready,profileReady,cards,today]);
+  const missedTotal=missedReview.rows.reduce((n,row)=>n+row.missed,0);
   const [weekOpen,setWeekOpen]=useState(initialWeek),[weekDay,setWeekDay]=useState(today);
   const [forecastScope,setForecastScope]=useState<{day:string;anchor:string;zone:string;owner:string}|null>(null);
   const forecastStale=!!forecastScope&&(forecastScope.anchor!==today||forecastScope.zone!==projects.timeZone||forecastScope.owner!==projects.ownerId||!profileReady);
@@ -153,7 +159,23 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const fileOriginalCurrent=!!progress?.original&&!progress.original.completed&&cards.filter(c=>c.id===progress.id&&JSON.stringify(c)===JSON.stringify(progress.original)).length===1;
   const fileReviewScope=JSON.stringify([progress?.entryId,progress?.owner,progress?.day,progress?.noteDate??null,progress?.zone,progress?.original??null,fileOriginalCurrent,progressStale]);
   const [progressNotice,setProgressNotice]=useState('');
-  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress&&!initialFileCard?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
+  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress&&!initialFileCard?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!missedSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
+  // A route selected from Chat may mount while the profile/calendar is
+  // briefly refreshing. Keep the exact seed private and unavailable until
+  // owner/day/zone and saved source bytes are verified, then open once.
+  useEffect(()=>{
+    if(!missedSeedPending||!missedSeed)return;
+    const refusal='The saved recall results or calendar changed. Return to Chat and ask again. Nothing was saved.';
+    if(!ready&&error){setValidation(refusal);setMissedSeedPending(false);return;}
+    if(!ready||!profileReady||libraryHydrating||saving)return;
+    let alive=true;
+    const exact=()=>{const live=focusScope.current;return alive&&live.profileReady&&live.owner===missedSeed.owner&&live.today===missedSeed.day&&live.zone===missedSeed.zone&&profileDayKey(new Date(),live.zone)===live.today&&verifyMissedRecallSeed(missedSeed,live.owner,live.today,live.zone,cards);};
+    void (async()=>{try{
+      if(!exact()||!await projects.verifyCurrent(cards)||!exact()){if(alive){setValidation(refusal);setMissedSeedPending(false);}return;}
+      setMissedScope({owner:missedSeed.owner,day:missedSeed.day,zone:missedSeed.zone});setDueQueueOpen(true);setDueCardId(null);setFocusCard(undefined);setValidation('');setMissedSeedPending(false);
+    }catch{if(alive){setValidation(refusal);setMissedSeedPending(false);}}})();
+    return()=>{alive=false;};
+  },[missedSeedPending,missedSeed,ready,profileReady,libraryHydrating,saving,error,cards,projects.ownerId,projects.timeZone,today,projects.verifyCurrent]);
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
   const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string}|null>(null);
   const clearMoves=()=>{setMoveDates({});setDeadlineReview(null);};
@@ -293,9 +315,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This card is no longer available.':undefined)};
   }
   async function saveRevisionRound(cardId:string,round:RevisionRound,onlyActive=false){
-    const forecast=onlyActive?forecastScope:null;
+    const forecast=onlyActive?forecastScope:null,missed=onlyActive?missedScope:null;
     const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.today===round.day&&focusScope.current.zone===round.timeZone&&profileDayKey(new Date(),round.timeZone)===round.day&&
-      (!forecast||focusScope.current.profileReady&&focusScope.current.owner===forecast.owner&&focusScope.current.today===forecast.anchor&&focusScope.current.zone===forecast.zone);
+      (!forecast||focusScope.current.profileReady&&focusScope.current.owner===forecast.owner&&focusScope.current.today===forecast.anchor&&focusScope.current.zone===forecast.zone)&&
+      (!missed||focusScope.current.profileReady&&focusScope.current.owner===missed.owner&&focusScope.current.today===missed.day&&focusScope.current.zone===missed.zone);
     if(!guard())return {ok:false,error:'The LifeQuest day or time zone changed. Restart the round before saving its result.'};
     let blocker='',found=false;
     const ok=await write(existing=>{
@@ -322,11 +345,11 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     return {ok:ok&&found,error:blocker||(!ok?'Could not confirm the exact pause. Reload before trying again.':undefined)};
   }
   function renderRevisionPractice(card:ProjectCard,fromQueue=false){
-    return <RevisionPractice key={(fromQueue?'queue:':'card:')+card.id+(fromQueue&&forecastScope?':'+forecastScope.day:'')} forecastDate={fromQueue?forecastScope?.day:undefined} forecastStale={fromQueue&&forecastStale} initialOpen={revealRevision===card.id}
+    return <RevisionPractice key={(fromQueue?'queue:':'card:')+card.id+(fromQueue&&forecastScope?':'+forecastScope.day:'')} forecastDate={fromQueue?forecastScope?.day:undefined} forecastStale={fromQueue&&(forecastStale||missedStale)} initialOpen={revealRevision===card.id||fromQueue&&!!missedScope} preferMissed={fromQueue&&!!missedScope&&!missedStale}
       onRoundActive={fromQueue?setDueRoundActive:undefined} onOpenChange={fromQueue?undefined:setRevisionOpen} secondaryEntry={!fromQueue&&!!card.focusSession}
       batchDisabled={!!editing||!!progress||!!deadlineReview||!!chatDeadline}
-      onOpenBatch={card.completed||fromQueue&&!!forecastScope?undefined:()=>askLeave('open the recall card editor',()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();})}
-      questions={card.revisionQuestions??[]} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
+      onOpenBatch={card.completed||fromQueue&&!!forecastScope?undefined:()=>askLeave('open the recall card editor',()=>{setMissedScope(null);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();})}
+      questions={card.revisionQuestions??[]} chapters={card.chapters??[]} progress={card.progress} today={today} timeZone={projects.timeZone} saving={saving}
       pause={fromQueue?undefined:{ownerId:projects.ownerId,cardId:card.id,saved:card.pausedRevision,
         problem:card.pausedRevision?(!profileReady?'Waiting for your profile calendar.':pausedRevisionProblem(card.pausedRevision,card,projects.ownerId,today,projects.timeZone)):null,
         onSave:(expected,next)=>saveRecallPause(card.id,expected,next),
@@ -347,11 +370,11 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         return {ok:ok&&found,error:blocker||undefined};
       }}/>;
   }
-  const leaveDueQueue=()=>{setForecastScope(null);setWeekOpen(false);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
+  const leaveDueQueue=()=>{setMissedScope(null);setForecastScope(null);setWeekOpen(false);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
   const editorOpen=!!editing||!!progress||!!chatRoadmap||!!revisionEditor||!!archiveReview;
   const [calendarOpen,setCalendarOpen]=useState(false),[calendarChoice,setCalendarChoice]=useState<CalendarChoice>({period:'next30',scope:'all-dates',kind:'all'});
   const calendarVisible=calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
-  const libraryOpen=!calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
+  const libraryOpen=!missedSeedPending&&!calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const detailOpen=ready&&!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&shownCards.length===1;
   const [libraryFilter,setLibraryFilter]=useState<ProjectLibraryFilter>('all'),[libraryQuery,setLibraryQuery]=useState('');
   // Card rows can change height when the authenticated profile calendar
@@ -400,7 +423,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [archiveNotice,setArchiveNotice]=useState('');
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>
     <BlueHourHeader title={archiveReview?(archiveReview.action==='archive'?"Archive card":"Restore card"):archivedCard?"Archived card":dueQueueOpen?"Recall practice":calendarVisible?"Card calendar":"Project cards"} back={{label:calendarVisible?'Cards':returnToLater?'Saved plan':returnToCheckin||initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>calendarVisible?setCalendarOpen(false):askLeave(returnToLater?'return to saved plan':returnToCheckin||initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
-      action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:(!calendarVisible&&!dueQueueOpen&&!folderOpen&&!editorOpen&&!archivedCard&&(!libraryOpen||libraryFilter!=='archived'))?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
+      action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:(!missedSeedPending&&!calendarVisible&&!dueQueueOpen&&!folderOpen&&!editorOpen&&!archivedCard&&(!libraryOpen||libraryFilter!=='archived'))?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
     {ordinaryStale&&!leave&&<View style={styles.staleCardBanner} testID="stale-ordinary-card-banner">
       <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.staleCardMessage}>{ordinaryCalendarStale?changedCardCalendar:changedCardDraft}</Text>
       <Action label="Cancel" secondary disabled={saving} onPress={()=>{Keyboard.dismiss();setEditing(null);setChatDeadline(undefined);setValidation('');clearMoves();}}/>
@@ -412,6 +435,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     {folderOpen&&ready?<View style={[styles.folderStage,leave&&styles.hidden]} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave}>
       <FolderEvidenceReview key={'folder-'+draftReset} projects={projects} today={today} onClose={()=>askLeave('close the folder review',openLibrary)}/>
     </View>:<ScrollView ref={scroll} scrollEventThrottle={16} onScroll={({nativeEvent})=>{if(libraryOpen&&restoringOffset.current===null)libraryOffset.current=nativeEvent.contentOffset.y;}} onContentSizeChange={()=>{if(restoringOffset.current!==null)scroll.current?.scrollTo({y:restoringOffset.current,animated:false});}} style={leave?styles.hidden:undefined} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {missedSeedPending&&<View style={styles.card}><Text accessibilityRole="header" style={styles.heading}>Checking saved recall results</Text><Text style={styles.copy}>Waiting for your saved cards and profile calendar. No practice has started.</Text></View>}
       {libraryOpen&&libraryFilter!=='archived'&&<View style={styles.row}>
       <Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/>
       {ready&&<Action label="Open card calendar" secondary disabled={saving||!profileReady} onPress={()=>setCalendarOpen(true)}/>}
@@ -428,25 +452,26 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       {ready&&libraryOpen&&libraryFilter!=='archived'&&hasRecall&&<View style={styles.card}>
         <View style={styles.detailHeadingRow}><QuestArtBadge id="cards" tone={semantic.prayer}/><Text style={[styles.heading,{flex:1,minWidth:0}]}>Recall practice</Text></View>
         <Text style={styles.copy}>{dueTotal?dueTotal+' due across '+dueRows.length+(dueRows.length===1?' saved card.':' saved cards.'):'Nothing is due today.'}</Text>
-        <View style={styles.row}><Action label="Open today's recall queue" primary disabled={saving} onPress={()=>{setWeekOpen(false);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/>
-        <Action label="View recall week" disabled={saving} onPress={()=>{setForecastScope(null);setWeekOpen(true);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/></View>
+        <View style={styles.row}><Action label="Open today's recall queue" primary disabled={saving} onPress={()=>{setMissedScope(null);setWeekOpen(false);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/>
+        <Action label="View recall week" disabled={saving} onPress={()=>{setMissedScope(null);setForecastScope(null);setWeekOpen(true);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/></View>
+        {!!missedTotal&&<Action label={'Revisit missed questions ('+missedTotal+')'} disabled={saving||!profileReady} onPress={()=>{setMissedScope({owner:projects.ownerId,day:today,zone:projects.timeZone});setForecastScope(null);setWeekOpen(false);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/>}
       </View>}
       {dueQueueOpen&&<>
         {!dueCardId&&<View style={styles.recallNav}>
           <View style={styles.recallNavCell}><Action secondary label="Close recall queue" disabled={saving||dueRoundActive} onPress={leaveDueQueue}/></View>
-          <View style={styles.recallNavCell}><Action label={weekOpen?"Today's recall queue":"View recall week"} disabled={saving} onPress={()=>{setForecastScope(null);setWeekOpen(value=>!value);}}/></View>
+          <View style={styles.recallNavCell}><Action label={missedScope||weekOpen?"Today's recall queue":"View recall week"} disabled={saving} onPress={()=>{setForecastScope(null);if(missedScope){setMissedScope(null);setWeekOpen(false);}else setWeekOpen(value=>!value);}}/></View>
         </View>}
-        {!dueCardId&&(weekOpen?<RecallWeekPanel week={weekRows} selectedDay={weekDay} onSelectDay={setWeekDay} disabled={!ready||saving||!profileReady} onOpen={(id,day)=>{if(profileReady&&weekRows.some(entry=>entry.day===day&&entry.rows.some(row=>row.id===id))){setForecastScope({day,anchor:today,zone:projects.timeZone,owner:projects.ownerId});setDueCardId(id);setDueRoundActive(false);}}} />:
+        {!dueCardId&&(missedScope?(missedStale?<Text accessibilityLiveRegion="polite" style={styles.error}>The account or profile calendar changed. Close this review and reopen it.</Text>:<DueRecallQueuePanel mode="missed" rows={missedReview.rows} unverified={missedReview.unverified} disabled={saving||!profileReady} onOpen={id=>{if(!missedStale&&missedReview.rows.some(row=>row.id===id)){setDueCardId(id);setDueRoundActive(false);}}}/>):weekOpen?<RecallWeekPanel week={weekRows} selectedDay={weekDay} onSelectDay={setWeekDay} disabled={!ready||saving||!profileReady} onOpen={(id,day)=>{if(profileReady&&weekRows.some(entry=>entry.day===day&&entry.rows.some(row=>row.id===id))){setForecastScope({day,anchor:today,zone:projects.timeZone,owner:projects.ownerId});setDueCardId(id);setDueRoundActive(false);}}} />:
           <DueRecallQueuePanel rows={dueRows} disabled={!ready||saving} onOpen={id=>{if(dueRows.some(row=>row.id===id)){setForecastScope(null);setDueCardId(id);setDueRoundActive(false);}}}/>)}
         {!!dueCardId&&<>
-          <Action secondary label={weekOpen?"Back to recall week":"Back to recall queue"} disabled={saving||dueRoundActive} onPress={()=>{setForecastScope(null);setDueCardId(null);setDueRoundActive(false);}}/>
+          <Action secondary label={missedScope?"Back to missed review":weekOpen?"Back to recall week":"Back to recall queue"} disabled={saving||dueRoundActive} onPress={()=>{setForecastScope(null);setDueCardId(null);setDueRoundActive(false);}}/>
           {dueRoundActive&&<Text style={styles.muted}>End or save this round before switching cards.</Text>}
-          {!ready||!dueCard?<Text accessibilityLiveRegion="polite" style={styles.error}>This saved recall card is no longer available. Return to the queue.</Text>:<View style={styles.card}>
-            <Text style={styles.label}>{dueCard.kind==='exam'?'Exam':'Project'} · Recall queue</Text>
+          {!ready||!dueCard||missedStale?<Text accessibilityLiveRegion="polite" style={styles.error}>This saved recall card is no longer available. Return to the queue.</Text>:<View style={styles.card}>
+            <Text style={styles.label}>{dueCard.kind==='exam'?'Exam':'Project'} · {missedScope?'Missed recall':'Recall queue'}</Text>
             <Text style={styles.heading} accessibilityRole="header">{dueCard.title}</Text>
-            <Text style={styles.copy}>{forecastScope?('Selected recall date: '+formatProjectDate(forecastScope.day)+'. '+(forecastScope.day===forecastScope.anchor?'Today includes overdue and unreviewed questions.':'Only questions on this date are included.')):((dueRows.find(row=>row.id===dueCard.id)?.due??0)+' due today.')} Your questions, answers and review dates are saved only on this device.</Text>
+            <Text style={styles.copy}>{missedScope?'Choose current questions from the latest saved missed answers.':forecastScope?('Selected recall date: '+formatProjectDate(forecastScope.day)+'. '+(forecastScope.day===forecastScope.anchor?'Today includes overdue and unreviewed questions.':'Only questions on this date are included.')):((dueRows.find(row=>row.id===dueCard.id)?.due??0)+' due today.')} Your questions, answers and review dates are saved only on this device.</Text>
             {renderRevisionPractice(dueCard,true)}
-            <Action label="Open full card" disabled={saving||dueRoundActive} onPress={()=>{setForecastScope(null);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(dueCard.id);setDetailSection('practice');}}/>
+            <Action label="Open full card" disabled={saving||dueRoundActive} onPress={()=>{setForecastScope(null);setMissedScope(null);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(dueCard.id);setDetailSection('practice');}}/>
           </View>}
         </>}
       </>}

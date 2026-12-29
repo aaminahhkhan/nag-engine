@@ -3,7 +3,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useLayoutEffect,useState,useMemo,useRef,type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View,type ViewProps } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { formatProjectDate, recallQuestionsForDay, revisionDue, revisionLibraryCards, type RevisionLibraryFilter, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, reviewedRevisionSet, sameRevisionQuestion, type RevisionQuestionChange, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound, type PausedRevisionRound } from '@foundation/core';
+import { formatProjectDate, recallQuestionsForDay, revisionDue, revisionLibraryCards, latestRevisionAttempts, type ProjectProgress, type RevisionLibraryFilter, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, reviewedRevisionSet, sameRevisionQuestion, type RevisionQuestionChange, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound, type PausedRevisionRound } from '@foundation/core';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { theme } from '../theme/theme';
 import { blueHourButtons as art } from '../theme/blueHourButtons';
@@ -27,12 +27,13 @@ type Round = {
 
 type PauseControl={ownerId:string;cardId:string;saved?:PausedRevisionRound;problem:string|null;verify:()=>Promise<boolean>;onSave:(expected:PausedRevisionRound|undefined,next:PausedRevisionRound|undefined)=>Promise<{ok:boolean;error?:string}>};
 
-export default function RevisionPractice({ questions, chapters, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,initialOpen=false,onOpenBatch,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
+export default function RevisionPractice({ questions, chapters, progress, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,initialOpen=false,preferMissed=false,onOpenBatch,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
   questions: readonly RevisionQuestion[];
   chapters: readonly ExamChapter[];
+  progress?:readonly ProjectProgress[];
   today: string;
   timeZone: string;
-  saving: boolean;pause?:PauseControl;studyDate?:string;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;onOpenBatch?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
+  saving: boolean;pause?:PauseControl;studyDate?:string;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;preferMissed?:boolean;onOpenBatch?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
   onLogResult: (result:RevisionRound) => Promise<{ok:boolean;error?:string}>;
   onChange: (change:RevisionQuestionChange) => Promise<{ok:boolean;error?:string}>;
 }) {
@@ -47,8 +48,8 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   const [original,setOriginal]=useState<RevisionQuestion|null>(null);
   const [removeOriginal,setRemoveOriginal]=useState<RevisionQuestion|null>(null);
   const removeId=removeOriginal?.id??null;
-  const [selection,setSelection]=useState<RevisionQuestion[]|null>(null);
-  const [chosenOpen,setChosenOpen]=useState(false),[chosenLimit,setChosenLimit]=useState(12);
+  const [selection,setSelection]=useState<RevisionQuestion[]|null>(()=>{const list=preferMissed&&!restricted&&progress?latestRevisionAttempts(questions,progress,today)?.missed:null;return list?.length?list.slice(0,500):null;});
+  const [chosenOpen,setChosenOpen]=useState(!!selection),[chosenLimit,setChosenLimit]=useState(12);
   const [round, setRound] = useState<Round | null>(null);
   const [scope,setScope]=useState<string|null>(null);
   const [error,setError]=useState('');
@@ -98,6 +99,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
     return previous.some(q=>q.id===question.id)?previous.filter(q=>q.id!==question.id):previous.length<500?[...previous,question]:previous;
   });
 
+  const previousAttempts=useMemo(()=>!restricted&&progress?latestRevisionAttempts(questions,progress,today):null,[restricted,progress,questions,today]);
   const libraryTone=due.length?semantic.pending:restricted?semantic.plan:scoped.length?semantic.done:semantic.plan;
   const missed=round?.answers.filter(a=>!a.recalled)??[];
   const stale=!!round&&(round.day!==today||round.timeZone!==timeZone||forecastStale);
@@ -166,6 +168,14 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
 
   }
 
+  const missedFirst=!due.length&&!!previousAttempts?.missed.length&&!selection;
+  const lastAttemptPanel=!selection&&!restricted&&previousAttempts!=null&&previousAttempts.matched>0&&<View testID="last-missed-recall" style={[styles.lastAttemptPanel,{backgroundColor:previousAttempts.missed.length?semantic.pending.surface:semantic.care.surface,borderColor:previousAttempts.missed.length?semantic.pending.border:semantic.care.border}]}>
+            <Text style={[styles.roundKicker,{color:previousAttempts.missed.length?semantic.pending.ink:semantic.care.ink}]}>LAST SAVED ATTEMPTS</Text>
+            <Text accessibilityRole="header" style={[styles.lastAttemptTitle,{color:previousAttempts.missed.length?semantic.pending.ink:semantic.care.ink}]}>{previousAttempts.missed.length?previousAttempts.missed.length+' '+(previousAttempts.missed.length===1?'question':'questions')+' to revisit':'No missed results to revisit'}</Text>
+            <Text style={[styles.lastAttemptCopy,{color:previousAttempts.missed.length?semantic.pending.ink:semantic.care.ink}]}>Based on the latest recorded answers for {previousAttempts.matched} current {previousAttempts.matched===1?'question':'questions'}. {previousAttempts.withoutResult?previousAttempts.withoutResult+' without a matching result. ':''}Not a measure of overall mastery.</Text>
+            {!!previousAttempts.missed.length&&<RecallAction label="Choose missed questions" primary={!due.length} disabled={saving||forecastStale||!!removeId} onPress={()=>{setError('');setRemoveOriginal(null);clearFilters();setSelection(previousAttempts.missed.slice(0,500));setChosenOpen(true);setChosenLimit(12);}}/>}
+            {previousAttempts.missed.length>500&&<Text style={styles.copy}>The first 500 are offered for each round. You can choose fewer before practising.</Text>}
+          </View>;
   return <View style={styles.panel}>
     {(!studyDate||!open)&&(!open||!editor&&!removeId&&!round&&!selection)&&<RecallAction primary={!open&&!secondaryEntry} label={open ? 'Close revision practice' : 'Open revision practice'} disabled={saving} onPress={() => {
       if (open) {
@@ -282,14 +292,16 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
         </View>
       </> : <>
         <View testID="revision-card-library" style={styles.library}>
+          {missedFirst&&lastAttemptPanel}
           {!selection&&<View style={[styles.libraryHero,{backgroundColor:libraryTone.surface,borderColor:libraryTone.border}]}><View style={styles.roundHeader}><QuestArtBadge id="cards" tone={libraryTone}/><View style={styles.headerText}><Text style={[styles.roundKicker,{color:libraryTone.ink}]}>STUDY DESK</Text><Text accessibilityRole="header" style={[styles.libraryTitle,{color:libraryTone.ink}]}>{studyDate?'Chapter recall':forecastDate?'Selected date recall':'Your recall cards'}</Text></View></View>
             <Text accessibilityLiveRegion="polite" style={[styles.dueCount,{color:libraryTone.ink}]}>{due.length} due · {scoped.length} total</Text>
             <Text style={[styles.heroCopy,{color:libraryTone.ink}]}>{studyDate?('Only this chapter’s questions due by '+formatProjectDate(studyDate)+'. ' +(studyDate>today?'Early reviews do not advance future review dates.':'Your study block stays unchanged.')):forecastDate?('Questions scheduled for '+formatProjectDate(forecastDate)+'. '+(forecastDate===today?'Only currently due cards are included.':'Early practice keeps the original dates.')):questions.length?'Review due cards, practise a whole filter, or choose a few yourself.':'Add your first question and answer to start practising.'}</Text>
             {!selection&&!!due.length&&<RecallAction primary label="Review due cards" disabled={saving} onPress={()=>{setRemoveOriginal(null);start(due)}}/>}
-            {!selection&&!!scoped.length&&filter!=='due'&&(!restricted||!due.length)&&<RecallAction primary={!due.length} label="Start revision" disabled={saving} onPress={()=>{setRemoveOriginal(null);start(scoped)}}/>}
+            {!selection&&!!scoped.length&&filter!=='due'&&(!restricted||!due.length)&&<RecallAction primary={!due.length&&!missedFirst} label="Start revision" disabled={saving} onPress={()=>{setRemoveOriginal(null);start(scoped)}}/>}
             {!selection&&!!available.length&&<RecallAction label="Choose questions" disabled={saving||forecastStale} onPress={()=>{setError('');setRemoveOriginal(null);setSelection([]);setChosenOpen(false);setChosenLimit(12);}}/>}
             {!selection&&scoped.length>500&&<Text style={[styles.heroCopy,{color:libraryTone.ink}]}>Each round covers up to 500 cards. Filter for smaller rounds.</Text>}
           </View>}
+          {!missedFirst&&lastAttemptPanel}
           {selection&&<View testID="revision-selection-review" style={styles.selectionPanel}>
             <View style={styles.selectionHeading}><Text accessibilityRole="header" style={styles.selectionTitle}>Your practice set</Text><Text accessibilityLiveRegion="polite" style={styles.selectionCount}>{selection.length} selected</Text></View>
             <Text style={styles.selectionCopy}>Tap cards to choose them. Search and filters won't remove your choices. Answers stay hidden until you practise.</Text>
@@ -398,6 +410,7 @@ const styles = StyleSheet.create({
   roundHeader:{flexDirection:'row',alignItems:'center',gap:9},headerText:{flex:1,minWidth:0,gap:3},roundKicker:{fontSize:11,fontWeight:'800',letterSpacing:1,color:semantic.plan.ink},
   libraryTitle:{fontSize:20,fontWeight:'800',color:semantic.plan.ink},dueCount:{fontSize:19,fontWeight:'800',color:semantic.plan.ink},heroCopy:{fontSize:13,lineHeight:18,color:semantic.plan.ink},
   search:{minHeight:48,paddingHorizontal:10,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,backgroundColor:theme.colors.surface,color:blue.ink,fontSize:14},
+  lastAttemptPanel:{borderWidth:1,borderRadius:10,padding:12,gap:6},lastAttemptTitle:{fontSize:19,lineHeight:24,fontWeight:'800'},lastAttemptCopy:{fontSize:13,lineHeight:19},
   filterRow:{flexDirection:'row',gap:6},filter:{...art.tile,minHeight:48,flex:1,justifyContent:'center',alignItems:'center',padding:6},filterText:{...art.label,fontSize:13,textAlign:'center'},
   chapterList:{flexDirection:'row',flexWrap:'wrap',gap:5},listHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},questionList:{gap:9},empty:{fontSize:14,lineHeight:21,color:blue.secondary,padding:9,backgroundColor:semantic.muted.surface,borderRadius:8},
   libraryRow:{borderWidth:1,borderLeftWidth:4,borderColor:blue.paperBorder,borderRadius:10,padding:10,backgroundColor:theme.colors.surface,gap:6},rowMeta:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},

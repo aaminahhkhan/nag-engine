@@ -1,5 +1,5 @@
 import {chapterIdentityKey} from './chapterIdentity';
-import { validProjectDate, type ProjectCard, type RevisionQuestion } from './projects';
+import { validProjectDate, type ProjectCard, type ProjectProgress, type RevisionQuestion } from './projects';
 import { studyMinutes, validateStudySession, type StudySession } from './studyWeek';
 
 export type ChapterDifficulty = 'easy' | 'medium' | 'hard';
@@ -396,4 +396,35 @@ export function applyRevisionPause(card:ProjectCard,expected:PausedRevisionRound
 export function pausedRevisionMatchesResult(draft:PausedRevisionRound,round:RevisionRound):boolean{
  return validPausedRevision(draft)&&draft.id===round.id&&draft.day===round.day&&draft.timeZone===round.timeZone&&
   sameQuestions(draft.questions,round.answers.map(a=>a.question))&&exactPrefix(draft,round.answers)&&preservesRevealed(draft,round.answers);
+}
+
+/** Reuse the exact saved attempt history, newest committed round first. A
+ * missed result is evidence about the current question wording, not a grade,
+ * predicted mastery or confidence. Early attempts count here but never move
+ * the existing spaced-review schedule. A changed/deleted question must not
+ * inherit older results, and a nonmatching newest record cannot expose an
+ * even older answer. */
+export function latestRevisionAttempts(questions:readonly RevisionQuestion[],progress:readonly ProjectProgress[],today:string):{matched:number;missed:RevisionQuestion[];withoutResult:number}|null{
+  if(!validProjectDate(today)||!questions.every(validRevisionQuestion)||new Set(questions.map(q=>q.id)).size!==questions.length||!Array.isArray(progress))return null;
+  const latest=new Map<string,{answer:RevisionAnswer;day:string}>();
+  const rounds=new Set<string>();
+  for(const p of progress){
+    if(!p||typeof p!=='object')return null;
+    if(p.revisionRound===undefined)continue;
+    const r=p.revisionRound;
+    if(!validRevisionRound(r)||p.id!==r.id||p.date!==r.day||rounds.has(r.id))return null;
+    rounds.add(r.id);
+    for(const answer of r.answers)if(!latest.has(answer.question.id))latest.set(answer.question.id,{answer,day:r.day});
+  }
+  let matched=0;const missed:RevisionQuestion[]=[];
+  for(const q of questions){
+    const result=latest.get(q.id);
+    // No schedule means newly-authored or changed content; a prior history
+    // entry must not restore a grade for an unscheduled, changed card.
+    if(!q.schedule||!result||result.day>today||result.day<q.schedule.lastReviewedOn||
+      !sameRevisionQuestion({...q,schedule:undefined},{...result.answer.question,schedule:undefined}))continue;
+    matched++;
+    if(!result.answer.recalled)missed.push(q);
+  }
+  return {matched,missed,withoutResult:questions.length-matched};
 }

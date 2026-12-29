@@ -19,6 +19,7 @@ export type PlannerChatIntent =
   | { kind: 'study_next' }
   | { kind: 'revision_due' }
   | { kind: 'revision_week' }
+  | { kind: 'revision_missed' }
   | { kind: 'study_catch_up' }
   | { kind:'day_window'; start:string;end:string }
   | { kind:'study_slots'; window?:StudySlotWindow; dateText?:string }
@@ -143,6 +144,7 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (/^(?:study progress|(?:show|tell) me (?:about )?my study progress|how much (?:did i study|have i studied)(?: this week)?)[.?!]?$/i.test(message)) {
     return { kind: 'study_progress' };
   }
+  if (/^(?:what questions did i get wrong|which (?:recall|revision|quiz) questions did i (?:miss|get wrong)|(?:show(?: me)?|review|revisit|practi[cs]e) (?:my )?(?:missed (?:recall|revision)(?: questions| cards)?|missed quiz questions|questions i got wrong))[.?!]?$/i.test(message))return {kind:'revision_missed'};
   if (/^(?:what (?:should|can|do) i (?:need to )?revise (?:this week|over the next seven days)|(?:show(?: me)?|tell me) (?:my )?(?:revision week|recall week|weekly (?:revision|recall)|revision forecast|recall forecast))[.?!]?$/i.test(message)) {
     return {kind:'revision_week'};
   }
