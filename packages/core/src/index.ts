@@ -199,6 +199,7 @@ export * from "./game/focusRewardSession";
 export * from "./planner/agendaBatchSchedule";
 export * from "./planner/agendaOpenTime";
 export * from "./planner/agendaConflicts";
+export * from "./planner/weeklyAgendaConflicts";
 export * from "./planner/mixedDayPlan";
 export * from "./planner/mixedPlanningWindows";
 

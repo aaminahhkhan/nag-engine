@@ -255,6 +255,19 @@ def agenda_account():
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
     add_task(a,"Birch chat check",now().date().isoformat(),duration=5)
+    if os.environ.get("LIFEQUEST_QA_WEEKLY_OVERLAPS")=="1":
+        # Independent fictional read-only weekly clash case: exact overnight
+        # carry-in on day three, and another day with missing duration.
+        for title,offset,clock,minutes in [
+            ("Birch night study",2,"23:30",90),
+            ("Birch early reading",3,"00:30",30),
+            ("Birch unknown length",4,"10:30",None),
+        ]:
+            dated=(now().date()+timedelta(days=offset)).isoformat()
+            tid=add_task(a,title,dated,duration=minutes)
+            a["tasks"][tid]["schedule_time"]=clock
+            row=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
+            row.update(planned_clock=clock,scheduled_at=dated+"T"+clock+":00+00:00")
     if os.environ.get("LIFEQUEST_QA_TASK_SPOTLIGHT")=="1":
         current=now().date().isoformat()
         # Opt-in independent fixture: exact today status/priority/estimate

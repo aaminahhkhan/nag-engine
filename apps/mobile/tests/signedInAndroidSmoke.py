@@ -1084,7 +1084,12 @@ def multi_day_study(review_free_study=False):
         assert ui.editable_input("Window start").get("text")=="06:00"
         assert ui.editable_input("Window end").get("text")=="08:30"
         button("Review time overlaps",scroll=True);ui.scroll_find("Saved time overlaps");ui.scroll_find("No known overlaps");ui.capture("native-saved-time-overlaps");button("Back to time review",scroll=True)
+        button("Review next seven days",scroll=True);ui.scroll_find("Schedule clashes")
+        button("Check next seven days",scroll=True);ui.scroll_find("Seven saved dates checked together",exact=False)
+        ui.capture("native-weekly-schedule-clashes")
+        button("Back to day review",scroll=True);ui.scroll_find("Window start")
         assert ui.editable_input("Window start").get("text")=="06:00"
+        assert ui.editable_input("Window end").get("text")=="08:30"
         fill("Rest minutes at start","5",clear=True,dismiss=False,verify_focus=True);ui.adb("shell","input","keyevent","KEYCODE_ENTER")
         button("Check unassigned time",scroll=True);ui.scroll_find("Open time in your saved day")
         ui.scroll_find("145 min unassigned");ui.scroll_find("Choose opening 06:05 – 08:30 · 145 min")

@@ -58,7 +58,7 @@ import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchS
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
 import {projectBrief,projectBriefIntent,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
-import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
+import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,weeklyOverlapIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
@@ -130,7 +130,7 @@ type ChatProps = {
   onProgress?:(window?:ProgressWindow)=>void;
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
-  onAvailability?:(offset:PlanningDayOffset,window?:{start:string;end:string})=>void;
+  onAvailability?:(offset:PlanningDayOffset,window?:{start:string;end:string},weeklyConflicts?:boolean)=>void;
   onLaterAgenda?:(date?:string,includeCards?:boolean)=>void;
   onWeeklyTimeline?:(date?:string)=>void;
   onPrivateReminder?:(intent:ChatPrivateReminderIntent,onSaved:()=>void)=>boolean;
@@ -1700,6 +1700,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!onLaterAgenda||offlineAgenda||agendaLoading){say('Open Agenda’s later dates when the saved calendar is available.');return;}
       say('Let’s look at the tasks you’ve already saved beyond this week. Nothing will be scheduled or changed.');onLaterAgenda();return;
     }
+    if(weeklyOverlapIntent(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||learningDraftLive.current.blocked||breakRef.current){say('Finish or close the current review first. Nothing changed.');return;}
+      if(!onAvailability||offlineAgenda||agendaLoading||busy||taskError||!protectedReady||!projectsReady||projectsSaving||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved calendar right now. I won’t guess about clashes.');return;}
+      say('Let’s check today and the next six saved dates together. You can review the exact times; I won’t move anything.');onAvailability(0,undefined,true);return;
+    }
     const openTimeRequest=parseOpenTimeChat(trimmed,today);
     if(openTimeRequest){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -2745,6 +2751,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'I have 25 minutes free',keywords:["break","rest","available time","free minutes"],action:()=>quickSubmit('I have 25 minutes free')},
       ...(onQuietPause?[{label:'Take a quiet break from X',hint:'Review an in-app nudge pause on this device.',keywords:["mute pause reminders quiet break rest"],action:()=>fillComposer('Pause X for 30 minutes','Choose a short in-app quiet break. Your phone alerts stay as they are.') }]:[]),
       ...(onAvailability?[{label:'Check open time',hint:'See the gaps in your verified plan.',keywords:["available availability","free schedule","calendar gap"],disabled:offlineAgenda||agendaLoading||busy||!protectedReady||!projectsReady||projectsSaving||!!taskError,action:()=>quickSubmit('When am I free today?')}]:[]),
+      ...(onAvailability?[{label:'Check weekly clashes',hint:'Find overlapping saved times for the next seven dates.',keywords:['clashes schedule conflicts overlapping commitments'],disabled:offlineAgenda||agendaLoading||busy||!protectedReady||!projectsReady||projectsSaving||!!taskError,action:()=>quickSubmit('Do I have any schedule conflicts this week?')}]:[]),
       ...(onCareReview?[{label:'Water & sleep log',keywords:["health daily care","hydration","meals","food"],action:()=>quickSubmit('Open daily care')},{label:'Care history',keywords:["water sleep meal history","health log"],action:()=>quickSubmit('Show my water and sleep history')},{label:'Record water',hint:'Fill a measured drink log for review.',keywords:["hydrate hydration","drink ml"],action:()=>fillComposer('Log water: ','Enter the measured amount, date and time, for example 250 mL at 09:00 today.')},{label:'Record sleep',hint:'Fill a dated sleep entry for review.',keywords:["slept wake bedtime","nap"],action:()=>fillComposer('Log sleep: ','Enter both actual dates and times, for example yesterday 23:00 to today 07:00.')},{label:'Record meal',hint:'Fill a meal log for review.',keywords:["eat food breakfast lunch dinner snack"],action:()=>fillComposer('Log meal: ','Try “Log meal: Lunch at 1 pm today”. Review the actual meal and time before saving.')}]:[]),
       ...(onPrivateReminder?[{label:'Private reminders',hint:'Open your saved medication and supplement reminders.',keywords:["medicine medicines medication meds pills supplement tablets","dose"],action:()=>quickSubmit('Open private reminders')},{label:'Add private reminder',hint:'Choose what to remind you about and review its time.',keywords:["medicine medicines medication meds pills supplement tablets","dose alarm"],action:()=>quickSubmit('Add private reminder')}]:[]),
       {label:'Leaving uni now',keywords:["university college class","travel commute home early"],action:()=>quickSubmit('Leaving uni now')},
