@@ -44,7 +44,7 @@ import {deadlineMoveLoad,type DeadlineMoveLoad} from '@foundation/core';
 
 type CardSection='overview'|'plan'|'practice'|'records';
 type OrdinaryCardReview={owner:string;day:string;zone:string;original:ProjectCard|null};
-type CardEditing={id:string|null;form:ProjectInput;ordinary?:OrdinaryCardReview};
+type CardEditing={id:string|null;form:ProjectInput;ordinary?:OrdinaryCardReview;onlyCheckIn?:true};
 const changedCardDraft='This card changed while you were editing. Your draft is still here; cancel and reopen the saved card before editing it again.';
 const changedCardCalendar='The profile day or time zone changed. Cancel this draft and start again.';
 function ordinaryCardMatches(review:OrdinaryCardReview,cards:readonly ProjectCard[]):boolean{
@@ -135,12 +135,13 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [chatDeadline,setChatDeadline]=useState<ChatCardEditSeed|undefined>(()=>initialForm?initialEditSeed:undefined);
   const [editing, setEditing] = useState<CardEditing | null>(()=>
     initialForm&&initialEditSeed?{id:initialEditSeed.original.id,form:initialForm}:null);
-  const deadlineKind=chatDeadline?.original.kind??'exam';
+  const deadlineKind=chatDeadline?.original.kind??editing?.ordinary?.original?.kind??'exam';
   const nextStepOnly=!!chatDeadline&&'nextStep'in chatDeadline;
-  const checkInOnly=!!chatDeadline&&'checkInOn'in chatDeadline;
+  const checkInOnly=!!editing?.onlyCheckIn||!!chatDeadline&&'checkInOn'in chatDeadline;
   const projectDateOnly=!!chatDeadline&&!nextStepOnly&&!checkInOnly&&deadlineKind==='project';
   const chatDeadlineStale=!!chatDeadline&&(!ready||!verifyChatCardReviewSeed(chatDeadline,projects.ownerId,today,projects.timeZone,cards));
   const ordinaryReview=editing?.ordinary;
+  const checkInOriginal=checkInOnly?(chatDeadline?.original??ordinaryReview?.original):null;
   const ordinaryCalendarCurrent=(review:OrdinaryCardReview)=>focusScope.current.profileReady&&
     focusScope.current.owner===review.owner&&focusScope.current.today===review.day&&focusScope.current.zone===review.zone&&
     profileDayKey(new Date(),review.zone)===review.day;
@@ -202,6 +203,18 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     }
     if(seed&&(chatDeadlineStale||!sameChatCalendar(seed)||editing.id!==seed.original.id)){
       setValidation('The saved '+deadlineKind+' or profile calendar changed. Open a fresh review. Nothing was saved.');return;
+    }
+    if(editing.onlyCheckIn){
+      const original=ordinary?.original,checkInOn=editing.form.checkInOn;
+      if(!original||!ordinary||original.completed||original.archived||typeof checkInOn!=='string'||!validProjectCheckInChange(checkInOn,original.checkInOn,today)){setValidation('Choose a real follow-up date from today through the next 365 days, or clear it.');return;}
+      let changed=false;
+      const ok=await write(existing=>{
+        if(!ordinaryCardMatches(ordinary,existing))return existing;
+        changed=true;return existing.map(card=>card.id===original.id?{...card,checkInOn}:card);
+      },()=>ordinaryCalendarCurrent(ordinary));
+      if(!changed){setValidation(changedCardDraft);return;}
+      if(ok){setEditing(null);setFocusCard(original.id);setDetailSection('overview');setValidation('');clearMoves();}
+      return;
     }
     const result = validateProject(editing.form);
     if ('error' in result) { setValidation(result.error); return; }
@@ -486,7 +499,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </>}
       </>}
       {ready&&libraryOpen&&!!archiveNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{archiveNotice}</Text>}
-      {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={!libraryInteractive} preparing={libraryHydrating||!librarySettled} onOpen={(id,match)=>{if(!libraryInteractive)return;const selected=cards.find(card=>card.id===id),chapter=match?.kind==='chapter',step=match?.kind==='learning-step';setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(selected?.focusSession?'practice':selected&&(chapter||step)?'plan':'overview');setRevealSyllabus(chapter?id:null);setRevealLearningPath(step?id:null);setRevealRevision(null);}}/>}
+      {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={!libraryInteractive} preparing={libraryHydrating||!librarySettled} onOpen={(id,match)=>{if(!libraryInteractive)return;const selected=cards.find(card=>card.id===id),chapter=match?.kind==='chapter',step=match?.kind==='learning-step';setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(libraryFilter==='followups'?'overview':selected?.focusSession?'practice':selected&&(chapter||step)?'plan':'overview');setRevealSyllabus(chapter?id:null);setRevealLearningPath(step?id:null);setRevealRevision(null);}}/>}
       {archiveReview&&<ProjectArchivePanel key={archiveReview.original.id+'-'+archiveReview.action} card={archiveReview.original} mode={archiveReview.action} ready={ready&&profileReady} stale={archiveStale} saving={saving} onAction={()=>void confirmArchive()} onCancel={()=>{setArchiveReview(null);setValidation('');}}/>}
       {!archiveReview&&ready&&archivedCard&&<ProjectArchivePanel key={archivedCard.id} card={archivedCard} mode="view" ready={ready&&profileReady} saving={saving} onAction={()=>openArchiveReview(archivedCard,'restore')} onCancel={()=>{openLibrary();setCalendarOpen(false);setLibraryFilter('archived');}}/>}
       {!!roadmapNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{roadmapNotice}</Text>}
@@ -507,17 +520,17 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       </View>}
       {editing && <View style={styles.card} testID={checkInOnly?'card-check-in-review':nextStepOnly?'card-next-step-review':projectDateOnly?'project-date-review':ordinaryReview?'ordinary-card-editor':undefined}>
         {!deadlineReview&&<>
-        <Text accessibilityRole="header" style={styles.heading}>{checkInOnly?'Review check-in from Chat':nextStepOnly?'Review next step from Chat':chatDeadline?'Review '+deadlineKind+' date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
+        <Text accessibilityRole="header" style={styles.heading}>{checkInOnly?(editing.onlyCheckIn?'Review X check-in':'Review check-in from Chat'):nextStepOnly?'Review next step from Chat':chatDeadline?'Review '+deadlineKind+' date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
         {chatDeadline&&!checkInOnly&&<Text style={styles.muted}>Current date: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. {nextStepOnly?'Only the next step can change.':projectDateOnly?'Only the project date can change.':'Only the exam date and reviewed study moves can change.'}</Text>}
         {chatDeadlineStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved {deadlineKind} or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
-        {checkInOnly&&chatDeadline?<View style={styles.ordinaryFields}>
+        {checkInOnly&&checkInOriginal?<View style={styles.ordinaryFields}>
           <View style={[styles.editorIdentity,deadlineKind==='exam'?styles.examHero:styles.projectHero]}>
             <Text style={styles.label}>{deadlineKind==='exam'?'EXAM':'PROJECT'}</Text>
-            <Text style={styles.heading}>{chatDeadline.original.title}</Text>
-            <Text style={styles.muted}>Current check-in: {chatDeadline.original.checkInOn?formatProjectDate(chatDeadline.original.checkInOn):'Not set'}</Text>
-            <Text style={styles.muted}>Deadline: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. Only the check-in date can change.</Text>
+            <Text style={styles.heading}>{checkInOriginal.title}</Text>
+            <Text style={styles.muted}>Current check-in: {checkInOriginal.checkInOn?formatProjectDate(checkInOriginal.checkInOn):'Not set'}</Text>
+            <Text style={styles.muted}>Deadline: {checkInOriginal.dueDate?formatProjectDate(checkInOriginal.dueDate):'Not set'}. Only the check-in date can change.</Text>
           </View>
-          <ProjectCheckInField initialOpen value={editing.form.checkInOn} today={today} disabled={saving||chatDeadlineStale||!profileReady} onChange={checkInOn=>updateForm({checkInOn})}/>
+          <ProjectCheckInField initialOpen value={editing.form.checkInOn} today={today} disabled={saving||chatDeadlineStale||ordinaryStale||!profileReady} onChange={checkInOn=>updateForm({checkInOn})}/>
         </View>:ordinaryReview?<View style={styles.ordinaryFields}>
           <View style={[styles.editorIdentity,editing.form.kind==='exam'?styles.examHero:styles.projectHero]}>
             <View style={styles.detailHeadingRow}><QuestArtBadge id={editing.form.kind==='exam'?'cards':'plan'} tone={editing.form.kind==='exam'?semantic.plan:semantic.care}/><View style={styles.detailHeadingCopy}><Text style={styles.label}>{editing.form.kind==='exam'?'EXAM':'PROJECT'}</Text><Text style={styles.copy}>{editing.form.kind==='exam'?'Prepare for an exam':'Work toward a goal'}</Text></View></View>
@@ -673,6 +686,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             }));
           }} />
         </View>}
+        {detailSection==='overview'&&!card.completed&&!card.archived&&<Action label="Review X check-in" secondary disabled={saving||!ready||!profileReady||childDrafts.size>0} onPress={()=>askLeave('review this check-in',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep,important:card.important,checkInOn:card.checkInOn??''},ordinary:openOrdinaryReview(card),onlyCheckIn:true});setProgress(null);setValidation('');})}/>}
         {detailSection==='overview'&&<ProjectAgendaLinks key={card.id+'-agenda-links'} card={card}
           scope={{owner:projects.ownerId,today,zone:projects.timeZone}} ready={ready&&profileReady&&!projects.error} saving={saving}
           onChange={async(review,childGuard)=>{

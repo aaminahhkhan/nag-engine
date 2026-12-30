@@ -50,6 +50,19 @@ export function savedProjectCheckIns(cards:readonly ProjectCard[],start:string,e
   .sort((a,b)=>a.checkInOn!.localeCompare(b.checkInOn!)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
 }
 
+/** The exact, authored calendar dates across active cards. Passing a date
+ * does not make a promise broken or imply that any work was missed. */
+export type ProjectFollowUpGroup = 'today'|'earlier'|'upcoming';
+export function projectFollowUpReview(cards:readonly ProjectCard[],today:string|null):{group:ProjectFollowUpGroup;card:ProjectCard}[]|null{
+ if(!today||!validProjectDate(today))return null;
+ const saved=savedProjectCheckIns(cards,'0001-01-01','9999-12-31');
+ const rows=saved.map(card=>({card,group:(card.checkInOn===today?'today':card.checkInOn!<today?'earlier':'upcoming') as ProjectFollowUpGroup}));
+ const order={today:0,earlier:1,upcoming:2};
+ return rows.sort((a,b)=>order[a.group]-order[b.group]||
+  (a.group==='earlier'?b.card.checkInOn!.localeCompare(a.card.checkInOn!):a.card.checkInOn!.localeCompare(b.card.checkInOn!))||
+  Number(b.card.important===true)-Number(a.card.important===true)||a.card.title.localeCompare(b.card.title)||a.card.id.localeCompare(b.card.id));
+}
+
 export function sortProjectCards(cards: readonly ProjectCard[]): ProjectCard[] {
   return [...cards].sort((a, b) => Number(!!a.completed) - Number(!!b.completed)
     || Number(!a.dueDate) - Number(!b.dueDate)
