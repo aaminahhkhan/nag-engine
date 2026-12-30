@@ -2090,6 +2090,32 @@ def project_chat_capture():
     ui.scroll_find("Card reopened. Your original records are retained.");button("Mark complete",scroll=True)
     button("Cancel card status review");button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed natural card closure and reopen, actual cancel/confirm, original status and unchanged wallet.",flush=True)
+    # Direct local timer handoff uses a single exact saved card. Opening the
+    # draft must not start anything; the explicit start remains unavailable
+    # while a real saved commitment or profile-day edge blocks it.
+    button("Chat with X",scroll=True);fill_chat_command("Focus for 15 minutes on project Cedar batch project");button("Send message")
+    ui.find("Card focus");ui.scroll_find("Project · Cedar batch project");ui.scroll_find("15 min · Local timer")
+    ui.capture("native-named-focus-preview");button("Back to Chat");ui.find("Message X")
+    fill_chat_command("Focus for 15 minutes on project Cedar batch project");button("Send message")
+    ui.find("Card focus");ui.scroll_find("Project · Cedar batch project")
+    # The clock may land on a real midnight boundary while hosted runners
+    # queue. The exact disabled state must match the visible blocker; it
+    # is never overridden by the harness. Browser fixtures cover both.
+    ui.scroll_find("Start 15 minute focus")
+    node=ui.matching_node(ui.ui_tree(),"Start 15 minute focus",exact=True,checkable=False)
+    assert node is not None
+    if node.attrib.get("enabled")=="true":
+        button("Start 15 minute focus",scroll=True);ui.scroll_find("Pause focus");ui.capture("native-named-focus-running")
+        button("Pause focus",scroll=True);ui.scroll_find("Resume focus")
+        button("Discard session",scroll=True);button("Confirm discard",scroll=True);ui.find("Focus discarded")
+        button("Return to Chat",scroll=True)
+        print("PASS: installed typed exact named focus preview, explicit start, pause and discard.",flush=True)
+    else:
+        assert any(ui.matching_node(ui.ui_tree(),reason,exact=False,checkable=False) for reason in ("cross the profile day","protected or planned study window","scheduled Agenda task","Agenda time needs review","private reminder needs its time checked","scheduled Agenda task needs an estimated end")), "Disabled named focus must explain the actual blocker"
+        ui.capture("native-named-focus-protected");button("Back to Chat")
+        print("PASS: installed named focus preview and real disabled calendar blocker; actual start covered separately in browser.",flush=True)
+    button("Home");ui.find("0 Coins")
+
 
     # Multi-date tasks use the same canonical Agenda receipt, not the card
     # store. Check the exact two dates in the real editor and after save.

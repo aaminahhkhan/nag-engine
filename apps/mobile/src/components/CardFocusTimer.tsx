@@ -5,7 +5,7 @@ import {AccessibilityInfo,AppState,Platform,Pressable,StyleSheet,Text,View} from
 import * as Crypto from 'expo-crypto';
 import {
   focusDurations,focusRemainingMs,focusElapsedWholeMinutes,focusLogReview,focusMayCreditStudy,matchingFocusStudy,matchingFocusLearningSteps,learningKindLabels,formatProjectDate,studySessionClock,
-  type FocusAction,type FocusLogReview,type FocusCredit,type FocusSession,type ProjectCard,type StudySession,
+  type NamedFocusMinutes,type FocusAction,type FocusLogReview,type FocusCredit,type FocusSession,type ProjectCard,type StudySession,
 } from '@foundation/core';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -46,8 +46,8 @@ function FocusCountdown({session,focused=false}:{session:FocusSession;focused?:b
  </Pressable>{progress}</>;
 }
 
-export default function CardFocusTimer({card,today,zone,disabled,anotherCardActive,onAction,onLog,plannedTarget,focusedLayout=false}:{
-  card:ProjectCard;today:string;zone:string;disabled:boolean;anotherCardActive:boolean;plannedTarget?:StudySession;focusedLayout?:boolean;
+export default function CardFocusTimer({card,today,zone,disabled,anotherCardActive,onAction,onLog,plannedTarget,requestedMinutes,requestedBlocked=false,focusedLayout=false}:{
+  card:ProjectCard;today:string;zone:string;disabled:boolean;anotherCardActive:boolean;plannedTarget?:StudySession;requestedMinutes?:NamedFocusMinutes;requestedBlocked?:boolean;focusedLayout?:boolean;
   onAction:(action:FocusAction)=>Promise<boolean>;
   onLog:(review:FocusLogReview)=>Promise<{ok:boolean;error?:string}>;
 }) {
@@ -89,7 +89,7 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   },[session?.id,session?.endAtMs]);
   const act=async(action:FocusAction)=>{
     if(lock.current||disabled)return;lock.current=true;setSaving(true);setError('');
-    try{const ok=await onAction(action);if(alive.current){if(!ok)setError('The timer could not be saved. Reopen the current card before trying again.');else setConfirmDiscard(false);setNow(Date.now());}}
+    try{const ok=await onAction(action);if(alive.current){if(!ok&&!(requestedMinutes&&action.kind==='start'))setError('The timer could not be saved. Reopen the current card before trying again.');else if(ok)setConfirmDiscard(false);setNow(Date.now());}}
     catch{if(alive.current)setError('The timer could not be saved. Your previous data remains.');}
     finally{lock.current=false;if(alive.current)setSaving(false);}
   };
@@ -113,12 +113,15 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   const primaryAction=(label:string,press:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} disabled={blocked} style={[styles.startPlanned,styles.focusPrimary,blocked&&styles.disabled]}><Text style={styles.primaryText}>{label}</Text></Pressable>;
   const secondaryAction=(label:string,press:()=>void,inactive=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={blocked||inactive} onPress={press} style={[styles.focusSecondary,(blocked||inactive)&&styles.disabled]}><Text style={styles.secondaryText}>{label}</Text></Pressable>;
   if(!session)return <View style={[styles.panel,compactLayout&&styles.focusPanel,compactLayout&&styles.readyPanel]} testID={'focus-timer-'+card.id}>
-    <Text accessibilityRole="header" style={[styles.title,focusedLayout&&styles.center]}>{focusedLayout?"Ready when you are":"Focus timer"}</Text>
+    <Text accessibilityRole="header" style={[styles.title,focusedLayout&&styles.center]}>{requestedBlocked?"Start unavailable":focusedLayout?"Ready when you are":"Focus timer"}</Text>
     {anotherCardActive?<Text style={styles.copy}>A focus session is open on another card.</Text>:<>
       {plannedTarget?<>
         {focusedLayout?<><Text style={styles.focusTopic}>{plannedTarget.topic||card.title}</Text><Text style={[styles.countdown,styles.focusedCountdown,styles.timerInk]}>{plannedTarget.minutes}:00</Text><Text style={[styles.copy,styles.center]}>Start when ready. Study is recorded only after your review; no XP or Coins.</Text></>:<><Text style={styles.copy}>Study block: {plannedTarget.topic||card.title} · {plannedTarget.minutes} min{studySessionClock(plannedTarget)?' · '+studySessionClock(plannedTarget):''}</Text>
         <Text style={styles.copy}>Start when you’re ready. This local timer never awards XP or Coins. Study is recorded only after your review.</Text></>}
         <Pressable accessibilityRole="button" disabled={blocked} onPress={()=>void act({kind:'start-study',target:{...plannedTarget},id:Crypto.randomUUID(),zone})} style={[styles.startPlanned,focusedLayout&&styles.focusPrimary,blocked&&styles.disabled]}><Text style={focusedLayout?styles.primaryText:styles.choiceText}>Start planned study focus</Text></Pressable>
+      </>:requestedMinutes?<><Text style={[styles.countdown,styles.focusedCountdown,styles.timerInk]}>{requestedMinutes}:00</Text>
+        <Text style={[styles.copy,styles.center]}>Start when ready. No study checkmark or XP or Coins; review elapsed time afterward.</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={'Start '+requestedMinutes+' minute focus'} accessibilityState={{disabled:blocked}} disabled={blocked} onPress={()=>void act({kind:'start',minutes:requestedMinutes,id:Crypto.randomUUID(),zone})} style={[styles.startPlanned,styles.focusPrimary,blocked&&styles.namedDisabled]}><Text style={[styles.primaryText,blocked&&styles.namedDisabledText]}>Start {requestedMinutes} minute focus</Text></Pressable>
       </>:<>
         <Text style={styles.copy}>Pick a quiet block, pause whenever you need to, then decide how to log it when you’re done. This timer does not award XP or Coins.</Text>
         <View style={styles.actions}>{focusDurations.map(minutes=><StudyAction key={minutes} label={'Focus for '+minutes+' min'} disabled={blocked}
@@ -215,7 +218,7 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
 const styles=StyleSheet.create({
  panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:8},
  title:{color:blue.ink,fontWeight:'800',fontSize:17},copy:{color:blue.secondary,fontSize:13,lineHeight:19},
- countdown:{color:blue.ink,fontWeight:'800',fontSize:30,fontVariant:['tabular-nums']},focusedCountdown:{fontSize:52,lineHeight:65,textAlign:'center'},center:{textAlign:'center'},focusPanel:{padding:14,gap:12},readyPanel:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},pausedPanel:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},completePanel:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},reviewPanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder},timerInk:{color:semantic.plan.ink},timerTrack:{height:8,borderRadius:5,overflow:'hidden'},focusTopic:{color:blue.ink,fontSize:19,lineHeight:24,fontWeight:'700',textAlign:'center'},focusPrimary:{...buttons.primary,minHeight:48},primaryText:{...buttons.selectedLabel,fontSize:15,textAlign:'center'},focusSecondary:{minHeight:44,justifyContent:'center',alignItems:'center',paddingVertical:6},secondaryText:{color:blue.secondary,fontSize:14,fontWeight:'700',textAlign:'center'},focusCredit:{gap:8},alternatives:{gap:6,paddingTop:5,borderTopWidth:1,borderTopColor:blue.paperBorder},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
+ countdown:{color:blue.ink,fontWeight:'800',fontSize:30,fontVariant:['tabular-nums']},focusedCountdown:{fontSize:52,lineHeight:65,textAlign:'center'},center:{textAlign:'center'},focusPanel:{padding:14,gap:12},readyPanel:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},pausedPanel:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},completePanel:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},reviewPanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder},timerInk:{color:semantic.plan.ink},timerTrack:{height:8,borderRadius:5,overflow:'hidden'},focusTopic:{color:blue.ink,fontSize:19,lineHeight:24,fontWeight:'700',textAlign:'center'},focusPrimary:{...buttons.primary,minHeight:48},primaryText:{...buttons.selectedLabel,fontSize:15,textAlign:'center'},namedDisabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},namedDisabledText:{color:semantic.muted.ink},focusSecondary:{minHeight:44,justifyContent:'center',alignItems:'center',paddingVertical:6},secondaryText:{color:blue.secondary,fontSize:14,fontWeight:'700',textAlign:'center'},focusCredit:{gap:8},alternatives:{gap:6,paddingTop:5,borderTopWidth:1,borderTopColor:blue.paperBorder},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
  learningSummary:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border,borderWidth:1,borderRadius:10,padding:12,gap:4},learningMinutes:{fontSize:28,lineHeight:34,fontWeight:'800',color:semantic.done.ink},learningCaption:{fontSize:13,lineHeight:18,color:semantic.done.ink},
  learningSelected:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},learningSelectedText:{color:semantic.plan.ink,fontWeight:'800'},
  review:{backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:9,gap:8},
