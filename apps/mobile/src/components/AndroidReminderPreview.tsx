@@ -65,7 +65,7 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldo
         // Isolated QA only: the real health screen opens the same saved item
         // after a tray notification, not a synthetic success message.
         await AsyncStorage.setItem('@lifequest/medications/v1/offline-android-medication-fixture',JSON.stringify(sample));
-        const medication=await syncMedicationReminders(sample,'UTC',now);
+        const medication=await syncMedicationReminders('offline-android-medication-fixture',sample,'UTC',now);
         if(medication!=='ok')throw new Error('Could not schedule the medication control');
       }
       const queued = (await Notifications.getAllScheduledNotificationsAsync()).filter(request =>

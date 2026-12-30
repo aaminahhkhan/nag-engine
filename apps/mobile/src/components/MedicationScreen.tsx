@@ -10,6 +10,7 @@ import {
 import type {useMedicationLog} from '../lib/useMedicationLog';
 import {cancelMedicationSnooze,scheduleMedicationSnooze,requestNotificationPermissions,type MedicationNotificationTarget} from '../lib/notifications';
 import BlueHourHeader from './BlueHourHeader';
+import MedicationQueueReview from './MedicationQueueReview';
 import QuestArtBadge from './QuestArtBadge';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import FocusedSectionTabs from './FocusedSectionTabs';
@@ -79,14 +80,14 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   };
   const [historyTarget,setHistoryTarget]=useState<MedicationNotificationTarget>();
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
-  const selected=target??historyTarget;
+  const selected=target&&(!target.owner||target.owner===log.owner)?target:historyTarget;
   useEffect(()=>{if(selected){scroll.current?.scrollTo({y:0,animated:false});setActionNotice('');}},[selected?.reminderId,selected?.scheduledDate,selected?.scheduledTime]);
   useEffect(()=>{if(target)setHistoryTarget(undefined);},[target]);
   const sameNames=useMemo(()=>{const groups=new Map<string,string[]>();for(const r of log.store.reminders){const key=r.name.trim().toLocaleLowerCase();const ids=groups.get(key);if(ids)ids.push(r.id);else groups.set(key,[r.id]);}return groups;},[log.store.reminders]);
   const nameFor=(reminder:MedicationReminder)=>{const ids=sameNames.get(reminder.name.trim().toLocaleLowerCase())??[];return reminder.name+(ids.length>1?' · reminder '+(ids.indexOf(reminder.id)+1):'');};
   const localDay=(reminder:MedicationReminder)=>medicationDateForReminder(reminder,now,timeZone);
   const statusFor=(reminder:MedicationReminder)=>{const day=localDay(reminder);return day?medicationReminderStatus(reminder,day):'unavailable';};
-  const slot=log.ready&&profileReady&&selected?resolveMedicationTargetAt(log.store,selected,now,timeZone):null;
+  const slot=log.ready&&profileReady&&selected&&(!selected.owner||selected.owner===log.owner)?resolveMedicationTargetAt(log.store,selected,now,timeZone):null;
   const schedules=log.ready&&profileReady&&!selected&&!chatSeed?log.store.reminders:[];
   const active=!profileReady||!log.ready||!!chatSeed?[]:selected?(slot?[slot.reminder]:[]):log.store.reminders.filter(item=>{const day=localDay(item);return !!day&&statusFor(item)==='active'&&medicationOccursOn(item,day);});
   const visibleSchedules=schedules.filter(item=>scheduleFilter==='all'||(scheduleFilter==='current'&&['active','scheduled'].includes(statusFor(item)))||(scheduleFilter==='inactive'&&['paused','ended','replaced'].includes(statusFor(item))));
@@ -169,7 +170,8 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     }finally{saveLock.current=false;if(mounted.current)setReviewSaving(false);}
   };
   const record=async(reminderId:string,scheduledDate:string,scheduledTime:string,outcome:MedicationOutcome)=>{
-    const exact={reminderId,scheduledDate,scheduledTime};
+    const exact={reminderId,scheduledDate,scheduledTime},recordOwner=log.owner;
+    const current=()=>log.isOwnerCurrent();
     const saved=await log.write(store=>{
       const resolved=resolveMedicationTargetAt(store,exact,new Date(),timeZone);
       if(!resolved||outcome==='snoozed'&&!resolved.canSnooze)throw new Error('This reminder is unavailable.');
@@ -178,14 +180,14 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       return recordMedicationOutcome(store,{id:Crypto.randomUUID(),...exact,outcome,
         recordedAt:new Date().toISOString(),correctionOf:previous?.id??null});
     });
-    if(!saved)return;
-    setActionNotice('');
+    if(!saved||!current())return;
+    if(mounted.current)setActionNotice('');
     if(outcome==='snoozed'){
       if(Platform.OS==='web'){setActionNotice('Snooze saved. Device rescheduling is available in the installed app.');return;}
-      const status=await scheduleMedicationSnooze(exact,new Date(),10);
-      setActionNotice(status==='ok'?'Reminder snoozed for 10 minutes.':status==='permission'
+      const status=await scheduleMedicationSnooze(recordOwner,exact,new Date(),10,current);
+      if(mounted.current&&current())setActionNotice(status==='ok'?'Reminder snoozed for 10 minutes.':status==='permission'
         ?'Snooze saved, but device notifications are blocked.':'Snooze saved, but the device reminder could not be scheduled.');
-    }else {try{await cancelMedicationSnooze(exact);}catch{setActionNotice('Record saved, but the device alert could not be cleared.');}}
+    }else {try{await cancelMedicationSnooze(recordOwner,exact,current);}catch{if(mounted.current&&current())setActionNotice('Record saved, but the device alert could not be cleared.');}}
   };
   const alertCopy=Platform.OS==='web'?'Device alerts are available in the installed Android or iOS app.'
     :log.notificationStatus==='permission'?'Device alerts are blocked. Enable LifeQuest notifications in system settings.'
@@ -221,6 +223,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       {schedulesView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your saved schedules</Text><Text style={styles.meta}>Pause, resume or replace your entered reminder schedule. No intake record is created.</Text></View></View>}
       {historyView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your recorded outcomes</Text><Text style={styles.meta}>Corrections retain the earlier record. A missing entry does not mean you missed a dose.</Text></View></View>}
       {(todayView||schedulesView)&&safetyPanel}
+      {schedulesView&&<MedicationQueueReview log={log} zone={timeZone} profileReady={profileReady}/>}
       {schedulesView&&<Text style={styles.meta}>Each reminder keeps its saved timezone even if your profile changes. Agenda shows only the private reminder minute. Medication actions earn no rewards.</Text>}
       {selected&&<View accessibilityLabel={'Opened medication reminder for '+selected.scheduledTime+' on '+selected.scheduledDate}
         style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>

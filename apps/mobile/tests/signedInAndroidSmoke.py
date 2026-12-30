@@ -4025,6 +4025,14 @@ def private_reminder_chat():
         (ui.OUTPUT/("medication-replacement-alarm-"+stage+"-failed.txt")).write_text(dump)
         raise AssertionError("Exact medication replacement alarms not confirmed: "+stage)
     wait_medication_alarms([(original_alarm,True),(independent_alarm,True)],"before")
+    # Independently observed native alarm and redacted private registry review.
+    button("Check pending private alerts",scroll=True);ui.scroll_find("Pending private alerts")
+    summary=ui.scroll_find("verified pending alert",exact=False)
+    assert re.match(r"^[1-9][0-9]* verified pending alerts?$",summary.get("text") or summary.get("content-desc") or ""), "No verified native private alert"
+    ui.scroll_find(original_alarm.strftime("%-d %b %Y")+" · 09:00")
+    ui.capture("native-private-pending-queue-before")
+    button("Close private alert check",scroll=True)
+
     button("Replace reminder: Synthetic private reminder",scroll=True)
     ui.scroll_find("Original schedule · stays in history")
     assert not ui.editable_input("Dose as written").get("text"),"Replacement must not infer a dose"
@@ -4049,6 +4057,14 @@ def private_reminder_chat():
     wait_medication_alarms([(original_alarm,False),(replacement_alarm,True),
         (replacement_alarm+timedelta(days=1),False),(replacement_alarm+timedelta(days=7),True),
         (independent_alarm,True)],"after-weekday")
+    button("Check pending private alerts",scroll=True);ui.scroll_find("Pending private alerts")
+    summary=ui.scroll_find("verified pending alert",exact=False)
+    assert re.match(r"^[1-9][0-9]* verified pending alerts?$",summary.get("text") or summary.get("content-desc") or ""), "No verified native private alert"
+    ui.scroll_find(replacement_alarm.strftime("%-d %b %Y")+" · 18:10")
+    assert not ui.matching_node(ui.ui_tree(),original_alarm.strftime("%-d %b %Y")+" · 09:00",exact=True,checkable=False)
+    ui.capture("native-private-pending-queue-after")
+    button("Close private alert check",scroll=True)
+
     # Create a fictional current-day reminder and two explicit outcomes. The
     # history review must preserve the original scheduled date and correction,
     # with no assumption from an empty date or model-generated instructions.

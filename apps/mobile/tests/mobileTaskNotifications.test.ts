@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {computeProtectedReminderPlan,prayerReminderIdentifier,deviceAlertEnabled,applyProjectArchiveChange,type ProjectCard,type UserState} from '@foundation/core';
 import { confirmPausedPhoneCategories, clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,readAndroidPhoneQueue,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncTaskPhoneAlertCategory, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, syncPrayerReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
+  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,readAndroidPhoneQueue,readMedicationPhoneQueue,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncTaskPhoneAlertCategory, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, syncPrayerReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
 
 import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/studyReminderReconciliation';
 
@@ -307,7 +307,7 @@ describe('native medication reminder adapter with a mocked OS',()=>{
     source:'Prescription label',active:true,createdAt:'2026-12-08T08:00:00Z'}],records:[]};
 
   it('queues private time-zone slots, preserves unchanged alerts, and cancels every slot when paused',async()=>{
-    await expect(syncMedicationReminders(medication,'Asia/Karachi',now)).resolves.toBe('ok');
+    await expect(syncMedicationReminders('owner-a',medication,'Asia/Karachi',now)).resolves.toBe('ok');
     expect(phone.records.size).toBe(14);
     const first=[...phone.records.values()][0];
     expect(first.content).toMatchObject({title:'LifeQuest medication reminder',
@@ -318,31 +318,59 @@ describe('native medication reminder adapter with a mocked OS',()=>{
     expect(first.content.data).not.toHaveProperty('name');
     expect(first.content.data).not.toHaveProperty('dose');
     expect(first.content.data).not.toHaveProperty('instructions');
-    await syncMedicationReminders(medication,'Asia/Karachi',now);
+    await syncMedicationReminders('owner-a',medication,'Asia/Karachi',now);
     expect(phone.schedule).toHaveBeenCalledTimes(14);
-    await syncMedicationReminders({...medication,reminders:[{...medication.reminders[0],active:false}]},'Asia/Karachi',now);
+    await syncMedicationReminders('owner-a',{...medication,reminders:[{...medication.reminders[0],active:false}]},'Asia/Karachi',now);
     expect(phone.records.size).toBe(0);
   });
 
+  it('does not drop unchanged ownerless legacy alarms to add metadata, and replaces explicitly foreign ones',async()=>{
+    await syncMedicationReminders('owner-a',medication,'Asia/Karachi',now);
+    const first=[...phone.records.values()][0];delete first.content.data.owner;
+    phone.schedule.mockClear();phone.cancel.mockClear();
+    await syncMedicationReminders('owner-a',medication,'Asia/Karachi',now);
+    expect(phone.schedule).not.toHaveBeenCalled();expect(phone.cancel).not.toHaveBeenCalled();
+    expect([...phone.records.values()].filter(r=>r.content.data.owner===undefined)).toHaveLength(1);
+    await syncMedicationReminders('owner-b',medication,'Asia/Karachi',now);
+    expect([...phone.records.values()].filter(r=>r.content.data.owner==='owner-b')).toHaveLength(13);
+    expect([...phone.records.values()].filter(r=>r.content.data.owner===undefined)).toHaveLength(1);
+  });
+  it('reads only the private current-owner queue without permission or scheduling writes',async()=>{
+    await syncMedicationReminders('owner-a',medication,'Asia/Karachi',now);
+    const actual=[...phone.records.values()].map(r=>({...r,trigger:{type:'date',repeats:false,channelId:'medication-reminders',value:r.content.data.lifeQuestAtMs}}));
+    phone.read.mockResolvedValue(actual);phone.schedule.mockClear();phone.cancel.mockClear();phone.permissions.mockClear();phone.request.mockClear();
+    expect(await readMedicationPhoneQueue('owner-a',medication,'Asia/Karachi',()=>true)).toMatchObject({expectedRegular:14,items:expect.arrayContaining([{kind:'scheduled',atMs:actual[0].trigger.value}]),unverified:false});
+    expect(await readMedicationPhoneQueue('owner-b',medication,'Asia/Karachi',()=>true)).toMatchObject({items:[],unverified:false});
+    expect(phone.schedule).not.toHaveBeenCalled();expect(phone.cancel).not.toHaveBeenCalled();expect(phone.permissions).not.toHaveBeenCalled();expect(phone.request).not.toHaveBeenCalled();
+    let active=true;phone.read.mockImplementation(async()=>{active=false;return actual;});expect(await readMedicationPhoneQueue('owner-a',medication,'Asia/Karachi',()=>active)).toBeNull();
+    phone.platform.OS='web';phone.read.mockClear();expect(await readMedicationPhoneQueue('owner-a',medication,'Asia/Karachi',()=>true)).toBeNull();expect(phone.read).not.toHaveBeenCalled();
+  });
+  it('does not cancel another owner snooze from a direct acknowledgement; refuses stale scheduling',async()=>{
+    const slot={reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'};
+    await scheduleMedicationSnooze('owner-a',slot,now);
+    const id='lq-med-snooze:iron:2026-12-08:2100';await cancelMedicationSnooze('owner-b',slot);
+    expect(phone.records.get(id)?.content.data.owner).toBe('owner-a');expect(phone.cancel).not.toHaveBeenCalled();
+    expect(await scheduleMedicationSnooze('owner-b',slot,now,10,()=>false)).toBe('error');expect(phone.records.get(id)?.content.data.owner).toBe('owner-a');
+  });
   it('keeps independent slot snoozes, replaces one safely, and clears only the acknowledged slot',async()=>{
     const am={reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'09:00'};
     const pm={...am,scheduledTime:'21:00'};
-    await expect(scheduleMedicationSnooze(am,now)).resolves.toBe('ok');
-    await expect(scheduleMedicationSnooze(pm,now)).resolves.toBe('ok');
+    await expect(scheduleMedicationSnooze('owner-a',am,now)).resolves.toBe('ok');
+    await expect(scheduleMedicationSnooze('owner-a',pm,now)).resolves.toBe('ok');
     const id='lq-med-snooze:iron:2026-12-08:2100',other='lq-med-snooze:iron:2026-12-08:0900';
     expect(phone.records.size).toBe(2);
-    expect(medicationNotificationTarget(phone.records.get(id)?.content.data)).toEqual(pm);
+    expect(medicationNotificationTarget(phone.records.get(id)?.content.data)).toEqual({...pm,owner:'owner-a'});
     expect(phone.schedule.mock.calls.at(-1)?.[0].trigger).toMatchObject({date:new Date('2026-12-08T12:10:00Z'),
       channelId:'medication-reminders'});
-    await scheduleMedicationSnooze(pm,new Date('2026-12-08T12:05:00Z'));
+    await scheduleMedicationSnooze('owner-a',pm,new Date('2026-12-08T12:05:00Z'));
     expect(phone.records.size).toBe(2);
     expect(phone.records.get(id)?.content.data.lifeQuestAtMs).toBe(Date.parse('2026-12-08T12:15:00Z'));
-    await cancelMedicationSnooze(pm);
+    await cancelMedicationSnooze('owner-a',pm);
     expect([...phone.records.keys()]).toEqual([other]);
     phone.permissions.mockResolvedValue({granted:false});
-    await expect(scheduleMedicationSnooze(pm,now)).resolves.toBe('permission');
+    await expect(scheduleMedicationSnooze('owner-a',pm,now)).resolves.toBe('permission');
     expect([...phone.records.keys()]).toEqual([other]);
-    await expect(scheduleMedicationSnooze({...pm,scheduledTime:'25:00'},now)).resolves.toBe('error');
+    await expect(scheduleMedicationSnooze('owner-a',{...pm,scheduledTime:'25:00'},now)).resolves.toBe('error');
   });
 
   it('reconciles snoozes on pause, date rollover, missing record, and final acknowledgement',async()=>{
@@ -353,29 +381,31 @@ describe('native medication reminder adapter with a mocked OS',()=>{
     const store={...medication,reminders:[{...medication.reminders[0],times:['09:00','21:00']}],
       records:[{id:'am',...am,outcome:'snoozed' as const,recordedAt:afterBoth.toISOString(),correctionOf:null},
         {id:'pm',...pm,outcome:'snoozed' as const,recordedAt:afterBoth.toISOString(),correctionOf:null}]};
-    await scheduleMedicationSnooze(am,afterBoth);await scheduleMedicationSnooze(pm,afterBoth);
-    await syncMedicationReminders(store,'Asia/Karachi',afterBoth);
+    await scheduleMedicationSnooze('owner-a',am,afterBoth);await scheduleMedicationSnooze('owner-a',pm,afterBoth);
+    // An unchanged legacy snooze with the matching saved outcome remains scheduled, but cannot be verified as owner-bound.
+    delete phone.records.get('lq-med-snooze:iron:2026-12-08:0900')!.content.data.owner;
+    await syncMedicationReminders('owner-a',store,'Asia/Karachi',afterBoth);
     expect([...phone.records.keys()].filter(id=>id.startsWith('lq-med-snooze:'))).toHaveLength(2);
     const final={...store,records:[...store.records,{id:'final',...am,outcome:'not_sure' as const,recordedAt:afterBoth.toISOString(),correctionOf:'am'}]};
-    await syncMedicationReminders(final,'Asia/Karachi',afterBoth);
+    await syncMedicationReminders('owner-a',final,'Asia/Karachi',afterBoth);
     expect([...phone.records.keys()].filter(id=>id.startsWith('lq-med-snooze:'))).toEqual(['lq-med-snooze:iron:2026-12-08:2100']);
-    await syncMedicationReminders({...final,reminders:[{...store.reminders[0],active:false}]},'Asia/Karachi',afterBoth);
+    await syncMedicationReminders('owner-a',{...final,reminders:[{...store.reminders[0],active:false}]},'Asia/Karachi',afterBoth);
     expect(phone.records.size).toBe(0);
-    await scheduleMedicationSnooze(pm,afterBoth);
-    await syncMedicationReminders(store,'Asia/Karachi',new Date('2026-12-08T19:01:00Z'));
+    await scheduleMedicationSnooze('owner-a',pm,afterBoth);
+    await syncMedicationReminders('owner-a',store,'Asia/Karachi',new Date('2026-12-08T19:01:00Z'));
     expect([...phone.records.keys()].filter(id=>id.startsWith('lq-med-snooze:'))).toEqual([]);
   });
 
   it('does not move existing pinned alerts after a profile timezone change',async()=>{
     const pinned={...medication,reminders:[{...medication.reminders[0],timeZone:'Asia/Karachi'}]};
-    await syncMedicationReminders(pinned,'Asia/Karachi',now);
-    await syncMedicationReminders(pinned,'America/Los_Angeles',now);
+    await syncMedicationReminders('owner-a',pinned,'Asia/Karachi',now);
+    await syncMedicationReminders('owner-a',pinned,'America/Los_Angeles',now);
     expect(phone.schedule).toHaveBeenCalledTimes(14);
     expect(phone.cancel).not.toHaveBeenCalled();
     const future={reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'};
-    await scheduleMedicationSnooze(future,now);
+    await scheduleMedicationSnooze('owner-a',future,now);
     const impossible={...pinned,records:[{id:'future',...future,outcome:'snoozed' as const,recordedAt:now.toISOString(),correctionOf:null}]};
-    await syncMedicationReminders(impossible,'America/Los_Angeles',now);
+    await syncMedicationReminders('owner-a',impossible,'America/Los_Angeles',now);
     expect([...phone.records.keys()].filter(id=>id.startsWith('lq-med-snooze:'))).toEqual([]);
   });
 
@@ -402,9 +432,18 @@ describe('native medication reminder adapter with a mocked OS',()=>{
       request:{...background.notification.request,content:{dataString:'not-json'}}}})).toBeNull();
   });
 
+  it('keeps an exact owned tray target, rejects contradictory or misidentified payloads',()=>{
+    const data={kind:'medication-reminder',owner:'owner-a',reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'};
+    const response=(identifier:string,content:object)=>({actionIdentifier:'qa',notification:{date:1,request:{identifier,content}}});
+    const id='lq-med:iron:2026-12-08:2100';
+    expect(medicationNotificationResponseData(response(id,{data:{},dataString:JSON.stringify(data)}))?.target).toEqual({owner:'owner-a',reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'});
+    expect(medicationNotificationResponseData(response(id,{data,dataString:JSON.stringify({...data,owner:'owner-b'})}))).toBeNull();
+    expect(medicationNotificationResponseData(response('lq-med:other:2026-12-08:2100',{data}))).toBeNull();
+    expect(medicationNotificationResponseData(response(id,{data:{...data,owner:'bad owner'},dataString:JSON.stringify(data)}))).toBeNull();
+  });
   it('clears medication schedules and snoozes without touching task or study alerts',async()=>{
-    await syncMedicationReminders(medication,'Asia/Karachi',now);
-    await scheduleMedicationSnooze({reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
+    await syncMedicationReminders('owner-a',medication,'Asia/Karachi',now);
+    await scheduleMedicationSnooze('owner-a',{reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
     phone.records.set('study_keep',{identifier:'study_keep',content:{title:'',body:'',data:{kind:'study-reminder'}}});
     await clearMedicationReminders();
     expect([...phone.records.keys()]).toEqual(['study_keep']);
@@ -414,7 +453,7 @@ describe('native medication reminder adapter with a mocked OS',()=>{
 it('cleans future and visible notifications on deletion only while no newer account owns the queues',async()=>{
   await syncAllTaskReminders([task],state,now);
   await syncStudyReminders([{id:'lq-study:old',at:new Date(now.getTime()+600000)}]);
-  await scheduleMedicationSnooze({reminderId:'fictional',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
+  await scheduleMedicationSnooze('owner-a',{reminderId:'fictional',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
   expect(phone.records.size).toBeGreaterThan(0);
   await expect(clearDeletedAccountAlerts(()=>false)).resolves.toBe(true);
   expect(phone.records.size).toBeGreaterThan(0);expect(phone.dismiss).not.toHaveBeenCalled();
@@ -443,7 +482,7 @@ it('pauses and resumes each device category without touching the other alarms or
  const row={id:'water',kind:'hydration' as const,title:'Private hydration note',day:'2026-12-08',time:'17:15',minutes:5,reminderEnabled:true};
  const owners='owner-a',snapshot={owner:owners,cards:[card],sourceReady:true,calendarReady:true,enabled:true,timeZone:'Asia/Karachi',verify:vi.fn(async()=>true)};
  const care=(chosen:boolean)=>syncProtectedReminders(computeProtectedReminderPlan([row],owners,now,{enabled:deviceAlertEnabled({task:true,study:true,care:chosen,prayer:false},'care',true),timeZone:'Asia/Karachi'}).items);
- await scheduleMedicationSnooze({reminderId:'fictional',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
+ await scheduleMedicationSnooze('owner-a',{reminderId:'fictional',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
  await syncTaskPhoneAlertCategory([task],state,true,now);await reconcileCheckedStudyAlerts(snapshot,now,()=>true);await care(true);
  const before=[...phone.records.keys()].sort();
  const study=before.find(k=>k.startsWith('lq-study:'))!,protectedId=before.find(k=>k.startsWith('lq-protected:'))!;

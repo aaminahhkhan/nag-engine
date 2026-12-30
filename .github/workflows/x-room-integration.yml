@@ -196,6 +196,7 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dayCheckInBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/selectedUsageBrowserSmoke.cjs
           LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots/pending-phone-alerts NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/androidPhoneQueuePreviewBrowserSmoke.cjs
+          LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots/pending-private-alerts NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/medicationQueuePreviewBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/studyCardsQABrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/deadlineReviewBrowserSmoke.cjs

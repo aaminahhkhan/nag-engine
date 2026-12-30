@@ -93,6 +93,7 @@ import PromisesScreen from './src/components/PromisesScreen';
 import SelectedUsageScreen from './src/components/SelectedUsageScreen';
 import SelectedUsagePreviewHarness from './src/components/SelectedUsagePreviewHarness';
 import PhoneQueuePreviewHarness from './src/components/PhoneQueuePreviewHarness';
+import MedicationQueuePreviewHarness from './src/components/MedicationQueuePreviewHarness';
 import {bindSelectedUsageOwner} from './modules/selected-usage';
 import AddTaskModal from './src/components/AddTaskModal';
 import OnboardingModal from './src/components/OnboardingModal';
@@ -625,8 +626,9 @@ function SignedInShell({
   };
 
   useEffect(()=>listenForMedicationNotificationOpens(target=>{
+    if(target.owner&&target.owner!==session.user.id)return;
     setMedicationFromAgenda(false);setMedicationFromChat(false);setMedicationChatSeed(undefined);medicationChatReply.current=null;setMedicationTarget(target);setRoute('medications');
-  }),[]);
+  }),[session.user.id]);
 
   useEffect(()=>{if(route!=='medications'){setMedicationTarget(undefined);setMedicationChatSeed(undefined);}if(route!=='medications'&&route!=='care'){setMedicationFromChat(false);medicationChatReply.current=null;}},[route]);
 
@@ -1794,6 +1796,7 @@ function AppContent(){
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
   if (fixture === 'usage-review') return <SelectedUsagePreviewHarness/>;
   if (fixture === 'phone-queue-review') return <PhoneQueuePreviewHarness/>;
+  if (fixture === 'medication-queue-review') return <MedicationQueuePreviewHarness/>;
   if (fixture === 'study-cards-qa') return <StudyCardsQAHarness onBack={()=>{window.location.search='?fixture=agenda-ui-review';}}/>;
   if (fixture === 'cards') return <CardPreviewHarness/>;
   if (fixture === 'room-photos-earned') return <RoomPreviewHarness photoReview="earned"/>;

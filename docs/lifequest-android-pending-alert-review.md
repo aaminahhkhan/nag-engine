@@ -27,3 +27,7 @@ Core tests check native timestamp, owner, identifier, duplicate, malformed, elap
 - Both TypeScript checks, 1,331 core tests (221 files, five new), 35 notification tests (one new adapter scenario), 113 fixture/partition tests, JS/Python/YAML/diff validation and Android Hermes export passed.
 - Local artifact SHA-256: signed-in credential web `7fec6151423787a396e99c6b4314fd2865a091602f1c8f7736e92bdfe1eb55a3`, explicitly gated offline visual fixture `fa2231afa1683035d198042b171b3d2f15885c56b816bc66ef87e0963837b878`, synthetic signed-in web `05c460f6ef813fa352722ba3214d268522db6aa7d7f79236e691c268f69b7960`, Android Hermes `437fa943bf4dcc1efbb02729b543c88511ad8cadfdb227389e6beef76194bf6b`.
 - The native installed planner-reminders QA stage now includes actual exact task and two study plus care queue checks, with independent OS alarm-dump evidence and category-pause verification; native/physical results are pending, not assumed. Main, private preview and production untouched.
+
+### 30 December — separate private medication queue
+
+The general Settings list still deliberately excludes medication requests. The [private medication queue review](lifequest-private-medication-queue.md) now uses owner-bound metadata on newly scheduled regular reminders and snoozes, and the current private local schedule plus exact native DateTrigger. Unchanged ownerless legacy alarms remain functional but are not presented as verified. The global list does not expose private medication times or counts.

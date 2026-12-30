@@ -6,6 +6,7 @@ import {clearMedicationReminders,syncMedicationReminders} from './notifications'
 
 export function useMedicationLog(userId:string,timeZone:string,profileReady=true,legacyTimeZone=timeZone){
   const key='@lifequest/medications/v1/'+userId;
+  const currentKey=useRef(key);currentKey.current=key;
   const [store,setStore]=useState<MedicationStore>(emptyMedicationStore);
   const [ready,setReady]=useState(false);
   const [saving,setSaving]=useState(false);
@@ -72,10 +73,10 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
     if(!ready||!profileReady)return;
     const generation=++syncGeneration.current;
     setNotificationStatus('idle');
-    void syncMedicationReminders(store,timeZone,new Date(),()=>generation===syncGeneration.current)
+    void syncMedicationReminders(userId,store,timeZone,new Date(),()=>generation===syncGeneration.current)
       .then(status=>{if(generation===syncGeneration.current)setNotificationStatus(status);});
     return()=>{syncGeneration.current++;};
-  },[ready,store,timeZone,permissionRevision,profileReady]);
+  },[userId,ready,store,timeZone,permissionRevision,profileReady]);
 
   // The rolling 14-day queue is refreshed on returning to the app and
   // periodically while it stays open, without asking for new permissions.
@@ -113,5 +114,5 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
     }
   },[key,ready,invalidate]);
 
-  return {store,ready,saving,error,notificationStatus,write,verifyCurrent,refreshAlerts:()=>setPermissionRevision(v=>v+1),retry:()=>setRetry(value=>value+1)};
+  return {owner:userId,isOwnerCurrent:()=>currentKey.current===key&&openedKey.current===key,store,ready,saving,error,notificationStatus,write,verifyCurrent,refreshAlerts:()=>setPermissionRevision(v=>v+1),retry:()=>setRetry(value=>value+1)};
 }

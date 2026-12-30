@@ -8,7 +8,8 @@ const care=(owner='A',alarm=at)=>request('lq-protected:'+JSON.stringify([owner,'
 describe('verified private Android pending request review',()=>{
  it('returns only exact own task/start/check-in, study and meal/water times sorted; no identifiers or names',()=>{
   const foreign=task('B','foreign'),med=request('lq-med:med-secret',{kind:'medication-reminder',reminderId:'med-secret'});
-  const entries=[task('A','one',at,2,at+1800000),study(),foreign,care(),task(),med,request('other',{kind:'unknown'})];
+  const ownedMed={...request('lq-med:med-secret:2026-12-23:1200',{kind:'medication-reminder',owner:'A',reminderId:'med-secret',scheduledDate:day,scheduledTime:'12:00',lifeQuestAtMs:at}),trigger:{type:'date',repeats:false,value:at,channelId:'medication-reminders'}};
+  const entries=[task('A','one',at,2,at+1800000),study(),foreign,care(),task(),med,ownedMed,request('other',{kind:'unknown'})];
   const before=JSON.stringify(entries),r=inspectAndroidPhoneQueue(entries,'A',now);
   expect(r).toEqual({checkedAtMs:+now,unverified:false,items:[
     {category:'care',kind:'care',atMs:at},{category:'study',kind:'study',atMs:at},

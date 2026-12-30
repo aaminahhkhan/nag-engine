@@ -53,8 +53,8 @@ export function inspectAndroidPhoneQueue(raw:unknown,owner:string,now:Date):Andr
  for(const entry of raw){
   const row=record(entry),identifier=row?.identifier;
   if(typeof identifier!=='string'||!(identifier.startsWith('task_')||identifier.startsWith('lq-study:')||identifier.startsWith('lq-protected:')||identifier.startsWith('lq-prayer:')))continue;
-  // Medication has an independent local reminder store, and its OS payload
-  // does not encode account ownership. Never include it or other OS requests.
+  // Medication has an independent private store and explicitly opened queue
+  // review. Never expose its counts/times in this general Settings projection.
   const content=record(row!.content);
   let a=target(identifier,content?.data),b:OwnedTarget|null=null;
   if(typeof content?.dataString==='string'&&content.dataString.length<=8192){
