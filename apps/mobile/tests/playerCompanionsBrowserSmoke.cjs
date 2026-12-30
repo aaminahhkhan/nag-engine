@@ -25,6 +25,71 @@ async function openDuringIdentityLoad(page, context, releaseState, stateRequeste
  await page.waitForURL(/#\/achievements$/);
 }
 
+async function checkCompanionCrossing(page,width,name) {
+ const companion=page.getByTestId('room-study-companion');
+ const begin=await companion.boundingBox();
+ const record=()=>page.evaluate(() => {
+  const state={samples:[],duplicates:false,active:true};
+  window.companionCrossing=state;
+  function frame(){
+   if(!state.active)return;
+   const actors=document.querySelectorAll('[data-testid="room-study-companion"]');
+   state.duplicates ||= actors.length>1;
+   const world=document.querySelector('[data-testid="room-crossing-world"]');
+   if(world && actors.length===1){
+    const origin=world.getBoundingClientRect(), pet=actors[0].getBoundingClientRect();
+    state.samples.push({x:pet.x-origin.x,y:pet.y-origin.y});
+   }
+   requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+ });
+ const end=()=>page.evaluate(()=>{
+  window.companionCrossing.active=false;
+  return window.companionCrossing;
+ });
+ const enter=page.getByTestId('room-crossing-open');
+ const chair=page.getByTestId('room-crossing-back');
+ await record();
+ await enter.tap();
+ await chair.waitFor();
+ await page.waitForFunction(()=>!document.querySelector('[data-testid="room-crossing-back"]')?.hasAttribute('disabled')
+   && document.querySelector('[data-testid="room-crossing-back"]')?.getAttribute('aria-disabled')!=='true');
+ await page.getByRole('img',{name:name+' in X’s room',exact:true}).waitFor();
+ const outward=await end();
+ const room=await page.getByTestId('room-crossing-stage').boundingBox();
+ const arrived=await companion.boundingBox();
+ assert.ok(begin&&room&&arrived);
+ assert.equal(outward.duplicates,false,'Only one companion renders during the outbound pan');
+ assert.ok(arrived.x>room.x+room.width*.37 && arrived.x<room.x+room.width*.46);
+ assert.ok(arrived.y+arrived.height>room.y+room.height*.79 && arrived.y+arrived.height<room.y+room.height*.83);
+ const travelFrames=samples=>samples.filter(p=>p.x>room.width*.73&&p.x<room.width*1.24).length;
+ if(width!==430){
+  assert.ok(travelFrames(outward.samples)>=4,'The pet traverses the shared floor and passage across multiple frames');
+ }else{
+  assert.equal(travelFrames(outward.samples),0,'Reduce Motion changes floor marks without traveling frames');
+ }
+ await page.screenshot({path:out+'/companion-cupboard-'+name.toLowerCase()+'-'+width+'.png'});
+ // X may leave independently. The companion stays with the player.
+ if(name==='Mochi'){
+  await page.getByRole('button',{name:'More room actions',exact:true}).tap();
+  await page.getByRole('button',{name:'Let X go back',exact:true}).tap();
+  await page.waitForFunction(()=>!document.querySelector('[data-testid="room-crossing-x"]'));
+  assert.deepEqual(await companion.boundingBox(),arrived);
+ }
+ await record();
+ await chair.tap();
+ await page.getByTestId('room-crossing-stage').waitFor({state:'detached'});
+ await enter.waitFor();
+ await companion.waitFor();
+ const returning=await end();
+ const returned=await companion.boundingBox();
+ assert.equal(returning.duplicates,false,'Only one companion renders during the return pan');
+ assert.ok(Math.abs(returned.x-begin.x)<1&&Math.abs(returned.y-begin.y)<1,'The return meets the original chair-side floor position ' + JSON.stringify({begin,returned,last:returning.samples.at(-1)}));
+ if(width!==430)assert.ok(travelFrames(returning.samples)>=4);
+ else assert.equal(travelFrames(returning.samples),0);
+}
+
 async function checkRoomCompanion(page, width, name, verifyMotion) {
  const room = page.getByRole('button', {name:"X's room", exact:true});
  const companion = page.getByTestId('room-study-companion');
@@ -35,6 +100,16 @@ async function checkRoomCompanion(page, width, name, verifyMotion) {
  await back.waitFor();
  if (!name) {
   await companion.waitFor({state:'hidden'});
+  if(width===390) {
+   const enter=page.getByTestId('room-crossing-open');
+   const chair=page.getByTestId('room-crossing-back');
+   await enter.tap();
+   await page.getByRole('img',{name:'X is standing beside the cupboard.',exact:true}).waitFor();
+   assert.equal(await companion.count(),0);
+   await chair.tap();
+   await page.getByTestId('room-crossing-stage').waitFor({state:'detached'});
+   await enter.waitFor();
+  }
   await back.tap();
   return;
  }
@@ -74,6 +149,7 @@ async function checkRoomCompanion(page, width, name, verifyMotion) {
   await companion.waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Back to room',exact:true}).tap();
   await body.waitFor();
+  await checkCompanionCrossing(page,width,name);
  }
  await back.tap();
 }
@@ -114,6 +190,6 @@ async function checkRoomCompanion(page, width, name, verifyMotion) {
   await b('Achievements').tap();
   await styleTab('Companions');
  }
- await b('Turn off companion').tap();await t('Study companion turned off.').waitFor();assert.equal(state.equipped_companion,null);await b('Home').tap();await page.getByTestId('home-study-companion').waitFor({state:'hidden'});await checkRoomCompanion(page,w,null,false);assert.equal(state.coins,4);assert.equal(state.trust,3);assert.equal(state.equipped_title,'steady_steps');assert.equal(state.equipped_character,'violet_traveler');assert.equal(writes.length,5);assert.deepEqual(errors,[]);console.log('Study companions '+w+'px: locked, failure, wrong owner, confirmed selection, Home, grounded room movement and quiet mode, reload, stale conflict and disable PASS');
+ await b('Turn off companion').tap();await t('Study companion turned off.').waitFor();assert.equal(state.equipped_companion,null);await b('Home').tap();await page.getByTestId('home-study-companion').waitFor({state:'hidden'});await checkRoomCompanion(page,w,null,false);assert.equal(state.coins,4);assert.equal(state.trust,3);assert.equal(state.equipped_title,'steady_steps');assert.equal(state.equipped_character,'violet_traveler');assert.equal(writes.length,5);assert.deepEqual(errors,[]);console.log('Study companions '+w+'px: locked, failure, wrong owner, confirmed selection, Home, grounded two-sided room movement and quiet mode, reload, stale conflict and disable PASS');
  }finally{releaseState();await ctx.close()}
  }}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

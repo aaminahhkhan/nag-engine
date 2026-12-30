@@ -1,5 +1,5 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, BackHandler, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import { advanceRoomNote, achievementDefs, describeDailyGift, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomQuietActivity, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type equippedPlayerCompanion, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
@@ -107,6 +107,8 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   const [sideEye, setSideEye] = useState(false);
   // Stable callback prevents restarting the airplane's phase effects on every render.
   const [spot, setSpot] = useState<RestingSpot>('chair');
+  const companionId=companion?.id ?? null;
+  const companionProgress=useMemo(()=>new Animated.Value(companionId ? 0 : 1),[companionId]);
   const pokeButtonRef = useRef<ComponentRef<typeof Pressable>>(null);
   const [idleRoomSize, setIdleRoomSize] = useState({width: 0, height: 0});
   const { visibility, latestVisibility } = useRoomForeground();
@@ -683,6 +685,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   const crossingScene= crossing && crossFrom ? <View style={styles.crossingScene}>
 
     <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} outfit={outfit} reduceMotion={reduceMotion}
+      companion={companion} companionProgress={companionProgress}
       ownedOutfits={state?.outfit_owned??[]} onEquip={onEquip} equipBusy={busy} equipError={error}
       hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
       activityModalOpen={activityModalOpen||lettersOpen||livingOpen}
@@ -811,7 +814,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
     {open && <>
       {chairSideProps}
       {companion && <RoomStudyCompanion key={companion.id} id={companion.id} name={companion.name}
-        roomWidth={idleRoomSize.width} roomHeight={idleRoomSize.height} visible={companionVisible}
+        roomWidth={idleRoomSize.width} roomHeight={idleRoomSize.height} visible={companionVisible} progress={companionProgress}
         moving={companionVisible && foreground && !reduceMotion && !focusPresent && !roomToolsOpen && !idleWalk}/>}
       {onDiscoverGift && canCross && !duel && !roomToolsOpen && !idleWalk && <Pressable
         accessibilityRole="button" accessibilityLabel="Daily gift on the shelf"
