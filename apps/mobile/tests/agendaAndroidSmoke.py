@@ -12,10 +12,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PACKAGE = "com.aaminahhkhan.lifequest.agendaqa"
-def snapshot_command_args():
+def snapshot_command_args(*, plane_tap=None):
     # The signed-in harness selects its own package after importing this module.
     return (
         "am", "instrument", "-w", "-r", "-e", "lifequest_package", PACKAGE,
+        *(("-e", "lifequest_plane_tap", f"{plane_tap[0]},{plane_tap[1]}") if plane_tap is not None else ()),
         "com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation",
     )
 OUTPUT = Path("/tmp/lifequest-agenda-android")
@@ -941,6 +942,25 @@ def room_plane_aim_smoke():
             adb("shell", "settings", "put", "global", scale, original_scale)
 
 
+def interrupt_native_room_plane(x, y):
+    # Start the input driver first. Its real foreground accessibility query
+    # observes the plane before Home without dumping an entire live hierarchy.
+    output = adb("shell", *snapshot_command_args(plane_tap=(x, y))).decode(errors="replace")
+    if not re.search(r"^INSTRUMENTATION_CODE: -1\s*$", output, re.M):
+        raise AssertionError(f"Native airplane interruption probe failed: {output}")
+    tree = parse_live_qa_tree(output)
+    ET.ElementTree(tree).write(OUTPUT / "room-plane-airborne-before-home.xml", encoding="unicode")
+    assert any(n.get("content-desc") == "Paper airplane flying across X's room" for n in tree.iter("node")), (
+        "The animated plane must be airborne in the live window before pressing Home"
+    )
+    observed = re.findall(r"^INSTRUMENTATION_RESULT: plane_observed_ms=(\d+)\s*$", output, re.M)
+    home = re.findall(r"^INSTRUMENTATION_RESULT: plane_home_ms=(\d+)\s*$", output, re.M)
+    assert len(observed) == len(home) == 1, "Missing Android tap/Home timing evidence"
+    observed_ms, home_ms = int(observed[0]), int(home[0])
+    print(f"Airplane observed at {observed_ms}ms; Home input complete at {home_ms}ms", flush=True)
+    assert 0 < observed_ms <= home_ms < 2300, "Home input did not finish before the flight duration"
+
+
 def room_animated_plane_interruption(opener, pickup, far_x):
     find(opener)
     tap(opener)
@@ -949,23 +969,7 @@ def room_animated_plane_interruption(opener, pickup, far_x):
     find("Aim: High arc")
     left, top, right, bottom = visible_bounds(find("Throw folded airplane into room"))
     x, y = (left + right) // 2, (top + bottom) // 2
-    # Snapshot the real accessibility node in the same shell that presses Home.
-    # An ordinary hierarchy dump waits for idle and can outlast the flight.
-    snapshot_command = " ".join(snapshot_command_args())
-    output = adb("shell",
-        f"cat /proc/uptime; input tap {x} {y}; sleep 0.25; {snapshot_command}; "
-        "input keyevent KEYCODE_HOME; cat /proc/uptime"
-    ).decode(errors="replace")
-    timings = re.findall(r"^(\d+\.\d+) \d+\.\d+\s*$", output, re.M)
-    assert len(timings) == 2, "Missing Android tap/Home timing evidence"
-    tap_to_home = float(timings[1]) - float(timings[0])
-    tree = parse_live_qa_tree(output)
-    ET.ElementTree(tree).write(OUTPUT / "room-plane-airborne-before-home.xml", encoding="unicode")
-    assert any(n.get("content-desc") == "Paper airplane flying across X's room" for n in tree.iter("node")), (
-        "The animated plane must be airborne in the live window before pressing Home"
-    )
-    print(f"Airplane tap/Home duration {tap_to_home:.2f}s", flush=True)
-    assert 0 <= tap_to_home < 2.3, "Home input did not finish before the flight duration"
+    interrupt_native_room_plane(x, y)
     foreground = wait_for_plane_home_launcher()
     print(f"Airplane Home foreground {foreground!r}", flush=True)
     time.sleep(2.5)

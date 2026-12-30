@@ -29,6 +29,32 @@ class ScrollContract(unittest.TestCase):
                 smoke.wait_for_plane_home_launcher()
             adb.assert_called_once_with("shell","dumpsys","window")
 
+    def test_plane_interrupt_requires_live_same_window_evidence_and_strict_deadline(self):
+        label = "Paper airplane flying across X's room"
+        raw = f'<hierarchy source="qa-live"><node package="{smoke.PACKAGE}" content-desc="{label}"/></hierarchy>'
+        evidence = b"INSTRUMENTATION_RESULT: lifequest_xml=" + base64.b64encode(raw.encode())
+
+        def receipt(observed, home):
+            return evidence + (
+                f"\nINSTRUMENTATION_RESULT: plane_observed_ms={observed}\n"
+                f"INSTRUMENTATION_RESULT: plane_home_ms={home}\n"
+                "INSTRUMENTATION_CODE: -1\n"
+            ).encode()
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(smoke, "OUTPUT", Path(folder)):
+            with patch.object(smoke, "adb", return_value=receipt(360, 750)) as adb:
+                smoke.interrupt_native_room_plane(201, 407)
+                adb.assert_called_once_with("shell", *smoke.snapshot_command_args(plane_tap=(201, 407)))
+                self.assertEqual(adb.call_args.args[-3:-1], ("lifequest_plane_tap", "201,407"))
+                self.assertIn(label, (Path(folder) / "room-plane-airborne-before-home.xml").read_text())
+            for observed, home in [(360, 2300), (751, 750), (0, 750)]:
+                with self.subTest(observed=observed, home=home), patch.object(smoke, "adb", return_value=receipt(observed, home)):
+                    with self.assertRaisesRegex(AssertionError, "before the flight duration"):
+                        smoke.interrupt_native_room_plane(201, 407)
+            with patch.object(smoke, "adb", return_value=b"INSTRUMENTATION_CODE: 0"):
+                with self.assertRaisesRegex(AssertionError, "probe failed"):
+                    smoke.interrupt_native_room_plane(201, 407)
+
     def test_clean_activity_launch_uses_supported_intent_flag_argument(self):
         foreground=f"mCurrentFocus=Window{{abc u0 {smoke.PACKAGE}/.MainActivity}}".encode()
         with tempfile.TemporaryDirectory() as folder,patch.object(smoke,"OUTPUT",Path(folder)),patch.object(smoke,"adb",side_effect=[b"",b"",b"",b"Status: ok",foreground,b""]) as adb:
