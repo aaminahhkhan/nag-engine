@@ -222,6 +222,25 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(path,token,{**args,"after_id":result["rows"][0]["task_id"],"expected_fingerprint":"bad"})[0],409)
         self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
 
+    def test_selected_routine_schedule_snapshot_is_exact_and_read_only(self):
+        with patch.dict(os.environ,{"LIFEQUEST_QA_ROUTINE_SCHEDULE":"1"}):
+            fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+        token,owner=self.login(fixture.AGENDA_USER);other,_=self.login(fixture.EXISTING)
+        a=fixture.ACCOUNTS[fixture.AGENDA_USER];today=fixture.now().astimezone(ZoneInfo("UTC")).date()
+        task=next(t for t in a["tasks"].values() if t["title"]=="Birch schedule habit" and t["duration_min"]==25)
+        path="/rest/v1/rpc/routine_schedule_snapshot"
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"routine_id":task["id"],"expected_revision":task["offline_revision"],"window_days":30}
+        before=json.dumps(a,sort_keys=True,default=list)
+        status,result=self.call(path,token,args);self.assertEqual(status,200)
+        self.assertEqual(result["task_id"],task["id"]);self.assertEqual(len(result["days"]),30)
+        self.assertEqual(result["days"][1]["planned_clock"],"13:45:00");self.assertTrue(result["days"][1]["clock_override"])
+        self.assertTrue(result["days"][7]["closed"]);self.assertIsNone(result["days"][7]["occurrence_id"])
+        self.assertEqual(result["days"][9]["status"],"skipped")
+        self.assertEqual(self.call(path,token,{**args,"window_days":31})[0],409)
+        self.assertEqual(self.call(path,token,{**args,"expected_revision":"00000000-0000-4000-8000-000000000000"})[0],409)
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(json.dumps(a,sort_keys=True,default=list),before)
+
     def test_earlier_routine_windows_are_exact_and_read_only(self):
         token,owner=self.login(fixture.OVERNIGHT_USER)
         other,_=self.login(fixture.EXISTING)

@@ -300,3 +300,5 @@ export * from "./planner/routineHistory";
 export * from './game/levelProgress';
 
 export * from './planner/weeklyPlanCopy';
+
+export * from './planner/routineSchedule';

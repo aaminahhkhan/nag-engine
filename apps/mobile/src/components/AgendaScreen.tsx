@@ -1,6 +1,6 @@
 import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
 import RoutineHistoryScreen from './RoutineHistoryScreen';
-import {routineHistorySource,type RoutineHistorySource} from '@foundation/core';
+import {routineScheduleSource,type RoutineScheduleSource} from '@foundation/core';
 import type {StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
 import MixedPlanningWindowsPanel,{type MixedPlanningWindowsPanelProps} from './MixedPlanningWindowsPanel';
@@ -176,7 +176,7 @@ export default function AgendaScreen({
 
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const [deleteRoutine,setDeleteRoutine] = useState<{review:ReviewedRoutineStop;attempted:boolean;message:string;blocked:boolean}|null>(null);
-  const [routineHistory,setRoutineHistory]=useState<{source:RoutineHistorySource;owner:string;day:string;zone:string}|null>(null);
+  const [routineHistory,setRoutineHistory]=useState<{source:RoutineScheduleSource;owner:string;day:string;zone:string}|null>(null);
   const stopping=useRef(false);
   const stopOpen=!!deleteRoutine||!!routineHistory;
   useEffect(()=>{onRoutineStopActive?.(stopOpen);return()=>onRoutineStopActive?.(false);},[stopOpen,onRoutineStopActive]);
@@ -319,7 +319,7 @@ export default function AgendaScreen({
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>:null;
   if(routineHistory){
     const scope=routineHistory,live=routines.filter(r=>r.task_id===scope.source.id);
-    const current=live.length===1?routineHistorySource(live[0]):null;
+    const current=live.length===1?routineScheduleSource(live[0]):null;
     const ready=!loading&&!busy&&!error&&scope.owner===projects.ownerId&&scope.day===todayDate&&scope.zone===timeZone&&JSON.stringify(current)===JSON.stringify(scope.source);
     return <RoutineHistoryScreen owner={scope.owner} today={scope.day} zone={scope.zone} source={scope.source} ready={ready} onClose={()=>setRoutineHistory(null)}/>;
   }
@@ -492,7 +492,7 @@ export default function AgendaScreen({
               {!!routine.routineStartDate&&routine.routineStartDate>todayDate&&<Text style={styles.routineFuture}>Starts {formatProjectDate(routine.routineStartDate)}</Text>}
               <Text style={[styles.metaText,blueHourReview&&review.body]}>{routine.duration_min==null?'No work length set':routine.duration_min+' min'} · Effort {routine.effort}/5</Text>
               <View style={styles.metaRow}>
-                {blueHourReview&&!!recoveryOwner&&<Pressable accessibilityRole="button" accessibilityLabel={'View history for '+routine.title} disabled={busy||loading||!!error||!routineHistorySource(routine)} onPress={()=>{const source=routineHistorySource(routine);if(source)setRoutineHistory({source,owner:recoveryOwner,day:todayDate,zone:timeZone});}} style={[styles.editBtn,review.lightButton]}><Text style={[styles.editText,review.actionText]}>History</Text></Pressable>}
+                {blueHourReview&&!!recoveryOwner&&<Pressable accessibilityRole="button" accessibilityLabel={'Open routine calendar for '+routine.title} disabled={busy||loading||!!error||!routineScheduleSource(routine)} onPress={()=>{const source=routineScheduleSource(routine);if(source)setRoutineHistory({source,owner:recoveryOwner,day:todayDate,zone:timeZone});}} style={[styles.editBtn,review.lightButton]}><Text style={[styles.editText,review.actionText]}>Calendar</Text></Pressable>}
                 <Pressable accessibilityRole="button" accessibilityLabel={'Edit routine '+routine.title} disabled={busy} onPress={()=>onEditTask(routine)} style={[styles.editBtn,blueHourReview&&review.lightButton]}><Text style={[styles.editText,blueHourReview&&review.actionText]}>Edit</Text></Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={'Stop routine '+routine.title} disabled={busy||!onStopRoutine} onPress={()=>requestRoutineStop(routine.task_id)} style={[styles.deleteBtn,blueHourReview&&review.destructive]}><Text style={[styles.deleteText,blueHourReview&&review.destructiveText]}>Review stop</Text></Pressable>
               </View>
