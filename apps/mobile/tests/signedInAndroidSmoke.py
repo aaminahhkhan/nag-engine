@@ -1655,9 +1655,20 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     button("Chat with X",scroll=True);fill("Message X","What should I revise today?",clear=True);button("Send message")
     ui.scroll_find("You have 1 recall card due today.",exact=False);button("Open due revision card",scroll=True)
     ui.scroll_find("Cedar roadmap");ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True)
-    fill("Search recall questions","unmatched private phrase",clear=True);ui.scroll_find("No matching recall cards.")
+    # The previous installed artifact had a valid due card but zero visible
+    # matches. Its input was never verified and the filter changed content
+    # height above the field. Require exact authored search text and use its
+    # real Search IME action, never a blind Back or a guessed search result.
+    def search_recall(value):
+        label="Search recall questions"
+        fill(label,value,clear=True,dismiss=False,verify_focus=True)
+        ui.finish_study_input(label,value)
+        ui.wait_for_room_keyboard(False) # verifies actual window IME insets, not stale service flag
+        field=ui.editable_input(label)
+        assert field.get("text")==value and field.get("focused")=="false", "Recall search changed or stayed focused after IME submit"
+    search_recall("unmatched private phrase");ui.scroll_find("No matching recall cards.")
     button("Clear recall filters",scroll=True);ui.scroll_find("1 due · 1 total")
-    fill("Search recall questions","Array?",clear=True);ui.scroll_find("1 due · 1 total");ui.capture("due-recall-filtered")
+    search_recall("Array?");ui.scroll_find("1 due · 1 total");ui.scroll_find("Array?");ui.capture("due-recall-filtered")
     button("Choose questions",scroll=True)
     button("Select question: Array?",scroll=True);ui.scroll_find("1 selected")
     ui.capture("due-recall-selected")

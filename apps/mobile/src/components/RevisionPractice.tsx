@@ -2,7 +2,7 @@ import type {RecallWorksheetView} from '@foundation/core';
 import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useEffect,useLayoutEffect,useState,useMemo,useRef,type ComponentRef } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View,type ViewProps } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View,type ViewProps } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { formatProjectDate, recallQuestionsForDay, revisionDue, revisionLibraryCards, latestRevisionAttempts, type ProjectProgress, type RevisionLibraryFilter, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, reviewedRevisionSet, sameRevisionQuestion, type RevisionQuestionChange, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound, type PausedRevisionRound } from '@foundation/core';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -170,7 +170,13 @@ export default function RevisionPractice({ questions, chapters, progress, today,
 
   }
 
-  const missedFirst=!due.length&&!!previousAttempts?.missed.length&&!selection;
+  // Keep the search input anchored when the visible filter changes. In
+  // particular, a zero-match query must not move the missed-attempt panel
+  // above the currently focused input on a narrow Android viewport.
+  const missedFirst=!available.some(q=>revisionDue(q,today))&&!!previousAttempts?.missed.length&&!selection;
+  const searchField=available.length>0&&<TextInput accessibilityLabel="Search recall questions" placeholder="Find a question…" placeholderTextColor={blue.secondary} value={query}
+    onChangeText={value=>{setQuery(value);resetList();}} editable={!saving} maxLength={200} style={styles.search}
+    autoCorrect={false} autoCapitalize="none" returnKeyType="search" submitBehavior="blurAndSubmit" onSubmitEditing={()=>Keyboard.dismiss()}/>;
   const lastAttemptPanel=!selection&&!restricted&&previousAttempts!=null&&previousAttempts.matched>0&&<View testID="last-missed-recall" style={[styles.lastAttemptPanel,{backgroundColor:previousAttempts.missed.length?semantic.pending.surface:semantic.care.surface,borderColor:previousAttempts.missed.length?semantic.pending.border:semantic.care.border}]}>
             <Text style={[styles.roundKicker,{color:previousAttempts.missed.length?semantic.pending.ink:semantic.care.ink}]}>LAST SAVED ATTEMPTS</Text>
             <Text accessibilityRole="header" style={[styles.lastAttemptTitle,{color:previousAttempts.missed.length?semantic.pending.ink:semantic.care.ink}]}>{previousAttempts.missed.length?previousAttempts.missed.length+' '+(previousAttempts.missed.length===1?'question':'questions')+' to revisit':'No missed results to revisit'}</Text>
@@ -296,6 +302,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
         <View testID="revision-card-library" style={styles.library}>
           {missedFirst&&lastAttemptPanel}
           {!selection&&<View style={[styles.libraryHero,{backgroundColor:libraryTone.surface,borderColor:libraryTone.border}]}><View style={styles.roundHeader}><QuestArtBadge id="cards" tone={libraryTone}/><View style={styles.headerText}><Text style={[styles.roundKicker,{color:libraryTone.ink}]}>STUDY DESK</Text><Text accessibilityRole="header" style={[styles.libraryTitle,{color:libraryTone.ink}]}>{studyDate?'Chapter recall':forecastDate?'Selected date recall':'Your recall cards'}</Text></View></View>
+            {searchField}
             <Text accessibilityLiveRegion="polite" style={[styles.dueCount,{color:libraryTone.ink}]}>{due.length} due · {scoped.length} total</Text>
             <Text style={[styles.heroCopy,{color:libraryTone.ink}]}>{studyDate?('Only this chapter’s questions due by '+formatProjectDate(studyDate)+'. ' +(studyDate>today?'Early reviews do not advance future review dates.':'Your study block stays unchanged.')):forecastDate?('Questions scheduled for '+formatProjectDate(forecastDate)+'. '+(forecastDate===today?'Only currently due cards are included.':'Early practice keeps the original dates.')):questions.length?'Review due cards, practise a whole filter, or choose a few yourself.':'Add your first question and answer to start practising.'}</Text>
             {!selection&&!!due.length&&<RecallAction primary label="Review due cards" disabled={saving} onPress={()=>{setRemoveOriginal(null);start(due)}}/>}
@@ -328,7 +335,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
           </View>}
           {restricted&&!available.length&&!forecastStale&&<Text style={styles.empty}>{studyDate?'No questions remain due for this chapter on this study date.':'No questions remain on this saved recall date.'}</Text>}
           {!!available.length&&<>
-            <TextInput accessibilityLabel="Search recall questions" placeholder="Find a question…" placeholderTextColor={blue.secondary} value={query} onChangeText={value=>{setQuery(value);resetList();}} editable={!saving} maxLength={200} style={styles.search}/>
+            {selection&&searchField}
             {!restricted&&<View accessibilityRole="radiogroup" accessibilityLabel="Filter recall cards" style={styles.filterRow}>
               {revisionFilters.map(item=><Pressable key={item.id} ref={node=>{filterRefs.current[item.id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===item.id?0:-1,onKeyDown:(event:KeyEvent)=>filterKey(event,item.id)}:{})} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{checked:filter===item.id,disabled:saving}} aria-checked={filter===item.id} disabled={saving} onPress={()=>{setFilter(item.id);resetList();}} style={[styles.filter,filter===item.id&&{backgroundColor:item.tone.surface,borderColor:item.tone.ink,borderBottomColor:item.tone.ink}]}><Text style={[styles.filterText,filter===item.id&&{color:item.tone.ink,fontWeight:'800'}]}>{filter===item.id?'✓ ':''}{item.short}</Text></Pressable>)}
             </View>}

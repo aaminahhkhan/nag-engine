@@ -21,6 +21,20 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-recall-worksheet',clock=new D
   await author('Q: '+first+' | A: Check existing behavior; Q: '+second+' | A: Inner join | B: Left join | C: Cross join | Correct: B | Why: Preserves left rows','Regression');await b('Chat').tap();await f('Message X').waitFor();
   await author('Q: '+other+' | A: Unrelated design answer','Design');await b('Chat').tap();await b('Home').tap();await b('Cards').tap();await openProjectCard(page,title,{section:'Practice'});await b('Open revision practice').tap();await b('Revision chapter Regression').tap();await t('2 due · 2 total').waitFor();
   const initial=await read(),data=JSON.parse(initial).find(c=>c.title===title);assert.equal(data.revisionQuestions.length,3);
+  step='literal question search stays anchored as result controls change';
+  const search=f('Search recall questions');
+  const anchor=()=>search.evaluate(el=>el.getBoundingClientRect().top-el.closest('[data-testid="revision-card-library"]').getBoundingClientRect().top);
+  await search.scrollIntoViewIfNeeded();const beforeSearch=await anchor();
+  await search.fill('unmatched private phrase');await t('No matching recall cards.').waitFor();assert.equal(await search.inputValue(),'unmatched private phrase');
+  assert(Math.abs(await anchor()-beforeSearch)<=1,'Zero matches moved the active field');
+  await search.fill('regression test?');await t('1 due · 1 total').waitFor();assert.equal(await search.inputValue(),'regression test?');
+  assert(Math.abs(await anchor()-beforeSearch)<=1,'Exact punctuation match moved the active field');
+  assert.equal(await library.getByTestId('revision-library-row').count(),1);await t(first).waitFor();
+  await search.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/literal-search-'+w+'.png'});
+  await search.fill('Check existing behavior');await t('No matching recall cards.').waitFor();
+  await b('Clear recall filters').tap();assert.equal(await search.inputValue(),'');await t('3 due · 3 total').waitFor();
+  await b('Revision chapter Regression').tap();await t('2 due · 2 total').waitFor();assert.equal(await read(),initial);
+
   step='actual compact question actions';
   const row=page.getByTestId('revision-library-row').filter({hasText:first});await row.waitFor();
   await row.scrollIntoViewIfNeeded();await page.clock.runFor(100);

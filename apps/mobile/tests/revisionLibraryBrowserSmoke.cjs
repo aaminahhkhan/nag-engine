@@ -70,7 +70,13 @@ const baseline=[{id:'exam',kind:'exam',title:'January exam',dueDate:'2027-01-29'
    await search.fill('quality risk');await t('1 due · 1 total').waitFor();await b('Practice only: Quality risk question').tap();await heading('Quality risk question').waitFor();await page.getByRole('radio',{name:/Random test deletion/}).tap();await b('Check answer').tap();await t('Not quite.').waitFor();await t('Answer: Risk based testing').waitFor();await page.screenshot({path:out+'/quiz-'+w+'.png'});await selectedContrast(page,page.getByRole('radio',{name:/Risk based testing/}),w+'px correct answer');await selectedContrast(page,page.getByRole('radio',{name:/Random test deletion/}),w+'px incorrect answer');
    await b('Next question').tap();await t('0 of 1 correct').waitFor();assert.equal(await b('Retry missed questions').isDisabled(),true);await b('Log revision result').tap();await b('Revision result saved').waitFor();
    after=await stored();assert.deepEqual(after[0].progress[0].revisionRound.answers.map(a=>a.question.id),['mcq']);assert.equal(after[0].revisionQuestions[3].schedule.stage,0);assert.deepEqual(after[0].revisionQuestions[2],baseline[0].revisionQuestions[2]);
-   await b('Back to questions').tap();await search.fill('regression review timing');await t('0 due · 1 total').waitFor();await b('Start revision').tap();await heading('Regression review timing').waitFor();await b('Reveal answer').tap();await b('I remembered').tap();await b('Log revision result').tap();await b('Revision result saved').waitFor();
+   await b('Back to questions').tap();
+   // A saved missed-question panel must not jump above a focused literal
+   // search when the filter temporarily hides due questions.
+   const searchAnchor=()=>search.evaluate(el=>el.getBoundingClientRect().top-el.closest('[data-testid="revision-card-library"]').getBoundingClientRect().top);
+   await search.fill('');await t('8 due · 18 total').waitFor();const fixedAnchor=await searchAnchor();
+   await search.fill('no such question');await t('No matching recall cards.').waitFor();assert(Math.abs(await searchAnchor()-fixedAnchor)<=1,'Missed history displaced the search input');
+   await search.fill('regression review timing');await t('0 due · 1 total').waitFor();assert(Math.abs(await searchAnchor()-fixedAnchor)<=1,'Scheduled-only filter displaced the search input');await b('Start revision').tap();await heading('Regression review timing').waitFor();await b('Reveal answer').tap();await b('I remembered').tap();await b('Log revision result').tap();await b('Revision result saved').waitFor();
    after=await stored();assert.deepEqual(after[0].revisionQuestions[1].schedule,future);assert.equal(after[0].progress.length,3);
    await page.reload();await openProjectCard(page,'January exam',{section:'Practice'});await b('Open revision practice').tap();await t('8 due · 18 total').waitFor();assert.deepEqual(await stored(),after);
    // Single-card authoring must obey the same duplicate rule as batch.
