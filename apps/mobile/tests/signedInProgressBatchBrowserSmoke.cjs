@@ -65,6 +65,23 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  const earlierEmpty=page.getByText(/You haven’t logged any card notes yesterday/);const emptyBefore=await earlierEmpty.count();await send('What did I record on my cards yesterday?');await earlierEmpty.nth(emptyBefore).waitFor();
  await send('What did I record on my cards today?');await page.getByText(/You recorded 3 card notes today/).waitFor();
  assert.deepEqual(await store(),dated);
+ step='named card progress, full date-vs-entry review on actual saved notes';
+ const named=page.getByTestId('named-card-notes-screen');
+ await send('Show progress notes for exam QA progress Networks today');await named.waitFor();await named.getByText('1 saved note',{exact:true}).waitFor();
+ await named.getByText('Reviewed chapter 3',{exact:true}).waitFor();assert.equal(await named.getByText('Finished the outline',{exact:true}).count(),0);
+ assert.equal(await named.getByText('Finished a prior outline',{exact:true}).count(),0);
+ assert.equal(await f('Message X').count(),0);const nav=named.getByRole('tab',{name:'Date entered',exact:true});
+ if(w===430){await named.getByRole('tab',{name:'Note date',exact:true}).focus();await page.keyboard.press('ArrowRight');}else await nav.tap();
+ await named.getByText('2 saved notes',{exact:true}).waitFor();await named.getByText('Finished a prior outline',{exact:true}).waitFor();
+ await named.getByText('Entered 23 Dec 2026',{exact:true}).waitFor();assert.deepEqual(await store(),dated);
+ const back=named.getByRole('button',{name:'Back to Chat',exact:true}),bb=await back.boundingBox();assert(bb&&bb.height>=44&&bb.y+bb.height<=h+1);
+ assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth));
+ await page.screenshot({path:out+'/named-notes-'+w+'.png'});
+ if(w===430){await page.keyboard.press('Escape');}else await back.tap();await named.waitFor({state:'hidden'});await f('Message X').waitFor();
+ assert.equal(await page.getByTestId('chat-message-you').filter({hasText:'Show progress notes for exam QA progress Networks today'}).count(),0);
+ await send('What progress did I record for exam QA progress Networks yesterday?');await named.waitFor();await named.getByText('No saved notes in this period',{exact:true}).waitFor();
+ await named.getByRole('button',{name:'Close card notes',exact:true}).tap();await f('Message X').waitFor();
+ assert.deepEqual(await store(),dated);
  await b('Home').tap();await b('Cards').tap();await b('Open card: QA progress Networks').tap();await page.getByRole('tab',{name:'Card records',exact:true}).tap();
  await b('Remove progress note: Finished a prior outline').tap();await b('Confirm remove progress note').tap();await t('Progress note removed. Focus and recall records are unchanged.').waitFor();assert.deepEqual(await store(),actual);
  await b('Home').tap();await b('Chat with X').tap();await f('Message X').waitFor();
@@ -75,14 +92,40 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
   const newer=await peer.evaluate(k=>{const rows=JSON.parse(localStorage.getItem(k));rows.find(x=>x.title==='QA progress Portfolio').nextStep='Newer peer next step';localStorage.setItem(k,JSON.stringify(rows));return rows;},key);
   await peer.close();await b('Save 2 progress notes').tap();await panel.getByText(/Saved cards or your calendar changed|Your saved cards or calendar changed|Could not confirm the save/).waitFor();assert.deepEqual(await store(),newer);
   await b('Discard progress review').tap();await panel.waitFor({state:'hidden'});
+  step='named duplicate archived card, untruncated second page, and peer stale refusal';
+  const long='Previously saved long note '+('a readable detail '.repeat(17))+'END OF PRIVATE NOTE';
+  const fixtureCards=await page.evaluate(({key,long})=>{
+    const rows=JSON.parse(localStorage.getItem(key));
+    const card=rows.find(c=>c.title==='QA progress Networks');
+    card.progress=[...Array.from({length:6},(_,i)=>({id:'qa-historical-'+i,date:'2026-12-22',note:i===5?long:'Saved historical note '+i})),...card.progress];
+    rows.push({...card,id:'qa-archived-duplicate',archived:{day:'2026-12-22',zone:'Asia/Karachi'},progress:[{id:'qa-archived-note',date:'2026-12-22',note:'Archived note only'}]});
+    localStorage.setItem(key,JSON.stringify(rows));return rows;
+  },{key,long});
+  await page.reload();await f('Message X').waitFor();await b('Home').tap();await b('Cards').tap();await b('Open card: QA progress Networks · card 1').waitFor();await b('Home').tap();await b('Chat with X').tap();await f('Message X').waitFor();
+  await send('Show my progress notes for exam QA progress Networks in the last 7 days');await named.waitFor();await named.getByText('Which saved card?',{exact:true}).waitFor();
+  assert.equal(await named.getByText('Archived note only',{exact:true}).count(),0);
+  await named.getByRole('button',{name:'Choose saved card 2',exact:true}).tap();await named.getByText('Archived note only',{exact:true}).waitFor();
+  await named.getByRole('button',{name:'Choose another card',exact:true}).tap();await named.getByRole('button',{name:'Choose saved card 1',exact:true}).tap();
+  await named.getByText('7 saved notes',{exact:true}).waitFor();await named.getByRole('button',{name:'Next notes',exact:true}).tap();await named.getByText(long,{exact:true}).waitFor();
+  await named.getByText(long,{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/named-notes-page2-'+w+'.png'});
+  assert.deepEqual(await store(),fixtureCards);
+  const changed=await page.evaluate(k=>{const rows=JSON.parse(localStorage.getItem(k));rows[0].nextStep='Changed after note review';localStorage.setItem(k,JSON.stringify(rows));return rows;},key);
+  await named.getByRole('button',{name:'Previous notes',exact:true}).tap();await named.getByText('Saved notes changed',{exact:true}).waitFor();assert.equal(await named.getByText(long,{exact:true}).count(),0);assert.deepEqual(await store(),changed);
+  await named.getByRole('button',{name:'Back to Chat',exact:true}).tap();await f('Message X').waitFor();
  }
  if(w===430){
+  step='named project read has only the exact project notes';
+  await send('What progress did I record for project QA progress Portfolio this week?');await named.waitFor();await named.getByText('1 saved note',{exact:true}).waitFor();await named.getByText('Finished the outline',{exact:true}).waitFor();
+  assert.equal(await named.getByText('Reviewed chapter 3',{exact:true}).count(),0);
+  await named.getByRole('button',{name:'Back to Chat',exact:true}).tap();await f('Message X').waitFor();
+  assert.deepEqual(await store(),actual);
   step='other owner cannot see prior notes';await b('Home').tap();await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await login('returning@example.invalid','Returning River');
   // Account transition can display the chat composer before the new owner's
   // card library has hydrated. Prove the new, empty library via its real UI
   // before requiring the precise missing-card refusal (not a loading refusal).
   await b('Home').tap();await b('Cards').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();await b('Home').tap();await b('Chat with X').tap();
   await send('Log progress: exam QA progress Networks: Other account; project QA progress Portfolio: Other account');await page.getByText(/couldn’t match “QA progress Networks”/).waitFor();assert.equal(await panel.count(),0);assert.deepEqual(await store(),actual);
+  await send('Show progress notes for exam QA progress Networks today');await named.waitFor();await named.getByText('No matching saved card',{exact:true}).waitFor();assert.equal(await named.getByText('Reviewed chapter 3',{exact:true}).count(),0);await named.getByRole('button',{name:'Back to Chat',exact:true}).tap();assert.deepEqual(await store(),actual);
  }
  assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(unexpected,[]);console.log('PASS: saved-card progress batch selected exact notes, duplicate whole-write refusal, cold readback '+w);
  }catch(e){console.error('FAILED at '+step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({errors,writes,external,unexpected}));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}

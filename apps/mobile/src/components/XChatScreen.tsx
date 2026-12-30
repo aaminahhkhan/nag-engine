@@ -1,3 +1,5 @@
+import NamedCardNotesScreen from './NamedCardNotesScreen';
+import {parseNamedCardNotes,namedNotesCandidates,type NamedNotesRequest} from '@foundation/core';
 import {chatQuietPauseIntent,type QuietPauseMinutes} from '@foundation/core';
 import {taskSpotlightIntent,taskSpotlightRows,taskSpotlightScopeCurrent,type TaskSpotlightSeed} from '@foundation/core';
 import TaskSpotlightPanel from './TaskSpotlightPanel';
@@ -565,6 +567,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       else say(context.rows.length?'More than one saved card has that name. Pick the one you mean; I won’t select for you.':'I couldn’t find a card with that exact name in the required state. Nothing changed.');
     }finally{if(serial===archiveSerial.current){archiveLock.current=false;setArchiveChecking(false);}}
   }
+  type NamedNotesContext={owner:string;day:string;zone:string;request:NamedNotesRequest;activeCards:ProjectCard[];library:ProjectCard[];rows:ProjectCard[]};
+  const [namedNotes,setNamedNotes]=useState<NamedNotesContext|null>(null);
+  const namedNotesLive=useRef(namedNotes);namedNotesLive.current=namedNotes;
+  const namedNotesCurrent=(context:NamedNotesContext)=>{const live=archiveLive.current;return live.active&&live.projectsReady&&!live.projectsSaving&&!live.busy&&live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&live.projects===context.activeCards&&live.historyProjects===context.library&&profileDayKey(new Date(),context.zone)===context.day;};
+  const verifyNamedNotes=async(context:NamedNotesContext)=>!!onVerifyCards&&namedNotesLive.current===context&&namedNotesCurrent(context)&&await onVerifyCards(context.activeCards).catch(()=>false)&&namedNotesLive.current===context&&namedNotesCurrent(context);
+  useEffect(()=>{setNamedNotes(null);},[ownerId,today,timeZone,active]);
   const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest;verifiedSnapshot?:string}|null>(null);
   const briefSerial=useRef(0),briefScope=JSON.stringify([ownerId,today,timeZone,active]);
   const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
@@ -1292,7 +1300,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
     const privateListenDraft=listeningInlineDraft(trimmed);
     if(listeningRequest(trimmed)||privateListenDraft!==null){
-      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||taskLookup){
+      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||namedNotes||taskLookup){
         if(privateListenDraft&&detectChatSupport(privateListenDraft)==='urgent')say('I’m glad you told me. If you might hurt yourself, call local emergency services now or ask someone you trust to stay with you. I can’t contact anyone for you. Your review stays unchanged.');else say('Close your current review first. We can take a private pause after that. Nothing changed.');return;
       }
       if(privateListenDraft&&privateListenDraft.length>LISTENING_MAX_TEXT){say('Open Just listen first, then send a shorter piece at a time. Nothing was sent.');return;}
@@ -1323,7 +1331,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);closeArchiveContext();setTaskLookup(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
     if(isLocalConversationCommand(trimmed)){
       // A reserved explicit mode; do not let its text travel through the
@@ -1391,6 +1399,25 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       revealNewTaskReview.current=true;keepTaskSpotlight(seed);
       say('Here’s what matches today. Your Agenda stays as it is.');
+      return;
+    }
+    const namedNotesRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseNamedCardNotes(trimmed):null;
+    if(namedNotesRequest){
+      // Keep the private title and note bodies out of the ordinary chat transcript.
+      setMessages(previous=>[...previous,{from:'you',text:'Review a saved card’s notes'}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!projectsReady||projectsSaving||busy||!historyProjects||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t check your saved card notes right now. Open Cards when they are ready.');return;}
+      composerRef.current?.blur();Keyboard.dismiss();
+      const rows=namedNotesCandidates(historyProjects,namedNotesRequest);
+      if(!rows){say('I couldn’t verify distinct saved cards. Reload Cards before asking again.');return;}
+      const context:NamedNotesContext={owner:ownerId,day:today,zone:timeZone,request:namedNotesRequest,activeCards:projects,library:historyProjects,rows};
+      const serial=++briefSerial.current;
+      void onVerifyCards(projects).then(ok=>{
+        if(briefSerial.current!==serial||!archiveLive.current.active)return;
+        if(!ok||!namedNotesCurrent(context)){say('Your saved cards or profile changed. Reload Cards before asking again.');return;}
+        say('Here are the saved notes for that card. Let’s keep them separate from checkmarks and study time.');
+        setNamedNotes(context);
+      }).catch(()=>{if(briefSerial.current===serial&&archiveLive.current.active)say('I couldn’t check the saved notes. Try again.');});
       return;
     }
     const notesWindow=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseCardNotesRecap(trimmed):null;
@@ -2861,6 +2888,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {label:'Show my exams',keywords:["upcoming due exams deadlines"],action:()=>quickSubmit('What exams do I have?')},
       ...(onCardDeadline?[{label:'Change exam date',hint:'Review a saved exam’s new deadline.',keywords:["deadline reschedule move"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{label:'Log card progress',keywords:["note milestone report progress"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{label:'Review a text file',hint:'Choose a local file and review one note.',keywords:["evidence proof document file"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Review a text file for project ','Try “Review a text file for project Portfolio”. Choose one file yourself, then review a line before saving.')},{label:'Plan a saved next step',keywords:["schedule next action project"],disabled:!timedDraftReady()||!projectsReady,action:()=>fillComposer('Plan my next step for project ','Try “Plan my next step for project Portfolio tomorrow for 25 minutes”. Nothing is added until you review it.')}, {label:'Change next step',keywords:["update project goal"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{label:'Change project date',hint:'Review a saved project’s new deadline.',keywords:["deadline reschedule move"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),
       {label:'Draft a project',keywords:["add project goal portfolio"],disabled:!projectsReady||busy,action:()=>fillComposer('Add project: ','Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. The date and next step are optional.')},
+      {label:'Review notes for a named card',hint:'Read a particular exam or project over a saved date period.',keywords:['project exam progress notes history individual report'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('Show progress notes for project ','Enter the exact card name and today, yesterday, this week or the last 30 days. For an exam, change project to exam.')},
       {label:'Today’s card notes',keywords:["progress notes history"],disabled:!projectsReady||busy,action:()=>quickSubmit('Show my card notes today')},
       ...(onCaptureProgressBatch?[{label:'Log progress across cards',keywords:["batch project exam notes"],disabled:!projectsReady||busy||offlineAgenda||!!liveProgress,action:()=>fillComposer('Log progress: ','Try “Log progress: exam Networks: Revised Chapter 2; project Portfolio: Finished outline”. Review each note before saving.')}]:[]),
       {label:'Draft several cards',keywords:["multiple project exam goals"],disabled:!projectsReady||busy,action:()=>fillComposer('Add cards: ','Try “Add cards: exam: Networks due tomorrow; project: Portfolio due Friday”. Separate cards with semicolons.')},
@@ -2982,9 +3010,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     <ScrollView style={styles.privacyHistoryFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">{renderHistoryPanel()}</ScrollView>
   </View>;
   if(listeningActive)return <XListeningScreen key={JSON.stringify([ownerId,today,timeZone])} initialDraft={listeningScope?.initialDraft??''} onClose={()=>{setListeningScope(null);startFollowing(true);}}/>;
+  const namedNotesFocused=!!namedNotes&&active;
+  const threadHidden=!!dailyReview||workloadFocused||namedNotesFocused;
   return (
     <View style={styles.root} testID="x-chat-screen">
-      <View style={[styles.chatSurface,(dailyReview||workloadFocused)&&styles.threadHidden]} pointerEvents={dailyReview||workloadFocused?'none':'auto'} accessibilityElementsHidden={!!dailyReview||workloadFocused} importantForAccessibility={dailyReview||workloadFocused?'no-hide-descendants':'auto'} aria-hidden={!!dailyReview||workloadFocused}>
+      <View style={[styles.chatSurface,threadHidden&&styles.threadHidden]} pointerEvents={threadHidden?'none':'auto'} accessibilityElementsHidden={threadHidden} importantForAccessibility={threadHidden?'no-hide-descendants':'auto'} aria-hidden={threadHidden}>
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
         <View style={styles.railMode}><View style={styles.modeDot}/><Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text></View>
@@ -3411,6 +3441,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           style={({pressed})=>[styles.primary,(liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabled,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={[styles.primaryText,(liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabledText]}>Send</Text></Pressable>
       </View>
       </View>
+      {namedNotes&&namedNotesFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
+        <NamedCardNotesScreen key={JSON.stringify([namedNotes.owner,namedNotes.day,namedNotes.request])} request={namedNotes.request} candidates={namedNotes.rows} day={namedNotes.day} stale={!namedNotesCurrent(namedNotes)} onVerify={()=>verifyNamedNotes(namedNotes)} onClose={()=>{++briefSerial.current;setNamedNotes(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
+      </View>}
       {workloadFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <BlueHourHeader title="Weekly workload" back={{label:'Close workload map',visibleLabel:'Chat',onPress:closeWeekPanel}}/>
         <ScrollView testID="workload-focused-scroll" contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">{renderWeekPanel()}</ScrollView>

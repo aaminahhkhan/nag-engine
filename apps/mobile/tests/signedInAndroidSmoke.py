@@ -3700,6 +3700,18 @@ def planning_review_phase(existing=False):
         ui.scroll_find("Cedar review exam: Revised chapter",exact=False)
         ui.scroll_find("Cedar mixed report: Drafted outline",exact=False)
         ui.capture("native-progress-recap")
+        fill_chat_command("Show progress notes for exam Cedar review exam today");button("Send message")
+        ui.find("Card notes");ui.find("Cedar review exam")
+        ui.find("1 saved note");ui.scroll_find("Revised chapter")
+        display=ui.adb("shell","wm","size").decode(errors="replace")
+        sizes=re.findall(r"size:\s*(\d+)x(\d+)",display)
+        assert sizes,"Cannot verify named-note viewport"
+        close_bounds=ui.visible_bounds(ui.find("Back to Chat"))
+        assert close_bounds and close_bounds[3]>=int(sizes[-1][1])*.85, "Named note screen must dismiss the keyboard and expose its footer"
+        assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None
+        ui.capture("native-named-card-notes")
+        button("Date entered");ui.find("1 saved note");ui.scroll_find("Revised chapter")
+        button("Back to Chat");ui.find("Message X")
     button("Open project cards",scroll=True);ui.find("Project cards");button("Open card: Cedar review exam",scroll=True)
     ui.study_card_section("Records");ui.scroll_find("Revised chapter")
     ui.capture("native-progress-exam-readback");button("Home");ui.find("0 Coins")

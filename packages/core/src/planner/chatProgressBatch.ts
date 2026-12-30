@@ -64,13 +64,19 @@ export function parseCardNotesRecap(message:string):CardNotesWindow|null{
  if(!match)return null;
  const value=match[1].toLowerCase();return value==='today'?'today':value==='yesterday'?'yesterday':value==='this week'?'week_to_date':'week';
 }
+export function cardNotesRange(today:string,window:CardNotesWindow|'month'):{start:string;end:string}|null{
+ if(!validProjectDate(today))return null;
+ const date=(offset:number)=>{const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
+ const mondayOffset=-((new Date(today+'T00:00:00Z').getUTCDay()+6)%7);
+ const start=date(window==='month'?-29:window==='week'?-6:window==='week_to_date'?mondayOffset:window==='yesterday'?-1:0),end=window==='yesterday'?start:today;
+ return validProjectDate(start)&&validProjectDate(end)?{start,end}:null;
+}
 /** Only owner-authored card notes. Recorded focus/recall and task completion
  * are separate measures, never inferred from prose in this recap. */
 export function recapCardNotes(cards:readonly ProjectCard[],today:string,window:CardNotesWindow,basis:'dated'|'recorded'='dated'){
  if(!validProjectDate(today))return null;
- const date=(offset:number)=>{const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
- const mondayOffset=-((new Date(today+'T00:00:00Z').getUTCDay()+6)%7);
- const start=date(window==='week'?-6:window==='week_to_date'?mondayOffset:window==='yesterday'?-1:0),end=window==='yesterday'?start:today;
+ const range=cardNotesRange(today,window);if(!range)return null;
+ const {start,end}=range;
  if(new Set(cards.map(card=>card.id)).size!==cards.length)return null;
  let count=0,backfilled=0;
  const notes:{title:string;kind:ProjectCard['kind'];day:string;recordedOn?:string;note:string;archived:boolean}[]=[];
