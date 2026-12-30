@@ -29,7 +29,7 @@ import {
   type HistoryCursor,
   type GuestImportReview,guestImportPayload,verifiedGuestImportReceipt,
   type ChatTaskBatch,
-  validateChatTaskBatch,makeAgendaReadback,parseOfflineStatusSnapshot,attachOfflineStatusSources,
+  validateChatTaskBatch,makeScopedAgendaReadback,parseOfflineStatusSnapshot,attachOfflineStatusSources,
   type EditableTask,
   validateOnboardingPreferences,reviewQuietHours,
   ISO_WEEKDAYS,
@@ -1067,7 +1067,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         if(completeAgenda){
           setAgendaUnavailable(false);
           if(nextProfile.onboarded_at){
-            const snapshot=makeAgendaReadback(session.user.id,activeTimezone,occurrenceDate,new Date().toISOString(),mergedRows);
+            const snapshot=makeScopedAgendaReadback(session.user.id,activeTimezone,occurrenceDate,new Date().toISOString(),mergedRows);
             if(snapshot){
               // Preserve the ordinary readback even if the optional status
               // snapshot is unavailable. A legacy/partial cache never gains

@@ -12,10 +12,12 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PACKAGE = "com.aaminahhkhan.lifequest.agendaqa"
-SNAPSHOT = (
-    "am", "instrument", "-w", "-r", "-e", "lifequest_package", PACKAGE,
-    "com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation",
-)
+def snapshot_command_args():
+    # The signed-in harness selects its own package after importing this module.
+    return (
+        "am", "instrument", "-w", "-r", "-e", "lifequest_package", PACKAGE,
+        "com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation",
+    )
 OUTPUT = Path("/tmp/lifequest-agenda-android")
 _live_snapshot_until = 0.0
 
@@ -147,7 +149,7 @@ def live_qa_tree():
     # Only enabled in the isolated CI emulator with a standalone instrumentation
     # package. Platform UiAutomation reads the real foreground accessibility
     # tree without waiting for a running countdown to become idle.
-    return parse_live_qa_tree(adb("shell", *SNAPSHOT).decode(errors="replace"))
+    return parse_live_qa_tree(adb("shell", *snapshot_command_args()).decode(errors="replace"))
 
 
 def parse_live_qa_tree(output):
@@ -937,7 +939,7 @@ def room_animated_plane_interruption(opener, pickup, far_x):
     x, y = (left + right) // 2, (top + bottom) // 2
     # Snapshot the real accessibility node in the same shell that presses Home.
     # An ordinary hierarchy dump waits for idle and can outlast the flight.
-    snapshot_command = " ".join(SNAPSHOT)
+    snapshot_command = " ".join(snapshot_command_args())
     output = adb("shell",
         f"cat /proc/uptime; input tap {x} {y}; sleep 0.25; {snapshot_command}; "
         "input keyevent KEYCODE_HOME; cat /proc/uptime"

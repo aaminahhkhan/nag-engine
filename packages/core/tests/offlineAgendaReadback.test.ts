@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {makeAgendaReadback,readAgendaReadback,validAgendaReadback,decodeOfflineAgendaDraft,validOfflineAgendaDraft,appendOfflineAgendaDraft,accountOwnerForStorageKey,archiveDeviceKeys,type HomeTaskItem,type OfflineAgendaDraft} from '../src';
+import {makeAgendaReadback,makeScopedAgendaReadback,readAgendaReadback,validAgendaReadback,decodeOfflineAgendaDraft,validOfflineAgendaDraft,appendOfflineAgendaDraft,accountOwnerForStorageKey,archiveDeviceKeys,type HomeTaskItem,type OfflineAgendaDraft} from '../src';
 const owner='00000000-0000-4000-8000-000000000111',other='00000000-0000-4000-8000-000000000222',day='2026-12-23',zone='Asia/Karachi',at=day+'T11:00:00Z';
 const task:HomeTaskItem={id:'occ',task_id:'task',title:'Review lecture',kind:'one_off',important:true,effort:2,duration_min:20,scheduled_at:at,schedule_time:'16:00',occurrence_date:day,status:'done',xp_awarded:20,coins_awarded:4};
 describe('last confirmed Agenda: private read model only',()=>{
@@ -18,6 +18,23 @@ describe('last confirmed Agenda: private read model only',()=>{
   expect(readAgendaReadback('{bad',owner)).toBeNull();
   const unresolved=makeAgendaReadback(owner,zone,day,at,[{...task,scheduled_at:null,status:'pending'}])!;
   expect(unresolved.rows[0]).toMatchObject({clockNeedsReview:true,time:null});
+ });
+ it('keeps a complete current day with a distinct scope, not a partial week',()=>{
+  const future=Array.from({length:501},(_,i)=>({...task,id:'future-'+i,occurrence_date:'2026-12-24'}));
+  const result=makeScopedAgendaReadback(owner,zone,day,at,[...future,task])!;
+  expect(result).toMatchObject({version:2,scope:'day-only',rows:[{id:task.id,day}]});
+  expect(readAgendaReadback(JSON.stringify(result),owner)).toEqual(result);
+  expect(readAgendaReadback(JSON.stringify(result),other)).toBeNull();
+  expect(validAgendaReadback({...result,rows:[{...result.rows[0],day:'2026-12-24'}]},owner)).toBe(false);
+  expect(validAgendaReadback({...result,scope:'week'},owner)).toBe(false);
+  expect(makeScopedAgendaReadback(owner,zone,day,at,future)).toMatchObject({version:2,scope:'day-only',rows:[]});
+  expect(makeScopedAgendaReadback(owner,zone,day,at,[task])).toEqual(makeAgendaReadback(owner,zone,day,at,[task]));
+ });
+ it('does not store a prefix when today itself exceeds capacity or the read has duplicate identities',()=>{
+  const dense=Array.from({length:501},(_,i)=>({...task,id:'today-'+i}));
+  expect(makeScopedAgendaReadback(owner,zone,day,at,dense)).toBeNull();
+  expect(makeScopedAgendaReadback(owner,zone,day,at,[...dense,task,task])).toBeNull();
+  expect(makeScopedAgendaReadback(owner,zone,day,at,[...dense,{...task,occurrence_date:'2026-12-30'}])).toBeNull();
  });
  it('bounds cache and registers exact owner deletion, not a new source of truth in archive',()=>{
   expect(makeAgendaReadback(owner,zone,day,at,Array.from({length:501},(_,i)=>({...task,id:String(i)})))).toBeNull();

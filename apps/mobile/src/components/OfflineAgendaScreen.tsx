@@ -16,6 +16,7 @@ import {OFFLINE_STATUS_LIMIT} from '@foundation/core';
 import type {useOfflineMoveIntent} from '../lib/useOfflineMoveIntent';
 import OfflineMovePanel from './OfflineMovePanel';
 import OfflineReviewStatus from './OfflineReviewStatus';
+import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type Props={owner:string;online:boolean;refreshing:boolean;adviceContext?:TaskAdviceContext;groups:readonly OfflineWorkGroup[];snapshot:AgendaReadback|null;today:string|null;zone:string|null;
@@ -37,6 +38,9 @@ export default function OfflineAgendaScreen(props:Props){
  useEffect(()=>{setMoveSource(null);},[props.online,props.owner,props.today,props.zone]);
  const record=props.drafts.record,uncertain=record?.stage==='uncertain',intent=props.statusIntent;
  const groups=props.groups;
+ const savedRows=props.snapshot?.rows??[];
+ const cacheRows=useLargeAgendaRows(JSON.stringify([props.owner,props.snapshot?.day,props.snapshot?.confirmedAt]),savedRows);
+
  const [loadedRecord,setLoadedRecord]=useState<OfflineAgendaDraft|null|undefined>(undefined);
  const rowsReady=props.drafts.ready&&loadedRecord===record;
  const advisor=useTaskPlanAdvice({owner:props.owner,today:props.today??'',zone:props.zone??'',active:props.online&&!uncertain&&editing&&rowsReady,
@@ -147,7 +151,8 @@ export default function OfflineAgendaScreen(props:Props){
     <View style={styles.snapshotHeading}><Text accessibilityRole="header" style={review.heading}>Your last confirmed plan</Text>
     <Text style={review.body}>Keep notes for today’s verified tasks. Nothing sends automatically.</Text></View>
     {props.snapshot?<><Text style={review.body}>Saved {new Date(props.snapshot.confirmedAt).toLocaleString(undefined,{timeZone:props.snapshot.zone})} · {props.snapshot.zone}</Text>
-      {props.snapshot.rows.length===0?<Text style={review.body}>No scheduled tasks in that saved read.</Text>:props.snapshot.rows.map((row,index)=><View key={row.id} style={styles.readbackRow}>
+      {props.snapshot.version===2&&<OfflineReviewStatus tone="pending" label="One day saved" copy={formatProjectDate(props.snapshot.day)+' is saved in full. The week was too large for the device copy; upcoming days are not available offline. Refresh when connected.'} testID="offline-readback-day-only"/>}
+      {props.snapshot.rows.length===0?<Text style={review.body}>{props.snapshot.version===2?'No scheduled tasks on that saved date.':'No scheduled tasks in that saved read.'}</Text>:cacheRows.visible.map((row,index)=><View key={row.id} style={styles.readbackRow}>
        {(index===0||props.snapshot!.rows[index-1].day!==row.day)&&<Text style={review.heading}>{formatProjectDate(row.day)}</Text>}
        <Text style={styles.rowTitle}>{row.title}</Text>
        <Text style={review.body}>{row.clockNeedsReview?'Clock needed review':row.time??'Any time'}{row.minutes?' · '+row.minutes+' min':''} · Last saved: {row.status==='done'?'checked':row.status==='skipped'?'skipped':'open'}</Text>
@@ -158,6 +163,7 @@ export default function OfflineAgendaScreen(props:Props){
        {row.kind==='one_off'&&row.status==='pending'&&row.offlineSource&&row.day===props.today&&props.snapshot?.zone===props.zone&&!props.moveIntent.items.some(note=>note.source.id===row.id)&&statusButton('Record edit note for '+row.title,'Note an edit',()=>{props.onOpen();setMoveSource(row);},!props.moveIntent.ready||props.moveIntent.busy||busy||props.refreshing,'plan')}</View>
        {moveSource?.id===row.id&&<OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} zone={props.zone} source={moveSource} onClose={closeMove}/>}
       </View>)}
+      <LargeAgendaRows shown={cacheRows.visible.length} total={cacheRows.total} long={cacheRows.long} showMore={cacheRows.showMore}/>
     </>:<Text style={review.body}>There is no readable confirmed plan for this account on this device yet.</Text>}
    </View>}
    {!moveSource&&<View ref={node=>{sectionRefs.current.edits=node;}} testID="offline-edit-anchor" {...(Platform.OS==='web'?{tabIndex:-1}:{})} onLayout={event=>{sectionOffsets.current.edits=event.nativeEvent.layout.y;}}><OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} zone={props.zone} source={null} onClose={closeMove}/></View>}

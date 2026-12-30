@@ -69,6 +69,13 @@ class ScrollContract(unittest.TestCase):
         with patch.object(smoke,"adb",return_value=response(smoke.PACKAGE).replace(b"CODE: -1",b"CODE: 0")):
             with self.assertRaises(ET.ParseError):smoke.live_qa_tree()
 
+    def test_live_snapshot_arguments_follow_current_qa_package(self):
+        for package in ("com.aaminahhkhan.lifequest.agendaqa", "com.aaminahhkhan.lifequest.authqa"):
+            with self.subTest(package=package),patch.object(smoke,"PACKAGE",package):
+                args=smoke.snapshot_command_args()
+                self.assertEqual(args[args.index("lifequest_package")+1],package)
+                self.assertEqual(args[-1],"com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation")
+
     def test_read_can_find_visible_label_without_swiping(self):
         with patch.object(smoke, "ui_tree", return_value=tree(7)), patch.object(smoke, "swipe_agenda_list") as swipe:
             self.assertEqual(smoke.scroll_find("Study start time").get("text"), "Study start time")

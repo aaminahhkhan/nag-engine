@@ -5,7 +5,7 @@ import {taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
 import {validReminderTime} from '../notifications/studyReminders';
 
 export type AgendaReadbackRow={id:string;title:string;day:string;time:string|null;minutes:number|null;status:'pending'|'done'|'skipped';clockNeedsReview:boolean;kind?:'routine'|'one_off';offlineSource?:OfflineStatusSource};
-export type AgendaReadback={version:1;owner:string;zone:string;day:string;confirmedAt:string;rows:AgendaReadbackRow[]};
+export type AgendaReadback={owner:string;zone:string;day:string;confirmedAt:string;rows:AgendaReadbackRow[]}&({version:1}|{version:2;scope:'day-only'});
 const nextDay=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,12 +26,29 @@ export function makeAgendaReadback(owner:string,zone:string,day:string,confirmed
  const copy={version:1 as const,owner,zone,day,confirmedAt,rows};
  return validAgendaReadback(copy,owner)?copy:null;
 }
+/**
+ * Only use for a verified complete seven-day server read. If its device
+ * budget is exceeded, retain the whole current day, never a prefix of it.
+ * Version 2 deliberately fails closed in older weekly-only clients.
+ */
+export function makeScopedAgendaReadback(owner:string,zone:string,day:string,confirmedAt:string,tasks:readonly HomeTaskItem[]):AgendaReadback|null{
+ if(tasks.length<=500)return makeAgendaReadback(owner,zone,day,confirmedAt,tasks);
+ if(!validProjectDate(day))return null;
+ const last=nextDay(day,6),seen=new Set<string>(),today:HomeTaskItem[]=[];
+ for(const task of tasks){
+  if(!task.id||seen.has(task.id)||!validProjectDate(task.occurrence_date)||task.occurrence_date<day||task.occurrence_date>last)return null;
+  seen.add(task.id);
+  if(task.occurrence_date===day)today.push(task);
+ }
+ const base=makeAgendaReadback(owner,zone,day,confirmedAt,today);
+ return base?{...base,version:2,scope:'day-only'}:null;
+}
 export function validAgendaReadback(value:unknown,owner:string):value is AgendaReadback{
  if(!value||typeof value!=='object'||!uuid.test(owner))return false;
  const s=value as AgendaReadback;
- if(s.version!==1||s.owner!==owner||!validLifeQuestTimezone(s.zone)||!validProjectDate(s.day)||
+ if((s.version!==1&&(s.version!==2||s.scope!=='day-only'))||s.owner!==owner||!validLifeQuestTimezone(s.zone)||!validProjectDate(s.day)||
     typeof s.confirmedAt!=='string'||!Number.isFinite(Date.parse(s.confirmedAt))||!Array.isArray(s.rows)||s.rows.length>500)return false;
- const last=nextDay(s.day,6),seen=new Set<string>();
+ const last=s.version===2?s.day:nextDay(s.day,6),seen=new Set<string>();
  for(const r of s.rows){
   if(!r||typeof r.id!=='string'||!r.id||seen.has(r.id)||typeof r.title!=='string'||!r.title.trim()||r.title.length>120||
      !validProjectDate(r.day)||r.day<s.day||r.day>last||(r.time!==null&&!validReminderTime(r.time))||
