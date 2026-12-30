@@ -3,7 +3,7 @@ import type {HomeQuestGlyphId} from './HomeQuestGlyph';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState,type ReactNode,type ComponentRef} from 'react';
 import {ActivityIndicator,Platform,Pressable,ScrollView,StyleSheet,Text,View,type ViewProps} from 'react-native';
-import {formatProjectDate,parseProgressHistory,progressHistoryDays,historyDays,progressWindows,summarizeProgress,localProgressHistory,readDailyReviews,dailyReviewHistory,type DailyReviewEntry,type ProgressHistory,type ProgressWindow,type ProjectCard} from '@foundation/core';
+import {formatProjectDate,parseProgressHistory,progressHistoryDays,progressRangeDays,progressSourceWindow,historyDays,journalRanges,summarizeProgress,localProgressHistory,readDailyReviews,dailyReviewHistory,type DailyReviewEntry,type ProgressHistory,type ProgressRange,type ProjectCard} from '@foundation/core';
 import type {UserStateData} from '../lib/useLifeQuestData';
 import AsyncStorage from '../lib/accountStorage';
 import {supabase} from '../lib/supabase';
@@ -15,12 +15,12 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
-const rangeLabels:Record<ProgressWindow,string>={7:'7 days',14:'14 days',30:'30 days'};
+const rangeLabels:Record<ProgressRange,string>={week:'This week',7:'7 days',14:'14 days',30:'30 days'};
 type JournalView='overview'|'days'|'coins';
 const sections:readonly {id:JournalView;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
 export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,onCheckinHistory,onPrayerHistory,initialDay,initialWindow,initialView,backLabel='Home'}:{
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
- onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onPrayerHistory?:()=>void;onRecovery:(day?:string,window?:ProgressWindow,view?:'overview'|'days')=>void;initialDay?:string;initialWindow?:ProgressWindow;initialView?:JournalView;backLabel?:string;
+ onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onPrayerHistory?:()=>void;onRecovery:(day?:string,window?:ProgressRange,view?:'overview'|'days')=>void;initialDay?:string;initialWindow?:ProgressRange;initialView?:JournalView;backLabel?:string;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -32,17 +32,18 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  // explicit Coin-history opening, even if this screen did not unmount.
  const [recordedFilter,setRecordedFilter]=useState<{owner:string;only:boolean}>({owner,only:false});
  const onlyRecorded=recordedFilter.owner===owner&&recordedFilter.only;
- const [openedReview,setOpenedReview]=useState<{owner:string;zone:string;anchor:string;window:ProgressWindow;day:string}|null>(null);
+ const [openedReview,setOpenedReview]=useState<{owner:string;zone:string;anchor:string;window:ProgressRange;day:string}|null>(null);
  useEffect(()=>{setOpenedReview(null);},[owner,zone,today,profileReady]);
  const selectSection=(next:JournalView)=>{setOpenedReview(null);setNavigation({owner,section:next,returnSection:next==='coins'&&section!=='coins'?section:returnSection});};
  const tabs=useRef<Partial<Record<JournalView,ComponentRef<typeof Pressable>|null>>>({});
  const daysScroll=useRef<ComponentRef<typeof ScrollView>>(null);
  type TabKeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
  const tabKeys=(event:TabKeyEvent)=>{if(!('key' in event))return;const at=sections.findIndex(v=>v.id===section),key=event.key;const next=key==='ArrowRight'?(at+1)%sections.length:key==='ArrowLeft'?(at+sections.length-1)%sections.length:key==='Home'?0:key==='End'?sections.length-1:-1;if(next<0)return;event.preventDefault();event.stopPropagation();const id=sections[next].id;selectSection(id);requestAnimationFrame(()=>{(tabs.current[id] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});};
- const [range,setRange]=useState<{owner:string;days:ProgressWindow}>({owner,days:initialWindow??(initialDay&&!progressHistoryDays(today,7).includes(initialDay)?30:7)});
- const windowDays=range.owner===owner?range.days:7;
+ const [range,setRange]=useState<{owner:string;days:ProgressRange}>({owner,days:initialWindow??(initialDay&&!progressHistoryDays(today,7).includes(initialDay)?30:7)});
+ const selectedRange=range.owner===owner?range.days:7;
+ const windowDays=progressSourceWindow(selectedRange);
  const [calendarSeed,setCalendarSeed]=useState(initialView==='overview'&&initialDay?{owner,today,zone,day:initialDay}:undefined);
- const setWindowDays=(days:ProgressWindow)=>{if(days===windowDays)return;setOpenedReview(null);setCalendarSeed(undefined);setRange({owner,days});};
+ const setWindowDays=(days:ProgressRange)=>{if(days===selectedRange)return;setOpenedReview(null);setCalendarSeed(undefined);setRange({owner,days});};
  const [reload,setReload]=useState(0),
   [snapshot,setSnapshot]=useState<ProgressHistory|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),
   [localReviews,setLocalReviews]=useState<{owner:string;entries:DailyReviewEntry[]}|null>(null),[localError,setLocalError]=useState('');
@@ -78,9 +79,12 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
   return()=>{active=false;};
  },[owner,reload]);
  // Never paint a stale response under a different range, account or day.
- const visible=snapshot?.owner===owner&&snapshot.today===today&&snapshot.zone===zone&&snapshot.window===windowDays&&profileReady?snapshot:null;
+ const days=progressRangeDays(today,selectedRange);
+ const verified=snapshot?.owner===owner&&snapshot.today===today&&snapshot.zone===zone&&snapshot.window===windowDays&&profileReady?snapshot:null;
+ const included=new Set(days);
+ const visible=verified?{...verified,days:verified.days.filter(d=>included.has(d.day))}:null;
  const total=visible?summarizeProgress(visible.days):null;
- const days=progressHistoryDays(today,windowDays),reviews=localReviews?.owner===owner?localReviews.entries:[];
+ const reviews=localReviews?.owner===owner?localReviews.entries:[];
  const local=localProgressHistory(studyReady?cards:[],reviews,days),localByDay=new Map(local.map(d=>[d.day,d]));
  const max=Math.max(1,...(visible?.days??[]).map(d=>d.done+d.pending+d.skipped));
  const reviewsByDay=new Map(days.map(day=>[day,dailyReviewHistory(reviews,'all',day)]));
@@ -94,9 +98,9 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const reviewDetails=(day:string)=>{
   const entries=reviewsByDay.get(day)??[];
   if(!entries.length||!profileReady)return null;
-  const expanded=section==='days'&&openedReview?.owner===owner&&openedReview.zone===zone&&openedReview.anchor===today&&openedReview.window===windowDays&&openedReview.day===day;
+  const expanded=section==='days'&&openedReview?.owner===owner&&openedReview.zone===zone&&openedReview.anchor===today&&openedReview.window===selectedRange&&openedReview.day===day;
   return <View style={styles.reflections}>
-   <Pressable accessibilityRole="button" accessibilityLabel={(expanded?'Hide':'Read')+' saved check-ins for '+formatProjectDate(day)} accessibilityState={{expanded}} onPress={()=>setOpenedReview(expanded?null:{owner,zone,anchor:today,window:windowDays,day})} style={({pressed})=>[styles.reflectionAction,pressed&&buttons.pressed]}>
+   <Pressable accessibilityRole="button" accessibilityLabel={(expanded?'Hide':'Read')+' saved check-ins for '+formatProjectDate(day)} accessibilityState={{expanded}} onPress={()=>setOpenedReview(expanded?null:{owner,zone,anchor:today,window:selectedRange,day})} style={({pressed})=>[styles.reflectionAction,pressed&&buttons.pressed]}>
     <QuestArtBadge id="promises" tone={semantic.care} compact inset/><Text style={styles.reflectionLink}>{expanded?'Hide': 'Read'} {entries.length} saved check-in{entries.length===1?'':'s'}</Text><Text accessible={false} style={styles.reflectionLink}>{expanded?'⌃':'›'}</Text>
    </Pressable>
    {expanded&&entries.map(e=><View key={e.stage} style={styles.reflectionEntry} testID={'journal-reflection-'+day+'-'+e.stage}>
@@ -132,14 +136,14 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    </Pressable>)}
   </View>
   {section!=='coins'&&<View style={styles.rangeDock}>
-    <View style={styles.rangeRow}>{progressWindows.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={rangeLabels[n]} aria-checked={windowDays===n}
-      accessibilityState={{checked:windowDays===n}} onPress={()=>setWindowDays(n)} style={[styles.range,windowDays===n&&buttons.selected]}>
-      <Text style={windowDays===n?buttons.selectedLabel:buttons.label}>{rangeLabels[n]}</Text></Pressable>)}</View>
-    <Text style={styles.rangeCaption}>{days.length?formatProjectDate(days[0])+' – '+formatProjectDate(today):'Calendar not ready'} · {zone}</Text>
+    <View style={styles.rangeRow}>{journalRanges.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={rangeLabels[n]} aria-checked={selectedRange===n}
+      accessibilityState={{checked:selectedRange===n}} onPress={()=>setWindowDays(n)} style={[styles.range,selectedRange===n&&buttons.selected]}>
+      <Text style={[selectedRange===n?buttons.selectedLabel:buttons.label,styles.rangeLabel]}>{rangeLabels[n]}</Text></Pressable>)}</View>
+    <Text style={styles.rangeCaption}>{selectedRange==='week'?'Monday to today · ':''}{days.length?formatProjectDate(days[0])+' – '+formatProjectDate(today):'Calendar not ready'} · {zone}</Text>
   </View>}
   <View style={styles.stage}>
    {panel('overview',<>
-    {visible&&<ProgressCalendar key={owner+'|'+today+'|'+zone+'|'+windowDays} days={visible.days} localByDay={localByDay} studyReady={studyReady} today={today} selectedDate={calendarSeed?.owner===owner&&calendarSeed.today===today&&calendarSeed.zone===zone?calendarSeed.day:undefined} onSelectDate={day=>setCalendarSeed({owner,today,zone,day})} onOpenDay={day=>onRecovery(day,windowDays,'overview')} onToday={()=>{setRecordedFilter({owner,only:false});selectSection('days');requestAnimationFrame(()=>daysScroll.current?.scrollTo({y:0,animated:false}));}}/>}
+    {visible&&<ProgressCalendar key={owner+'|'+today+'|'+zone+'|'+selectedRange} days={visible.days} localByDay={localByDay} studyReady={studyReady} today={today} selectedDate={calendarSeed?.owner===owner&&calendarSeed.today===today&&calendarSeed.zone===zone?calendarSeed.day:undefined} onSelectDate={day=>setCalendarSeed({owner,today,zone,day})} onOpenDay={day=>onRecovery(day,selectedRange,'overview')} onToday={()=>{setRecordedFilter({owner,only:false});selectSection('days');requestAnimationFrame(()=>daysScroll.current?.scrollTo({y:0,animated:false}));}}/>}
     {!initialWindow&&lifetimeProgress}
    <View style={styles.card} testID="progress-agenda-summary">
     {cardHeading('Agenda records','agenda',semantic.plan)}
@@ -148,7 +152,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
     {total&&<>
      <View style={styles.metrics}>{metric('Checked',total.done,semantic.done,3)}{metric('Left open',total.pending,semantic.pending,3)}{metric('Skipped',total.skipped,semantic.muted,3)}</View>
      <View style={styles.metrics}>{metric('Task XP credited',total.taskXP,semantic.plan)}{metric('Task Coins credited',total.taskCoins,semantic.prayer)}</View>
-     <Text style={styles.copy}>{total.daysWithEntries} of {windowDays} days have saved Agenda entries. Credits reflect saved completed task rows only, not gifts, purchases or any other wallet movement.</Text>
+     <Text style={styles.copy}>{total.daysWithEntries} of {days.length} days have saved Agenda entries. Credits reflect saved completed task rows only, not gifts, purchases or any other wallet movement.</Text>
     </>}
    </View>
    {onPrayerHistory&&action('Open prayer history',onPrayerHistory,!profileReady)}
@@ -170,14 +174,14 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
     <View style={styles.recordFilter} accessibilityRole="radiogroup" accessibilityLabel="Day records filter">
      {[false,true].map(only=><Pressable key={String(only)} accessibilityRole="radio" accessibilityLabel={only?'Days with records':'All calendar dates'} accessibilityState={{checked:only===activeRecordedFilter,disabled:only&&!recordedReady}} aria-checked={only===activeRecordedFilter} disabled={only&&!recordedReady} onPress={()=>{setOpenedReview(null);setRecordedFilter({owner,only});}} style={({pressed})=>[styles.recordChoice,only===activeRecordedFilter&&styles.recordActive,only&&!recordedReady&&styles.disabled,pressed&&buttons.pressed]}><Text style={only===activeRecordedFilter?styles.recordActiveLabel:styles.recordLabel}>{only?'With records':'All dates'}</Text></Pressable>)}
     </View>
-    <Text accessibilityLiveRegion="polite" style={styles.copy}>{recordedReady?(recordedDays.length+' of '+windowDays+' dates have saved tasks, study, timers or check-ins.'):localError?'Showing all dates because saved check-ins could not be opened.':'Showing all dates while device-local records are being verified.'}</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.copy}>{recordedReady?(recordedDays.length+' of '+days.length+' dates have saved tasks, study, timers or check-ins.'):localError?'Showing all dates because saved check-ins could not be opened.':'Showing all dates while device-local records are being verified.'}</Text>
     {activeRecordedFilter&&!recordedDays.length&&<Text style={styles.copy}>No records in this period yet. Empty days are not missed tasks.</Text>}
     <View style={styles.legend}><Text style={styles.legendText}><Text style={styles.dotDone}>■ </Text>Checked</Text><Text style={styles.legendText}><Text style={styles.dotPending}>■ </Text>Left open</Text><Text style={styles.legendText}><Text style={styles.dotSkipped}>■ </Text>Skipped</Text></View>
     {displayedDays.slice().reverse().map(d=>{
      const localDay=localByDay.get(d.day),canOpen=historyDays(today).includes(d.day);
      const Row=canOpen?Pressable:View;
      return <View key={d.day}><Row style={styles.day} testID={'progress-day-'+d.day} {...(canOpen?{accessibilityRole:'button' as const,
-      accessibilityLabel:'View saved tasks for '+formatProjectDate(d.day),accessibilityHint:d.done+' checked, '+d.pending+' left open, '+d.skipped+' skipped',onPress:()=>onRecovery(d.day,windowDays)}:{})}>
+      accessibilityLabel:'View saved tasks for '+formatProjectDate(d.day),accessibilityHint:d.done+' checked, '+d.pending+' left open, '+d.skipped+' skipped',onPress:()=>onRecovery(d.day,selectedRange)}:{})}>
       <View style={styles.dayTop}><Text style={styles.date}>{formatProjectDate(d.day)}{d.day===today?' · Today':''}</Text>{d.closed&&<Text style={styles.closed}>Closed</Text>}</View>
       <View style={styles.bar} accessibilityLabel={d.done+' checked, '+d.pending+' left open, '+d.skipped+' skipped'}>
        {!!d.done&&<View style={[styles.doneBar,{width:`${d.done/max*100}%`}]}/>}
@@ -191,7 +195,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
       {canOpen&&<Text style={styles.dayLink}>View saved records ›</Text>}
      </Row>{reviewDetails(d.day)}</View>;
     })}
-    {action('Review a previous day in Agenda',()=>onRecovery(historyDays(today)[0],windowDays))}
+    {(selectedRange!=='week'||days.length>1)&&action('Review a previous day in Agenda',()=>onRecovery(historyDays(today)[0],selectedRange))}
    </View>}
    {!visible&&(studyReady||!!localReviews)&&local.some(d=>hasLocalRecord(d.day))&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Device-local entries</Text>
     {local.filter(d=>hasLocalRecord(d.day)).slice().reverse().map(d=><View style={styles.day} key={d.day}>
@@ -222,7 +226,7 @@ const styles=StyleSheet.create({
  rangeDock:{paddingHorizontal:12,paddingTop:8,paddingBottom:6,gap:5},rangeCaption:{color:blue.cream,fontSize:12,lineHeight:17},content:{padding:12,paddingBottom:26,gap:10},
  hero:{backgroundColor:semantic.prayer.surface,borderColor:semantic.prayer.border,borderWidth:1,borderRadius:12,padding:12,gap:7},
  kicker:{color:blue.gold,fontWeight:'800',fontSize:11,letterSpacing:1.2},heroTitle:{fontSize:26,color:semantic.prayer.ink,fontWeight:'800'},heroCopy:{color:semantic.prayer.ink,fontSize:13,lineHeight:19},
- rangeRow:{flexDirection:'row',flexWrap:'wrap',gap:6},range:{...buttons.tile,padding:8,minHeight:44,justifyContent:'center',alignItems:'center',flex:1,minWidth:72},
+ rangeRow:{flexDirection:'row',flexWrap:'wrap',gap:6},range:{...buttons.tile,paddingVertical:7,paddingHorizontal:3,minHeight:48,justifyContent:'center',alignItems:'center',flex:1,minWidth:64},rangeLabel:{fontSize:12,textAlign:'center'},
  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},title:{fontSize:18,color:blue.ink,fontWeight:'800'},copy:{color:blue.secondary,fontSize:13,lineHeight:19},
  metrics:{flexDirection:'row',flexWrap:'wrap',gap:6},metricHalf:{flexBasis:'45%'},metricThird:{flexBasis:'30%',paddingHorizontal:5},metric:{flexGrow:1,minWidth:0,backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:9,alignItems:'center'},
  metricTop:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7,maxWidth:'100%'},titleRow:{flexDirection:'row',alignItems:'center',gap:9},titleFlexible:{flex:1,minWidth:0},metricNumber:{fontSize:23,color:blue.ink,fontWeight:'800',fontVariant:['tabular-nums'],flexShrink:1},metricLabel:{fontSize:12,color:blue.secondary,fontWeight:'700',textAlign:'center'},row:{flexDirection:'row',gap:8,alignItems:'center'},

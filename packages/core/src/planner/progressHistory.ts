@@ -4,14 +4,17 @@ import {pastHistoryIntent,recentRecoveryIntent} from './previousDayRecovery';
 
 export const progressWindows=[7,14,30] as const;
 export type ProgressWindow=typeof progressWindows[number];
-export type ProgressPeriodIntent={kind:'journal';window:ProgressWindow}|{kind:'clarify'};
+export const journalRanges=['week',...progressWindows] as const;
+export type ProgressRange=typeof journalRanges[number];
+export type ProgressPeriodIntent={kind:'journal';window:ProgressRange}|{kind:'clarify'};
 /** The journal's periods count calendar dates including today. Never treat a
- * named calendar week/month, an arbitrary count or a mutation as a range. */
+ * prior calendar week/month, an arbitrary count or a mutation as a range. */
 export function progressPeriodIntent(message:string):ProgressPeriodIntent|null {
  const normalized=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
  if(/^(?:(?:please )?(?:show|view|review) (?:me )?(?:my |the )?(?:saved )?(?:progress|accomplishments)|how much progress have i made|what did i accomplish)$/.test(normalized))return {kind:'clarify'};
- const match=/^(?:(?:please )?(?:show|open|view|review) (?:me )?(?:my |the )?(?:saved )?(?:progress(?: journal| history)?|accomplishments)|what did i (?:accomplish|achieve|finish|complete|do)|how much (?:work|progress) (?:did i (?:do|make)|have i made)) (?:in |over |for |during )?(?:the )?((?:last|past|previous) .+)$/.exec(normalized);
+ const match=/^(?:(?:please )?(?:show|open|view|review) (?:me )?(?:my |the )?(?:saved )?(?:progress(?: journal| history)?|accomplishments)|what did i (?:accomplish|achieve|finish|complete|do)|how much (?:work|progress) (?:did i (?:do|make)|have i made)) (?:in |over |for |during )?(?:the )?((?:last|past|previous) .+|this (?:calendar )?week)$/.exec(normalized);
  if(!match)return null;
+ if(/^this (?:calendar )?week$/.test(match[1]))return {kind:'journal',window:'week'};
  // A named weekday is an uncertain single date, not a period.
  if(/^(?:last|past|previous) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/.test(match[1]))return null;
  const period=/^(?:last|past) (7|14|30|seven|fourteen|thirty) days$/.exec(match[1]);
@@ -44,6 +47,7 @@ export function historyChoiceRead(choice:HistoryChoice,message:string):string|nu
  if(choice.kind==='return')return null;
  const normalized=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
  if(choice.kind==='period'){
+  if(/^this (?:calendar )?week(?: please)?$/.test(normalized))return 'Show my progress this week';
   const match=/^(?:(?:the )?(?:last|past) )?(7|14|30|seven|fourteen|thirty) days(?: please)?$/.exec(normalized);
   if(!match)return null;
   return 'Show my progress for the last '+match[1]+' days';
@@ -61,6 +65,19 @@ export function progressHistoryDays(today:string,window:ProgressWindow):string[]
  if(!validProjectDate(today)||!progressWindows.includes(window))return [];
  const at=Date.parse(today+'T00:00:00Z');
  return Array.from({length:window},(_,i)=>new Date(at-(window-1-i)*86400000).toISOString().slice(0,10));
+}
+/** The server contract remains the exact 7/14/30-day owner-scoped snapshot.
+ * This calendar week is Monday through the current profile date, never future
+ * dates. Derive it only from a verified seven-day source (even on Monday). */
+export function progressSourceWindow(range:ProgressRange):ProgressWindow {
+ return range==='week'?7:range;
+}
+export function progressRangeDays(today:string,range:ProgressRange):string[]{
+ if(!validProjectDate(today)||!journalRanges.includes(range))return [];
+ const days=progressHistoryDays(today,progressSourceWindow(range));
+ if(range!=='week')return days;
+ const weekday=new Date(today+'T00:00:00Z').getUTCDay()||7;
+ return days.slice(-weekday);
 }
 export function parseProgressHistory(value:unknown,owner:string,today:string,zone:string,window:ProgressWindow):ProgressHistory|null {
  if(!value||typeof value!=='object'||!owner||!zone)return null;

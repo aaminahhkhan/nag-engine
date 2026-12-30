@@ -72,7 +72,7 @@ import {savedTaskLookupIntent,parseSavedTaskLookup,type SavedTaskQuery,type Save
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {taskReferenceFollowup,makeTaskReference,taskReferenceCurrent,sameTaskReferenceRow,referencedTodayTask,matchesReferencedMove,referenceStatusCheckRequest,parseOfflineStatusReceipt,type OfflineStatusRequest,type TaskReference,type TaskReferenceScope} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,type ReportedDeparturePlace,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
-import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,type ProgressRange,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,taskBatchCalendarCurrent,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,ambiguousTaskClockChoice,taskClockChoiceReply,type TaskClockChoice,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch,type TaskBatchCalendar } from '@foundation/core';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
@@ -138,7 +138,7 @@ type ChatProps = {
   onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[],delay?:boolean,revision?:NamedRevisionSeed)=>void;
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
-  onProgress?:(window?:ProgressWindow)=>void;
+  onProgress?:(window?:ProgressRange)=>void;
   onPrayerHistory?:(window:ProgressWindow)=>void;
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
@@ -1980,11 +1980,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       const clarify=(kind:HistoryChoiceKind)=>{
         composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
         keepHistoryChoice({kind,owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()});
-        say(kind==='period'?'I can look at 7, 14 or 30 calendar dates, including today. Which one do you want?':'Which day? You can say yesterday, 12 days ago, or give me the full date. I won’t guess.');
+        say(kind==='period'?'I can look at this calendar week, or the last 7, 14 or 30 dates including today. Which one do you want?':'Which day? You can say yesterday, 12 days ago, or give me the full date. I won’t guess.');
       };
       if(progressRead){
         if(progressRead.kind==='clarify'){clarify('period');return;}
-        say('Here are your saved records for '+progressRead.window+' calendar days, including today. No guesses about days you didn’t log.');onProgress?.(progressRead.window);return;
+        say(progressRead.window==='week'?'Here are your saved records from Monday through today. No guesses about days you didn’t log.':'Here are your saved records for '+progressRead.window+' calendar days, including today. No guesses about days you didn’t log.');onProgress?.(progressRead.window);return;
       }
       if(pastRead?.kind==='clarify'){clarify('day');return;}
       if(pastRead?.kind==='outside'){say(pastRead.day>=today?'That day is today or still ahead. Check Agenda for its current plan.':'I can open the last 30 past dates. That one is older, so I won’t guess what you did.');return;}
@@ -3429,11 +3429,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         {historyChoice&&historyChoice.kind!=='return'&&currentHistoryChoice(historyChoice)&&<View testID="chat-history-choice" style={styles.freeChoicePanel}>
           <Text accessibilityRole="header" style={styles.freeChoiceHeading}>{historyChoice.kind==='period'?'Choose a period':'Choose a past date'}</Text>
           <Text style={styles.freeChoiceHint}>{historyChoice.kind==='period'?'Includes today · Saved records only.':'You can also type a full date or days ago.'}</Text>
-          <View style={styles.freeChoiceRow}>
-            {(historyChoice.kind==='period'?progressWindows.map(n=>n+' days'):['Yesterday','2 days ago']).map(label=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+          <View style={[styles.freeChoiceRow,historyChoice.kind==='period'&&styles.historyPeriodGrid]}>
+            {(historyChoice.kind==='period'?['This week',...progressWindows.map(n=>n+' days')]:['Yesterday','2 days ago']).map(label=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
               disabled={offlineAgenda||agendaLoading||busy||!!taskError} accessibilityState={{disabled:offlineAgenda||agendaLoading||busy||!!taskError}}
-              style={({pressed})=>[styles.freeChoiceButton,styles.historyChoiceButton,(offlineAgenda||agendaLoading||busy||!!taskError)&&{opacity:.5},pressed&&buttonArt.pressed]}
-              onPress={()=>{if(historyChoiceRef.current===historyChoice&&currentHistoryChoice(historyChoice))quickSubmit(label);}}><Text style={styles.linkText}>{label}</Text></Pressable>)}
+              style={({pressed})=>[styles.freeChoiceButton,styles.historyChoiceButton,historyChoice.kind==='period'&&styles.historyPeriodButton,(offlineAgenda||agendaLoading||busy||!!taskError)&&{opacity:.5},pressed&&buttonArt.pressed]}
+              onPress={()=>{if(historyChoiceRef.current===historyChoice&&currentHistoryChoice(historyChoice))quickSubmit(label);}}><Text style={[styles.linkText,styles.historyChoiceLabel]}>{label}</Text></Pressable>)}
           </View>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={()=>{if(historyChoiceRef.current===historyChoice){keepHistoryChoice(null);say('Okay. We can leave the history for later.');}}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
         </View>}
@@ -3778,7 +3778,7 @@ const styles = StyleSheet.create({
   freeChoiceHeading:{color:blue.ink,fontSize:15,fontWeight:'800'},freeChoiceHint:{color:blue.secondary,fontSize:12,lineHeight:17},
   freeChoiceRow:{flexDirection:'row',gap:7},
   freeChoiceButton:{...buttonArt.tile,minHeight:44,minWidth:0,paddingHorizontal:8,paddingVertical:6,justifyContent:'center',alignItems:'center'},
-  historyChoiceButton:{flex:1},
+  historyChoiceButton:{flex:1},historyPeriodGrid:{flexWrap:'wrap'},historyPeriodButton:{flexBasis:'46%',minHeight:48,flexGrow:1,flexShrink:0},historyChoiceLabel:{textAlign:'center'},
   freeChoiceRest:{flex:1,backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},freeChoiceRestLabel:{color:semantic.care.ink,fontWeight:'800',textAlign:'center'},
   freeChoiceWork:{flex:1,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},freeChoiceWorkLabel:{color:semantic.plan.ink,fontWeight:'800',textAlign:'center'},
   freeChoiceLeave:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.ink},freeChoiceLeaveLabel:{color:semantic.muted.ink,fontWeight:'700',textAlign:'center'},

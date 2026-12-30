@@ -40,6 +40,7 @@ jobs:
           python3 apps/mobile/tests/signedInFixtureTest.py
           python3 apps/mobile/tests/nativeLaunchFixtureTest.py
           python3 apps/mobile/tests/nativePhaseFixtureTest.py
+          python3 apps/mobile/tests/androidImagePreflightTest.py
           mkdir -p /tmp/lifequest-peer-protocol
           javac -d /tmp/lifequest-peer-protocol apps/mobile/modules/folder-evidence/android/src/main/java/expo/modules/folderevidence/FolderPeerProtocol.java apps/mobile/modules/folder-evidence/tests/FolderPeerProtocolTest.java
           java -cp /tmp/lifequest-peer-protocol expo.modules.folderevidence.FolderPeerProtocolTest
@@ -85,7 +86,7 @@ jobs:
   android-phase:
     needs: android-build
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.phase == 'learning' && 55 || 45 }}
+    timeout-minutes: ${{ matrix.phase == 'learning' && 70 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -107,6 +108,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Prepare and verify the exact API 36 system image
+        timeout-minutes: 15
+        run: bash apps/mobile/scripts/prepare-qa-android-image.sh /tmp/lifequest-signed-in-android
       - name: Test the installed app on a fresh emulator and fictional loopback service
         # Each independent phase keeps every assertion. The previous combined
         # 35-minute step reached a timeout after successful account/history

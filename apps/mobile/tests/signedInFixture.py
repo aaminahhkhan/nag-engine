@@ -324,6 +324,23 @@ def agenda_account():
     old_row.update(status="done",completed_at=old_day+"T09:00:00+00:00")
     a["closures"].add(old_day)
 
+    if os.environ.get("LIFEQUEST_QA_CALENDAR_WEEK")=="1":
+        # Independent actual credential fixture: current Monday and Tuesday,
+        # plus a distinct prior Sunday inside the seven-day source.
+        base=now().date()
+        monday=base-timedelta(days=base.weekday())
+        for title,date,status,xp,coins in [
+            ("Birch previous Sunday",monday-timedelta(days=1),"done",23,9),
+            ("Birch Monday completed",monday,"done",11,3),
+            ("Birch Tuesday skipped",monday+timedelta(days=1),"skipped",0,0),
+        ]:
+            assert date<base
+            day=date.isoformat()
+            tid=add_task(a,title,day,duration=20)
+            row=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
+            row.update(status=status,xp_awarded=xp,coins_awarded=coins,completed_at=day+"T09:00:00+00:00" if status=="done" else None)
+            a["closures"].add(day)
+
     add_task(a,"Birch prepare lesson",(now().date()+timedelta(days=2)).isoformat(),important=True,duration=30)
     add_task(a,"Birch review homework",(now().date()+timedelta(days=4)).isoformat(),duration=25)
     if os.environ.get("LIFEQUEST_QA_ROUTINE_HISTORY")=="1":

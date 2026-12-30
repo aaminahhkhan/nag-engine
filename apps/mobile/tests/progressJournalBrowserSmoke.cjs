@@ -156,6 +156,20 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    await b('Read saved check-ins for 20 Dec 2026').tap();await t('A quiet day').waitFor();assert.equal(await t('Private morning wording').count(),0);
    await b('Hide saved check-ins for 20 Dec 2026').tap();assert.equal(await t('A quiet day').count(),0);
    await r('All calendar dates').tap();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),7);
+   // Calendar week uses the same verified seven-day source, but excludes
+   // Sunday’s private note and retains Tuesday’s study/check-in records.
+   const beforeCurrentWeek=requests.length;
+   await r('This week').tap();
+   assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),3);
+   assert.equal(await page.getByTestId('progress-day-2026-12-20').count(),0);
+   await row.getByText('25 min studied · 25 min finished timer (local)',{exact:true}).waitFor();
+   await r('Days with records').tap();await t('1 of 3 dates have saved tasks, study, timers or check-ins.').waitFor();
+   assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),1);
+   await row.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/calendar-week-local-'+w+'.png'});
+   await r('All calendar dates').tap();await r('7 days').tap();
+   assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),7);
+   assert.equal(await page.getByTestId('progress-day-2026-12-20').count(),1);
+   assert.equal(requests.length,beforeCurrentWeek);
    if(w===390){
     await r('Days with records').tap();
     const privateKey='@lifequest/day-reviews/v1/'+A,original=await page.evaluate(k=>localStorage.getItem(k),privateKey);
@@ -194,8 +208,8 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    await b('Home').tap();await page.evaluate(()=>location.hash='#/chat');
    const ask=async text=>{await page.getByRole('textbox',{name:'Message X',exact:true}).fill(text);await b('Send message').tap();};
    const requestsBefore=requests.length,coinsBefore=walletReads.length,choice=page.getByTestId('chat-history-choice'),input=page.getByRole('textbox',{name:'Message X',exact:true});
-   await ask('What did I do last week?');await t('I can look at 7, 14 or 30 calendar dates, including today. Which one do you want?').waitFor();await choice.waitFor();assert.equal(requests.length,requestsBefore);
-   for(const label of ['7 days','14 days','30 days','Not now']){const rect=await choice.getByRole('button',{name:label,exact:true}).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44&&rect.x+rect.width<=w);}
+   await ask('What did I do last week?');await t('I can look at this calendar week, or the last 7, 14 or 30 dates including today. Which one do you want?').waitFor();await choice.waitFor();assert.equal(requests.length,requestsBefore);
+   for(const label of ['This week','7 days','14 days','30 days','Not now']){const rect=await choice.getByRole('button',{name:label,exact:true}).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44&&rect.x+rect.width<=w);}
    await choice.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/progress-choice-'+w+'.png'});
    await input.fill('An unsent draft');await choice.getByRole('button',{name:'14 days',exact:true}).tap();await tab('Overview').waitFor();await overview.getByText('3',{exact:true}).first().waitFor();
    assert.equal(await r('14 days').getAttribute('aria-checked'),'true');assert.equal(requests.at(-1).window_days,14);

@@ -57,6 +57,7 @@ jobs:
         run: |
           python3 apps/mobile/tests/agendaAndroidScrollTest.py
           python3 apps/mobile/tests/agendaAndroidPhaseTest.py
+          python3 apps/mobile/tests/androidImagePreflightTest.py
           python3 apps/mobile/tests/nativeLaunchFixtureTest.py
           python3 apps/mobile/tests/selectedUsageTimedAndroidTest.py
       - name: Generate the isolated Android QA project
@@ -108,7 +109,7 @@ jobs:
     needs: android-build
     runs-on: ubuntu-latest
     # Allow diagnostics after the bounded emulator step, not an unbounded run.
-    timeout-minutes: 50
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +134,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Prepare and verify the exact API 36 system image
+        timeout-minutes: 15
+        run: bash apps/mobile/scripts/prepare-qa-android-image.sh /tmp/lifequest-agenda-android
       - name: Check the installed Agenda QA phase on Android
         # 51938528895 reached eight PASS stages, but the last learning stage
         # timed out at 45 minutes. Run the exact same nine checks in four
@@ -161,7 +165,7 @@ jobs:
     needs: android-build
     if: needs.android-build.outputs.run_usage_e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -182,6 +186,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Prepare and verify the exact API 36 system image
+        timeout-minutes: 15
+        run: bash apps/mobile/scripts/prepare-qa-android-image.sh /tmp/lifequest-usage-timed-android
       - name: Observe real Android 20 and 30 minute notifications and break
         timeout-minutes: 43
         uses: reactivecircus/android-emulator-runner@v2

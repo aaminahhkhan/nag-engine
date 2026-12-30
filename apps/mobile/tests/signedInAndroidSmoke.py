@@ -4723,6 +4723,18 @@ def focused_first_plan():
     button(label,scroll=True);ui.scroll_find("Birch archived history")
     button("← Journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
     button("Chat");ui.find("Message X")
+    fill_chat_command("What did I finish this week?",dismiss_fallback=False);button("Send message")
+    ui.find("Progress journal");assert ui.find("This week",checkable=True).get("checked")=="true"
+    week_today=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    monday=week_today-timedelta(days=week_today.weekday())
+    ui.scroll_find(activity_range(monday,week_today))
+    assert ui.find("Earlier activity dates").get("enabled")=="false"
+    assert ui.find("Later activity dates").get("enabled")=="false"
+    ui.capture("native-progress-current-calendar-week")
+    button("Day by day");ui.scroll_find("All calendar dates")
+    button("Overview");ui.scroll_find(activity_range(monday,week_today))
+    assert ui.find("This week",checkable=True).get("checked")=="true"
+    button("Chat");ui.find("Message X")
     button("Home");ui.find("Agenda Birch")
     def open_plan(check_guide=False):
         button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")

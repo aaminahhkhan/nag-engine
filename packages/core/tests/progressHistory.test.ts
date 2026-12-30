@@ -1,17 +1,19 @@
 import {describe,expect,it} from 'vitest';
-import {parseProgressHistory,progressPeriodIntent,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,progressHistoryDays,summarizeProgress,localProgressHistory,type ProjectCard,type DailyReviewEntry} from '../src';
+import {parseProgressHistory,progressPeriodIntent,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,progressHistoryDays,progressRangeDays,progressSourceWindow,summarizeProgress,localProgressHistory,type ProjectCard,type DailyReviewEntry} from '../src';
 const today='2027-01-02',zone='Asia/Karachi',owner='A';
 const days=progressHistoryDays(today,7);
 const payload={owner_id:owner,profile_day:today,profile_timezone:zone,window_days:7,days:days.map((day,i)=>({day,closed:i<6,done:i===1?2:0,pending:i===1?1:0,skipped:i===2?1:0,task_xp:i===1?20:0,task_coins:i===1?4:0}))};
 describe('read-only progress history',()=>{
- it('recognizes only explicit supported calendar periods, never calendar weeks or mutation requests',()=>{
+ it('recognizes only explicit supported calendar periods, recognizes the current week but never guesses other periods or mutation requests',()=>{
   for(const [message,window] of [['What did I accomplish in the last 14 days?',14],['Show me my progress for the past seven days',7],['Open progress journal for the last thirty days.',30],['What did I do over the past 30 days?',30]] as const)expect(progressPeriodIntent(message)).toEqual({kind:'journal',window});
+  for(const message of ['What did I finish this week?','Show my progress this calendar week.','How much progress have I made this week?'])expect(progressPeriodIntent(message)).toEqual({kind:'journal',window:'week'});
   for(const message of ['What did I do last week?','What did I do over the previous 30 days?','Show my progress in the past 8 days','Show progress for the last month','Review my progress in the last 14 days excluding today'])expect(progressPeriodIntent(message)).toEqual({kind:'clarify'});
   for(const message of ['Mark tasks done in the last 7 days','What did I do yesterday?','What did I do last Monday?','Show my progress journal','Show my Coin history for the last 7 days','What did I do 14 days ago?'])expect(progressPeriodIntent(message)).toBeNull();
  });
  it('only uses short history replies while an exact owner and calendar clarification is live',()=>{
   const period:HistoryChoice={kind:'period',owner,day:today,zone,openedAt:1000};
   expect(progressPeriodIntent('Show my progress')).toEqual({kind:'clarify'});
+  expect(historyChoiceRead(period,'This week please')).toBe('Show my progress this week');
   expect(historyChoiceRead(period,'fourteen days please')).toBe('Show my progress for the last fourteen days');
   expect(historyChoiceRead(period,'the past 30 days')).toBe('Show my progress for the last 30 days');
   for(const m of ['yes','14','14 minutes','14 days of rest','8 days','previous 14 days','add 14 days','yesterday'])expect(historyChoiceRead(period,m)).toBeNull();
@@ -47,6 +49,24 @@ describe('read-only progress history',()=>{
    expect(parseProgressHistory(invalid,owner,today,zone,7)).toBeNull();
   expect(parseProgressHistory({...payload,days:payload.days.map((d,i)=>i===0?{...d,task_xp:1}:d)},owner,today,zone,7)).toBeNull();
   expect(parseProgressHistory({...payload,days:payload.days.map((d,i)=>i===0?{...d,pending:-1}:d)},owner,today,zone,7)).toBeNull();
+ });
+ it('filters the complete verified seven dates to Monday through the profile day, crossing year boundaries',()=>{
+  expect(progressSourceWindow('week')).toBe(7);
+  expect(progressRangeDays('2026-12-21','week')).toEqual(['2026-12-21']);
+  expect(progressRangeDays('2026-12-23','week')).toEqual(['2026-12-21','2026-12-22','2026-12-23']);
+  expect(progressRangeDays('2027-01-02','week')).toEqual(days.slice(1));
+  expect(progressRangeDays('2027-01-03','week')).toEqual(progressHistoryDays('2027-01-03',7));
+  expect(progressRangeDays('2027-02-30','week')).toEqual([]);
+  const card:ProjectCard={id:'week-card',title:'Exam',kind:'exam',dueDate:'',nextStep:'',completed:true,studyPlan:{targetMinutes:60,sessions:[
+   {id:'old',day:days[0],completedOn:days[0],minutes:30,topic:'Earlier Sunday',complete:true},
+   {id:'now',day:days[1],completedOn:days[1],minutes:20,topic:'Monday',complete:true},
+  ]},progress:[{id:'old-timer',date:days[0],note:'Earlier',focusLog:{minutes:10,finishedAtMs:0,finishedZone:zone}}]};
+  const local=localProgressHistory([card],[],progressRangeDays(today,'week'));
+  expect(local.reduce((n,r)=>n+r.studyMinutes,0)).toBe(20);
+  expect(local.reduce((n,r)=>n+r.focusTimerMinutes,0)).toBe(0);
+  const snap=parseProgressHistory(payload,owner,today,zone,7)!;
+  const allowed=new Set(progressRangeDays(today,'week'));
+  expect(summarizeProgress(snap.days.filter(row=>allowed.has(row.day)))).toEqual(summarizeProgress(snap.days.slice(1)));
  });
  it('uses actual completed study date; includes finished cards, avoids focus/study double counting and missing values',()=>{
   const card:ProjectCard={id:'a',title:'Exam',kind:'exam',dueDate:'',nextStep:'',completed:true,studyPlan:{targetMinutes:100,sessions:[
