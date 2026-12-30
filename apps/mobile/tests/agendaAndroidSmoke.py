@@ -12,6 +12,10 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PACKAGE = "com.aaminahhkhan.lifequest.agendaqa"
+SNAPSHOT = (
+    "am", "instrument", "-w", "-r", "-e", "lifequest_package", PACKAGE,
+    "com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation",
+)
 OUTPUT = Path("/tmp/lifequest-agenda-android")
 _live_snapshot_until = 0.0
 
@@ -143,7 +147,10 @@ def live_qa_tree():
     # Only enabled in the isolated CI emulator with a standalone instrumentation
     # package. Platform UiAutomation reads the real foreground accessibility
     # tree without waiting for a running countdown to become idle.
-    output=adb("shell","am","instrument","-w","-r","-e","lifequest_package",PACKAGE,"com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation").decode("utf-8",errors="replace")
+    return parse_live_qa_tree(adb("shell", *SNAPSHOT).decode(errors="replace"))
+
+
+def parse_live_qa_tree(output):
     match=re.search(r"^INSTRUMENTATION_RESULT: lifequest_xml=([A-Za-z0-9+/=]+)\s*$",output,re.M)
     if not match or not re.search(r"^INSTRUMENTATION_CODE: -1\s*$",output,re.M):
         raise ET.ParseError("No fresh instrumented QA snapshot")
@@ -903,19 +910,46 @@ def room_plane_aim_smoke():
     find("Throw folded airplane into room")
     tap("‹ Back")
     find(opener)
+    print("PASS: native airplane aim, physical flick, and side-table pickup")
+    # The emulator action disables animations. React Native uses the global
+    # transition scale as the actual reduced-motion preference on Android.
+    # Enable it for the timed flight only and restore the exact setting.
+    scale = "transition_animation_scale"
+    original_scale = adb("shell", "settings", "get", "global", scale).decode().strip()
+    try:
+        adb("shell", "settings", "put", "global", scale, "1")
+        assert float(adb("shell", "settings", "get", "global", scale).decode().strip()) == 1
+        room_animated_plane_interruption(opener, pickup, far_x)
+    finally:
+        if original_scale == "null":
+            adb("shell", "settings", "delete", "global", scale)
+        else:
+            adb("shell", "settings", "put", "global", scale, original_scale)
+
+
+def room_animated_plane_interruption(opener, pickup, far_x):
+    find(opener)
     tap(opener)
     tap("Fold the paper")
     tap("Aim: Balanced")
     find("Aim: High arc")
     left, top, right, bottom = visible_bounds(find("Throw folded airplane into room"))
     x, y = (left + right) // 2, (top + bottom) // 2
-    # Observe device uptime around real inputs. A late Home on a loaded
-    # runner would test leaving a landed plane, so report it separately.
-    timings = adb("shell",
-        f"cat /proc/uptime; input tap {x} {y}; sleep 0.25; input keyevent KEYCODE_HOME; cat /proc/uptime"
-    ).decode().splitlines()
-    assert len(timings) == 2, f"Missing Android tap/Home timing evidence: {timings!r}"
-    tap_to_home = float(timings[1].split()[0]) - float(timings[0].split()[0])
+    # Snapshot the real accessibility node in the same shell that presses Home.
+    # An ordinary hierarchy dump waits for idle and can outlast the flight.
+    snapshot_command = " ".join(SNAPSHOT)
+    output = adb("shell",
+        f"cat /proc/uptime; input tap {x} {y}; sleep 0.25; {snapshot_command}; "
+        "input keyevent KEYCODE_HOME; cat /proc/uptime"
+    ).decode(errors="replace")
+    timings = re.findall(r"^(\d+\.\d+) \d+\.\d+\s*$", output, re.M)
+    assert len(timings) == 2, "Missing Android tap/Home timing evidence"
+    tap_to_home = float(timings[1]) - float(timings[0])
+    tree = parse_live_qa_tree(output)
+    ET.ElementTree(tree).write(OUTPUT / "room-plane-airborne-before-home.xml", encoding="unicode")
+    assert any(n.get("content-desc") == "Paper airplane flying across X's room" for n in tree.iter("node")), (
+        "The animated plane must be airborne in the live window before pressing Home"
+    )
     window_dump = adb("shell", "dumpsys", "window").decode(errors="replace")
     foreground = foreground_package(window_dump)
     print(f"Airplane tap/Home duration {tap_to_home:.2f}s, foreground {foreground!r}", flush=True)

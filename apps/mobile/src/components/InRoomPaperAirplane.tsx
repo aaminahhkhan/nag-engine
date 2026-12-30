@@ -146,6 +146,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const roomMeasured=size.width>0&&size.height>0;
   const startFolding=()=>setPhase(reduceMotion?'folded':fromChair?'rise':'approach');
   const launching=useRef(false);
+  const windowBlurred=useRef(false);
   const interruptThrow=useCallback(()=>{
     if(!launching.current||exitRequested.current)return;
     launching.current=false;
@@ -156,8 +157,13 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     // Keep this subscription across the release-to-flight handoff. Android
     // can take window focus away before the activity background event arrives.
     const unobserve=observeRoomForeground(foreground=>{if(!foreground)interruptThrow();});
-    const blur=Platform.OS==='android'?AppState.addEventListener('blur',interruptThrow):null;
-    return ()=>{blur?.remove();unobserve();};
+    if(Platform.OS!=='android')return unobserve;
+    const blur=AppState.addEventListener('blur',()=>{
+      windowBlurred.current=true;
+      interruptThrow();
+    });
+    const focus=AppState.addEventListener('focus',()=>{windowBlurred.current=false;});
+    return ()=>{blur.remove();focus.remove();unobserve();};
   },[interruptThrow]);
   const height=Math.min(size.width*.245*112/80,size.height*.216);
   const width=height*80/112;
@@ -215,7 +221,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       `${(point.top+height)*100/Math.max(1,size.height)}%`)});
   const requestThrow=useRef<(power?:number,angle?:number)=>void>(()=>{});
   requestThrow.current=(nextPower,nextAngle)=>{
-    if(phase!=='folded'||launching.current||exitRequested.current||!readRoomForeground())return;
+    if(phase!=='folded'||launching.current||exitRequested.current||windowBlurred.current||!readRoomForeground())return;
     launching.current=true;
     setInterrupted(false);
     setPower(nextPower ?? aim.power);
@@ -389,7 +395,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
     let stop=()=>{};
     const ready=()=>{
       if(!active||!launching.current||exitRequested.current)return false;
-      if(readRoomForeground())return true;
+      if(!windowBlurred.current&&readRoomForeground())return true;
       interruptThrow();
       return false;
     };
