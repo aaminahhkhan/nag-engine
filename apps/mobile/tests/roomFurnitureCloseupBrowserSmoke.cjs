@@ -16,17 +16,26 @@ async function tapArtCenter(page, target) {
 
 async function checkLetterEnvelope(page, label, touchBottom) {
   const target = page.getByRole('button',{name:'Inspect the future-letter envelope',exact:true});
-  const art = page.getByTestId('room-drawer-letter-art');
-  const hit = await target.boundingBox();
-  const painted = await art.boundingBox();
-  assert(hit && painted && hit.width >= 44 && hit.height >= 44, `${label} has a 44×44 envelope target`);
-  assert(painted.y >= hit.y && painted.y + painted.height <= hit.y + hit.height,
-    `${label} painted envelope must fit within its target`);
-  const x = hit.x + hit.width/2;
-  const y = hit.y + hit.height - 2;
-  assert(await target.evaluate((node,point)=>node.contains(document.elementFromPoint(point.x,point.y)),{x,y}),
-    `${label} lower edge must remain touchable above the drawer information`);
-  await page.touchscreen.tap(x,touchBottom ? y : painted.y+2);
+  // Measure containment and the actual hit in one layout. Rotation may
+  // land between separate protocol reads even while layout observers are held.
+  const geometry = await target.evaluate(node=>{
+    const hit=node.getBoundingClientRect();
+    const painted=node.querySelector('[data-testid="room-drawer-letter-art"]')?.getBoundingClientRect();
+    if(!painted)return null;
+    const x=hit.x+hit.width/2;
+    const lowerEdge=hit.bottom-2;
+    return {
+      width:hit.width,height:hit.height,
+      containsArt:painted.left>=hit.left && painted.right<=hit.right &&
+        painted.top>=hit.top && painted.bottom<=hit.bottom,
+      lowerEdgeHitsTarget:node.contains(document.elementFromPoint(x,lowerEdge)),
+      x,lowerEdge,paintedTouchY:painted.top+2,
+    };
+  });
+  assert(geometry && geometry.width>=44 && geometry.height>=44,`${label} has a 44×44 envelope target`);
+  assert(geometry.containsArt,`${label} painted envelope must fit within its target`);
+  assert(geometry.lowerEdgeHitsTarget,`${label} lower edge must remain touchable above the drawer information`);
+  await page.touchscreen.tap(geometry.x,touchBottom ? geometry.lowerEdge : geometry.paintedTouchY);
   await page.getByRole('dialog',{name:'Letters to future you'}).waitFor();
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-drawer-letters');
@@ -233,9 +242,46 @@ async function checkEarlierNotes(browser, width, height) {
   }
 }
 
+async function checkNoteReadingInLandscape(browser) {
+  const context = await browser.newContext({viewport:{width:640,height:320},hasTouch:true,isMobile:true});
+  await context.addInitScript(()=>{
+    localStorage.setItem('@lifequest/room-notebook/v1/offline-room-preview',JSON.stringify({
+      lastEncounter:'2026-12-25',pages:[
+        {id:'quiet-room',read:true},{id:'kept-place',read:true},{id:'rain',read:false},
+      ],
+    }));
+  });
+  const page = await context.newPage();
+  const button = name => page.getByRole('button',{name,exact:true});
+  try {
+    await page.goto(url);
+    await button('Drawer').tap();
+    await button('Inspect earlier note: When the room gets quiet, opened').tap();
+    const back=button('Back to drawer');
+    const note=page.getByText(/I pretend not to notice when you come back/);
+    await note.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-drawer-return');
+    assert(await note.evaluate(node=>{
+      const bounds=node.getBoundingClientRect();
+      const x=bounds.x+bounds.width/2;
+      return [bounds.top+2,bounds.bottom-2].every(y=>node.contains(document.elementFromPoint(x,y)));
+    }),'Landscape must visibly show the opened note text when the Back button gets keyboard focus');
+    await page.getByRole('heading',{name:'When the room gets quiet',exact:true}).waitFor();
+    if(screenshots)await page.screenshot({path:path.join(screenshots,'320-rotated-readable-saved-note.png')});
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-drawer-history-quiet-room');
+    assert.equal(await back.count(),0);
+    await checkLetterEnvelope(page,'Landscape with earlier saved notes',true);
+    console.log('PASS: 640×320 previously opened note remains readable on focused Back, then exact note and envelope receive focus');
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true});
   try{
+    await checkNoteReadingInLandscape(browser);
     for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) {
       await checkEarlierNotes(browser,width,height);
       await checkFurniture(browser,width,height);

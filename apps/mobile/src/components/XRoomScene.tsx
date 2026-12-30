@@ -1024,7 +1024,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setDrawerReturnFocus('envelope');setLettersOpen(true);}}/>}
       {(closeUp==='shelf' || !notebook.pages.length || !!earlierDrawerNotes.length || !!notebookError || !!drawerEntry || photoAlbumOpen || !!drawerPacket || !hasRoomPhotos) &&
       <View pointerEvents="box-none" style={isDrawerOverview ? drawerOverviewBounds : StyleSheet.absoluteFill}>
-      <ScrollView style={[styles.zoomDetails, isDrawerOverview && styles.drawerOverviewDetails]} contentContainerStyle={styles.zoomContent}>
+      <ScrollView key={drawerEntry?.id ?? closeUp} style={[styles.zoomDetails, isDrawerOverview && styles.drawerOverviewDetails]}
+        contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
@@ -1064,7 +1065,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
             </>}
           </View>
           : drawerEntry ? <View style={styles.objectCard}>
-            <Text style={styles.objectTitle}>{drawerEntry.title}</Text>
+            <View style={styles.drawerNoteHeader}>
+              <Text accessibilityRole="header" style={styles.drawerHistoryTitle}>{drawerEntry.title}</Text>
+              {control('Back to drawer',()=>setDrawerPage(null),false,undefined,'room-drawer-return')}
+            </View>
             {!!notebookError && <Text style={styles.objectPaperText} accessibilityLiveRegion="polite">{notebookError}</Text>}
             {drawerRead
               ? <Text style={styles.objectPaperText}>“{drawerEntry.text}” — X</Text>
@@ -1077,7 +1081,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
               const other=roomNotePages.find(page=>page.id===saved.id);
               return other ? control(`Look at ${other.title}`,()=>setDrawerPage(other.id),false,saved.id) : null;
             })}
-            {control('Back to drawer',()=>setDrawerPage(null),false,undefined,'room-drawer-return')}
           </View> : <>
             {!!notebookError && <Text style={styles.objectText} accessibilityLiveRegion="polite">{notebookError}</Text>}
             {!notebook.pages.length&&!notebookError&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
@@ -1218,7 +1221,8 @@ const styles=StyleSheet.create({
   zoomContent:{padding:12,gap:8},
   giftPacketContents:{gap:10},
   drawerHistoryRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
-  drawerHistoryTitle:{flex:1,color:'#36291f',fontWeight:'800',fontSize:15},
+  drawerNoteHeader:{flexDirection:'row',alignItems:'center',gap:8},
+  drawerHistoryTitle:{flex:1,minWidth:0,color:'#36291f',fontWeight:'800',fontSize:15},
   drawerHistoryStatus:{color:'#4d392c',fontSize:12},
   keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},
   keepsakeArt:{width:33,height:33},
