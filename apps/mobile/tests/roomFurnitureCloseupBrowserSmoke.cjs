@@ -14,6 +14,24 @@ async function tapArtCenter(page, target) {
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+async function checkLetterEnvelope(page, label, touchBottom) {
+  const target = page.getByRole('button',{name:'Inspect the future-letter envelope',exact:true});
+  const art = page.getByTestId('room-drawer-letter-art');
+  const hit = await target.boundingBox();
+  const painted = await art.boundingBox();
+  assert(hit && painted && hit.width >= 44 && hit.height >= 44, `${label} has a 44×44 envelope target`);
+  assert(painted.y >= hit.y && painted.y + painted.height <= hit.y + hit.height,
+    `${label} painted envelope must fit within its target`);
+  const x = hit.x + hit.width/2;
+  const y = hit.y + hit.height - 2;
+  assert(await target.evaluate((node,point)=>node.contains(document.elementFromPoint(point.x,point.y)),{x,y}),
+    `${label} lower edge must remain touchable above the drawer information`);
+  await page.touchscreen.tap(x,touchBottom ? y : painted.y+2);
+  await page.getByRole('dialog',{name:'Letters to future you'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-drawer-letters');
+}
+
 async function checkAdjacentControls(page) {
   const controls = [
     page.getByRole('button', {name:/^Candle,/}),
@@ -89,6 +107,12 @@ async function checkFurniture(browser, width, height) {
     await page.getByText(/I pretend not to notice when you come back/).waitFor();
     await focusOn('room-drawer-return');
     await button('Back to drawer').tap();
+    await checkLetterEnvelope(page,`${width}px portrait`,false);
+    await page.setViewportSize({width:height,height:width});
+    await page.waitForFunction(expected=>window.innerHeight===expected,width);
+    if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-drawer-landscape.png`)});
+    await checkLetterEnvelope(page,`${width}px rotated`,true);
+    await page.setViewportSize({width,height});
     await button('Back to room').tap();
 
     await button('Cupboard ›').tap();

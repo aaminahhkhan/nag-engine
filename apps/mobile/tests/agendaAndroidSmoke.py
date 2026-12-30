@@ -68,6 +68,18 @@ def foreground_package(window_dump):
     return None
 
 
+def wait_for_plane_home_launcher():
+    launchers = ("com.google.android.apps.nexuslauncher", "com.android.launcher3")
+    deadline = time.monotonic() + 3
+    while True:
+        foreground = foreground_package(adb("shell", "dumpsys", "window").decode(errors="replace"))
+        if foreground in launchers:
+            return foreground
+        if foreground not in (None, PACKAGE) or time.monotonic() >= deadline:
+            raise AssertionError(f"Home did not expose the Android launcher: {foreground!r}")
+        time.sleep(.15)
+
+
 def pending_qa_focus(window_dump, package):
     """A system transition can hold the exact QA ActivityRecord without a
     current window. This is permission to observe longer, never foreground
@@ -952,13 +964,10 @@ def room_animated_plane_interruption(opener, pickup, far_x):
     assert any(n.get("content-desc") == "Paper airplane flying across X's room" for n in tree.iter("node")), (
         "The animated plane must be airborne in the live window before pressing Home"
     )
-    window_dump = adb("shell", "dumpsys", "window").decode(errors="replace")
-    foreground = foreground_package(window_dump)
-    print(f"Airplane tap/Home duration {tap_to_home:.2f}s, foreground {foreground!r}", flush=True)
+    print(f"Airplane tap/Home duration {tap_to_home:.2f}s", flush=True)
     assert 0 <= tap_to_home < 2.3, "Home input did not finish before the flight duration"
-    assert foreground in ("com.google.android.apps.nexuslauncher", "com.android.launcher3"), (
-        f"Home did not expose the Android launcher: {foreground!r}"
-    )
+    foreground = wait_for_plane_home_launcher()
+    print(f"Airplane Home foreground {foreground!r}", flush=True)
     time.sleep(2.5)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
         "-f", "0x10000000", "-n", f"{PACKAGE}/.MainActivity")

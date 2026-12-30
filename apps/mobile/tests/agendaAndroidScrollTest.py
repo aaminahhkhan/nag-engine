@@ -14,6 +14,21 @@ def tree(height, text="Study start time"):
 
 
 class ScrollContract(unittest.TestCase):
+    def test_plane_home_waits_for_actual_launcher_focus(self):
+        pending = b"mCurrentFocus=null"
+        launcher = b"mCurrentFocus=Window{abc u0 com.android.launcher3/.Launcher}"
+        with patch.object(smoke,"adb",side_effect=[pending,launcher]) as adb, patch.object(smoke.time,"sleep"):
+            self.assertEqual(smoke.wait_for_plane_home_launcher(),"com.android.launcher3")
+            self.assertEqual([c.args for c in adb.call_args_list],[("shell","dumpsys","window")]*2)
+        with patch.object(smoke,"adb",return_value=pending), patch.object(smoke.time,"monotonic",side_effect=[0,3]):
+            with self.assertRaisesRegex(AssertionError,"did not expose the Android launcher"):
+                smoke.wait_for_plane_home_launcher()
+        foreign = b"mCurrentFocus=Window{abc u0 com.other/.Activity}"
+        with patch.object(smoke,"adb",return_value=foreign) as adb:
+            with self.assertRaisesRegex(AssertionError,"com.other"):
+                smoke.wait_for_plane_home_launcher()
+            adb.assert_called_once_with("shell","dumpsys","window")
+
     def test_clean_activity_launch_uses_supported_intent_flag_argument(self):
         foreground=f"mCurrentFocus=Window{{abc u0 {smoke.PACKAGE}/.MainActivity}}".encode()
         with tempfile.TemporaryDirectory() as folder,patch.object(smoke,"OUTPUT",Path(folder)),patch.object(smoke,"adb",side_effect=[b"",b"",b"",b"Status: ok",foreground,b""]) as adb:

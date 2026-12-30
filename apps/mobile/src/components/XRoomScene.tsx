@@ -36,7 +36,7 @@ import ChairSideEye from './ChairSideEye';
 import ChairReadingBeat from './ChairReadingBeat';
 import {useRoomQuietHabit} from './useRoomQuietHabit';
 import FoldedRoomNote from './FoldedRoomNote';
-import RoomDrawerScene from './RoomDrawerScene';
+import RoomDrawerScene, {drawerOverviewMaxHeight} from './RoomDrawerScene';
 import RoomPhotoAlbum from './RoomPhotoAlbum';
 import GiftPhotoFragments from './GiftPhotoFragments';
 import GiftNoteArchive from './GiftNoteArchive';
@@ -1020,7 +1020,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         }}
         onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setDrawerReturnFocus('envelope');setLettersOpen(true);}}/>}
       {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !!drawerPacket || !hasRoomPhotos) &&
-      <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
+      <ScrollView style={[styles.zoomDetails, closeUp==='drawer' && !inCloseUpDetail && idleRoomSize.height>0 &&
+        {maxHeight:drawerOverviewMaxHeight(idleRoomSize.height)}]} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
