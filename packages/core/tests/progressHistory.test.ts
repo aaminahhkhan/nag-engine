@@ -75,7 +75,7 @@ describe('read-only progress history',()=>{
   ]},progress:[{id:'f',date:days[2],note:'Focus',focusLog:{minutes:25,finishedAtMs:0,finishedZone:zone,studySessionId:'s',studyTopic:'Study'}}]};
   const review:DailyReviewEntry={day:days[2],stage:'morning',energy:'low',focusTitle:null,note:'Not exported',counts:{done:0,pending:0,skipped:0,studyDoneMinutes:0,studyPendingMinutes:0},updatedAt:'2026-12-29T10:00:00Z'};
   const result=localProgressHistory([card],[{...review,stage:'evening',energy:'steady'},review],days);
-  expect(result[0]).toEqual({day:days[0],studyMinutes:0,focusTimerMinutes:0});
-  expect(result[2]).toEqual({day:days[2],studyMinutes:25,focusTimerMinutes:25,energy:{value:'steady',stage:'evening'}});
+  expect(result[0]).toEqual({day:days[0],studyMinutes:0,focusTimerMinutes:0,reportedStudyMinutes:0});
+  expect(result[2]).toEqual({day:days[2],studyMinutes:25,focusTimerMinutes:25,reportedStudyMinutes:0,energy:{value:'steady',stage:'evening'}});
  });
 });

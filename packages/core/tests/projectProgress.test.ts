@@ -52,3 +52,30 @@ describe('reviewed personal progress history',()=>{
   expect(card.progress).toEqual([note,focus,older,recall]);
  });
 });
+
+describe('self-reported study time, distinct from a checked session or timer',()=>{
+ it('validates whole minutes, historical provenance and exact retry; corrects/removes just this record',async()=>{
+  const {parseReportedStudyMinutes,validProgressNoteProvenance,inspectProjectCardDocument}=await import('../src');
+  expect(['0','-1','1.5','1e2','1441',''].map(parseReportedStudyMinutes)).toEqual([null,null,null,null,null,null]);
+  expect(parseReportedStudyMinutes(' 1440 ')).toBe(1440);
+  const add={kind:'add' as const,id:'self',day:'2026-12-24',recordedOn:today,note:'Read the book offline',reportedStudyMinutes:45};
+  const result=saved(applyProjectProgressChange(card,add));const row=result.progress[0];
+  expect(row).toEqual({id:'self',date:'2026-12-24',recordedOn:today,note:add.note,reportedStudyMinutes:45});
+  expect(result.progress.slice(1)).toEqual(card.progress);expect(saved(applyProjectProgressChange(result,add))).toBe(result);
+  expect(applyProjectProgressChange(result,{...add,id:'dup',reportedStudyMinutes:50})).toHaveProperty('error');
+  for(const minutes of [0,1.5,1441,NaN,Infinity])expect(applyProjectProgressChange(card,{...add,reportedStudyMinutes:minutes})).toHaveProperty('error');
+  expect(applyProjectProgressChange(card,{...add,day:'2026-12-27'})).toHaveProperty('error');
+  const edit=saved(applyProjectProgressChange(result,{kind:'edit',original:row,note:'Read the book offline',reportedStudyMinutes:35}));
+  expect(edit.progress[0]).toEqual({...row,reportedStudyMinutes:35});
+  expect(applyProjectProgressChange(edit,{kind:'edit',original:row,note:'stale',reportedStudyMinutes:99})).toHaveProperty('error');
+  expect(applyProjectProgressChange(edit,{kind:'remove',original:row})).toHaveProperty('error');
+  expect(applyProjectProgressChange(card,{kind:'edit',original:note,note:note.note,reportedStudyMinutes:20})).toHaveProperty('error');
+  expect(validProgressNoteProvenance({...focus,reportedStudyMinutes:10})).toBe(false);
+  expect(validProgressNoteProvenance({...recall,reportedStudyMinutes:10})).toBe(false);
+  expect(inspectProjectCardDocument(JSON.stringify([edit]),'owner')).toMatchObject({kind:'valid',cards:[{progress:edit.progress}]});
+  for(const bad of [{...row,reportedStudyMinutes:0},{...row,reportedStudyMinutes:'20'},{...row,focusLog:focus.focusLog}])
+   expect(inspectProjectCardDocument(JSON.stringify([{...card,progress:[bad]}]),'owner')).toMatchObject({kind:'unreadable'});
+  expect(projectProgressRecords(edit.progress,'note','35 min')).toEqual([edit.progress[0]]);
+  expect(saved(applyProjectProgressChange(edit,{kind:'remove',original:edit.progress[0]}))).toEqual(card);
+ });
+});

@@ -69,10 +69,10 @@ describe('exact named-card study time over an explicit period',()=>{
  it('uses identical credited-day, pending, and separate focus rules for every displayed date',()=>{
   const c=card('net',[session('late','2026-12-08',25,true,today),session('pending','2026-12-24',60),session('missed','2026-12-22',15),session('invalid-future-credit','2026-12-25',30,true,'2026-12-25')],{title:'Networks',progress:[{id:'timer',date:today,note:'Focus record',focusLog:{minutes:25,finishedAtMs:1,finishedZone:'UTC'}}]});
   const req=named('Study time for Networks this week'),before=JSON.stringify(c);
-  expect(namedStudyCreditDetail(c,req,today)).toEqual({credited:25,focus:25,unchecked:15,planned:60,legacy:0,noRecordDates:4,days:[
-   {date:'2026-12-22',credited:0,focus:0,unchecked:15,planned:0,legacy:0},
-   {date:today,credited:25,focus:25,unchecked:0,planned:0,legacy:0},
-   {date:'2026-12-24',credited:0,focus:0,unchecked:0,planned:60,legacy:0}]});
+  expect(namedStudyCreditDetail(c,req,today)).toEqual({credited:25,focus:25,unchecked:15,planned:60,reported:0,legacy:0,noRecordDates:4,days:[
+   {date:'2026-12-22',credited:0,focus:0,unchecked:15,planned:0,legacy:0,reported:0},
+   {date:today,credited:25,focus:25,unchecked:0,planned:0,legacy:0,reported:0},
+   {date:'2026-12-24',credited:0,focus:0,unchecked:0,planned:60,legacy:0,reported:0}]});
   expect(namedStudyCreditDetail({...c,archived:{day:today,zone:'UTC'}},req,today)).toMatchObject({credited:25,focus:25,planned:0,unchecked:0,noRecordDates:6});
   expect(namedStudyCreditDetail({...c,completed:true},req,today)).toMatchObject({credited:25,planned:0,unchecked:0});
   expect(JSON.stringify(c)).toBe(before);
@@ -107,4 +107,22 @@ describe('exact chapter study record',()=>{
   expect(namedStudyChapterBreakdown({...c,chapters:[chapter('net','Networks'),chapter('net','Other')]},req,today)?.find(r=>r.key==='missing')).toMatchObject({credited:45,planned:20,unchecked:10});
   expect(namedStudyChapterBreakdown({...c,title:'Different'},req,today)).toBeNull();
  });
+});
+
+it('shows self-reported minutes on the authored day, never adds them to checked or measured time',async()=>{
+ const {localProgressHistory}=await import('../src');
+ const c=card('Cedar',[session('checked',today,25,true,today)],{progress:[
+  {id:'timer',date:today,note:'Timer',focusLog:{minutes:25,finishedAtMs:1,finishedZone:'UTC'}},
+  {id:'manual',date:'2026-12-22',recordedOn:today,note:'Paper notes',reportedStudyMinutes:45},
+  {id:'manual-now',date:today,note:'Book',reportedStudyMinutes:20},
+ ]});
+ const req=namedStudyCreditRead('Study time for Cedar this week',today) as NamedStudyCreditRequest;
+ const recap=studyCreditRecap([c],req.range,today)!;
+ expect(recap).toMatchObject({credited:25,focus:25,reported:65,planned:0,unchecked:0});
+ expect(studyCreditReply(req.range,recap,today)).toContain('65 min self-reported study (separate, not added)');
+ expect(namedStudyCreditDetail(c,req,today)).toMatchObject({credited:25,focus:25,reported:65,days:[{date:'2026-12-22',credited:0,focus:0,reported:45},{date:today,credited:25,focus:25,reported:20}]});
+ expect(studyCreditRecap([c],read('Study time yesterday'),today)).toMatchObject({credited:0,focus:0,reported:45});
+ const journal=localProgressHistory([c],[],['2026-12-22',today]);
+ expect(journal).toEqual([{day:'2026-12-22',studyMinutes:0,focusTimerMinutes:0,reportedStudyMinutes:45},{day:today,studyMinutes:25,focusTimerMinutes:25,reportedStudyMinutes:20}]);
+ expect(studyCreditRecap([{...c,progress:[{...c.progress[1],reportedStudyMinutes:0}]}],req.range,today)).toBeNull();
 });

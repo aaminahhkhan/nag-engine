@@ -1,6 +1,6 @@
 import {useLayoutEffect,useMemo,useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
-import {formatProjectDate,isManualProjectNote,projectProgressKind,projectProgressRecords,sameManualProjectNote,validProjectProgressNote,type ProjectProgress,type ProjectProgressChange,type ProjectProgressFilter} from '@foundation/core';
+import {formatProjectDate,isManualProjectNote,projectProgressKind,projectProgressRecords,parseReportedStudyMinutes,sameManualProjectNote,validProjectProgressNote,type ProjectProgress,type ProjectProgressChange,type ProjectProgressFilter} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {theme} from '../theme/theme';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -12,22 +12,25 @@ import {useProjectDraftGuard} from './ProjectDraftGuard';
 
 const filters=[{id:'all',label:'All'},{id:'note',label:'Notes'},{id:'focus',label:'Focus'},{id:'recall',label:'Recall'}] as const;
 const toneFor=(entry:ProjectProgress)=>entry.revisionRound?semantic.pending:entry.focusLog?semantic.care:semantic.plan;
-const labelFor=(entry:ProjectProgress)=>entry.revisionRound?'Recall result':entry.focusLog?'Focus record':'Progress note';
+const labelFor=(entry:ProjectProgress)=>entry.revisionRound?'Recall result':entry.focusLog?'Focus record':entry.reportedStudyMinutes!==undefined?'Self-reported study':'Progress note';
 
-export default function ProjectProgressHistory({entries,saving,ready,otherDraftActive=false,onReviewActive,onAdd,onChange}:{entries:readonly ProjectProgress[];saving:boolean;ready:boolean;otherDraftActive?:boolean;onReviewActive?:(active:boolean)=>void;onAdd:()=>void;onChange:(change:ProjectProgressChange)=>Promise<{ok:boolean;error?:string}>}){
+export default function ProjectProgressHistory({entries,saving,ready,scope,otherDraftActive=false,onReviewActive,onAdd,onChange}:{entries:readonly ProjectProgress[];saving:boolean;ready:boolean;scope:string;otherDraftActive?:boolean;onReviewActive?:(active:boolean)=>void;onAdd:()=>void;onChange:(change:ProjectProgressChange)=>Promise<{ok:boolean;error?:string}>}){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art);
  const [filter,setFilter]=useState<ProjectProgressFilter>('all'),[query,setQuery]=useState(''),[limit,setLimit]=useState(10);
- const [details,setDetails]=useState<string|null>(null),[draft,setDraft]=useState<{original:ProjectProgress;note:string}|null>(null),[remove,setRemove]=useState<ProjectProgress|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [reviewScope,setReviewScope]=useState('');
+ const [details,setDetails]=useState<string|null>(null),[draft,setDraft]=useState<{original:ProjectProgress;note:string;reportedMinutes?:string}|null>(null),[remove,setRemove]=useState<ProjectProgress|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  useProjectDraftGuard(!!draft||!!remove);
  const rows=useMemo(()=>projectProgressRecords(entries,filter,query),[entries,filter,query]);
  const counts=useMemo(()=>entries.reduce((n,entry)=>{n[projectProgressKind(entry)]++;return n;},{note:0,focus:0,recall:0}),[entries]);
  const review=draft?.original??remove;
+ const minutes=draft?.reportedMinutes===undefined?undefined:parseReportedStudyMinutes(draft.reportedMinutes);
+ const manualReview=review?.reportedStudyMinutes!==undefined;
  useLayoutEffect(()=>{onReviewActive?.(!!review);},[!!review,onReviewActive]);
  useLayoutEffect(()=>()=>onReviewActive?.(false),[onReviewActive]);
  const current=review?entries.find(entry=>entry.id===review.id):undefined;
- const stale=!!review&&(!current||!sameManualProjectNote(current,review));
+ const stale=!!review&&(reviewScope!==scope||!current||!sameManualProjectNote(current,review));
  const blocked=saving||!ready||otherDraftActive;
- const clearReview=()=>{setDraft(null);setRemove(null);setError('');};
+ const clearReview=()=>{setDraft(null);setRemove(null);setReviewScope('');setError('');};
  const changeFilter=(next:ProjectProgressFilter)=>{if(review||blocked)return;setFilter(next);setLimit(10);setDetails(null);};
  const button=(label:string,onPress:()=>void,opts:{primary?:boolean;danger?:boolean;disabled?:boolean;display?:string;grow?:boolean}={})=>
   <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:blocked||!!opts.disabled}} disabled={blocked||opts.disabled} onPress={onPress}
@@ -40,26 +43,27 @@ export default function ProjectProgressHistory({entries,saving,ready,otherDraftA
   const result=await onChange(change);
   if(!result.ok){setError(result.error??'Could not verify the saved note. Reload the cards before trying again.');return;}
   clearReview();
-  setNotice(change.kind==='remove'?'Progress note removed. Focus and recall records are unchanged.':'Progress note updated. Original date and other records are unchanged.');
+  setNotice(manualReview?(change.kind==='remove'?'Self-reported study removed. Checked study and timers are unchanged.':'Self-reported study updated. Original date, checked study and timers are unchanged.'):change.kind==='remove'?'Progress note removed. Focus and recall records are unchanged.':'Progress note updated. Original date and other records are unchanged.');
   // A changed search term must not hide the successfully edited note.
-  if(change.kind==='edit'&&query&&!projectProgressRecords([{...change.original,note:change.note.trim()}],filter,query).length){setQuery('');setLimit(10);}
+  if(change.kind==='edit'&&query&&!projectProgressRecords([{...change.original,note:change.note.trim(),...(change.reportedStudyMinutes!==undefined?{reportedStudyMinutes:change.reportedStudyMinutes}:{})}],filter,query).length){setQuery('');setLimit(10);}
  }
  return <View testID="project-progress-history" style={styles.root}>
-  <View style={styles.hero}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.heroText}><Text style={styles.kicker}>YOUR SAVED WORK</Text><Text accessibilityRole="header" style={styles.title}>Progress history</Text><Text style={styles.copy}>{entries.length?entries.length+' saved '+(entries.length===1?'record':'records')+'.':'No progress notes yet.'} Your notes, focus and recall.</Text></View></View>
+  <View style={styles.hero}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.heroText}><Text style={styles.kicker}>YOUR SAVED WORK</Text><Text accessibilityRole="header" style={styles.title}>Progress history</Text><Text style={styles.copy}>{entries.length?entries.length+' saved '+(entries.length===1?'record':'records')+'.':'No progress notes yet.'} Your notes, focus and recall.</Text>{entries.some(row=>row.reportedStudyMinutes!==undefined)&&<Text style={styles.copy}>Notes include your self-reported study logs.</Text>}</View></View>
   {!review&&<View style={styles.counts}>{([{label:'Notes',n:counts.note,tone:semantic.plan},{label:'Focus',n:counts.focus,tone:semantic.care},{label:'Recall',n:counts.recall,tone:semantic.pending}]).map(item=><View key={item.label} style={[styles.count,{backgroundColor:item.tone.surface,borderColor:item.tone.border}]}><Text style={[styles.countValue,{color:item.tone.ink}]}>{item.n}</Text><Text style={[styles.countLabel,{color:item.tone.ink}]}>{item.label}</Text></View>)}</View>}
   {!review&&button('Log progress',onAdd,{primary:true})}
   {!!notice&&!review&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
   {review?<View testID="project-note-review" style={[styles.review,remove&&styles.removal]}>
-   <Text accessibilityRole="header" style={[styles.heading,remove&&styles.dangerText]}>{remove?'Remove progress note?':'Edit progress note'}</Text>
-   <Text style={styles.copy}>Dated {formatProjectDate(review.date)} · Plain note</Text>
+   <Text accessibilityRole="header" style={[styles.heading,remove&&styles.dangerText]}>{manualReview?(remove?'Remove self-reported study?':'Edit self-reported study'):(remove?'Remove progress note?':'Edit progress note')}</Text>
+   <Text style={styles.copy}>Dated {formatProjectDate(review.date)} · {manualReview?'Self-reported study':'Plain note'}</Text>
    {review.recordedOn&&<Text style={styles.copy}>Recorded later on {formatProjectDate(review.recordedOn)}. Your own note.</Text>}
-   {remove?<><Text style={styles.note}>{review.note}</Text><Text style={styles.copy}>Only this note is removed. Study, focus, recall history and rewards stay unchanged.</Text></>:<>
-     <Text style={styles.copy}>Correct the note without changing its original date.</Text>
+   {remove?<><Text style={styles.note}>{review.note}</Text><Text style={styles.copy}>{manualReview?review.reportedStudyMinutes+' min · Only this personal record is removed. Checked study, timers, recall and rewards stay unchanged.':'Only this note is removed. Study, focus, recall history and rewards stay unchanged.'}</Text></>:<>
+     <Text style={styles.copy}>{manualReview?'Correct the reported minutes or note; the original date stays unchanged.':'Correct the note without changing its original date.'}</Text>
+     {manualReview&&<><TextInput accessibilityLabel="Edit self-reported study minutes" value={draft!.reportedMinutes} editable={!blocked} onChangeText={reportedMinutes=>{setError('');setDraft(previous=>previous?{...previous,reportedMinutes}:null);}} maxLength={4} keyboardType="numeric" style={styles.search}/>{minutes===null&&<Text style={styles.warning}>Enter whole study minutes from 1 to 1440.</Text>}</>}
      <TextInput accessibilityLabel="Edit saved progress note" value={draft!.note} editable={!blocked} onChangeText={note=>{setError('');setDraft(previous=>previous?{...previous,note}:null);}} maxLength={400} multiline style={styles.editor}/>
    </>}
    {(stale||!!error)&&<Text accessibilityLiveRegion="polite" style={styles.warning}>{stale?'This saved note changed or is no longer available. Cancel and open a fresh review.':error}</Text>}
-   {remove?button('Confirm remove progress note',()=>void confirm({kind:'remove',original:remove}),{danger:true,disabled:stale}):button('Save edited progress note',()=>void confirm({kind:'edit',original:draft!.original,note:draft!.note}),{primary:true,disabled:stale||!validProjectProgressNote(draft!.note)})}
-   {button(remove?'Keep progress note':'Cancel progress edit',clearReview)}
+   {remove?button(manualReview?'Confirm remove study log':'Confirm remove progress note',()=>void confirm({kind:'remove',original:remove}),{danger:true,disabled:stale}):button(manualReview?'Save edited study log':'Save edited progress note',()=>void confirm({kind:'edit',original:draft!.original,note:draft!.note,...(minutes!=null?{reportedStudyMinutes:minutes}:{})}),{primary:true,disabled:stale||minutes===null||!validProjectProgressNote(draft!.note)})}
+   {button(remove?(manualReview?'Keep study log':'Keep progress note'):'Cancel progress edit',clearReview)}
   </View>:<>
   {!!entries.length&&<>
    <FocusedSectionTabs label="Progress record types" paper selected={filter} sections={filters} onSelect={changeFilter} disabled={blocked}/>
@@ -70,11 +74,11 @@ export default function ProjectProgressHistory({entries,saving,ready,otherDraftA
     const tone=toneFor(entry);
     return <View key={entry.id} testID={'progress-record-'+entry.id} style={[styles.entry,{borderLeftColor:tone.ink}]}>
      <View style={styles.entryHeading}><Text style={[styles.badge,{color:tone.ink,backgroundColor:tone.surface,borderColor:tone.border}]}>{labelFor(entry)}</Text><Text style={styles.date}>{formatProjectDate(entry.date)}</Text></View>
-     <Text style={styles.note}>{entry.note}</Text>
+     <Text style={styles.note}>{entry.note}</Text>{entry.reportedStudyMinutes!==undefined&&<View style={styles.focusReceipt}><Text style={styles.focusText}>{entry.reportedStudyMinutes} min self-reported study</Text><Text style={styles.copy}>Separate from checked study and measured timers.</Text></View>}
      {entry.recordedOn&&<Text style={styles.copy}>Recorded later on {formatProjectDate(entry.recordedOn)} · Personal note</Text>}
      {isManualProjectNote(entry)?<View style={styles.row}>
-      {button('Edit progress note: '+entry.note,()=>{setNotice('');setError('');setDraft({original:entry,note:entry.note});setRemove(null);},{display:'Edit',grow:true})}
-      {button('Remove progress note: '+entry.note,()=>{setNotice('');setError('');setRemove(entry);setDraft(null);},{display:'Remove',grow:true})}
+      {button((entry.reportedStudyMinutes!==undefined?'Edit study log: ':'Edit progress note: ')+entry.note,()=>{setNotice('');setError('');setReviewScope(scope);setDraft({original:entry,note:entry.note,...(entry.reportedStudyMinutes!==undefined?{reportedMinutes:String(entry.reportedStudyMinutes)}:{})});setRemove(null);},{display:'Edit',grow:true})}
+      {button((entry.reportedStudyMinutes!==undefined?'Remove study log: ':'Remove progress note: ')+entry.note,()=>{setNotice('');setError('');setReviewScope(scope);setRemove(entry);setDraft(null);},{display:'Remove',grow:true})}
      </View>:null}
      {!!entry.focusLog&&(entry.focusLog.learningTarget?<View style={styles.focusReceipt}><Text style={styles.focusText}>Learning focus: {entry.focusLog.learningTarget.step.title} · {entry.focusLog.finishedZone}</Text><Text style={styles.copy}>Recorded time only · learning completion unchanged</Text></View>:<Text style={styles.copy}>{entry.focusLog.studySessionId?'Credited to study: '+(entry.focusLog.studyTopic||'Study block'):'Focus note only · no study credit'} · {entry.focusLog.finishedZone}</Text>)}
      {!!entry.revisionRound&&<>

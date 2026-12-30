@@ -84,7 +84,7 @@ export function cardNotesForPeriod(card:ProjectCard,day:string,window:CardNotesW
   return date(b).localeCompare(date(a));
  });
 }
-export type CardNotesRow={cardId:string;noteId:string;title:string;kind:ProjectCard['kind'];day:string;recordedOn?:string;note:string;archived:boolean;completed:boolean;dueDate:string};
+export type CardNotesRow={cardId:string;noteId:string;title:string;kind:ProjectCard['kind'];day:string;recordedOn?:string;reportedStudyMinutes?:number;note:string;archived:boolean;completed:boolean;dueDate:string};
 /** Every matched note is represented once. Equal days preserve the original
  * saved ordering; the display pages rows without truncating their text. */
 export function recapCardNotes(cards:readonly ProjectCard[],today:string,window:CardNotesWindow,basis:'dated'|'recorded'='dated'){
@@ -94,7 +94,7 @@ export function recapCardNotes(cards:readonly ProjectCard[],today:string,window:
  for(const card of cards){
   const entries=cardNotesForPeriod(card,today,window,basis);
   if(!entries)return null;
-  for(const entry of entries)notes.push({cardId:card.id,noteId:entry.id,title:card.title,kind:card.kind,day:entry.date,note:entry.note,archived:!!card.archived,completed:!!card.completed,dueDate:card.dueDate,...(entry.recordedOn?{recordedOn:entry.recordedOn}:{})});
+  for(const entry of entries)notes.push({cardId:card.id,noteId:entry.id,title:card.title,kind:card.kind,day:entry.date,note:entry.note,archived:!!card.archived,completed:!!card.completed,dueDate:card.dueDate,...(entry.recordedOn?{recordedOn:entry.recordedOn}:{}),...(entry.reportedStudyMinutes!==undefined?{reportedStudyMinutes:entry.reportedStudyMinutes}:{})});
  }
  const date=(row:CardNotesRow)=>basis==='recorded'?(row.recordedOn??row.day):row.day;
  notes.sort((a,b)=>date(b).localeCompare(date(a)));

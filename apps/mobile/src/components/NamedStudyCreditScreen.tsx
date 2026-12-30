@@ -88,6 +88,7 @@ export default function NamedStudyCreditScreen({owner,request:initialRequest,can
       {result.legacy>0&&<View style={s.amber}><Text style={s.amberText}>{result.legacy} min from older checks with no recorded completion date. Their original planned dates are used.</Text></View>}
       <View style={s.focusRow}><Text style={s.focusLabel}>Saved focus timers</Text><Text style={s.focusValue}>{result.focus} min</Text></View>
       <Text style={s.copy}>Timer minutes are separate; they may describe the same study.</Text>
+      {result.reported>0&&<><View style={s.reportRow}><Text style={s.reportLabel}>Self-reported study</Text><Text style={s.reportValue}>{result.reported} min</Text></View><Text style={s.copy}>Your estimates are not added to checked study or timers.</Text></>}
       {result.unchecked>0&&<View style={s.amber}><Text style={s.amberText}>{result.unchecked} min past planned, unchecked</Text></View>}
       {result.planned>0&&<View style={s.plan}><Text style={s.planText}>{result.planned} min still planned{request.range.end>day?' through '+formatProjectDate(request.range.end):''}</Text></View>}
       {candidates.length>1&&action('Choose a different card',()=>void change(()=>{setSelected(null);setPage(0);}),busy)}
@@ -97,15 +98,15 @@ export default function NamedStudyCreditScreen({owner,request:initialRequest,can
        onPress={()=>void change(()=>{setChapterView(label==='By chapter');setPage(0);},false)} style={({pressed})=>[s.periodButton,chapterView===(label==='By chapter')&&s.periodSelected,pressed&&buttons.pressed]}><Text style={[s.periodLabel,chapterView===(label==='By chapter')&&s.periodSelectedText]}>{chapterView===(label==='By chapter')?'✓ ':''}{label}</Text></Pressable>)}
      </View>}
      {direct&&chapterView&&chapterAvailable?<View style={s.paper} testID="study-chapter-breakdown"><Text accessibilityRole="header" style={s.heading}>Saved chapter links</Text>
-       <Text style={s.copy}>Saved chapter links are used exactly. Unlinked sessions stay separate, and timers remain above.</Text>
+       <Text style={s.copy}>Saved chapter links are used exactly. Unlinked sessions stay separate, and timers and self-reported estimates remain above.</Text>
        {!chapterRows?<Text accessibilityRole="alert" style={s.copy}>Chapter links could not be verified.</Text>:chapterRows.length===0?<Text style={s.copy}>No checked or planned sessions in this period.</Text>:chapterRows.slice(page*PAGE,(page+1)*PAGE).map(row=><View key={row.key} testID={'study-chapter-'+(row.chapterId??row.key)} style={s.dateRow}>
         <Text style={s.dateTitle}>{row.label}</Text><View style={s.dateValues}>{row.credited>0&&<Text style={s.dateCopy}>{row.credited} min checked</Text>}{row.planned>0&&<Text style={s.dateCopy}>{row.planned} min planned</Text>}{row.unchecked>0&&<Text style={s.dateCopy}>{row.unchecked} min unchecked</Text>}</View>
        </View>)}
        {pager(page,pages,()=>void change(()=>setPage(p=>p-1)),()=>void change(()=>setPage(p=>p+1)),'chapters')}
      </View>:<View style={s.paper}><Text accessibilityRole="header" style={s.heading}>Saved dates</Text>
-      {result.days.length===0?<Text style={s.copy}>No study checks, timers or open plans are saved for this period. That doesn’t mean you did nothing.</Text>:result.days.slice(page*PAGE,(page+1)*PAGE).map(row=><View testID={'study-date-'+row.date} key={row.date} style={s.dateRow}>
+      {result.days.length===0?<Text style={s.copy}>No study checks, timers, personal study logs or open plans are saved for this period. That doesn’t mean you did nothing.</Text>:result.days.slice(page*PAGE,(page+1)*PAGE).map(row=><View testID={'study-date-'+row.date} key={row.date} style={s.dateRow}>
        <Text style={s.dateTitle}>{formatProjectDate(row.date)}</Text>
-       <View style={s.dateValues}>{row.credited>0&&<Text style={s.dateCopy}>{row.credited} min checked</Text>}{row.legacy>0&&<Text style={s.dateCopy}>{row.legacy} min use the original planned date</Text>}{row.focus>0&&<Text style={s.dateCopy}>{row.focus} min focus (separate)</Text>}{row.planned>0&&<Text style={s.dateCopy}>{row.planned} min planned</Text>}{row.unchecked>0&&<Text style={s.dateCopy}>{row.unchecked} min unchecked</Text>}</View>
+       <View style={s.dateValues}>{row.credited>0&&<Text style={s.dateCopy}>{row.credited} min checked</Text>}{row.legacy>0&&<Text style={s.dateCopy}>{row.legacy} min use the original planned date</Text>}{row.focus>0&&<Text style={s.dateCopy}>{row.focus} min focus (separate)</Text>}{row.reported>0&&<Text style={s.dateCopy}>{row.reported} min self-reported (separate)</Text>}{row.planned>0&&<Text style={s.dateCopy}>{row.planned} min planned</Text>}{row.unchecked>0&&<Text style={s.dateCopy}>{row.unchecked} min unchecked</Text>}</View>
       </View>)}
       {result.noRecordDates>0&&<Text style={s.copy}>{result.noRecordDates} other {result.noRecordDates===1?'date has':'dates have'} no saved records in the selected period.</Text>}
       {pager(page,pages,()=>void change(()=>setPage(p=>p-1)),()=>void change(()=>setPage(p=>p+1)),'dates')}
@@ -124,6 +125,7 @@ const styles=StyleSheet.create({
  paper:{backgroundColor:blue.paper,borderWidth:1,borderColor:blue.paperBorder,borderRadius:10,padding:12,gap:9},
  heading:{fontSize:16,lineHeight:21,fontWeight:'800',color:blue.ink},copy:{fontSize:13,lineHeight:19,color:blue.secondary},metric:{fontSize:34,lineHeight:40,fontWeight:'800',color:semantic.done.ink},
  focusRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,backgroundColor:semantic.care.surface,borderRadius:7,padding:10},focusLabel:{color:semantic.care.ink,fontWeight:'800',fontSize:13,flex:1},focusValue:{color:semantic.care.ink,fontWeight:'800',fontSize:16},
+ reportRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,backgroundColor:semantic.pending.surface,borderRadius:7,padding:10},reportLabel:{color:semantic.pending.ink,fontWeight:'800',fontSize:13,flex:1},reportValue:{color:semantic.pending.ink,fontWeight:'800',fontSize:16},
  amber:{backgroundColor:semantic.pending.surface,borderRadius:6,padding:8},amberText:{color:semantic.pending.ink,fontSize:13,lineHeight:18,fontWeight:'700'},plan:{backgroundColor:semantic.plan.surface,padding:8,borderRadius:6},planText:{color:semantic.plan.ink,fontSize:13,lineHeight:18,fontWeight:'700'},
  choice:{minHeight:60,borderWidth:1,borderColor:blue.paperBorder,padding:9,borderRadius:7,gap:6,flexDirection:'row',alignItems:'center',backgroundColor:semantic.muted.surface},arrow:{fontSize:24,color:semantic.plan.ink,fontWeight:'800'},
  dateRow:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:8,gap:5},dateTitle:{fontSize:14,fontWeight:'800',color:blue.ink},dateValues:{gap:2},dateCopy:{fontSize:13,lineHeight:18,color:blue.ink},

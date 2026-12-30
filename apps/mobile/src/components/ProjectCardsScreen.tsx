@@ -18,7 +18,7 @@ import ProjectArchivePanel from './ProjectArchivePanel';
 import {ProjectDraftContext} from './ProjectDraftGuard';
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, validProjectCheckInChange, verifyChatCardReviewSeed, verifyChatCardProgressSeed, verifyChatCardFileSeed, type ChatCardFileSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectLibrarySort, type ProjectInput, applyProjectProgressChange,validProjectProgressDate,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, validProjectCheckInChange, verifyChatCardReviewSeed, verifyChatCardProgressSeed, verifyChatCardFileSeed, type ChatCardFileSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectLibrarySort, type ProjectInput, applyProjectProgressChange,parseReportedStudyMinutes,validProjectProgressDate,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { theme } from '../theme/theme';
@@ -165,9 +165,12 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const sameChatCalendar=(seed:ChatCardReviewSeed)=>focusScope.current.owner===seed.owner&&focusScope.current.today===seed.day&&
     focusScope.current.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day;
 
-  const [progress, setProgress] = useState<{ id: string; note: string; entryId:string; owner:string;day:string;noteDate?:string;zone:string;seed?:ChatCardProgressSeed;fileSource?:boolean;fileChatSeed?:ChatCardFileSeed;original?:ProjectCard } | null>(()=>initialFileCard&&initialFileSeed?{id:initialFileCard.id,note:'',entryId:Crypto.randomUUID(),owner:initialFileSeed.owner,day:initialFileSeed.day,zone:initialFileSeed.zone,original:initialFileCard,fileChatSeed:initialFileSeed}:initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,entryId:Crypto.randomUUID(),owner:initialProgressSeed.owner,day:initialProgressSeed.day,zone:initialProgressSeed.zone,seed:initialProgressSeed}:null);
+  const [progress, setProgress] = useState<{ id: string; note: string; entryId:string; owner:string;day:string;noteDate?:string;reportedMinutes?:string;zone:string;seed?:ChatCardProgressSeed;fileSource?:boolean;fileChatSeed?:ChatCardFileSeed;original?:ProjectCard } | null>(()=>initialFileCard&&initialFileSeed?{id:initialFileCard.id,note:'',entryId:Crypto.randomUUID(),owner:initialFileSeed.owner,day:initialFileSeed.day,zone:initialFileSeed.zone,original:initialFileCard,fileChatSeed:initialFileSeed}:initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,entryId:Crypto.randomUUID(),owner:initialProgressSeed.owner,day:initialProgressSeed.day,zone:initialProgressSeed.zone,seed:initialProgressSeed}:null);
   const progressNoteDate=progress?.noteDate??progress?.day??'';
   const progressDateValid=!!progress&&validProjectProgressDate(progressNoteDate,progress.day);
+  const reportedMode=progress?.reportedMinutes!==undefined;
+  const reportedMinutes=reportedMode?parseReportedStudyMinutes(progress!.reportedMinutes!):null;
+  const progressMinutesValid=!reportedMode||reportedMinutes!==null;
   const canChooseProgressDate=!!progress&&!progress.seed&&!progress.fileChatSeed&&!progress.fileSource;
   const progressStale=!!progress&&(!ready||!profileReady||progress.owner!==projects.ownerId||progress.day!==today||progress.zone!==projects.timeZone||!!progress.seed&&!verifyChatCardProgressSeed(progress.seed,projects.ownerId,today,projects.timeZone,cards)||!!progress.fileChatSeed&&!verifyChatCardFileSeed(progress.fileChatSeed,projects.ownerId,today,projects.timeZone,cards));
   const [fileReviewOpen,setFileReviewOpen]=useState(()=>!!initialFileCard&&selectedTextPickerAvailable());
@@ -299,10 +302,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   }
 
   async function saveProgress() {
-    if (!progress || !validChatProgressNote(progress.note)||!progressDateValid) return;
+    if (!progress || !validChatProgressNote(progress.note)||!progressDateValid||!progressMinutesValid) return;
     const seed=progress.seed??(progress.fileChatSeed?{owner:progress.owner,day:progress.day,zone:progress.zone,original:progress.fileChatSeed.original,progressNote:progress.note.trim()}:undefined),entry={id:progress.entryId,date:progressNoteDate,note:progress.note.trim()};
     const guard=()=>focusScope.current.owner===progress.owner&&focusScope.current.today===progress.day&&focusScope.current.zone===progress.zone&&focusScope.current.profileReady&&profileDayKey(new Date(),progress.zone)===progress.day;
-    if(progressStale||!guard()||seed&&(!sameChatCalendar(seed)||seed.original.id!==progress.id||entry.date!==seed.day)){
+    if(progressStale||!guard()||reportedMode&&!!seed||seed&&(!sameChatCalendar(seed)||seed.original.id!==progress.id||entry.date!==seed.day)){
       setValidation('The saved card or profile calendar changed. Open a new review. Nothing was saved.');return;
     }
     let blocker='';
@@ -314,14 +317,14 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       }
       const matches=existing.filter(card=>card.id===progress.id);
       if(matches.length!==1||progress.original&&JSON.stringify(matches[0])!==JSON.stringify(progress.original)){blocker='This saved card changed. Open a fresh review. Nothing was saved.';return existing;}
-      const result=applyProjectProgressChange(matches[0],{kind:'add',id:entry.id,day:entry.date,recordedOn:progress.day,note:entry.note});
+      const result=applyProjectProgressChange(matches[0],{kind:'add',id:entry.id,day:entry.date,recordedOn:progress.day,note:entry.note,...(reportedMode&&reportedMinutes!==null?{reportedStudyMinutes:reportedMinutes}:{})});
       if('error'in result){blocker=result.error;return existing;}
       return result.card===matches[0]?existing:existing.map(card=>card.id===progress.id?result.card:card);
     },guard);
     if(blocker){setValidation(blocker);return;}
-    if(ok){setFocusCard(progress.id);setProgress(null);setValidation('');setDetailSection('records');setProgressNotice('Progress note saved for '+formatProjectDate(entry.date)+'. No tasks or rewards changed.');}
+    if(ok){if(reportedMode)Keyboard.dismiss();setFocusCard(progress.id);setProgress(null);setValidation('');setDetailSection('records');setProgressNotice((reportedMode?'Self-reported study saved for ':'Progress note saved for ')+formatProjectDate(entry.date)+'. No tasks or rewards changed.');}
   }
-  const beginProgress=(card:ProjectCard)=>askLeave('log progress',()=>{setProgressNotice('');setValidation('');setProgress({id:card.id,note:'',entryId:Crypto.randomUUID(),owner:projects.ownerId,day:today,zone:projects.timeZone,original:card});setEditing(null);setChatDeadline(undefined);clearMoves();});
+  const beginProgress=(card:ProjectCard,reportStudy=false)=>askLeave(reportStudy?'log study time':'log progress',()=>{setProgressNotice('');setValidation('');setFileReviewOpen(false);setProgress({id:card.id,note:'',entryId:Crypto.randomUUID(),owner:projects.ownerId,day:today,zone:projects.timeZone,original:card,...(reportStudy?{reportedMinutes:''}:{})});setEditing(null);setChatDeadline(undefined);clearMoves();});
 
   async function saveLearningRoadmap(review:LearningRoadmapReview){
     let changed=false,blocker='';
@@ -720,12 +723,13 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           {!ordinaryStale&&<Action label="Cancel" comfortable={checkInOnly} disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />}
         </View>}
       </View>}
-        {progress&&<View style={styles.card} testID={progress.seed&&!progress.fileSource?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.fileSource?'Review note from your file':progress.fileChatSeed?'Review file for saved card':progress.seed?'Review progress note from Chat':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
-          <Text style={styles.muted}>A note only. Your deadline, tasks and rewards stay the same.</Text>
+        {progress&&<View style={styles.card} testID={progress.seed&&!progress.fileSource?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.fileSource?'Review note from your file':progress.fileChatSeed?'Review file for saved card':progress.seed?'Review progress note from Chat':reportedMode?'Log study outside the planner':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
+          <Text style={styles.muted}>{reportedMode?'Record your own estimate of study done away from the planner. It stays separate from checked study and focus timers; no tasks or rewards change.':'A note only. Your deadline, tasks and rewards stay the same.'}</Text>
+          {reportedMode&&<View style={[styles.editorSection,styles.editorStudyMinutes]}><Text style={styles.editorStudyMinutesLabel}>How many minutes?</Text><TextInput accessibilityLabel="Self-reported study minutes" value={progress.reportedMinutes} onChangeText={reportedMinutes=>{setProgress({...progress,reportedMinutes});setValidation('');}} style={styles.input} maxLength={4} keyboardType="numeric" placeholder="e.g. 45" editable={!saving&&!progressStale}/><Text style={styles.copy}>Whole minutes, 1–1440. Do not enter the same work twice.</Text>{!!progress.reportedMinutes&&!progressMinutesValid&&<Text accessibilityRole="alert" style={styles.error}>Enter whole study minutes from 1 to 1440.</Text>}</View>}
           {canChooseProgressDate&&!fileReviewOpen?<View style={[styles.editorSection,styles.editorDate]} testID="progress-note-date">
-            <Text style={styles.editorDateLabel}>Date of your note</Text>
+            <Text style={styles.editorDateLabel}>{reportedMode?'Date studied':'Date of your note'}</Text>
             {progress.noteDate===undefined?<><Text style={styles.copy}>{formatProjectDate(progress.day)} · Today</Text><Action label="Record an earlier day" secondary disabled={saving||progressStale} onPress={()=>{setProgress({...progress,noteDate:new Date(Date.parse(progress.day+'T00:00:00Z')-86400000).toISOString().slice(0,10)});setValidation('');}}/></>:<>
-              <TextInput accessibilityLabel="Date of progress note" value={progress.noteDate} onChangeText={noteDate=>{setProgress({...progress,noteDate});setValidation('');}} style={styles.input} maxLength={10} placeholder="YYYY-MM-DD" editable={!saving&&!progressStale}/>
+              <TextInput accessibilityLabel={reportedMode?"Date studied":"Date of progress note"} value={progress.noteDate} onChangeText={noteDate=>{setProgress({...progress,noteDate});setValidation('');}} style={styles.input} maxLength={10} placeholder="YYYY-MM-DD" editable={!saving&&!progressStale}/>
               {progressDateValid?<Text style={styles.copy}>Dated {formatProjectDate(progressNoteDate)} · recorded {formatProjectDate(progress.day)}.</Text>:<Text accessibilityRole="alert" style={styles.error}>Choose a real note date no later than today.</Text>}
               <Text style={styles.muted}>Your own recollection, not a measured study session.</Text>
               <Action label="Use today instead" secondary disabled={saving||progressStale} onPress={()=>{setProgress({...progress,noteDate:undefined});setValidation('');}}/>
@@ -733,7 +737,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           </View>:<Text style={styles.muted}>{formatProjectDate(progress.day)}</Text>}
           {progressStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved card or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
           {progress.fileChatSeed&&!selectedTextPickerAvailable()&&<Text style={styles.muted}>This build cannot choose a local text file. You can type a note instead; nothing has been read.</Text>}
-          {!progress.seed&&progress.noteDate===undefined&&selectedTextPickerAvailable()&&fileOriginalCurrent&&<SelectedTextEvidence
+          {!reportedMode&&!progress.seed&&progress.noteDate===undefined&&selectedTextPickerAvailable()&&fileOriginalCurrent&&<SelectedTextEvidence
             key={progress.entryId} scope={fileReviewScope} open={fileReviewOpen} onOpen={setFileReviewOpen}
             disabled={saving||progressStale||!!progress.note.trim()} onChoose={(line,captured)=>{
              if(captured!==fileReviewScope||!progress.original||!fileOriginalCurrent||progressStale||!validChatProgressNote(line))return;
@@ -744,12 +748,13 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           {fileReviewOpen&&!fileOriginalCurrent&&<><Text style={styles.error}>This saved card changed. Reopen the progress editor to review a file.</Text><Action label="Cancel file review" onPress={()=>setFileReviewOpen(false)}/></>}
           {!fileReviewOpen&&<>
           {progress.fileSource&&<Text style={styles.muted}>Only this reviewed note will be stored with your card. You can edit it before saving.</Text>}
+          {reportedMode&&<Text style={styles.heading}>What did you study?</Text>}
           <TextInput accessibilityLabel="Progress note" value={progress.note} onChangeText={note => {setValidation('');setProgress({...progress,note});}}
-            placeholder="What moved forward? What got in the way?" placeholderTextColor={theme.colors.textMuted}
+            placeholder={reportedMode?"What did you study?":"What moved forward? What got in the way?"} placeholderTextColor={theme.colors.textMuted}
             style={[styles.input, styles.multiline]} maxLength={400} editable={!saving} multiline />
           <View style={styles.row}>
-            <Action label="Save progress" primary disabled={!validChatProgressNote(progress.note)||!progressDateValid||saving||!ready||progressStale} onPress={() => void saveProgress()} />
-            <Action label="Cancel note" disabled={saving} onPress={() => {setProgress(null);setValidation('');}} />
+            <Action label={reportedMode?"Save self-reported study":"Save progress"} visibleLabel={reportedMode?"Save study log":undefined} comfortable={reportedMode} primary disabled={!validChatProgressNote(progress.note)||!progressDateValid||!progressMinutesValid||saving||!ready||progressStale} onPress={() => void saveProgress()} />
+            <Action label={reportedMode?"Cancel study log":"Cancel note"} visibleLabel={reportedMode?"Cancel":undefined} comfortable={reportedMode} disabled={saving} onPress={() => {setProgress(null);setValidation('');}} />
           </View></>}
         </View>}
       {!!progressNotice&&!editorOpen&&!recordReviewActive&&detailSection==='records'&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{progressNotice}</Text>}
@@ -900,8 +905,9 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </>}
         {detailSection==='records'&&<>
         {!recordReviewActive&&<>
-        <View style={styles.studyRecordEntry}><View style={styles.detailHeadingCopy}><Text style={styles.heading}>Study record</Text><Text style={styles.copy}>Checked time, separate focus and saved dates.</Text></View>
-          <Action label="Open study record" visibleLabel="View record" comfortable secondary disabled={openingStudy||saving||!ready||!profileReady} onPress={()=>openStudyRecord(card,'records')}/>
+        <View style={styles.studyRecordEntry}><View><Text style={styles.heading}>Study record</Text><Text style={styles.copy}>Checked time, focus timers and personal estimates stay separate.</Text></View>
+          <View style={styles.studyRecordActions}><View style={styles.studyRecordAction}><Action label="Open study record" visibleLabel="View record" comfortable primary disabled={openingStudy||saving||!ready||!profileReady} onPress={()=>openStudyRecord(card,'records')}/></View>
+          <View style={styles.studyRecordAction}><Action label="Log study outside the planner" visibleLabel="Log study time" secondary comfortable disabled={saving||!ready||!profileReady} onPress={()=>beginProgress(card,true)}/></View></View>
         </View>
         <ProjectEvidence key={card.id} saved={card.fileEvidence} title={card.title} zone={projects.timeZone} disabled={saving}
           scope={JSON.stringify([projects.ownerId,today,projects.timeZone,card.id,card.title,card.fileEvidence??null])}
@@ -935,9 +941,9 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             return ok&&changed;
           }}/>
         </>}
-        <ProjectProgressHistory key={card.id+'-history'} entries={card.progress} ready={ready} saving={saving} otherDraftActive={childDrafts.size>0&&!recordReviewActive} onReviewActive={setRecordReviewActive} onAdd={()=>beginProgress(card)}
+        <ProjectProgressHistory key={card.id+'-history'} entries={card.progress} ready={ready&&profileReady} saving={saving} scope={JSON.stringify([projects.ownerId,today,projects.timeZone,card.id])} otherDraftActive={childDrafts.size>0&&!recordReviewActive} onReviewActive={setRecordReviewActive} onAdd={()=>beginProgress(card)}
           onChange={async change=>{
-            const owner=projects.ownerId,guard=()=>focusScope.current.owner===owner;
+            const owner=projects.ownerId,day=today,zone=projects.timeZone,guard=()=>focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&focusScope.current.profileReady&&profileDayKey(new Date(),zone)===day;
             let found=false,blocker='';
             const ok=await write(existing=>{
               const matches=existing.filter(item=>item.id===card.id);
@@ -955,7 +961,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
 }
 
 const styles = StyleSheet.create({
-  studyRecordEntry:{flexDirection:'row',alignItems:'center',gap:8,padding:10,borderWidth:1,borderColor:semantic.plan.border,borderRadius:10,backgroundColor:semantic.plan.surface},
+  studyRecordEntry:{gap:8,padding:10,borderWidth:1,borderColor:semantic.plan.border,borderRadius:10,backgroundColor:semantic.plan.surface},studyRecordActions:{flexDirection:'row',gap:6},studyRecordAction:{flex:1,minWidth:0},
   root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
   content:{padding:14,gap:12},
   hidden:{display:'none'},
@@ -979,7 +985,7 @@ const styles = StyleSheet.create({
   field:{gap:6},
   ordinaryFields:{gap:10},editorIdentity:{borderRadius:10,borderWidth:1,padding:10,gap:7},
   editorSection:{borderRadius:10,borderWidth:1,padding:10,gap:6},
-  editorDate:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
+  editorDate:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},editorStudyMinutes:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},editorStudyMinutesLabel:{fontSize:14,fontWeight:'800',color:semantic.care.ink},
   editorNext:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},
   importanceRow:{flexDirection:'row',alignItems:'center',gap:8},importanceHint:{flex:1,minWidth:0,fontSize:12,lineHeight:17,color:semantic.pending.ink},
   importanceAction:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderBottomColor:semantic.pending.border,alignSelf:'flex-start',minWidth:44},importanceSelected:{borderColor:semantic.pending.ink,borderBottomColor:semantic.pending.ink},importanceLabel:{color:semantic.pending.ink,fontSize:13,fontWeight:'800'},

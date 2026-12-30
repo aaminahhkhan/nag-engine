@@ -1495,6 +1495,18 @@ def multi_day_study(review_free_study=False,study_only=False):
         ui.scroll_find("Saved focus timers");ui.scroll_find("1 min checked");ui.capture("native-direct-card-study-record")
         button("Back to Records");ui.find("Card records");button("Open study record",scroll=True)
         button("Last week",scroll=True);ui.scroll_find("0 min");button("Back to Records")
+        # A separate user-entered estimate must not credit the checked block
+        # or the real timer, and must survive a cold app launch.
+        button("Log study outside the planner",scroll=True);ui.scroll_find("Log study outside the planner")
+        fill("Self-reported study minutes","35",clear=True);fill("Progress note","Read offline on paper",clear=True)
+        button("Save self-reported study",scroll=True);ui.scroll_find("35 min self-reported study")
+        ui.capture("native-self-reported-study-saved")
+        ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards")
+        button("Open card: Cedar study week",scroll=True);ui.study_card_section("Records")
+        button("Open study record",scroll=True);button("Today",scroll=True)
+        ui.scroll_find("CHECKED AS STUDIED");ui.scroll_find("1 min");ui.scroll_find("Saved focus timers")
+        ui.scroll_find("Self-reported study");ui.scroll_find("35 min self-reported (separate)")
+        ui.capture("native-self-reported-study-readback");button("Back to Records")
         button("Home");ui.find("0 Coins")
         print("PASS: installed direct card study record, reviewed period switch, exact return and unchanged wallet.",flush=True)
 

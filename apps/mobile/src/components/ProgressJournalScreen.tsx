@@ -88,7 +88,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const local=localProgressHistory(studyReady?cards:[],reviews,days),localByDay=new Map(local.map(d=>[d.day,d]));
  const max=Math.max(1,...(visible?.days??[]).map(d=>d.done+d.pending+d.skipped));
  const reviewsByDay=new Map(days.map(day=>[day,dailyReviewHistory(reviews,'all',day)]));
- const hasLocalRecord=(day:string)=>{const d=localByDay.get(day);return !!(studyReady&&(d?.studyMinutes||d?.focusTimerMinutes)||(reviewsByDay.get(day)?.length??0)>0);};
+ const hasLocalRecord=(day:string)=>{const d=localByDay.get(day);return !!(studyReady&&(d?.studyMinutes||d?.focusTimerMinutes||d?.reportedStudyMinutes)||(reviewsByDay.get(day)?.length??0)>0);};
  const recordedDays=visible?.days.filter(d=>d.done+d.pending+d.skipped>0||hasLocalRecord(d.day))??[];
  // A failed read is not evidence that a day was empty. Do not present a
  // complete recorded-only count until both sources are available.
@@ -111,7 +111,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    </View>)}
   </View>;
  };
- const totalStudy=local.reduce((n,d)=>n+d.studyMinutes,0),totalFocus=local.reduce((n,d)=>n+d.focusTimerMinutes,0);
+ const totalStudy=local.reduce((n,d)=>n+d.studyMinutes,0),totalFocus=local.reduce((n,d)=>n+d.focusTimerMinutes,0),totalReported=local.reduce((n,d)=>n+d.reportedStudyMinutes,0);
  const action=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
   style={({pressed})=>[styles.button,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
  const metric=(label:string,value:number|string,tone:typeof semantic.done|typeof semantic.pending|typeof semantic.muted|typeof semantic.care|typeof semantic.prayer|typeof semantic.plan,columns:2|3=2,icon?:HomeQuestGlyphId)=><View key={label} style={[styles.metric,columns===3?styles.metricThird:styles.metricHalf,{backgroundColor:tone.surface,borderColor:tone.border}]}>
@@ -158,7 +158,8 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    {onPrayerHistory&&action('Open prayer history',onPrayerHistory,!profileReady)}
    <View style={styles.card} testID="progress-local-summary">{cardHeading('Study & focus','focus',semantic.care)}
     {studyReady?<><View style={styles.metrics}>{metric('Study min logged',totalStudy,semantic.plan)}{metric('Finished timer min',totalFocus,semantic.care)}</View>
-     <Text style={styles.copy}>Device-local records, including completed cards. Finished timers and study credits may describe the same time, so they are never added together.</Text></>:<Text style={styles.copy}>Your saved study records could not be opened yet.</Text>}
+     <Text style={styles.copy}>Device-local records, including completed cards. Finished timers and study credits may describe the same time, so they are never added together.</Text>
+     {totalReported>0&&<View style={styles.metrics}>{metric('Self-reported study min',totalReported,semantic.pending)}<View style={styles.metricHalf}><Text style={styles.copy}>Your own estimates. Not added to checked study or timers.</Text></View></View>}</>:<Text style={styles.copy}>Your saved study records could not be opened yet.</Text>}
     {!!localError&&<View style={styles.recoveryNotice} testID="journal-checkin-recovery"><Text style={styles.error}>{localError}</Text><Text style={styles.copy}>The saved original has not been changed.</Text>{onCheckinHistory&&action('Open X check-in history',onCheckinHistory,!profileReady)}</View>}
     {action('Open study and learning cards',onCards)}
    </View>
@@ -191,7 +192,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
       <Text style={styles.copy}>{d.done+d.pending+d.skipped?d.done+' checked · '+d.pending+' left open · '+d.skipped+' skipped':'No saved Agenda entries'}</Text>
       {!!(d.taskXP||d.taskCoins)&&<Text style={styles.copy}>Task credit: {d.taskXP} XP · {d.taskCoins} Coins</Text>}
       {studyReady&&!!localDay&&(localDay.studyMinutes>0||localDay.focusTimerMinutes>0)&&<Text style={styles.copy}>{localDay.studyMinutes} min studied · {localDay.focusTimerMinutes} min finished timer (local)</Text>}
-      {!!localDay?.energy&&<Text style={styles.copy}>Energy: {localDay.energy.value} · saved {localDay.energy.stage} check-in</Text>}
+      {studyReady&&!!localDay?.reportedStudyMinutes&&<Text style={styles.copy}>{localDay.reportedStudyMinutes} min self-reported study (separate)</Text>}{!!localDay?.energy&&<Text style={styles.copy}>Energy: {localDay.energy.value} · saved {localDay.energy.stage} check-in</Text>}
       {canOpen&&<Text style={styles.dayLink}>View saved records ›</Text>}
      </Row>{reviewDetails(d.day)}</View>;
     })}
@@ -199,7 +200,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    </View>}
    {!visible&&(studyReady||!!localReviews)&&local.some(d=>hasLocalRecord(d.day))&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Device-local entries</Text>
     {local.filter(d=>hasLocalRecord(d.day)).slice().reverse().map(d=><View style={styles.day} key={d.day}>
-     <Text style={styles.date}>{formatProjectDate(d.day)}</Text>{studyReady&&<Text style={styles.copy}>{d.studyMinutes} min studied · {d.focusTimerMinutes} min finished timer</Text>}{!!d.energy&&<Text style={styles.copy}>Energy: {d.energy.value} · {d.energy.stage} check-in</Text>}{reviewDetails(d.day)}</View>)}
+     <Text style={styles.date}>{formatProjectDate(d.day)}</Text>{studyReady&&<Text style={styles.copy}>{d.studyMinutes} min studied · {d.focusTimerMinutes} min finished timer</Text>}{studyReady&&!!d.reportedStudyMinutes&&<Text style={styles.copy}>{d.reportedStudyMinutes} min self-reported study (separate)</Text>}{!!d.energy&&<Text style={styles.copy}>Energy: {d.energy.value} · {d.energy.stage} check-in</Text>}{reviewDetails(d.day)}</View>)}
    </View>}
 
    </>)}

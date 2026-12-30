@@ -1,3 +1,4 @@
+import {validReportedStudyMinutes,validProgressNoteProvenance} from './projectProgress';
 import {validProjectDate,type ProjectCard} from './projects';
 import type {DailyReviewEntry,DailyReviewEnergy} from './dailyReview';
 import {pastHistoryIntent,recentRecoveryIntent} from './previousDayRecovery';
@@ -59,7 +60,7 @@ export function historyChoiceRead(choice:HistoryChoice,message:string):string|nu
 }
 export type ProgressDay={day:string;closed:boolean;done:number;pending:number;skipped:number;taskXP:number;taskCoins:number};
 export type ProgressHistory={owner:string;today:string;zone:string;window:ProgressWindow;days:ProgressDay[]};
-export type LocalProgress={day:string;studyMinutes:number;focusTimerMinutes:number;energy?:{value:Exclude<DailyReviewEnergy,'unspecified'>;stage:'morning'|'evening'}};
+export type LocalProgress={day:string;studyMinutes:number;focusTimerMinutes:number;reportedStudyMinutes:number;energy?:{value:Exclude<DailyReviewEnergy,'unspecified'>;stage:'morning'|'evening'}};
 const nonnegative=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 export function progressHistoryDays(today:string,window:ProgressWindow):string[]{
  if(!validProjectDate(today)||!progressWindows.includes(window))return [];
@@ -99,14 +100,17 @@ export function summarizeProgress(days:readonly ProgressDay[]){
 /** Only saved device-local study, focus and user-authored energy snapshots.
  * Focus-timer minutes are independent and never added to study minutes. */
 export function localProgressHistory(cards:readonly ProjectCard[],reviews:readonly DailyReviewEntry[],days:readonly string[]):LocalProgress[]{
- const result=days.map(day=>({day,studyMinutes:0,focusTimerMinutes:0} as LocalProgress));
+ const result=days.map(day=>({day,studyMinutes:0,focusTimerMinutes:0,reportedStudyMinutes:0} as LocalProgress));
  const map=new Map(result.map(r=>[r.day,r]));
+ const through=[...days].sort().at(-1);
  for(const card of cards){
   for(const s of card.studyPlan?.sessions??[])if(s.complete&&nonnegative(s.minutes)&&s.minutes>0){
    const row=map.get(s.completedOn??s.day);if(row)row.studyMinutes+=s.minutes;
   }
-  for(const p of card.progress)if(p.focusLog&&nonnegative(p.focusLog.minutes)){
-   const row=map.get(p.date);if(row)row.focusTimerMinutes+=p.focusLog.minutes;
+  for(const p of card.progress){
+   const row=map.get(p.date);
+   if(row&&p.focusLog&&nonnegative(p.focusLog.minutes))row.focusTimerMinutes+=p.focusLog.minutes;
+   if(row&&through&&(p.recordedOn??p.date)<=through&&validReportedStudyMinutes(p.reportedStudyMinutes)&&validProgressNoteProvenance(p))row.reportedStudyMinutes+=p.reportedStudyMinutes;
   }
  }
  for(const e of reviews){

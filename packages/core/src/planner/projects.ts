@@ -8,7 +8,7 @@ import type { ExamChapter, RevisionSchedule, RevisionRound, PausedRevisionRound 
 import type { StudyPlan, StudySession } from './studyWeek';
 
 export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string; important?: boolean; checkInOn?: string };
-export type ProjectProgress = { id: string; date: string; note: string; recordedOn?:string; revisionRound?: RevisionRound; focusLog?:FocusLogRecord };
+export type ProjectProgress = { id: string; date: string; note: string; recordedOn?:string; reportedStudyMinutes?:number; revisionRound?: RevisionRound; focusLog?:FocusLogRecord };
 export type RevisionQuestion = { id: string; prompt: string; answer: string; explanation?:string; chapterId?: string; schedule?: RevisionSchedule; choices?: string[]; correctChoice?: number };
 export type ProjectArchive={day:string;zone:string};
 export type ProjectCard = ProjectInput & { archived?:ProjectArchive; id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; references?:ProjectReference[]; taskLinks?:ProjectTaskLink[]; revisionQuestions?: RevisionQuestion[]; pausedRevision?:PausedRevisionRound; chapters?: ExamChapter[]; syllabusImports?: ChapterImport[]; focusSession?: FocusSession;learningPath?:LearningStep[] };

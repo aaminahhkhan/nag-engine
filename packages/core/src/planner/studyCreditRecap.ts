@@ -1,5 +1,6 @@
 import {validProjectDate,formatProjectDate,type ProjectCard} from './projects';
 import {studyWeekBounds} from './studyWeek';
+import {validReportedStudyMinutes,validProgressNoteProvenance} from './projectProgress';
 import {progressHistoryDays,type ProgressWindow} from './progressHistory';
 
 export type StudyCreditRead={kind:'range';start:string;end:string}|{kind:'clarify'};
@@ -55,7 +56,7 @@ export function namedStudyCreditCandidates(cards:readonly ProjectCard[],request:
  if(new Set(cards.map(c=>c.id)).size!==cards.length)return null;
  return cards.filter(c=>(!request.cardKind||c.kind===request.cardKind)&&nameKey(c.title)===nameKey(request.title));
 }
-type Row={title:string;credited:number;unchecked:number;planned:number;focus:number};
+type Row={title:string;credited:number;unchecked:number;planned:number;focus:number;reported:number};
 const positive=(n:number)=>Number.isSafeInteger(n)&&n>0;
 /** Read every saved card including completed and archived cards. A study
  * check is credited on its recorded completion date, not its planned date.
@@ -69,7 +70,7 @@ function calculateStudyCredit(cards:readonly ProjectCard[],request:Extract<Study
     new Set(cards.map(c=>c.id)).size!==cards.length)return null;
  const rows:Row[]=[];
  for(const card of cards){
-  const row:Row={title:card.title,credited:0,unchecked:0,planned:0,focus:0};
+  const row:Row={title:card.title,credited:0,unchecked:0,planned:0,focus:0,reported:0};
   const sessions=card.studyPlan?.sessions??[];
   if(new Set(sessions.map(s=>s.id)).size!==sessions.length||new Set(card.progress.map(p=>p.id)).size!==card.progress.length)return null;
   for(const session of sessions){
@@ -81,14 +82,20 @@ function calculateStudyCredit(cards:readonly ProjectCard[],request:Extract<Study
     else row.planned+=session.minutes;
    }
   }
-  for(const note of card.progress)if(note.focusLog){
-   if(!validProjectDate(note.date)||!positive(note.focusLog.minutes))return null;
-   if(note.date>=start&&note.date<=end&&note.date<=today)row.focus+=note.focusLog.minutes;
+  for(const note of card.progress){
+   if(note.focusLog){
+    if(!validProjectDate(note.date)||!positive(note.focusLog.minutes))return null;
+    if(note.date>=start&&note.date<=end&&note.date<=today)row.focus+=note.focusLog.minutes;
+   }
+   if(note.reportedStudyMinutes!==undefined){
+    if(!validProjectDate(note.date)||!validReportedStudyMinutes(note.reportedStudyMinutes)||!validProgressNoteProvenance(note))return null;
+    if(note.date>=start&&note.date<=end&&(note.recordedOn??note.date)<=today)row.reported+=note.reportedStudyMinutes;
+   }
   }
-  if(row.credited||row.unchecked||row.planned||row.focus)rows.push(row);
+  if(row.credited||row.unchecked||row.planned||row.focus||row.reported)rows.push(row);
  }
- const totals=rows.reduce((sum,row)=>({credited:sum.credited+row.credited,unchecked:sum.unchecked+row.unchecked,planned:sum.planned+row.planned,focus:sum.focus+row.focus}),{credited:0,unchecked:0,planned:0,focus:0});
- return {rows:rows.sort((a,b)=>b.credited-a.credited||b.focus-a.focus||a.title.localeCompare(b.title)),...totals};
+ const totals=rows.reduce((sum,row)=>({credited:sum.credited+row.credited,unchecked:sum.unchecked+row.unchecked,planned:sum.planned+row.planned,focus:sum.focus+row.focus,reported:sum.reported+row.reported}),{credited:0,unchecked:0,planned:0,focus:0,reported:0});
+ return {rows:rows.sort((a,b)=>b.credited-a.credited||b.focus-a.focus||b.reported-a.reported||a.title.localeCompare(b.title)),...totals};
 }
 
 export function studyCreditRecap(cards:readonly ProjectCard[],request:Extract<StudyCreditRead,{kind:'range'}>,today:string){
@@ -100,17 +107,17 @@ export function studyCreditRecap(cards:readonly ProjectCard[],request:Extract<St
 export function namedStudyCreditDetail(card:ProjectCard,request:NamedStudyCreditRequest,today:string){
  if(!namedStudyCreditCandidates([card],request)?.length)return null;
  const totals=studyCreditRecap([card],request.range,today);if(!totals)return null;
- const days:Array<{date:string;credited:number;focus:number;unchecked:number;planned:number;legacy:number}>=[];
+ const days:Array<{date:string;credited:number;focus:number;unchecked:number;planned:number;legacy:number;reported:number}>=[];
  const legacyByDay=new Map<string,number>();
  for(const session of card.studyPlan?.sessions??[])if(session.complete&&!session.completedOn&&session.day>=request.range.start&&session.day<=request.range.end&&session.day<=today)legacyByDay.set(session.day,(legacyByDay.get(session.day)??0)+session.minutes);
  const start=Date.parse(request.range.start+'T00:00:00Z'),end=Date.parse(request.range.end+'T00:00:00Z');
  for(let at=start;at<=end;at+=86400000){
   const date=new Date(at).toISOString().slice(0,10);
   const value=calculateStudyCredit([card],{kind:'range',start:date,end:date},today,true);if(!value)return null;
-  if(value.credited||value.focus||value.unchecked||value.planned)days.push({date,credited:value.credited,focus:value.focus,unchecked:value.unchecked,planned:value.planned,legacy:legacyByDay.get(date)??0});
+  if(value.credited||value.focus||value.unchecked||value.planned||value.reported)days.push({date,credited:value.credited,focus:value.focus,unchecked:value.unchecked,planned:value.planned,reported:value.reported,legacy:legacyByDay.get(date)??0});
  }
- if((['credited','focus','unchecked','planned'] as const).some(key=>days.reduce((sum,row)=>sum+row[key],0)!==totals[key]))return null;
- return {credited:totals.credited,focus:totals.focus,unchecked:totals.unchecked,planned:totals.planned,legacy:days.reduce((sum,row)=>sum+row.legacy,0),days,noRecordDates:Math.round((end-start)/86400000)+1-days.length};
+ if((['credited','focus','unchecked','planned','reported'] as const).some(key=>days.reduce((sum,row)=>sum+row[key],0)!==totals[key]))return null;
+ return {credited:totals.credited,focus:totals.focus,unchecked:totals.unchecked,planned:totals.planned,reported:totals.reported,legacy:days.reduce((sum,row)=>sum+row.legacy,0),days,noRecordDates:Math.round((end-start)/86400000)+1-days.length};
 }
 
 /** Exact saved session-to-chapter links, not topic-name matching. Focus
@@ -139,9 +146,10 @@ export function studyCreditReply(request:Extract<StudyCreditRead,{kind:'range'}>
  if(!recap.rows.length)return dates+'\nNo study checks or timer minutes are saved for this period. That doesn’t mean you didn’t study.';
  const header=dates+'\n'+recap.credited+' min checked as studied';
  const timer=recap.focus?' · '+recap.focus+' min in saved focus timers (separate, not added)':'';
+ const reported=recap.reported?' · '+recap.reported+' min self-reported study (separate, not added)':'';
  const lines=recap.rows.filter(r=>r.credited>0).slice(0,3).map(r=>r.title+': '+r.credited+' min');
  const extra=recap.rows.filter(r=>r.credited>0).length-lines.length;
  const detail=lines.length?'\n'+lines.join('\n')+(extra?'\n+'+extra+' more '+(extra===1?'card':'cards')+' included in the total.':''):'';
  const planning=(recap.planned?'\n'+recap.planned+' min still planned'+(request.end>today?' through '+formatProjectDate(request.end):'')+'.':'')+(recap.unchecked?'\n'+recap.unchecked+' min of past planned blocks are unchecked.':'');
- return header+timer+'.'+detail+planning+'\nThese are records you saved on this device, not a measure of everything you did.';
+ return header+timer+reported+'.'+detail+planning+'\nThese are records you saved on this device, not a measure of everything you did.';
 }

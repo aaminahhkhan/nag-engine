@@ -39,7 +39,7 @@ export default function ProjectArchivePanel({card,mode,saving,ready,stale,onActi
     {summary.hasFile&&<Text style={styles.copy}>Saved file clue retained.</Text>}
     {onStudyRecord&&button('Open study record',onStudyRecord,false,!ready||!!studyRecordDisabled)}
     {!!notes.length&&button(showNotes?'Hide saved notes':'Read saved notes',()=>setShowNotes(v=>!v))}
-    {showNotes&&notes.slice(0,limit).map(n=><View key={n.id} style={styles.note}><Text style={styles.copy}>{formatProjectDate(n.date)}</Text><Text style={styles.body}>{n.note}</Text></View>)}
+    {showNotes&&notes.slice(0,limit).map(n=><View key={n.id} style={styles.note}><Text style={styles.copy}>{formatProjectDate(n.date)}</Text><Text style={styles.body}>{n.note}</Text>{n.reportedStudyMinutes!==undefined&&<Text style={styles.copy}>{n.reportedStudyMinutes} min self-reported study · separate from checked study and timers</Text>}</View>)}
     {showNotes&&notes.length>limit&&button('Show more notes',()=>setLimit(n=>n+8))}
    </View>
   </>}
