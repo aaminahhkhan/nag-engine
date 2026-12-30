@@ -581,8 +581,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       {closeView && !inCloseUpDetail && <Pressable testID="room-keepsake-star_jar"
         accessibilityRole="button" accessibilityLabel="Inspect paper star jar"
         style={[styles.shelfJarTarget,{
-          // Keep the center of the painted jar touchable and clear of the brass star.
-          left:`${zoom.left+(parseFloat(anchor.left)+parseFloat(anchor.width)/2)*zoom.scale+2}%`,
+          left:`${zoom.left+(parseFloat(anchor.left)+parseFloat(anchor.width)/2)*zoom.scale}%`,
           top:`${zoom.top+(parseFloat(anchor.top)+parseFloat(anchor.height)/2)*zoom.scale}%`,
         }]}
         onPress={()=>{noteRoomInteraction();setKeepsakeId('star_jar');}}/>}

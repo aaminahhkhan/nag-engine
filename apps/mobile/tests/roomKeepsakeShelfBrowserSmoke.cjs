@@ -9,6 +9,33 @@ const earned={puzzle:{dials:[2,0,3],opened:true,attempts:1},
   hunt:{found:['ink-mark','rain-note','folded-page','loose-button','paper-moon'],finished:true},
   score:{wins:1,losses:0,draws:0},rounds:1,airplaneBest:60};
 const items=[['brass-star','The brass star'],['first-win','First victory'],['room-explorer','Room explorer'],['paper-plane','Paper pilot']];
+
+async function checkShelfSpacing(page) {
+  const shelf = page.getByRole('dialog', {name:'Keepsake shelf', exact:true});
+  const objects = [
+    ['room-shelf-item-first-win', 'Inspect First victory'],
+    ['room-shelf-item-brass-star', 'Inspect The brass star'],
+    ['room-jar-art', 'Inspect paper star jar'],
+    ['room-shelf-item-room-explorer', 'Inspect Room explorer'],
+    ['room-shelf-item-paper-plane', 'Inspect Paper pilot'],
+  ];
+  let previous;
+  for (const [id, label] of objects) {
+    const art = await shelf.getByTestId(id).boundingBox();
+    const target = shelf.getByRole('button', {name:label, exact:true});
+    const hit = await target.boundingBox();
+    assert(art && hit && hit.width >= 44 && hit.height >= 44, `${label} has a visible prop and 44px target`);
+    if (previous) {
+      assert(art.x > previous.art.x + previous.art.width, `${label} art clears ${previous.label}`);
+      assert(hit.x >= previous.hit.x + previous.hit.width, `${label} touch area clears ${previous.label}`);
+    }
+    assert(await target.evaluate((element, {x,y}) => element.contains(document.elementFromPoint(x,y)), {
+      x:art.x + art.width/2, y:art.y + art.height/2,
+    }), `A finger on the painted center reaches ${label}`);
+    previous = {art,hit,label};
+  }
+}
+
 async function playInTwoRooms(browser,width,height,reducedMotion) {
   const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion});
   const button=(page,name)=>page.getByRole('button',{name,exact:typeof name==='string'});
@@ -89,6 +116,13 @@ async function playInTwoRooms(browser,width,height,reducedMotion) {
         await page.getByTestId('room-shelf-item-brass-star').waitFor();
         await shelf.tap();
         await page.getByRole('heading',{name:'Keepsake shelf',exact:true}).waitFor();
+        await page.screenshot({path:path.join(output,width+'-physical-keepsake-shelf.png')});
+        await checkShelfSpacing(page);
+        const closeUp = page.getByRole('dialog', {name:'Keepsake shelf', exact:true});
+        const jar = await closeUp.getByTestId('room-jar-art').boundingBox();
+        await page.touchscreen.tap(jar.x + jar.width/2, jar.y + jar.height/2);
+        await page.getByText('Empty for now. Fold one with X and keep it here.', {exact:true}).waitFor();
+        await page.getByRole('button',{name:'Back to shelf',exact:true}).tap();
         for(const [id,title] of items){
           const prop=page.getByTestId('room-shelf-item-'+id);
           await prop.waitFor();
@@ -100,7 +134,6 @@ async function playInTwoRooms(browser,width,height,reducedMotion) {
           await page.getByText(title,{exact:true}).waitFor();
           await page.getByRole('button',{name:'Back to shelf',exact:true}).tap();
         }
-        await page.screenshot({path:path.join(output,width+'-physical-keepsake-shelf.png')});
         assert.deepEqual(JSON.parse(await page.evaluate(key=>localStorage.getItem(key),key)),earned,'Inspecting never changes ownership or progress');
         await page.reload();await shelf.tap();
         await page.getByTestId('room-shelf-item-paper-plane').waitFor();

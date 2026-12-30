@@ -20,8 +20,9 @@ const pixelArt:Record<string,readonly string[]>={
 };
 const palette:Record<string,string>={d:'#71513c',g:'#c39855',l:'#f4d394',b:'#506e70'};
 // Anchor in the existing chair-side art, at the lower wooden shelf surface.
-// The center shelf slot remains reserved for the separately owned paper-star jar.
-const anchors:Record<string,number>={'first-win':65.7,'brass-star':71.1,'room-explorer':84,'paper-plane':89.6};
+// Leave the center slot for the paper-star jar and room for each 44px tap target.
+const anchors:Record<string,number>={'first-win':63.9,'brass-star':70.15,'room-explorer':84,'paper-plane':89.6};
+const artWidths:Record<string,number>={'first-win':4.5,'brass-star':3.6,'room-explorer':4.5,'paper-plane':4.5};
 // Align each visible silhouette's bottom with the wood, accounting for its
 // transparent pixels (the folded plane asset has a larger transparent margin).
 const shelfTops:Record<string,number>={'first-win':29.3,'brass-star':29.6,'room-explorer':29.6,'paper-plane':30.65};
@@ -41,7 +42,7 @@ export default function RoomShelfKeepsakes({items,zoom,onInspect}:{items:readonl
   return <>{items.filter(item=>anchors[item.id]!==undefined).map(item=>{
     const scale=zoom?.scale??1;
     const art:ViewStyle={position:'absolute',justifyContent:'flex-end',left:`${(zoom?.left??0)+anchors[item.id]*scale}%`,
-      top:`${(zoom?.top??0)+shelfTops[item.id]*scale}%`,width:`${4.5*scale}%`,height:`${3.5*scale}%`};
+      top:`${(zoom?.top??0)+shelfTops[item.id]*scale}%`,width:`${artWidths[item.id]*scale}%`,height:`${3.5*scale}%`};
     return <View key={item.id} pointerEvents="box-none" style={art} testID={`room-shelf-item-${item.id}`}>
       <RoomKeepsakeArt id={item.id}/>
       {onInspect&&<Pressable accessibilityRole="button" accessibilityLabel={'Inspect '+item.title}
