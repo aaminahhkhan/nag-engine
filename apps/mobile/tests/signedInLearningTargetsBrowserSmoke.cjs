@@ -12,7 +12,20 @@ await ctx.route('**/*',route=>{const req=route.request(),u=new URL(req.url());if
  if(/\/rpc\/(.*(?:task_creation|complete_occurrence|uncomplete_occurrence|adjust_trust|award|purchase|create_task|delete_task|claim_reward))/.test(u.pathname)||['PATCH','DELETE'].includes(req.method()))writes.push(u.pathname);return route.continue();});
 let step='login';
 try{
- await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await b('Cards').tap();await b('New card').tap();await b('Project').tap();await f('Card name').fill(name);await f('Deadline').fill('2027-01-10');await b('Save card').tap();await heading(name).waitFor();await b('Home').tap();await chat();
+ await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await b('Cards').tap();await b('New card').tap();await b('Project').tap();await f('Card name').fill(name);await f('Deadline').fill('2027-01-10');await b('Save card').tap();await heading(name).waitFor();
+ // One card has nothing to sort; the compact control appears only after a
+ // second real saved card. Use deliberately different deadline/name order.
+ await b('Show all cards').tap();await b('Open card: '+name).waitFor();
+ assert.equal(await b('Sort cards').count(),0);
+ await b('New card').tap();await b('Exam').tap();await f('Card name').fill('Zulu sorting exam');await f('Deadline').fill('2026-12-24');await b('Save card').tap();await heading('Zulu sorting exam').waitFor();
+ await b('Show all cards').tap();await b('Open card: Zulu sorting exam').waitFor();
+ const library=page.getByTestId('project-card-library'),first=()=>library.getByRole('button',{name:/Open card:/}).first().getAttribute('aria-label');
+ assert.equal(await first(),'Open card: Zulu sorting exam');
+ await b('Sort cards').tap();await page.getByRole('radio',{name:'Sort by name'}).tap();
+ assert.equal(await first(),'Open card: '+name);
+ await page.screenshot({path:out+'/two-authored-cards-'+w+'.png'});
+ await page.getByRole('radio',{name:'Sort by deadline'}).tap();assert.equal(await first(),'Open card: Zulu sorting exam');
+ await b('Sort cards').tap();await b('Home').tap();await chat();
  const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id),key='@lifequest/project-cards/v1/'+owner,stored=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'),key),card=async()=>(await stored()).find(c=>c.title===name),path=async()=>(await card()).learningPath;
  step='actual X batch target review';
  await send('Add learning steps to '+name+': Lesson: Draft layout for 25 min | target: 2026-12-24; Milestone: Submit demo | target: 2027-01-05; Practice: Optional experiment');

@@ -1523,6 +1523,13 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     # The ordinary card library can now find a saved step by its own label,
     # rather than requiring the owner to remember the project title.
     button("Show all cards",scroll=True)
+    # The compact library deliberately omits the sort affordance for a
+    # singleton (actual 8cd90a3 emulator screenshot). Author a second
+    # distinct card through the ordinary form, so ordering can really differ.
+    button("New card",scroll=True);button("Exam",scroll=True)
+    fill("Card name","Zulu sorting exam",clear=True);button("Tomorrow",scroll=True)
+    button("Save card",scroll=True);button("Show all cards",scroll=True)
+    ui.scroll_find("Zulu sorting exam");ui.scroll_find("Cedar roadmap")
     button("Sort cards",scroll=True)
     button("Sort by name",scroll=True);assert ui.find("Sort by name",checkable=True).get("checked")=="true"
     ui.capture("native-project-library-name-order")

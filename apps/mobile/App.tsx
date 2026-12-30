@@ -1410,6 +1410,9 @@ function AuthenticatedApp() {
         // The secure input belongs to the signed-out form, not the session.
         // Never restore the previous account password after sign-out.
         authFields.current.password='';setPassword('');setPasswordVisible(false);
+        // A successful registration is no longer a pending signup form.
+        // Keep the next signed-out route on sign-in even without a reload.
+        setMode('sign-in');setRecovering(false);
         // Queue auth calls must happen outside the auth callback.
         const owner=nextSession.user.id;
         setTimeout(()=>{

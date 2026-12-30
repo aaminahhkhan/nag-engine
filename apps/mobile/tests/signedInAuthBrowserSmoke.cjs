@@ -105,6 +105,14 @@ fs.mkdirSync(out,{recursive:true});
   assert.equal(await page.getByRole('radio',{name:'Keep reminders off'}).getAttribute('aria-checked'),'true');
   await b('Start').tap();await t('Fresh Cedar').waitFor();await t('PRAYERS').waitFor({state:'hidden'});await assertCalendar(2);
   await b('Not now').tap();await t('River private task').waitFor({state:'hidden'});
+  // A newly registered owner can sign out in the same process, before any
+  // reload resets the form. Return to Sign in, not the previous signup mode.
+  await signOut();await t('You are signed out.').waitFor();
+  assert.equal(await b('Create account').count(),0);
+  await page.screenshot({path:out+'/fresh-signed-out-'+width+'.png'});
+  await credentials('fresh@example.invalid','fixturepass123');await b('Sign in').tap();
+  await t('Fresh Cedar').waitFor();assert.deepEqual(auth,['token','token','signup','token']);
+
   await b('Add task').tap();await page.getByLabel('Task title',{exact:true}).fill('Cedar private task');
   // There are two Add task labels while the modal is open; only the submit
   // action inside the modal may perform the write.
