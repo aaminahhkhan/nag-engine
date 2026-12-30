@@ -307,3 +307,5 @@ export * from './planner/routineSchedule';
 export * from './voice/tonePreview';
 
 export * from './planner/namedCardNotes';
+
+export {chapterSubjectKey} from './planner/chapterIdentity';

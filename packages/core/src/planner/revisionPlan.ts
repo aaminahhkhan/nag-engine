@@ -1,4 +1,4 @@
-import {chapterIdentityKey} from './chapterIdentity';
+import {chapterIdentityKey,chapterSubjectKey} from './chapterIdentity';
 import { validProjectDate, type ProjectCard, type ProjectProgress, type RevisionQuestion } from './projects';
 import { studyMinutes, validateStudySession, type StudySession } from './studyWeek';
 
@@ -195,6 +195,40 @@ export function chapterStudySummary(card:ProjectCard,chapter:ExamChapter,today:s
   return {studied,planned,missed,remaining:Math.max(0,chapter.estimatedMinutes-studied-planned),
     due:questions.filter(q=>revisionDue(q,today)).length,questions:questions.length};
 }
+export type SyllabusSubjectSummary={key:string;label:string;chapters:ExamChapter[];reviewed:number;learning:number;notStarted:number;estimated:number;studied:number;planned:number;missed:number;unplanned:number;due:number};
+/** Subject labels follow the same identity already used by the chapter
+ * editor. Only exact chapter-linked minutes and saved recall dates count;
+ * a manually Reviewed label is not a grade or recorded study. */
+export function syllabusSubjectSummaries(card:ProjectCard,today:string):SyllabusSubjectSummary[]|null {
+  const chapters=card.chapters??[];
+  if(card.kind!=='exam'||!validProjectDate(today)||chapters.some(chapter=>!validExamChapter(chapter))||new Set(chapters.map(c=>c.id)).size!==chapters.length)return null;
+  const groups=new Map<string,SyllabusSubjectSummary>();
+  for(const chapter of chapters){
+    const key=chapterSubjectKey(chapter.subject);
+    const group=groups.get(key)??{key,label:chapter.subject,chapters:[],reviewed:0,learning:0,notStarted:0,estimated:0,studied:0,planned:0,missed:0,unplanned:0,due:0};
+    const summary=chapterStudySummary(card,chapter,today);
+    group.chapters.push(chapter);
+    if(chapter.status==='reviewed')group.reviewed++;
+    else if(chapter.status==='learning')group.learning++;
+    else group.notStarted++;
+    group.estimated+=chapter.estimatedMinutes;group.studied+=summary.studied;
+    group.planned+=summary.planned;group.missed+=summary.missed;group.due+=summary.due;
+    if(chapter.status!=='reviewed')group.unplanned+=summary.remaining;
+    groups.set(key,group);
+  }
+  return [...groups.values()].sort((a,b)=>a.label.localeCompare(b.label)||a.key.localeCompare(b.key));
+}
+export type SyllabusSubjectScope={key:string;chapterIds:string[]};
+export function syllabusSubjectScope(card:ProjectCard,today:string,key:string):SyllabusSubjectScope|null{
+  const subject=syllabusSubjectSummaries(card,today)?.find(row=>row.key===key);
+  return subject?{key:subject.key,chapterIds:subject.chapters.map(c=>c.id).sort()}:null;
+}
+function validSyllabusSubjectScope(card:ProjectCard,today:string,scope:SyllabusSubjectScope|undefined):boolean{
+  if(scope===undefined)return true;
+  if(!scope||typeof scope.key!=='string'||!Array.isArray(scope.chapterIds)||!scope.chapterIds.length||new Set(scope.chapterIds).size!==scope.chapterIds.length)return false;
+  const current=syllabusSubjectScope(card,today,scope.key);
+  return !!current&&JSON.stringify(current.chapterIds)===JSON.stringify([...scope.chapterIds].sort());
+}
 export function addChapterSession(card:ProjectCard, chapterId:string, id:string, day:string, minutes:string, today:string):{card:ProjectCard}|{error:string} {
   if(card.kind!=='exam'||card.completed)return {error:'Reopen the exam before planning study.'};
   const chapter=card.chapters?.find(c=>c.id===chapterId);
@@ -236,7 +270,7 @@ export function applyReviewedChapter(card:ProjectCard,expected:ExamChapter|null,
  return {card:{...card,chapters,...(studyPlan?{studyPlan}:{})}};
 }
 
-export type SyllabusAvailability={weekdays:number[];minutes:number;horizon:7|14|28;excludedDays:string[]};
+export type SyllabusAvailability={weekdays:number[];minutes:number;horizon:7|14|28;excludedDays:string[];subject?:SyllabusSubjectScope};
 export type SyllabusDraftRow={chapterId:string;subject:string;title:string;day:string;minutes:number;confidence?:ChapterConfidence;studyMethod?:ChapterStudyMethod};
 export type SyllabusDraft={rows:SyllabusDraftRow[];unplannedMinutes:number};
 export type SyllabusReview={day:string;zone:string;deadline:string;availability:SyllabusAvailability;draft:SyllabusDraft;ids:string[]};
@@ -248,8 +282,9 @@ const confidencePriority=(chapter:ExamChapter)=>chapter.confidence==='low'?0:cha
 export function proposeSyllabusPlan(cards:readonly ProjectCard[],cardId:string,today:string,availability:SyllabusAvailability):SyllabusDraft {
   const card=cards.find(c=>c.id===cardId);
   const empty={rows:[],unplannedMinutes:0};
-  if(!card||card.kind!=='exam'||card.completed||!validProjectDate(today))return empty;
-  const queue=(card.chapters??[]).filter(c=>c.status!=='reviewed').map(chapter=>({chapter,left:chapterStudySummary(card,chapter,today).remaining}))
+  if(!card||card.kind!=='exam'||card.completed||!validProjectDate(today)||!validSyllabusSubjectScope(card,today,availability.subject))return empty;
+  const included=availability.subject?new Set(availability.subject.chapterIds):null;
+  const queue=(card.chapters??[]).filter(c=>c.status!=='reviewed'&&(!included||included.has(c.id))).map(chapter=>({chapter,left:chapterStudySummary(card,chapter,today).remaining}))
     .filter(c=>c.left>0).sort((a,b)=>priority[a.chapter.difficulty]-priority[b.chapter.difficulty]||confidencePriority(a.chapter)-confidencePriority(b.chapter)||
       a.chapter.subject.localeCompare(b.chapter.subject)||a.chapter.title.localeCompare(b.chapter.title)||a.chapter.id.localeCompare(b.chapter.id));
   const remaining=()=>queue.reduce((sum,c)=>sum+c.left,0);
@@ -299,6 +334,7 @@ export function applySyllabusReview(cards:ProjectCard[],cardId:string,review:Syl
       return {cards};
     return {error:'A saved session changed. Reopen the current plan before trying again.'};
   }
+  if(!validSyllabusSubjectScope(card,today,review.availability.subject))return {error:'The selected subject changed. Review its current chapters first.'};
   const fresh=proposeSyllabusPlan(cards,cardId,today,review.availability);
   if(JSON.stringify(fresh)!==JSON.stringify(review.draft))return {error:'Study needs or availability changed. Review the new plan first.'};
   let next=card;

@@ -3,10 +3,12 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { chapterStudySummary, canRemoveChapter, formatProjectDate, validateExamChapter,chapterConfidenceLabels,chapterStudyMethodLabels,type ChapterConfidence,type ChapterStudyMethod, type ProjectCard, type ExamChapter, type ChapterDifficulty, type ChapterStatus } from '@foundation/core';
+import { chapterStudySummary, syllabusSubjectSummaries, chapterSubjectKey, canRemoveChapter, formatProjectDate, validateExamChapter,chapterConfidenceLabels,chapterStudyMethodLabels,type ChapterConfidence,type ChapterStudyMethod, type ProjectCard, type ExamChapter, type ChapterDifficulty, type ChapterStatus } from '@foundation/core';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { theme } from '../theme/theme';
+import SyllabusSubjects,{SubjectStudyMetrics} from './SyllabusSubjects';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { StudyAction } from './StudySessionForm';
 
 type Draft={id:string;subject:string;title:string;minutes:string;difficulty:ChapterDifficulty;status:ChapterStatus;confidence?:ChapterConfidence;studyMethod?:ChapterStudyMethod};
@@ -31,6 +33,16 @@ export default function ExamSyllabus({card,today,timeZone,saving,onSave,onRemove
  const [removing,setRemoving]=useState<ExamChapter|null>(null),[message,setMessage]=useState('');
  useProjectDraftGuard(open&&!!(draft||plan||removing));
  const chapters=card.chapters??[];
+ const subjects=syllabusSubjectSummaries(card,today)??[];
+ type ViewMode={kind:'all'}|{kind:'subjects'}|{kind:'subject';key:string};
+ const [view,setView]=useState<ViewMode>({kind:'all'});
+ const focused=view.kind==='subject'?subjects.find(subject=>subject.key===view.key):undefined;
+ const subjectOverview=subjects.length>1&&(view.kind==='subjects'||view.kind==='subject'&&!focused);
+ const filteredChapters=subjectOverview?[]:focused?.chapters??chapters;
+ const editingNow=!!(draft||plan||removing)||saving;
+ const openView=()=>{closeEdits();if(!open)setView(subjects.length>1&&chapters.length>=5?{kind:'subjects'}:{kind:'all'});setOpen(!open);};
+ const switchView=(next:ViewMode)=>{if(!editingNow){setView(next);setMessage('');}};
+
  const reviewed=chapters.filter(c=>c.status==='reviewed').length;
  const total=chapters.reduce((sum,c)=>sum+c.estimatedMinutes,0);
  const studied=chapters.reduce((sum,c)=>sum+chapterStudySummary(card,c,today).studied,0);
@@ -42,19 +54,22 @@ export default function ExamSyllabus({card,today,timeZone,saving,onSave,onRemove
   const result=validateExamChapter(draft);
   if('error'in result){setMessage(result.error);return;}
   const response=await onSave(result.value,expected);
-  if(response.ok){setDraft(null);setExpected(null);setPrefs(false);setMessage('Chapter saved.');}
+  if(response.ok){if(view.kind!=='all')setView({kind:'subject',key:chapterSubjectKey(result.value.subject)});setDraft(null);setExpected(null);setPrefs(false);setMessage('Chapter saved.');}
   else setMessage(response.error??'Could not save the chapter. Try again.');
  }
  return <View style={styles.panel} testID="exam-syllabus">
   <View style={styles.top}>
    <View style={styles.flex}><Text style={styles.title}>Exam syllabus</Text><Text style={styles.muted}>{chapters.length? `${reviewed} of ${chapters.length} marked reviewed · ${due} cards due`:'Break a big exam into smaller chapters.'}</Text></View>
-   <StudyAction label={open?'Hide syllabus':'Open syllabus'} disabled={saving} onPress={()=>{closeEdits();setOpen(!open)}}/>
+   <StudyAction label={open?'Hide syllabus':'Open syllabus'} disabled={editingNow} onPress={openView}/>
   </View>
   {!!chapters.length&&<><View accessibilityRole="progressbar" accessibilityValue={{min:0,max:chapters.length,now:reviewed}} style={styles.track}>
    <View style={[styles.fill,{width:`${reviewed/chapters.length*100}%`}]} /></View>
    <Text style={styles.muted}>{studied} min credited · {total} min estimated (your estimate, not a score)</Text></>}
   {open&&<>
-   <Text style={styles.copy}>Keep track of what you actually covered. Review dates come from your own flashcard recall, not an automatic completion claim.</Text>
+   {!draft&&!plan&&!removing&&subjects.length>1&&<View style={styles.subjectNav} testID="syllabus-subject-navigation">
+    {subjectOverview?<View style={styles.top}><View style={styles.flex}><Text accessibilityRole="header" style={styles.subjectTitle}>Your subjects</Text><Text style={styles.muted}>{subjects.length} subjects</Text></View><StudyAction label="All chapters" accessibilityLabel="Show all chapters" disabled={saving} onPress={()=>switchView({kind:'all'})}/></View>:focused?<><Text style={styles.muted}>ONE SUBJECT AT A TIME</Text><Text accessibilityRole="header" style={styles.subjectTitle}>{focused.label}</Text><Text style={styles.copy}>{focused.reviewed}/{focused.chapters.length} reviewed · {focused.due} recall due</Text><SubjectStudyMetrics subject={focused}/>{focused.missed>0&&<Text style={styles.muted}>{focused.missed} min in past unchecked study</Text>}<StudyAction label="Back to subjects" disabled={saving} onPress={()=>switchView({kind:'subjects'})}/></>:<View style={styles.top}><View style={styles.flex}><Text style={styles.subjectTitle}>All chapters</Text><Text style={styles.muted}>{subjects.length} subjects · {chapters.length} chapters</Text></View><StudyAction label="Browse subjects" disabled={saving} onPress={()=>switchView({kind:'subjects'})}/></View>}
+   </View>}
+   {!subjectOverview&&<Text style={styles.copy}>{focused?'Credited minutes are saved checks; to plan is the estimate for unreviewed chapters, not a score.':'Keep track of what you actually covered. Review dates come from your own flashcard recall, not an automatic completion claim.'}</Text>}
    {!!message&&<Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
    {draft?<View style={styles.box}>
     <Text style={styles.subtitle}>{chapters.some(c=>c.id===draft.id)?'Edit chapter':'New chapter'}</Text>
@@ -73,8 +88,9 @@ export default function ExamSyllabus({card,today,timeZone,saving,onSave,onRemove
       {(Object.keys(chapterStudyMethodLabels) as ChapterStudyMethod[]).map(v=><Choice key={v} label={chapterStudyMethodLabels[v]} active={draft.studyMethod===v} onPress={()=>patch({studyMethod:v})} disabled={saving}/>)}</View>
     </View>}
     <View style={styles.row}><StudyAction label="Save chapter" disabled={saving} onPress={()=>void save()}/><StudyAction label="Cancel chapter edit" disabled={saving} onPress={closeEdits}/></View>
-   </View>:<StudyAction label="Add chapter" disabled={saving||card.completed||!!plan} onPress={()=>{closeEdits();setDraft(empty())}}/>}
-   {chapters.map(c=>{
+   </View>:<StudyAction label="Add chapter" disabled={saving||card.completed||!!plan||!!removing} onPress={()=>{closeEdits();setDraft({...empty(),subject:focused?.label??''})}}/>}
+   {subjectOverview&&!draft&&!plan&&!removing&&<><SyllabusSubjects subjects={subjects} mode="browse" disabled={saving} onChoose={subject=>switchView({kind:'subject',key:subject.key})}/><Text style={styles.muted}>Credited minutes are saved checks. To plan is the remaining estimate for unreviewed chapters, not a score.</Text></>}
+   {filteredChapters.map(c=>{
     const s=chapterStudySummary(card,c,today);
     return <View key={c.id} style={styles.chapter}>
      <Text style={styles.label}>{c.subject} · {difficultyLabels[c.difficulty]}</Text>
@@ -107,6 +123,7 @@ export default function ExamSyllabus({card,today,timeZone,saving,onSave,onRemove
 const styles=StyleSheet.create({
  panel:{padding:10,gap:9,borderRadius:14,backgroundColor:blue.paper,borderWidth:1,borderColor:blue.paperBorder},
  top:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6},flex:{flex:1,minWidth:110},
+ subjectNav:{gap:6,padding:9,borderRadius:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},subjectTitle:{color:semantic.plan.ink,fontSize:17,fontWeight:'800'},
  title:{fontSize:17,fontWeight:'800',color:blue.ink},subtitle:{fontSize:15,fontWeight:'700',color:blue.ink},
  muted:{fontSize:13,color:blue.secondary,lineHeight:19},copy:{fontSize:14,color:blue.ink,lineHeight:20},
  label:{fontSize:13,fontWeight:'700',color:blue.secondary},message:{fontSize:14,color:blue.ink,fontWeight:'600'},
