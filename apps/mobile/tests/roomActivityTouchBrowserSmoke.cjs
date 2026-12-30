@@ -87,6 +87,9 @@ async function checkPausedStars(browser,width,height,reduceMotion) {
     await page.getByText('Caught 1',{exact:true}).waitFor();
     await button('Resume round').tap();
     assert.equal(await star.count(),0,'Resuming does not recreate a star already caught in this slot');
+    // Keep the simulated clock still while measuring and pressing this
+    // specific star, so a slow runner cannot roll into the next slot.
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()) + 50));
     await page.clock.runFor(1_850);
     const next=page.getByTestId('room-falling-star-1');
     await next.waitFor();
@@ -94,6 +97,7 @@ async function checkPausedStars(browser,width,height,reduceMotion) {
     assert(target&&target.width>=44&&target.height>=44,'The next timed star has a real touch target');
     await next.press('Enter');
     await page.getByText('Caught 2',{exact:true}).waitFor();
+    await page.clock.resume();
     await button('Stop round').tap();
     await page.getByText('Best 2',{exact:true}).waitFor();
     await page.reload();
