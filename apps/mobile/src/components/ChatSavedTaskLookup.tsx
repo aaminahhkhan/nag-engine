@@ -1,14 +1,14 @@
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,laterAgendaClock,parseSavedTaskLookup,profileDayKey,type SavedTaskQuery,type SavedTaskResult,type SavedTaskRow} from '@foundation/core';
+import {formatProjectDate,laterAgendaClock,distinguishableTaskReference,parseSavedTaskLookup,profileDayKey,type SavedTaskQuery,type SavedTaskResult,type SavedTaskRow} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 const label=(status:SavedTaskRow['status'])=>status==='done'?'Checked off':status==='skipped'?'Skipped':'Pending';
-type Props={owner:string;today:string;zone:string;query:SavedTaskQuery;matchMode?:'exact'|'contains';ready:boolean;onClose:()=>void;onOpen:(day:string)=>void;canOpen:(day:string)=>boolean};
-export default function ChatSavedTaskLookup({owner,today,zone,query,matchMode='exact',ready,onClose,onOpen,canOpen}:Props){
+type Props={owner:string;today:string;zone:string;query:SavedTaskQuery;matchMode?:'exact'|'contains';ready:boolean;onClose:()=>void;onOpen:(day:string)=>void;canOpen:(day:string)=>boolean;onReference?:(row:SavedTaskRow|null)=>void};
+export default function ChatSavedTaskLookup({owner,today,zone,query,matchMode='exact',ready,onClose,onOpen,canOpen,onReference}:Props){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const [attempt,setAttempt]=useState(0),[result,setResult]=useState<{key:string;value:SavedTaskResult}|null>(null),[failed,setFailed]=useState(false),
  [selected,setSelected]=useState<string|null>(null),[limit,setLimit]=useState(6);
@@ -36,6 +36,9 @@ export default function ChatSavedTaskLookup({owner,today,zone,query,matchMode='e
   void load();return()=>{live=false;controller.abort();clearTimeout(timer);};
  },[key]);
  const chosen=value?.rows.find(row=>row.id===selected);
+ const referenceCallback=useRef(onReference);referenceCallback.current=onReference;
+ const referable=chosen&&value&&distinguishableTaskReference(chosen,value.rows)?chosen:null;
+ useEffect(()=>{referenceCallback.current?.(referable);return()=>referenceCallback.current?.(null);},[key,referable]);
  const open=!!chosen&&canOpen(chosen.day),currentDay=profileDayKey(new Date(),zone)===today;
  const openButton=()=> <Pressable accessibilityRole="button" accessibilityState={{disabled:!open}} disabled={!open} onPress={()=>{if(chosen&&open&&liveKey.current===key&&profileDayKey(new Date(),zone)===today)onOpen(chosen.day);}} style={({pressed})=>[s.primary,open?buttons.primary:s.disabled,pressed&&open&&buttons.pressed]}>
      <Text style={open?buttons.label:s.disabledLabel}>{chosen?'Open '+formatProjectDate(chosen.day):'Choose an entry to open its day'}</Text>
@@ -68,6 +71,7 @@ export default function ChatSavedTaskLookup({owner,today,zone,query,matchMode='e
      // the selected result. Long lists need no hunt down to the final row.
      return matchMode==='contains'?<View key={row.id} style={s.resultGroup}>{resultRow}{checked&&openButton()}</View>:resultRow;
     })}
+    {matchMode==='exact'&&referable&&chosen&&!chosen.archived&&!chosen.corrected_status&&!chosen.carried_on&&chosen.day>=today&&((chosen.day===today&&chosen.status==='done')||chosen.status==='pending'&&(chosen.day===today||chosen.kind==='one_off'))&&<View style={s.notice} testID="task-reference-hint"><Text style={s.copy}>{chosen.day===today&&chosen.status==='done'?'For this selected entry, you can say “undo that completion”.':chosen.day===today&&chosen.kind==='one_off'?'You can say “mark it done” or “move it to tomorrow” for this selected entry.':chosen.day===today?'You can say “mark it done” for this selected entry.':'You can say “move it to tomorrow” for this selected entry.'} X opens a review, not a save. Refresh if this result is old.</Text></View>}
     {value.rows.length>limit&&<Pressable accessibilityRole="button" onPress={()=>setLimit(n=>n+6)} style={s.secondary}><Text style={s.link}>Show more saved entries</Text></Pressable>}
     {(matchMode==='exact'||!chosen)&&openButton()}
     </>}

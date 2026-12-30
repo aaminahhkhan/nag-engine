@@ -68,8 +68,9 @@ import {projectBrief,projectBriefIntent,namedDeadlineBriefIntent,namedDeadlineRe
 import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,weeklyOverlapIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
-import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
+import {savedTaskLookupIntent,parseSavedTaskLookup,type SavedTaskQuery,type SavedTaskRow,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
+import {taskReferenceFollowup,makeTaskReference,taskReferenceCurrent,sameTaskReferenceRow,referencedTodayTask,matchesReferencedMove,referenceStatusCheckRequest,parseOfflineStatusReceipt,type OfflineStatusRequest,type TaskReference,type TaskReferenceScope} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,type ReportedDeparturePlace,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,datedLearningTargets,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,taskBatchCalendarCurrent,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,ambiguousTaskClockChoice,taskClockChoiceReply,type TaskClockChoice,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch,type TaskBatchCalendar } from '@foundation/core';
@@ -273,9 +274,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const [saving, setSaving] = useState(false);
   const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
   const chooseVoice=useChatVoiceHistory(ownerId);
-  const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null}|null>(null);
+  const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null;reference?:TaskReference;referenceCheck?:OfflineStatusRequest}|null>(null);
   const [statusCheck,setStatusCheck]=useState<{id:string;taskId:string;title:string;desired:'done'|'pending';day:string;zone:string;owner:string}|null>(null);
-  const statusContext=useRef({ownerId,today,timeZone,active});statusContext.current={ownerId,today,timeZone,active};
+  const statusContext=useRef({ownerId,today,timeZone,active,tasks,ready:false});statusContext.current={ownerId,today,timeZone,active,tasks,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
   const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
   const carryoverScope=useRef({dailyReview,ownerId,today,timeZone,active,tasks,ready:false});
   carryoverScope.current={dailyReview,ownerId,today,timeZone,active,tasks,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
@@ -507,7 +508,34 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   }
 
   const [taskLookup,setTaskLookup]=useState<{owner:string;day:string;zone:string;query:SavedTaskQuery;serial:number}|null>(null);
-  const lookupSerial=useRef(0);
+  const lookupSerial=useRef(0),taskReference=useRef<TaskReference|null>(null);
+  useEffect(()=>{taskReference.current=null;return()=>{taskReference.current=null;};},[ownerId,today,timeZone,active]);
+  useEffect(()=>{const listener=AppState.addEventListener('change',state=>{if(state!=='active')taskReference.current=null;});return()=>listener.remove();},[]);
+  const referenceScope=(serial:number):TaskReferenceScope=>({owner:ownerId,day:today,zone:timeZone,serial});
+  const readExactReference=async(ref:TaskReference,current:()=>boolean):Promise<SavedTaskRow|null>=>{
+    const client=supabase;if(!client||!current())return null;
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+    try{
+      const auth=await client.auth.getSession();if(!current()||controller.signal.aborted||auth.error||auth.data.session?.user.id!==ref.scope.owner)return null;
+      const query={title:ref.row.title,start:ref.row.day,end:ref.row.day};
+      const {data,error}=await client.rpc('chat_saved_task_lookup',{expected_owner:ref.scope.owner,expected_today:ref.scope.day,expected_zone:ref.scope.zone,p_title:query.title,start_day:query.start,end_day:query.end}).abortSignal(controller.signal);
+      const after=await client.auth.getSession();if(!current()||controller.signal.aborted||error||after.error||after.data.session?.user.id!==ref.scope.owner)return null;
+      const result=parseSavedTaskLookup(data,ref.scope.owner,ref.scope.day,ref.scope.zone,query);
+      const row=result?.outcome==='found'?result.rows.find(r=>r.id===ref.row.id&&r.task_id===ref.row.task_id):null;
+      return row&&sameTaskReferenceRow(ref.row,row)?row:null;
+    }catch{return null;}finally{clearTimeout(timeout);}
+  };
+
+  const checkReferenceStatus=async(request:OfflineStatusRequest,current:()=>boolean):Promise<boolean>=>{
+    const client=supabase;if(!client||!current())return false;
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+    try{
+      const before=await client.auth.getSession();if(!current()||controller.signal.aborted||before.error||before.data.session?.user.id!==request.owner_id)return false;
+      const {data,error}=await client.rpc('review_offline_task_status',{p_mode:'check',p_request:request}).abortSignal(controller.signal);
+      const after=await client.auth.getSession();
+      return current()&&!controller.signal.aborted&&!error&&!after.error&&after.data.session?.user.id===request.owner_id&&parseOfflineStatusReceipt(data,request)==='ready';
+    }catch{return false;}finally{clearTimeout(timer);}
+  };
   // Clarification belongs only to this live conversation, never saved history.
   const [historyChoice,setHistoryChoice]=useState<HistoryChoice|null>(null);
   const historyChoiceRef=useRef<HistoryChoice|null>(null);
@@ -1331,6 +1359,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
     if(liveTaskFile){say('Finish or close the task file review first. I’ve kept what you typed.');return;}
+    // One live selected result only; consuming any new message invalidates it.
+    const refScope=referenceScope(lookupSerial.current),previousTaskReference=taskLookup&&taskLookup.serial===refScope.serial?taskReference.current:null;
+    taskReference.current=null;++lookupSerial.current;
     const previousClock=clockChoiceRef.current;
     const chosenClock=previousClock&&currentClockChoice(previousClock)?taskClockChoiceReply(previousClock,trimmed):null;
     keepClockChoice(null);keepTaskSpotlight(null);
@@ -1642,6 +1673,50 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     }
     if(/^(cancel|stop) (my )?rest check-in[.!?]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);cancelRestFollow();say('Okay, no check-in for this break.');return;
+    }
+    const referenceIntent=taskReferenceFollowup(trimmed,today);
+    if(referenceIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(learningDraftLive.current.blocked||breakRef.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review){say('Finish or close your current review first. Nothing changed.');return;}
+      if(referenceIntent.kind==='clarify'||!taskReferenceCurrent(previousTaskReference,refScope,Date.now())){
+        say('Which saved task do you mean? Look up its exact name and choose one entry, then ask me again. Nothing changed.');return;
+      }
+      const ref=previousTaskReference,client=supabase;
+      if(!client||!active||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify that saved entry right now. Nothing changed.');return;}
+      if(referenceIntent.kind==='status'&&ref.row.day!==today){say('That entry is not on today’s Agenda. Open its saved date to review it. Nothing was marked.');return;}
+      if(referenceIntent.kind==='move'&&(ref.row.kind!=='one_off'||ref.row.status!=='pending')){say('Only an unfinished one-off can be moved here. Open the saved entry to review it. Nothing moved.');return;}
+      const serial=moveSerial.current,identity=moveIdentity;
+      const current=()=>{const live=statusContext.current;return moveSerial.current===serial&&moveIdentityRef.current===identity&&live.active&&live.ready&&live.ownerId===ref.scope.owner&&live.today===ref.scope.day&&live.timeZone===ref.scope.zone&&profileDayKey(new Date(),live.timeZone)===live.today;};
+      setFreeUntil(null);setRestOfferUntil(null);setBreakMenu(false);
+      say('I’ll check the selected “'+ref.row.title+'” again before opening a review.');
+      void (async()=>{
+        try{
+          if(referenceIntent.kind==='status'){
+            const row=await readExactReference(ref,current);if(!current())return;
+            const task=row?referencedTodayTask(row,statusContext.current.tasks,today):null;
+            if(!task){say('That saved entry changed or is no longer verified. Look it up again. Nothing was marked.');return;}
+            if(task.status===referenceIntent.desired){say('It’s already '+(referenceIntent.desired==='done'?'done':'pending')+'. Nothing changed.');return;}
+            const checked=referenceStatusCheckRequest(task,ref.scope,referenceIntent.desired,Crypto.randomUUID());
+            if(!checked||!await checkReferenceStatus(checked,current)||!current()){if(current())say('That task is locked or its exact saved details changed. Refresh Agenda and look it up again. Nothing was marked.');return;}
+            const newest=referencedTodayTask(row!,statusContext.current.tasks,today);
+            if(!newest||newest.taskRevision!==task.taskRevision||newest.occurrenceRevision!==task.occurrenceRevision){say('The saved entry changed while checking it. Look it up again. Nothing was marked.');return;}
+            if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+            setStatusReview({request:{title:task.title,desired:referenceIntent.desired},day:today,choices:[task],selected:task.id,reference:ref,referenceCheck:checked});
+            sayAction({kind:'task_review',title:task.title});return;
+          }
+          const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),8000);
+          try{
+            const before=await client.auth.getSession();if(!current()||abort.signal.aborted||before.error||before.data.session?.user.id!==ownerId)throw Error('Changed');
+            const {data,error}=await client.rpc('review_one_off_edit',{expected_owner:ref.scope.owner,expected_today:ref.scope.day,expected_zone:ref.scope.zone,occurrence_id:ref.row.id}).abortSignal(abort.signal);
+            const after=await client.auth.getSession();if(!current())return;
+            const source=!abort.signal.aborted&&!error&&!after.error&&after.data.session?.user.id===ownerId?parseOneOffEditReview(data,ownerId,today,timeZone,ref.row.id):null;
+            if(!source||!matchesReferencedMove(ref.row,source)){say('That saved entry changed or is no longer verified. Look it up again. Nothing moved.');return;}
+            say('Here’s the selected task from '+formatProjectDate(source.day)+'. Check the new date and time before saving. Nothing moved yet.');
+            openMove({owner:ownerId,today,zone:timeZone,source,destination:referenceIntent.destination});
+          }finally{clearTimeout(timer);}
+        }catch{if(current())say('I couldn’t verify the selected entry just now. Look it up again. Nothing changed.');}
+      })();
+      return;
     }
     const taskLookupIntent=savedTaskLookupIntent(trimmed,today);
     if(taskLookupIntent){
@@ -2821,7 +2896,19 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         context.today!==review.day||context.timeZone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==review.day){
         setStatusReview(null);say('That account or day changed. Open a new review. Nothing was marked.');return;
       }
-      await onToggleTask(task);
+      if(review.reference){
+        const ref=review.reference,serial=moveSerial.current,identity=moveIdentity;
+        const current=()=>{const live=statusContext.current;return moveSerial.current===serial&&moveIdentityRef.current===identity&&live.active&&live.ready&&live.ownerId===ref.scope.owner&&live.today===ref.scope.day&&live.timeZone===ref.scope.zone&&profileDayKey(new Date(),live.timeZone)===live.today;};
+        const row=await readExactReference(ref,current);
+        const latest=row?referencedTodayTask(row,statusContext.current.tasks,review.day):null;
+        if(!current()||!latest||latest.taskRevision!==expected.taskRevision||latest.occurrenceRevision!==expected.occurrenceRevision||!review.referenceCheck||
+          !await checkReferenceStatus(review.referenceCheck,current)||!current()){
+          setStatusReview(null);say('That selected task changed before confirmation or is locked. Look it up again. Nothing was marked.');return;
+        }
+        const confirmed=referencedTodayTask(row!,statusContext.current.tasks,review.day);
+        if(!confirmed||confirmed.taskRevision!==latest.taskRevision||confirmed.occurrenceRevision!==latest.occurrenceRevision){setStatusReview(null);say('The selected task changed while checking it. Nothing was marked.');return;}
+        await onToggleTask(confirmed);
+      }else await onToggleTask(task);
       setStatusReview(null);setStatusCheck({id:task.id,taskId:task.task_id,title:task.title,desired:review.request.desired,day:review.day,zone:timeZone,owner:ownerId});
     }catch{setStatusReview(null);say('I couldn’t confirm the change. Check Agenda before trying again.');}
     finally{sendLock.current=false;setSaving(false);}
@@ -3496,9 +3583,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         {taskLookup&&active&&<ChatSavedTaskLookup key={taskLookup.serial} owner={taskLookup.owner} today={taskLookup.day} zone={taskLookup.zone} query={taskLookup.query}
           ready={taskLookup.owner===ownerId&&taskLookup.day===today&&taskLookup.zone===timeZone&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError}
           canOpen={day=>day<today?!!onRecovery:weeklyOverviewContainsDate(today,day)?!!onWeeklyTimeline:laterAgendaOffset(today,day)!==null&&!!onLaterAgenda}
-          onClose={()=>setTaskLookup(null)} onOpen={day=>{
+          onReference={row=>{if(lookupSerial.current===taskLookup.serial&&taskLookup.owner===ownerId&&taskLookup.day===today&&taskLookup.zone===timeZone&&active){
+            taskReference.current=row?makeTaskReference(referenceScope(taskLookup.serial),row,Date.now()):null;
+          }}}
+          onClose={()=>{taskReference.current=null;++lookupSerial.current;setTaskLookup(null);}} onOpen={day=>{
             if(taskLookup.owner!==ownerId||taskLookup.day!==today||taskLookup.zone!==timeZone||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today)return;
-            setTaskLookup(null);if(day<today)onRecovery?.(day);else if(weeklyOverviewContainsDate(today,day))onWeeklyTimeline?.(day);else if(laterAgendaOffset(today,day)!==null)onLaterAgenda?.(day,true);
+            taskReference.current=null;++lookupSerial.current;setTaskLookup(null);if(day<today)onRecovery?.(day);else if(weeklyOverviewContainsDate(today,day))onWeeklyTimeline?.(day);else if(laterAgendaOffset(today,day)!==null)onLaterAgenda?.(day,true);
           }}/>}
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}

@@ -726,7 +726,17 @@ def reviewed_agenda_schedule():
     ui.capture("chat-owner-bound-task-undone")
     fill("Message X","Did I finish Birch chat check?",clear=True);button("Send message")
     ui.scroll_find("SAVED TASKS · READ ONLY");ui.scroll_find("Pending · One-off")
-    ui.capture("native-chat-saved-task-status");button("Close task lookup",scroll=True)
+    ui.capture("native-chat-saved-task-status")
+    # Exact selected result enables a typed reference only while the read is
+    # current. Keep the prior direct completion/undo journey unchanged.
+    ui.scroll_find("You can say “mark it done”",exact=False)
+    fill_chat_command("Mark it done");button("Send message")
+    ui.scroll_find("Review task completion");ui.scroll_find("Birch chat check")
+    ui.capture("native-linked-task-reference-review");button("Keep unchanged",scroll=True)
+    fill_chat_command("Task status: Birch chat check");button("Send message")
+    ui.scroll_find("Pending · One-off");button("Close task lookup",scroll=True)
+    fill_chat_command("Mark it done");button("Send message")
+    ui.scroll_find("Which saved task do you mean?",exact=False)
     fill("Message X","Find task: Birch archived history",clear=True);button("Send message")
     ui.scroll_find("Checked off · One-off · Archived")
     ui.capture("native-chat-saved-task-history");button("Close task lookup",scroll=True)

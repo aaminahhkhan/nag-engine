@@ -133,6 +133,7 @@ export * from './planner/dailyReview';
 
 export * from './planner/chatTaskStatus';
 export * from './planner/chatSavedTaskLookup';
+export * from './planner/chatTaskReference';
 
 export * from './clock/profileDay';
 
