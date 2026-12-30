@@ -2284,6 +2284,39 @@ def native_recall_file_import():
     ui.study_card_section("Practice");button("Open revision practice",scroll=True)
     ui.scroll_find("Native subnet draft?");ui.scroll_find("Native join quiz?");absent("Native discarded card?");absent(source.name)
     ui.capture("native-mixed-recall-cold")
+    # Actual private worksheet uses the current authored library filter and
+    # explicit answer-key consent; real native cancellation and selected
+    # folder save must preserve the existing recall library and source.
+    fill_exact("Search recall questions","Native join quiz?")
+    button("Save practice sheet",scroll=True);ui.scroll_find("1 of 1 selected")
+    button("Review practice sheet",scroll=True);ui.scroll_find("1 selected question · questions only")
+    button("Save private text file",scroll=True)
+    picker_until=time.monotonic()+20
+    while time.monotonic()<picker_until:
+        if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
+        time.sleep(.2)
+    else:raise AssertionError("Practice sheet must open the real Android folder chooser")
+    ui.adb("shell","input","keyevent","KEYCODE_BACK");ui.scroll_find("No file saved.")
+    button("Change worksheet selection",scroll=True);ui.touch(checked("Include answer key",False))
+    button("Review practice sheet",scroll=True);ui.scroll_find("1 selected question · with answer key")
+    ui.capture("native-recall-sheet-reviewed")
+    sheet_folder="/sdcard/Download/LifeQuestRecallSheetQA";ui.adb("shell","mkdir","-p",sheet_folder)
+    button("Save private text file",scroll=True)
+    try:
+        directory=document_node(["LifeQuestRecallSheetQA"],timeout=5,scroll=True)
+    except AssertionError:
+        try:downloads=document_node(["Download","Downloads"],timeout=45,scroll=True)
+        except AssertionError:
+            ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
+            downloads=document_node(["Downloads","Download"],timeout=15)
+        ui.touch(downloads);directory=document_node(["LifeQuestRecallSheetQA"],timeout=45,scroll=True)
+    ui.touch(directory);ui.touch(document_node(["Use this folder"]));ui.touch(document_node(["Allow"]))
+    ui.scroll_find("Practice sheet saved in the chosen folder.");ui.capture("native-recall-sheet-saved")
+    files=ui.adb("shell","ls",sheet_folder).decode().splitlines()
+    assert len(files)==1 and re.fullmatch(r"lifequest-recall-\d{4}-\d{2}-\d{2}\.txt",files[0]),files
+    contents=ui.adb("shell","cat",shlex.quote(sheet_folder+"/"+files[0])).decode()
+    assert "1. Native join quiz?" in contents and "ANSWER KEY" in contents and "1. B. Left" in contents and "Explanation: Preserve left rows" in contents and "Native discarded card?" not in contents and "Native subnet draft?" not in contents
+    button("Back to recall cards");assert ui.editable_input("Search recall questions").get("text")=="Native join quiz?"
     button("Practice only: Native join quiz?",scroll=True)
     ui.scroll_find("Native join quiz?");ui.scroll_find("Inner",exact=False);ui.touch(checked("Inner",False));button("Check answer",scroll=True)
     ui.scroll_find("Not quite.");ui.scroll_find("Answer: Left");ui.scroll_find("Preserve left rows")

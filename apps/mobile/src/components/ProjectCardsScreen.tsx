@@ -1,3 +1,5 @@
+import RecallWorksheetScreen from './RecallWorksheetScreen';
+import {recallWorksheetCandidates,verifyRecallWorksheetSeed,type RecallWorksheetSelection,type RecallWorksheetView} from '@foundation/core';
 import StudyReminderNotice from './StudyReminderNotice';
 import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
 import QuestArtBadge from './QuestArtBadge';
@@ -83,6 +85,13 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
   const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone,profileReady});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone,profileReady};
   const [focusCard,setFocusCard] = useState(selectedCardId);
+  const [worksheet,setWorksheet]=useState<RecallWorksheetSelection|null>(null);
+  const [worksheetRestore,setWorksheetRestore]=useState<{cardId:string;view:RecallWorksheetView}|null>(null);
+  const worksheetLive=useRef({owner:projects.ownerId,day:today,zone:projects.timeZone,profileReady,ready,saving,cards:projects.cards,verify:projects.verifyCurrent});
+  worksheetLive.current={owner:projects.ownerId,day:today,zone:projects.timeZone,profileReady,ready,saving,cards:projects.cards,verify:projects.verifyCurrent};
+  const consumeWorksheetRestore=useCallback(()=>setWorksheetRestore(null),[]);
+  useEffect(()=>{if(worksheetRestore&&worksheetRestore.cardId!==focusCard)setWorksheetRestore(null);},[focusCard,worksheetRestore]);
+
   const initialArchiveValid=ready&&profileReady&&verifyChatArchiveSeed(initialArchiveSeed,projects.ownerId,today,projects.timeZone,projects.allCards);
   const [archiveReview,setArchiveReview]=useState<(ChatArchiveSeed&{fromChat?:boolean})|null>(()=>initialArchiveValid&&initialArchiveSeed?{...initialArchiveSeed,fromChat:true}:null);
   const archivedCard=focusCard?projects.allCards.find(c=>c.id===focusCard&&c.archived):undefined;
@@ -370,6 +379,13 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   function renderRevisionPractice(card:ProjectCard,fromQueue=false){
     return <RevisionPractice key={(fromQueue?'queue:':'card:')+card.id+(fromQueue&&forecastScope?':'+forecastScope.day:'')} forecastDate={fromQueue?forecastScope?.day:undefined} forecastStale={fromQueue&&(forecastStale||missedStale)} initialOpen={revealRevision===card.id||fromQueue&&!!missedScope} preferMissed={fromQueue&&!!missedScope&&!missedStale}
       onRoundActive={fromQueue?setDueRoundActive:undefined} onOpenChange={fromQueue?undefined:setRevisionOpen} secondaryEntry={!fromQueue&&!!card.focusSession}
+      initialLibraryView={!fromQueue&&worksheetRestore?.cardId===card.id?worksheetRestore.view:undefined} onLibraryViewRestored={consumeWorksheetRestore}
+      onWorksheet={fromQueue||card.focusSession?undefined:(view,questions)=>askLeave('open a private practice sheet',()=>{
+        const eligible=recallWorksheetCandidates(card,view,today);
+        if(!ready||!profileReady||saving||!eligible?.length||JSON.stringify(eligible.map(q=>q.id))!==JSON.stringify(questions.map(q=>q.id))||profileDayKey(new Date(),projects.timeZone)!==today)return;
+        setWorksheet({original:card,view,eligibleIds:eligible.map(q=>q.id),owner:projects.ownerId,day:today,zone:projects.timeZone});
+      })}
+
       batchDisabled={!!editing||!!progress||!!deadlineReview||!!chatDeadline}
       onOpenBatch={card.completed||fromQueue&&!!forecastScope?undefined:()=>askLeave('open the recall card editor',()=>{setMissedScope(null);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();})}
       questions={card.revisionQuestions??[]} chapters={card.chapters??[]} progress={card.progress} today={today} timeZone={projects.timeZone} saving={saving}
@@ -481,6 +497,25 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     if(review.fromChat)onArchiveSaved?.(review);
   };
   const [archiveNotice,setArchiveNotice]=useState('');
+  if(worksheet){
+    const verify=async()=>{
+      // Android's folder chooser may temporarily hold the ordinary profile
+      // refresh. Wait only for the current matching calendar to be ready.
+      for(let attempt=0;attempt<16;attempt++){
+        const live=worksheetLive.current;
+        if(live.owner!==worksheet.owner||live.day!==worksheet.day||live.zone!==worksheet.zone||profileDayKey(new Date(),live.zone)!==worksheet.day)return false;
+        if(live.ready&&live.profileReady&&!live.saving){
+          const matches=live.cards.filter(c=>c.id===worksheet.original.id);
+          if(matches.length!==1||!verifyRecallWorksheetSeed(worksheet,matches[0],live.owner,live.day,live.zone)||!await live.verify(live.cards))return false;
+          const after=worksheetLive.current,card=after.cards.find(c=>c.id===worksheet.original.id);
+          return !!card&&after.ready&&after.profileReady&&!after.saving&&verifyRecallWorksheetSeed(worksheet,card,after.owner,after.day,after.zone)&&profileDayKey(new Date(),after.zone)===worksheet.day;
+        }
+        await new Promise(resolve=>setTimeout(resolve,125));
+      }
+      return false;
+    };
+    return <RecallWorksheetScreen key={worksheet.original.id} seed={worksheet} verify={verify} onBack={()=>{setWorksheetRestore({cardId:worksheet.original.id,view:worksheet.view});setRevealRevision(worksheet.original.id);setDetailSection('practice');setWorksheet(null);}}/>;
+  }
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>
     <BlueHourHeader title={archiveReview?(archiveReview.action==='archive'?"Archive card":"Restore card"):archivedCard?"Archived card":dueQueueOpen?"Recall practice":calendarVisible?"Card calendar":"Project cards"} back={{label:calendarVisible?'Cards':returnToLater?'Saved plan':returnToCheckin||initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>calendarVisible?setCalendarOpen(false):askLeave(returnToLater?'return to saved plan':returnToCheckin||initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
       action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:(!missedSeedPending&&!calendarVisible&&!dueQueueOpen&&!folderOpen&&!editorOpen&&!archivedCard&&(!libraryOpen||libraryFilter!=='archived'))?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />

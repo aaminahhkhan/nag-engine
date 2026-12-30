@@ -1,6 +1,7 @@
+import type {RecallWorksheetView} from '@foundation/core';
 import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import { useLayoutEffect,useState,useMemo,useRef,type ComponentRef } from 'react';
+import { useEffect,useLayoutEffect,useState,useMemo,useRef,type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View,type ViewProps } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { formatProjectDate, recallQuestionsForDay, revisionDue, revisionLibraryCards, latestRevisionAttempts, type ProjectProgress, type RevisionLibraryFilter, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, reviewedRevisionSet, sameRevisionQuestion, type RevisionQuestionChange, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound, type PausedRevisionRound } from '@foundation/core';
@@ -27,13 +28,13 @@ type Round = {
 
 type PauseControl={ownerId:string;cardId:string;saved?:PausedRevisionRound;problem:string|null;verify:()=>Promise<boolean>;onSave:(expected:PausedRevisionRound|undefined,next:PausedRevisionRound|undefined)=>Promise<{ok:boolean;error?:string}>};
 
-export default function RevisionPractice({ questions, chapters, progress, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,initialOpen=false,preferMissed=false,onOpenBatch,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
+export default function RevisionPractice({ questions, chapters, progress, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,initialOpen=false,preferMissed=false,onOpenBatch,onWorksheet,initialLibraryView,onLibraryViewRestored,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
   questions: readonly RevisionQuestion[];
   chapters: readonly ExamChapter[];
   progress?:readonly ProjectProgress[];
   today: string;
   timeZone: string;
-  saving: boolean;pause?:PauseControl;studyDate?:string;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;preferMissed?:boolean;onOpenBatch?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
+  saving: boolean;pause?:PauseControl;studyDate?:string;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;preferMissed?:boolean;onOpenBatch?:()=>void;onWorksheet?:(view:RecallWorksheetView,questions:readonly RevisionQuestion[])=>void;initialLibraryView?:RecallWorksheetView;onLibraryViewRestored?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
   onLogResult: (result:RevisionRound) => Promise<{ok:boolean;error?:string}>;
   onChange: (change:RevisionQuestionChange) => Promise<{ok:boolean;error?:string}>;
 }) {
@@ -51,10 +52,11 @@ export default function RevisionPractice({ questions, chapters, progress, today,
   const [selection,setSelection]=useState<RevisionQuestion[]|null>(()=>{const list=preferMissed&&!restricted&&progress?latestRevisionAttempts(questions,progress,today)?.missed:null;return list?.length?list.slice(0,500):null;});
   const [chosenOpen,setChosenOpen]=useState(!!selection),[chosenLimit,setChosenLimit]=useState(12);
   const [round, setRound] = useState<Round | null>(null);
-  const [scope,setScope]=useState<string|null>(null);
+  const [scope,setScope]=useState<string|null>(initialLibraryView?.chapterId??null);
   const [error,setError]=useState('');
-  const [query,setQuery]=useState('');
-  const [filter,setFilter]=useState<RevisionLibraryFilter>('all');
+  const [query,setQuery]=useState(initialLibraryView?.query??'');
+  const [filter,setFilter]=useState<RevisionLibraryFilter>(initialLibraryView?.filter??'all');
+  useEffect(()=>{if(initialLibraryView)onLibraryViewRestored?.();},[initialLibraryView,onLibraryViewRestored]);
   const [limit,setLimit]=useState(12);
   const [chaptersOpen,setChaptersOpen]=useState(false),[editorChaptersOpen,setEditorChaptersOpen]=useState(false);
   const filterRefs=useRef<Partial<Record<RevisionLibraryFilter,ComponentRef<typeof Pressable>|null>>>({});
@@ -339,6 +341,8 @@ export default function RevisionPractice({ questions, chapters, progress, today,
             </>}
             {filtered&&<RecallAction label="Clear recall filters" disabled={saving} onPress={clearFilters}/>}
             <View style={styles.listHeader}><Text style={styles.title}>Question library</Text><Text style={styles.muted}>{shown.length} of {scoped.length}</Text></View>
+            {!!onWorksheet&&!restricted&&!selection&&!removeId&&scoped.length>0&&<RecallAction label="Save practice sheet" disabled={saving||batchDisabled} onPress={()=>onWorksheet({chapterId:activeScope,query,filter},scoped)}/>}
+
             <View testID="revision-card-list" style={styles.questionList}>
               {!scoped.length&&<Text accessibilityLiveRegion="polite" style={styles.empty}>No matching recall cards.</Text>}
               {shown.map(question=>{const isDue=revisionDue(question,today),tone=isDue?semantic.pending:semantic.done;return <View testID="revision-library-row" style={[styles.libraryRow,{borderLeftColor:tone.ink}]} key={question.id}>
