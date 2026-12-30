@@ -424,6 +424,7 @@ class NativePhaseFixture(unittest.TestCase):
             ("learning-recall",["setup_native","learning_recall_phase"]),
             ("chapter-revision",["setup_native","chapter_revision_phase"]),
             ("domain",["setup_native","domain_phase"]),
+            ("domain-protected",["setup_native","domain_protected_phase"]),
             ("domain-outcomes",["setup_native","domain_outcomes_phase"]),
             ("evidence",["setup_native","evidence_phase"]),
             ("word-evidence",["setup_native","word_evidence_phase"]),
@@ -437,9 +438,11 @@ class NativePhaseFixture(unittest.TestCase):
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"chat_tools_phase",calls.chat_tools_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"learning_recall_phase",calls.learning_recall_phase),patch.object(smoke,"chapter_revision_phase",calls.chapter_revision_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"word_evidence_phase",calls.word_evidence_phase),patch.object(smoke,"native_durable_folder_peer",calls.native_durable_folder_peer),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"personal_history_phase",calls.personal_history_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"chat_tools_phase",calls.chat_tools_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"learning_recall_phase",calls.learning_recall_phase),patch.object(smoke,"chapter_revision_phase",calls.chapter_revision_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_protected_phase",calls.domain_protected_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"word_evidence_phase",calls.word_evidence_phase),patch.object(smoke,"native_durable_folder_peer",calls.native_durable_folder_peer),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"personal_history_phase",calls.personal_history_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
+                    if phase in ("all","domain"):
+                        calls.domain_phase.assert_called_once_with(include_exceptions=phase=="all")
                     if phase in ("all","chat-tools"):
                         calls.chat_tools_phase.assert_called_once_with(existing=phase=="all")
                     if phase in ("all","learning"):
@@ -453,6 +456,29 @@ class NativePhaseFixture(unittest.TestCase):
         with patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":"invalid"}),patch.object(smoke,"setup_native") as setup:
             with self.assertRaises(ValueError):smoke.run()
             setup.assert_not_called()
+
+    def test_selected_learning_title_is_exact_visible_and_read_only(self):
+        node='<node class="android.widget.EditText" content-desc="Task title" text="Lists" enabled="false" clickable="false" bounds="[27,254][293,298]"/>'
+        for xml,expected,passed in [
+            (node,"Lists",True),(node,"Arrays",False),
+            (node.replace('enabled="false"','enabled="true"'),"Lists",False),
+            (node.replace('clickable="false"','clickable="true"'),"Lists",False),
+            (node.replace('[27,254][293,298]','[27,254][293,255]'),"Lists",False),
+            (node+node,"Lists",False),
+        ]:
+            with self.subTest(xml=xml,expected=expected),patch.object(smoke.ui,"ui_tree",return_value=ET.fromstring("<hierarchy>"+xml+"</hierarchy>")):
+                if passed:smoke.readonly_task_title(expected)
+                else:
+                    with self.assertRaises(AssertionError):smoke.readonly_task_title(expected)
+
+    def test_domain_partition_preserves_original_local_flow_and_standalone_protected_entry(self):
+        with patch.object(smoke,"reviewed_agenda_schedule") as whole:
+            smoke.domain_phase(include_exceptions=True);whole.assert_called_once_with(include_exceptions=True)
+            whole.reset_mock();smoke.domain_phase();whole.assert_called_once_with(include_exceptions=False)
+        with patch.object(smoke,"credentials") as login,patch.object(smoke,"reviewed_protected_exceptions") as protected,patch.object(smoke,"button") as button,patch.object(smoke,"sign_out") as logout,patch.object(smoke,"ui") as ui:
+            smoke.domain_protected_phase()
+            login.assert_called_once_with(smoke.AGENDA_USER,"fixturepass123");protected.assert_called_once_with();logout.assert_called_once_with()
+            button.assert_any_call("Chat with X",scroll=True);ui.find.assert_any_call("0 Coins");ui.find.assert_any_call("Sign in")
 
     def test_memory_consent_requires_full_touch_target(self):
         # Real 862bcab clipping against the fixed footer, not an undersized
@@ -470,7 +496,7 @@ class NativePhaseFixture(unittest.TestCase):
         match=re.search(r"^\s+phase: \[([^\]]+)\]$",workflow,re.M)
         self.assertIsNotNone(match)
         phases=[name.strip() for name in match.group(1).split(",")]
-        self.assertEqual(phases,["account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"])
+        self.assertEqual(phases,["account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-protected","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"])
         self.assertIn("fail-fast: false",workflow)
         self.assertIn("needs: [android-build, android-phase]",workflow)
         self.assertIn("needs['android-phase'].result",workflow)

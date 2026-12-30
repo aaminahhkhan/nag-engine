@@ -450,7 +450,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
     button("← Home")
 
 
-def reviewed_agenda_schedule():
+def reviewed_agenda_schedule(include_exceptions=True):
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");ui.find("0 Coins")
     button("Open player profile");ui.find("Your journey");ui.scroll_find("Level 1");ui.scroll_find("0 Coins");ui.capture("native-player-profile");button("Home");ui.find("Agenda Birch")
     button("Agenda");button("Plan several tasks",scroll=True);ui.find("Plan several tasks")
@@ -620,6 +620,91 @@ def reviewed_agenda_schedule():
     button("Agenda");button("← Chat")
     ui.scroll_find("Your plan for "+batch_label);button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed X natural fixed windows, cancel, atomic save and actual Agenda readback; temporary QA windows removed.",flush=True)
+    if include_exceptions:
+        reviewed_protected_exceptions()
+    today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
+    first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
+    fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")
+    ui.scroll_find("2 dates selected")
+    for label,value in [("Window start for "+first,"08:00"),("Window end for "+first,"12:00"),("Window start for "+later,"14:00"),("Window end for "+later,"16:00")]:
+        assert ui.editable_input(label).get("text")==value,f"Chat task window prefill {label}"
+    ui.capture("multi-date-agenda-chat-prefill")
+    fill("Rest minutes for "+first,"10",clear=True);fill("Rest minutes for "+later,"20",clear=True)
+    button("Review available task times",scroll=True)
+    ui.scroll_find("Select suggested time for Birch prepare lesson · 08:10 – 08:40 · 30 min",exact=False)
+    ui.scroll_find("Select suggested time for Birch review homework · 14:20 – 14:45 · 25 min",exact=False)
+    first_choice="Select suggested time for Birch prepare lesson · 08:10 – 08:40 · 30 min"
+    ui.study_tap(first_choice,exact=False)
+    ui.scroll_find("Only this selected date will be saved. Other dates stay unchanged.")
+    ui.scroll_find("Save 1 selected task time")
+    ui.capture("multi-date-agenda-one-date-selected")
+    ui.study_tap(first_choice,exact=False)
+    ui.scroll_find("Save 2 selected task times")
+    ui.capture("multi-date-agenda-reviewed")
+    button("Save 2 selected task times",scroll=True);ui.scroll_find("2 task times saved together.")
+    ui.capture("multi-date-agenda-receipt");button("View Agenda for "+later,scroll=True)
+    ui.scroll_find("Birch review homework");ui.scroll_find("14:20",exact=False)
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up")
+    ui.scroll_find("Birch prepare lesson");ui.scroll_find("08:10",exact=False);ui.scroll_find("Birch review homework");ui.scroll_find("14:20",exact=False)
+    ui.capture("multi-date-agenda-restart")
+    print("PASS: installed explicit X chat multi-date Agenda windows, grouped review and persisted canonical times after restart.",flush=True)
+    button("← Home");button("Chat with X",scroll=True)
+    fill("Message X","Mark Birch chat check done",clear=True);button("Send message");button("Confirm completion",scroll=True)
+    ui.scroll_find("Nice, “Birch chat check” is marked done in Agenda.")
+    ui.capture("chat-owner-bound-task-confirmed")
+    fill("Message X","Undo completion of Birch chat check",clear=True);button("Send message");button("Confirm undo",scroll=True)
+    ui.scroll_find("“Birch chat check” is back on your pending list.")
+    ui.capture("chat-owner-bound-task-undone")
+    fill("Message X","Did I finish Birch chat check?",clear=True);button("Send message")
+    ui.scroll_find("SAVED TASKS · READ ONLY");ui.scroll_find("Pending · One-off")
+    ui.capture("native-chat-saved-task-status")
+    # Exact selected result enables a typed reference only while the read is
+    # current. Keep the prior direct completion/undo journey unchanged.
+    ui.scroll_find("You can say “mark it done”",exact=False)
+    fill_chat_command("Mark it done");button("Send message")
+    ui.scroll_find("Review task completion");ui.scroll_find("Birch chat check")
+    ui.capture("native-linked-task-reference-review");button("Keep unchanged",scroll=True)
+    fill_chat_command("Task status: Birch chat check");button("Send message")
+    ui.scroll_find("Pending · One-off");button("Close task lookup",scroll=True)
+    fill_chat_command("Mark it done");button("Send message")
+    ui.scroll_find("Which saved task do you mean?",exact=False)
+    fill("Message X","Find task: Birch archived history",clear=True);button("Send message")
+    ui.scroll_find("Checked off · One-off · Archived")
+    ui.capture("native-chat-saved-task-history");button("Close task lookup",scroll=True)
+    # Ordinary Agenda can now find the same exact archived record without X.
+    button("Home");button("Agenda");button("Find saved task across dates",scroll=True)
+    ui.find("Find a task");fill("Search saved task names","archived hist",clear=True)
+    button("Past 30 days",scroll=True);button("Search saved tasks",scroll=True)
+    ui.scroll_find("Birch archived history");ui.scroll_find("Checked off · One-off · Archived")
+    ui.capture("native-agenda-partial-task-finder")
+    old_date=datetime.now(timezone.utc).date()-timedelta(days=12)
+    button("Open "+str(old_date.day)+old_date.strftime(" %b %Y"),scroll=True)
+    ui.find("Day history");ui.scroll_find("Birch archived history")
+    ui.capture("native-agenda-finder-open-actual-day");button("← Find task")
+    ui.find("Find a task");button("Agenda");button("← Home");button("Chat with X",scroll=True)
+    routine_date=(datetime.now(timezone.utc).date()+timedelta(days=31)).strftime("%b %d, %Y")
+    fill("Message X","What do I have on "+routine_date,clear=True);button("Send message")
+    button("Jump to plan section");button("Go to Routine plans");ui.find("Routine plans");ui.scroll_find("Birch future routine");ui.scroll_find("19:15",exact=False);ui.capture("native-later-routine-plan")
+    button("Chat");button("Home");ui.find("0 Coins");button("Agenda");button("Coming up");button("Routines")
+    button("Open routine calendar for Birch future routine",scroll=True);ui.find("Calendar")
+    ui.scroll_find("0 planned or saved");ui.scroll_find("Before the saved routine start date.")
+    ui.capture("native-future-routine-schedule");button("Routine history",scroll=True);ui.find("History")
+    ui.scroll_find("0 checked");ui.scroll_find("0 saved entries · 7 dates without a record")
+    ui.capture("native-future-routine-empty-history");button("Back to routines")
+    button("Stop routine Birch future routine",scroll=True);ui.scroll_find("Stop this routine?")
+    ui.scroll_find("19:15",exact=False);ui.capture("reviewed-routine-stop")
+    button("Keep routine",scroll=True);ui.scroll_find("Birch future routine")
+    button("Stop routine Birch future routine",scroll=True);button("Stop routine",scroll=True)
+    ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stopped")
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up");button("Routines");ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stop-restart")
+    button("← Home");ui.find("0 Coins");sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
+    print("PASS: installed exact reviewed routine cancel, stop, cold restart and unchanged wallet.",flush=True)
+
+
+def reviewed_protected_exceptions():
+    """The actual recurring protected windows/one-date edits are independent
+    of server task and routine changes; all original assertions are retained."""
     # Actual recurring tuition retains every other day while one future
     # occurrence is cancelled. No task/reward or alarm is created.
     term_end=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
@@ -700,84 +785,13 @@ def reviewed_agenda_schedule():
     button("Cancel",scroll=True);button("Remove Sleep",scroll=True);button("Confirm remove window",scroll=True)
     button("Agenda");button("← Chat");button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed future overnight original review, both exact dated projections, canonical edit and cleanup.",flush=True)
-    today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
-    first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
-    fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")
-    ui.scroll_find("2 dates selected")
-    for label,value in [("Window start for "+first,"08:00"),("Window end for "+first,"12:00"),("Window start for "+later,"14:00"),("Window end for "+later,"16:00")]:
-        assert ui.editable_input(label).get("text")==value,f"Chat task window prefill {label}"
-    ui.capture("multi-date-agenda-chat-prefill")
-    fill("Rest minutes for "+first,"10",clear=True);fill("Rest minutes for "+later,"20",clear=True)
-    button("Review available task times",scroll=True)
-    ui.scroll_find("Select suggested time for Birch prepare lesson · 08:10 – 08:40 · 30 min",exact=False)
-    ui.scroll_find("Select suggested time for Birch review homework · 14:20 – 14:45 · 25 min",exact=False)
-    first_choice="Select suggested time for Birch prepare lesson · 08:10 – 08:40 · 30 min"
-    ui.study_tap(first_choice,exact=False)
-    ui.scroll_find("Only this selected date will be saved. Other dates stay unchanged.")
-    ui.scroll_find("Save 1 selected task time")
-    ui.capture("multi-date-agenda-one-date-selected")
-    ui.study_tap(first_choice,exact=False)
-    ui.scroll_find("Save 2 selected task times")
-    ui.capture("multi-date-agenda-reviewed")
-    button("Save 2 selected task times",scroll=True);ui.scroll_find("2 task times saved together.")
-    ui.capture("multi-date-agenda-receipt");button("View Agenda for "+later,scroll=True)
-    ui.scroll_find("Birch review homework");ui.scroll_find("14:20",exact=False)
-    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up")
-    ui.scroll_find("Birch prepare lesson");ui.scroll_find("08:10",exact=False);ui.scroll_find("Birch review homework");ui.scroll_find("14:20",exact=False)
-    ui.capture("multi-date-agenda-restart")
-    print("PASS: installed explicit X chat multi-date Agenda windows, grouped review and persisted canonical times after restart.",flush=True)
-    button("← Home");button("Chat with X",scroll=True)
-    fill("Message X","Mark Birch chat check done",clear=True);button("Send message");button("Confirm completion",scroll=True)
-    ui.scroll_find("Nice, “Birch chat check” is marked done in Agenda.")
-    ui.capture("chat-owner-bound-task-confirmed")
-    fill("Message X","Undo completion of Birch chat check",clear=True);button("Send message");button("Confirm undo",scroll=True)
-    ui.scroll_find("“Birch chat check” is back on your pending list.")
-    ui.capture("chat-owner-bound-task-undone")
-    fill("Message X","Did I finish Birch chat check?",clear=True);button("Send message")
-    ui.scroll_find("SAVED TASKS · READ ONLY");ui.scroll_find("Pending · One-off")
-    ui.capture("native-chat-saved-task-status")
-    # Exact selected result enables a typed reference only while the read is
-    # current. Keep the prior direct completion/undo journey unchanged.
-    ui.scroll_find("You can say “mark it done”",exact=False)
-    fill_chat_command("Mark it done");button("Send message")
-    ui.scroll_find("Review task completion");ui.scroll_find("Birch chat check")
-    ui.capture("native-linked-task-reference-review");button("Keep unchanged",scroll=True)
-    fill_chat_command("Task status: Birch chat check");button("Send message")
-    ui.scroll_find("Pending · One-off");button("Close task lookup",scroll=True)
-    fill_chat_command("Mark it done");button("Send message")
-    ui.scroll_find("Which saved task do you mean?",exact=False)
-    fill("Message X","Find task: Birch archived history",clear=True);button("Send message")
-    ui.scroll_find("Checked off · One-off · Archived")
-    ui.capture("native-chat-saved-task-history");button("Close task lookup",scroll=True)
-    # Ordinary Agenda can now find the same exact archived record without X.
-    button("Home");button("Agenda");button("Find saved task across dates",scroll=True)
-    ui.find("Find a task");fill("Search saved task names","archived hist",clear=True)
-    button("Past 30 days",scroll=True);button("Search saved tasks",scroll=True)
-    ui.scroll_find("Birch archived history");ui.scroll_find("Checked off · One-off · Archived")
-    ui.capture("native-agenda-partial-task-finder")
-    old_date=datetime.now(timezone.utc).date()-timedelta(days=12)
-    button("Open "+str(old_date.day)+old_date.strftime(" %b %Y"),scroll=True)
-    ui.find("Day history");ui.scroll_find("Birch archived history")
-    ui.capture("native-agenda-finder-open-actual-day");button("← Find task")
-    ui.find("Find a task");button("Agenda");button("← Home");button("Chat with X",scroll=True)
-    routine_date=(datetime.now(timezone.utc).date()+timedelta(days=31)).strftime("%b %d, %Y")
-    fill("Message X","What do I have on "+routine_date,clear=True);button("Send message")
-    button("Jump to plan section");button("Go to Routine plans");ui.find("Routine plans");ui.scroll_find("Birch future routine");ui.scroll_find("19:15",exact=False);ui.capture("native-later-routine-plan")
-    button("Chat");button("Home");ui.find("0 Coins");button("Agenda");button("Coming up");button("Routines")
-    button("Open routine calendar for Birch future routine",scroll=True);ui.find("Calendar")
-    ui.scroll_find("0 planned or saved");ui.scroll_find("Before the saved routine start date.")
-    ui.capture("native-future-routine-schedule");button("Routine history",scroll=True);ui.find("History")
-    ui.scroll_find("0 checked");ui.scroll_find("0 saved entries · 7 dates without a record")
-    ui.capture("native-future-routine-empty-history");button("Back to routines")
-    button("Stop routine Birch future routine",scroll=True);ui.scroll_find("Stop this routine?")
-    ui.scroll_find("19:15",exact=False);ui.capture("reviewed-routine-stop")
-    button("Keep routine",scroll=True);ui.scroll_find("Birch future routine")
-    button("Stop routine Birch future routine",scroll=True);button("Stop routine",scroll=True)
-    ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stopped")
-    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up");button("Routines");ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stop-restart")
-    button("← Home");ui.find("0 Coins");sign_out()
-    ui.launch_clean_qa();ui.find("Sign in")
-    print("PASS: installed exact reviewed routine cancel, stop, cold restart and unchanged wallet.",flush=True)
+
+def domain_protected_phase():
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");ui.find("0 Coins")
+    button("Chat with X",scroll=True);ui.find("Message X")
+    reviewed_protected_exceptions()
+    button("Home");ui.find("0 Coins");sign_out();ui.launch_clean_qa();ui.find("Sign in")
+    print("PASS: independent installed protected commitment exceptions, named reads, exact overnight and cleanup.",flush=True)
 
 
 def historical_repeating_promise():
@@ -1508,6 +1522,19 @@ def multi_day_study(review_free_study=False,study_only=False):
         named_chapter_revision()
 
 
+def readonly_task_title(expected):
+    # 3f615519's actual installed XML exposes Task title as a disabled,
+    # visible EditText. Require the exact immutable title and disabled state.
+    candidates=[node for node in ui.ui_tree().iter("node")
+                if node.get("class")=="android.widget.EditText"
+                and node.get("content-desc")=="Task title"]
+    assert len(candidates)==1,"Expected one selected learning task title field"
+    node=candidates[0];bounds=ui.visible_bounds(node)
+    assert bounds and bounds[3]-bounds[1]>=28,"Selected learning task title must be visibly readable"
+    assert node.get("enabled")=="false" and node.get("clickable")=="false","Selected learning task title must be read-only"
+    assert node.get("text")==expected,"Selected learning task title did not match its exact source"
+
+
 def learning_roadmap_recall(review_free_study=True,current=None):
     # This roadmap creates its project and all its practice records through
     # the real screens. It does not need an already-authored study card.
@@ -1603,7 +1630,7 @@ def learning_roadmap_recall(review_free_study=True,current=None):
         # not just the first suggestion from Chat. Its saved target is draft
         # context only; closing must leave the original path unchanged.
         button("Plan learning: Lists",scroll=True);ui.scroll_find("YOUR LEARNING PLAN")
-        assert ui.editable_input("Task title").get("text")=="Lists"
+        readonly_task_title("Lists")
         assert ui.editable_input("Task date").get("text")==lists_target
         ui.capture("native-selected-learning-plan");button("Close",scroll=True);ui.scroll_find("Ready now (1)")
         button("Plan learning: Lists",scroll=True);button("Add task",scroll=True)
@@ -4895,10 +4922,12 @@ def named_promise_progress():
     print("PASS: installed named promise progress reflects exact seven dated kept results, saved corrections and no-record dates; normal history agrees.",flush=True)
 
 
-def domain_phase():
-    # The Agenda schedule journey alone occupies over 24 minutes on hosted
-    # emulators. Keep its complete original path independent of outcomes.
-    reviewed_agenda_schedule()
+def domain_phase(include_exceptions=False):
+    # The actual b26 domain journey timed out at 35 minutes after the
+    # independently owned protected exception cases passed. Keep all original
+    # routine/task assertions together; run protected exceptions separately
+    # on a fresh isolated fixture. Local all mode preserves the original path.
+    reviewed_agenda_schedule(include_exceptions=include_exceptions)
     print("PASS: domain phase, exact Agenda schedule/restart", flush=True)
 
 
@@ -5284,7 +5313,7 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"):
+    if phase not in ("all","account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-protected","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -5309,7 +5338,9 @@ def run():
     if phase in ("all","planning-review"):
         planning_review_phase(existing=phase=="all")
     if phase in ("all","domain"):
-        domain_phase()
+        domain_phase(include_exceptions=phase=="all")
+    if phase=="domain-protected":
+        domain_protected_phase()
     if phase in ("all","domain-outcomes"):
         domain_outcomes_phase()
     if phase in ("all","care"):
