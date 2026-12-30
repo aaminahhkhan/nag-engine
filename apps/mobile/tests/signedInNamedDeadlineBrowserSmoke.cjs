@@ -24,7 +24,7 @@ try{
  await page.getByTestId('card-batch-review').waitFor();await b('Save selected cards').tap();await t('Saved 6 new cards. No tasks moved or reminders were scheduled.').waitFor();
  await b('Home').tap();await b('Cards').tap();await lib.waitFor();
  await b('Open card: Cedar past').tap();await b('Edit Cedar past').tap();await f('Deadline').fill(day(-1));await b('Save card').tap();await detail.getByText('1 day past deadline',{exact:true}).waitFor();await b('Show all cards').tap();
- await b('Open card: Cedar closed').tap();await b('Mark complete').tap();await b('Reopen').waitFor();await b('Show all cards').tap();
+ await b('Open card: Cedar closed').tap();await b('Mark complete').tap();await b('Confirm card completion').tap();await b('Reopen').waitFor();await b('Show all cards').tap();
  // The current reviewed creator correctly refuses alias-duplicate names.
  // Simulate an older fictional saved library with a literal suffix alias,
  // without weakening creation validation or fabricating an app write.

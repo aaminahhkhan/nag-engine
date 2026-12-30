@@ -54,7 +54,7 @@ const session=id=>({access_token:'learning-qa-only',refresh_token:'learning-qa-r
    await page.evaluate(()=>location.hash='#/cards');await openProjectCard(page,'Kotlin course',{section:'Plan'});await b('Open learning path').tap();
    await b('Complete learning: Build a list').tap();await b('Confirm learning completion').tap();await t('Checked (2)').waitFor();
    await b('Undo learning: Kotlin basics').tap();await b('Confirm learning undo').tap();await t('Undo dependent completed steps first so the learning history stays consistent.').waitFor();await b('Keep learning step').tap();
-   await cardSection(page,'Overview');await b('Mark complete').tap();await t('Finish or remove the remaining learning steps before closing this card.').waitFor();assert.equal((await saved())[0].completed,undefined);
+   await cardSection(page,'Overview');await b('Mark complete').tap();await t('Finish or remove the remaining learning steps before closing this card.').waitFor();assert.equal((await saved())[0].completed,undefined);assert.equal(await b('Confirm card completion').isDisabled(),true);await b('Cancel card status review').tap();
    await page.reload();await openProjectCard(page,'Kotlin course',{section:'Plan'});await b('Open learning path').tap();await t('Checked (2)').waitFor();assert.equal(await b('Complete learning: Ship demo').isEnabled(),true);
    await b('Complete learning: Ship demo').tap();await b('Confirm learning completion').tap();await t('Checked (3)').waitFor();
    await page.screenshot({path:out+'/learning-path-complete-'+w+'.png'});

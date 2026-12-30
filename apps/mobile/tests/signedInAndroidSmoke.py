@@ -2080,6 +2080,17 @@ def project_chat_capture():
     button("Open project cards",scroll=True);ui.scroll_find("Cedar batch exam");ui.scroll_find("Cedar batch project")
     ui.capture("native-card-batch-saved");button("Home");ui.find("0 Coins")
     print("PASS: installed X mixed exam and project batch with explicit review and saved card readback, no reward.",flush=True)
+    # Whole-card status is reviewed separately from checkmarks and archive.
+    button("Chat with X",scroll=True);fill_chat_command("I finished project Cedar batch project");button("Send message")
+    ui.find("Card status");ui.scroll_find("Complete this card?");ui.scroll_find("Project · Cedar batch project")
+    ui.capture("native-card-completion-review");button("Cancel card status review");button("Mark complete",scroll=True)
+    button("Confirm card completion",scroll=True);ui.scroll_find("Card marked complete. Your original records are retained.")
+    button("Chat");fill_chat_command("Reopen project Cedar batch project");button("Send message")
+    ui.find("Card status");ui.scroll_find("Reopen this card?");button("Confirm reopen card",scroll=True)
+    ui.scroll_find("Card reopened. Your original records are retained.");button("Mark complete",scroll=True)
+    button("Cancel card status review");button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed natural card closure and reopen, actual cancel/confirm, original status and unchanged wallet.",flush=True)
+
     # Multi-date tasks use the same canonical Agenda receipt, not the card
     # store. Check the exact two dates in the real editor and after save.
     tomorrow=datetime.now(timezone.utc).date()+timedelta(days=1)

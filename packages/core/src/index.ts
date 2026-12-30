@@ -235,6 +235,7 @@ export * from './promises/savedTaskPromiseComparison';
 
 export * from './planner/chatStudyWindows';
 export * from './planner/chatExamDeadline';
+export * from './planner/projectCompletion';
 export * from './planner/chatRoutineEdit';
 export * from './planner/chatPrivateReminder';
 export * from './planner/chatDailyCare';

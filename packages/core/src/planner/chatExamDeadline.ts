@@ -1,3 +1,4 @@
+import type {ChatCardCompletionSeed} from './projectCompletion';
 import {applyProjectProgressChange,hasMatchingProjectNote,validProjectProgressNote,validReportedStudyMinutes,validProjectProgressDate} from './projectProgress';
 import { CHAT_WEEKDAY_SOURCE, CHAT_DAY_SOURCE, containsUnresolvedChatSchedule, resolveChatTaskDay, normalizeChatNamedDate } from './chatTimeWords';
 import { validProjectDate, validProjectCheckInChange, type ProjectCard, type ProjectInput } from './projects';
@@ -134,7 +135,7 @@ export type ChatCardNextStepSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{nextStep
 export type ChatCardEditSeed=ChatCardDeadlineSeed|ChatCardNextStepSeed|ChatCardCheckInSeed;
 export type ChatCardProgressSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{progressNote:string;reportedStudy?:{minutes:number;date:string}};
 export type ChatCardFileSeed=ExactCardReviewScope & {fileReview:true};
-export type ChatCardReviewSeed=ChatCardEditSeed|ChatCardProgressSeed|ChatCardFileSeed;
+export type ChatCardReviewSeed=ChatCardEditSeed|ChatCardProgressSeed|ChatCardFileSeed|ChatCardCompletionSeed;
 export type ChatCardFileRequest=Pick<ChatCardDeadlineRequest,'title'|'literalTitle'|'cardKind'>;
 export type ChatCardFileIntent={kind:'review';request:ChatCardFileRequest}|{kind:'clarify'};
 /** Explicit card handoff only. Never interprets a typed path or reads a file. */
