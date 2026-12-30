@@ -42,7 +42,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const [range,setRange]=useState<{owner:string;days:ProgressWindow}>({owner,days:initialWindow??(initialDay&&!progressHistoryDays(today,7).includes(initialDay)?30:7)});
  const windowDays=range.owner===owner?range.days:7;
  const [calendarSeed,setCalendarSeed]=useState(initialView==='overview'&&initialDay?{owner,today,zone,day:initialDay}:undefined);
- const setWindowDays=(days:ProgressWindow)=>{setOpenedReview(null);setCalendarSeed(undefined);setRange({owner,days});};
+ const setWindowDays=(days:ProgressWindow)=>{if(days===windowDays)return;setOpenedReview(null);setCalendarSeed(undefined);setRange({owner,days});};
  const [reload,setReload]=useState(0),
   [snapshot,setSnapshot]=useState<ProgressHistory|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),
   [localReviews,setLocalReviews]=useState<{owner:string;entries:DailyReviewEntry[]}|null>(null),[localError,setLocalError]=useState('');

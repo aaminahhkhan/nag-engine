@@ -22,6 +22,7 @@ import {learningScheduleIntent,learningScheduleMatches,makeLearningScheduleSeed,
 import {cardNextTaskIntent,cardNextTaskMatches,makeCardNextTaskSeed,verifyCardNextTaskSeed,type CardNextTaskSeed,type CardNextTaskRequest} from '@foundation/core';
 import {readLearningDay} from '../lib/readLearningDay';
 import SavedChatBrowser from './SavedChatBrowser';
+import {routineCalendarIntent,type RoutineCalendarSeed} from '@foundation/core';
 import {parseChatRoutineEdit,matchingRoutineSources,parseLiveRoutineSources,sameRoutineSources,type ChatRoutineRequest,type ChatRoutineSeed,type ReviewedRoutineSource,type EditableTask} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
@@ -107,6 +108,7 @@ type ChatProps = {
   restPreference:number;protectedBlocks?:NamedStudyBlock[];privateReminders?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];prayerSummary?:string;
   upcomingTasks: HomeTaskItem[];
   routines?:EditableTask[];
+  onRoutineCalendar?:(seed:RoutineCalendarSeed)=>boolean;
   onPreviewRoutineEdit?:(seed:ChatRoutineSeed,onSaved:(saved:ReviewedTaskCreation)=>void)=>boolean;
   onPreviewReviewedMove: (seed:ChatMoveSeed,onResult:(notice:string)=>void) => void;
   projects: ProjectCard[];
@@ -163,7 +165,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -1604,6 +1606,17 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       else openBreak(gameRequest);
       return;
     }
+    const routineRead=routineCalendarIntent(trimmed);
+    if(routineRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||routineReview||routineLock.current||deadlineChoices){say('Finish or close your current review first. Nothing changed.');return;}
+      if(routineRead.kind==='clarify'){say('Tell me the exact saved routine and 7, 14 or 30 dates. Try “Routine history: Read notes | 14 days” or “Show routine calendar for Read notes”.');return;}
+      if(!active||!ownerId||!onRoutineCalendar||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved routines right now. Refresh Agenda and try again. Nothing changed.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
+      if(onRoutineCalendar({owner:ownerId,day:today,zone:timeZone,query:routineRead.query}))say('Let’s look at the exact saved routine. I won’t change the series or mark anything complete.');
+      else say('I couldn’t open the saved routine calendar. Nothing changed.');
+      return;
+    }
     const routineIntent=parseChatRoutineEdit(trimmed);
     if(routineIntent){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -2879,6 +2892,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       ...(onTaskCreationDraft?[{label:'Draft timed task',keywords:["schedule date clock appointment"],disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
         {label:'Draft a task reminder',hint:'Review a task and its reminder time.',keywords:["alarm notification alert"],disabled:!timedDraftReady(),action:()=>fillComposer('Remind me to ','Try “Remind me to submit the report tomorrow at 6 pm”. Review the Agenda task and clock before saving.')},
         {label:'Draft routine',keywords:["habit recurring repeat weekly everyday"],disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',keywords:["habit recurring repeat weekday"],disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
+      ...(onRoutineCalendar?[{label:'Review routine calendar',keywords:['routine upcoming repeat schedule dates habit'],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Routine calendar: ','Type the exact saved routine name. Optional | 7, 14 or 30 days.')},{label:'Review routine history',keywords:['routine habit history checkmarks saved repeat'],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Routine history: ','Type the exact saved routine name. Optional | 7, 14 or 30 days.')}]:[]),
       ...(onProtectedBatch?[{label:'Draft fixed commitments',keywords:["class university tuition work schedule protected"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('I have ','Try “I have university from 9 am to 3 pm weekdays; tuition from 3 pm to 7 pm weekdays”. Review each window before saving.')}]:[]),
       ...(onProtectedEdit?[{label:'Edit protected time',keywords:["class appointment rest schedule"],disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
       ...(onProtectedDate?[{label:'Move one protected window time',keywords:["reschedule class appointment"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('Move protected window: ','Enter the exact name | date | new 24-hour time, e.g. Tuition | tomorrow | 17:00. Restore regular time: Tuition | tomorrow will undo a one-date clock change.')}]:[]),

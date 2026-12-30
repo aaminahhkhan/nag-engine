@@ -78,6 +78,8 @@ import XNagStrip from './src/components/XNagStrip';
 import HomeScreen from './src/components/HomeScreen';
 import ProgressJournalScreen from './src/components/ProgressJournalScreen';
 import PrayerHistoryScreen from './src/components/PrayerHistoryScreen';
+import RoutineCalendarLookupScreen from './src/components/RoutineCalendarLookupScreen';
+import type {RoutineCalendarSeed} from '@foundation/core';
 import PlayerProfileScreen from './src/components/PlayerProfileScreen';
 import MedicationScreen from './src/components/MedicationScreen';
 import HelpScreen from './src/components/HelpScreen';
@@ -132,7 +134,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'player' | 'agenda-batch' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'prayer-history' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'player' | 'agenda-batch' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'prayer-history' | 'routine-records' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -148,6 +150,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/study-recall') return 'study-recall';
   if (hash === '#/prayer-break') return 'prayer-break';
   if (hash === '#/prayer-history') return 'prayer-history';
+  if (hash === '#/routine-records') return 'routine-records';
   if (hash === '#/offline-plan') return 'offline-plan';
   if (hash === '#/memory') return 'memory';
   if (hash === '#/medications') return 'medications';
@@ -257,6 +260,8 @@ function SignedInShell({
   const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
   const [oneOffEditor,setOneOffEditor]=useState<{id:string|null;archive?:boolean;chatSeed?:ChatMoveSeed;offlineMoveId?:string;reply?:(notice:string)=>void}|null>(null);
   const [laterRevision,setLaterRevision]=useState(0);
+  const [routineCalendarSeed,setRoutineCalendarSeed]=useState<RoutineCalendarSeed>();
+  useEffect(()=>{if(route!=='routine-records')setRoutineCalendarSeed(undefined);},[route]);
   const [chatRoutineEdit,setChatRoutineEdit]=useState<{seed:ChatRoutineSeed;reply:(saved:ReviewedTaskCreation)=>void}|null>(null);
   const [chatTaskCreation,setChatTaskCreation]=useState<{draft:ChatTaskCreationDraft;day:string;zone:string;reply:(saved:ReviewedTaskCreation)=>void}|null>(null);
   const [initialRecovery,setInitialRecovery]=useState(false);
@@ -344,7 +349,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='prayer-history'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='protected'||route==='care'||route==='progress'||route==='player'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
+  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='prayer-history'||route==='routine-records'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='protected'||route==='care'||route==='progress'||route==='player'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const deviceAlerts=useDeviceAlertPreferences(session.user.id);
   const quietPause=useInAppQuietPause(session.user.id);
@@ -731,7 +736,7 @@ function SignedInShell({
       {!data.agendaUnavailable&&!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat'||route==='privacy-chat' ? 'flex' : 'none' }}>
-        <XChatScreen key={session.user.id} privacyHistoryView={route==='privacy-chat'} onPrivacyBack={()=>setRoute('privacy-checkup')} onHistoryPrivacyStatus={route==='privacy-checkup'||route==='privacy-chat'?setChatPrivacyStatus:undefined} onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive&&!quietPause.suppress} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} dailyReviewRequest={dailyReviewRequest} onDailyReviewRequestHandled={()=>setDailyReviewRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} prayerSummary={prayerSummary} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewReviewedMove={(seed,reply)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,archive:seed.archive,reply})} routines={data.agendaUnavailable?[]:data.routines} onPreviewRoutineEdit={(seed,reply)=>{if(seed.owner!==session.user.id||seed.today!==data.todayDate||seed.zone!==data.timezone)return false;data.clearError();setChatRoutineEdit({seed,reply});setEditedTask(editableRoutineSource(seed.source));return true;}} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready&&!memory.error&&!memory.busy} onVerifyMemory={memory.verifyCurrent}
+        <XChatScreen key={session.user.id} privacyHistoryView={route==='privacy-chat'} onPrivacyBack={()=>setRoute('privacy-checkup')} onHistoryPrivacyStatus={route==='privacy-checkup'||route==='privacy-chat'?setChatPrivacyStatus:undefined} onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive&&!quietPause.suppress} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} dailyReviewRequest={dailyReviewRequest} onDailyReviewRequestHandled={()=>setDailyReviewRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} prayerSummary={prayerSummary} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewReviewedMove={(seed,reply)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,archive:seed.archive,reply})} routines={data.agendaUnavailable?[]:data.routines} onRoutineCalendar={seed=>{if(seed.owner!==session.user.id||seed.day!==data.todayDate||seed.zone!==data.timezone||!data.profile?.onboarded_at)return false;return guardedRoute('routine-records',()=>{setRoutineCalendarSeed(seed);setRouteRaw('routine-records');});}} onPreviewRoutineEdit={(seed,reply)=>{if(seed.owner!==session.user.id||seed.today!==data.todayDate||seed.zone!==data.timezone)return false;data.clearError();setChatRoutineEdit({seed,reply});setEditedTask(editableRoutineSource(seed.source));return true;}} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready&&!memory.error&&!memory.busy} onVerifyMemory={memory.verifyCurrent}
           onMemory={note=>{setMemoryManageSeed(undefined);setMemoryDraft(undefined);setMemoryRecallSeed(note?{owner:session.user.id,day:data.todayDate,zone:data.timezone,note}:undefined);setRoute('memory');}}
           onManageMemory={(seed,reply)=>{memoryManageReply.current=reply;setMemoryDraft(undefined);setMemoryRecallSeed(undefined);setMemoryManageSeed(seed);setRoute('memory');}} onDraftMemory={draft=>{setMemoryManageSeed(undefined);setMemoryRecallSeed(undefined);setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} historyProjects={projects.allCards} onVerifyCards={projects.verifyCurrent} projectsReady={projects.ready&&!projects.error} projectsSaving={projects.saving} agendaLoading={data.loading} weekCalendarReady={data.calendarSnapshotReady} laterAdviceRevision={laterAdviceEpoch.current.version} onLaterAdvicePrivate={readLaterAdvicePrivate} today={data.agendaUnavailable&&draftDay?draftDay:data.todayDate} timeZone={data.agendaUnavailable&&draftZone?draftZone:data.timezone} now={data.now} busy={data.busy} taskError={data.agendaUnavailable?'Live Agenda is unavailable.':data.error} offlineAgenda={data.agendaUnavailable} onOfflineDrafts={()=>setRoute('offline-plan')} onParkDraft={parkChatDraft} onPromises={draft=>{setPromiseFromChat(true);setPromiseChatDraft(draft);setRoute('promises');}}
           onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onQuietPause={minutes=>{
@@ -930,6 +935,10 @@ function SignedInShell({
         }} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route==='player'? (
         <PlayerProfileScreen key={session.user.id} name={data.displayName} state={data.userState} rules={data.progressionRules} ready={!!data.profile?.onboarded_at&&!data.loading&&!data.calendarChanging} refreshing={data.loading||data.busy} onBack={()=>setRoute('home')} onRefresh={()=>void data.refreshData()} onFocus={()=>openFocus('player')} onJournal={view=>{setProgressChatSeed(undefined);setProgressReturnDay(undefined);setProgressReturnRange(undefined);setProgressPlayerEntry(view);setRoute('progress');}}/>
+      ) : route==='routine-records'?(
+        routineCalendarSeed?<RoutineCalendarLookupScreen key={JSON.stringify(routineCalendarSeed)} seed={routineCalendarSeed} owner={session.user.id} today={data.todayDate} zone={data.timezone}
+          routines={data.routines} ready={data.calendarSnapshotReady&&!data.error} blocked={data.agendaUnavailable||!!data.error}
+          onClose={()=>setRoute('chat')}/>:<View style={{flex:1,padding:24,gap:16}}><Text style={{color:blue.cream}}>Ask X for the exact saved routine first.</Text><Pressable accessibilityRole="button" accessibilityLabel="Back to Chat" style={{minHeight:44,justifyContent:'center'}} onPress={()=>setRoute('chat')}><Text style={{color:blue.cream}}>Back to Chat</Text></Pressable></View>
       ) : route==='prayer-history'?(
         <PrayerHistoryScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
           ready={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} initialWindow={prayerHistoryOrigin.window}

@@ -509,6 +509,12 @@ def reviewed_agenda_schedule():
     button("Save changes",scroll=True)
     ui.scroll_find("I’ve saved the reviewed future routine",exact=False)
     ui.capture("chat-routine-series-saved")
+    # New read-only natural chat route, exact same saved future series.
+    fill_chat_command("Routine calendar: Birch future routine | 14 days");button("Send message")
+    ui.find("Calendar");ui.scroll_find("Birch future routine");ui.scroll_find("0 planned or saved")
+    ui.scroll_find("Before the saved routine start date.");ui.capture("native-X-routine-upcoming")
+    button("Routine history",scroll=True);ui.scroll_find("0 checked");ui.capture("native-X-routine-history")
+    button("Back to Chat");ui.find("Message X")
     rest_anchor=datetime.now(timezone.utc).date()
     fill("Message X","Protect time for rest tomorrow at 8 pm for 30 minutes",clear=True);button("Send message")
     ui.scroll_find("Review personal time")
@@ -1919,7 +1925,7 @@ def project_chat_capture():
     button("Edit task 2",scroll=True)
     assert ui.editable_input("Task 2 date").get("text")==later.isoformat()
     button("Close task editor 2",scroll=True);ui.scroll_find("Reviewed ·",exact=False)
-    assert "UTC" in str(ui.scroll_find("Reviewed ·",exact=False))
+    assert ui.scroll_find("Reviewed ·",exact=False).get("text","").endswith(" · UTC"),"Reviewed task batch must show its actual UTC calendar"
     ui.capture("native-dated-task-batch-review")
     button("Add 2 selected tasks",scroll=True);ui.scroll_find("Saved 2 tasks to your Agenda. No reminders set.")
     button("Agenda");button("Coming up");ui.scroll_find("Cedar biology notes");ui.scroll_find("Cedar later review")
@@ -1937,7 +1943,7 @@ def project_chat_capture():
     ui.scroll_find("2 valid tasks · no reminder or completion set.",exact=False);ui.capture("native-task-file-preview")
     button("Review imported tasks",scroll=True);button("Go to task review")
     ui.scroll_find("2 of 2 selected")
-    assert "UTC" in str(ui.scroll_find("Reviewed ·",exact=False))
+    assert ui.scroll_find("Reviewed ·",exact=False).get("text","").endswith(" · UTC"),"Reviewed task batch must show its actual UTC calendar"
     button("Edit task 1",scroll=True)
     assert ui.editable_input("Task 1 date").get("text")==tomorrow.isoformat()
     assert ui.editable_input("Task 1 minutes").get("text")=="25"
@@ -2134,8 +2140,8 @@ def native_folder_evidence():
 
 
 
-def cancel_open_document():
-    """Back can move up a directory before leaving ACTION_OPEN_DOCUMENT.
+def cancel_open_document(return_heading="Review a local text file"):
+    """Back can move up a directory before leaving a DocumentsUI picker.
 
     Require a visible picker first and a real return to our file-review UI.
     Never issue another Back once the app (or an unexpected app) is visible.
@@ -2150,12 +2156,12 @@ def cancel_open_document():
                 raise AssertionError("Unexpected foreground while cancelling the real document picker")
             # The file chooser may return to a scrolled reviewer. Never
             # navigate Back in our app just because its heading is clipped.
-            ui.scroll_find("Review a local text file")
+            ui.scroll_find(return_heading)
             return
         ui.adb("shell","input","keyevent","KEYCODE_BACK")
         time.sleep(.4)
     # The final Back may have returned to the app; still require its UI.
-    ui.find("Review a local text file",timeout=8)
+    ui.find(return_heading,timeout=8)
 
 
 def locate_text_fixture_document(name):
@@ -2322,7 +2328,7 @@ def native_recall_file_import():
         if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
         time.sleep(.2)
     else:raise AssertionError("Practice sheet must open the real Android folder chooser")
-    ui.adb("shell","input","keyevent","KEYCODE_BACK");ui.scroll_find("No file saved.")
+    cancel_open_document("Practice sheet");ui.scroll_find("No file saved.")
     button("Change worksheet selection",scroll=True);ui.touch(checked("Include answer key",False))
     button("Review practice sheet",scroll=True);ui.scroll_find("1 selected question · with answer key")
     ui.capture("native-recall-sheet-reviewed")
@@ -3678,7 +3684,7 @@ def native_deadline_review():
         if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
         time.sleep(.2)
     else:raise AssertionError("Plan copy must open Android DocumentsUI")
-    ui.adb("shell","input","keyevent","KEYCODE_BACK");ui.scroll_find("No file saved.")
+    cancel_open_document("Save a private plan copy");ui.scroll_find("No file saved.")
     folder="/sdcard/Download/LifeQuestPlanCopyQA"
     ui.adb("shell","mkdir","-p",folder)
     button("Confirm save text file",scroll=True)
@@ -4274,8 +4280,21 @@ def focused_first_plan():
     assert_result_keyboard_closed();ui.scroll_find("Choose a period");ui.capture("native-period-choice-keyboard-clear")
     button("14 days",scroll=True)
     ui.find("Progress journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
-    ui.scroll_find("Your activity");button("Earlier activity dates",scroll=True)
-    activity_date=(datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()-timedelta(days=12)).strftime("%-d %b %Y")
+    ui.scroll_find("Your activity")
+    calendar_today=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    def activity_range(first,last):
+        start=first.strftime("%-d %b") if first.year==last.year else first.strftime("%-d %b %Y")
+        return start+" – "+last.strftime("%-d %b %Y")
+    latest_range=activity_range(calendar_today-timedelta(days=6),calendar_today)
+    older_range=activity_range(calendar_today-timedelta(days=13),calendar_today-timedelta(days=7))
+    ui.scroll_find(latest_range);button("Earlier activity dates",scroll=True)
+    try:ui.find(older_range,timeout=8)
+    except AssertionError:
+        # Actual prior 9b image remained on the newest seven dates, despite
+        # the attempted arrow. Retry only that proven read-only page action.
+        ui.scroll_find(latest_range);button("Earlier activity dates",scroll=True)
+        ui.find(older_range,timeout=15)
+    activity_date=(calendar_today-timedelta(days=12)).strftime("%-d %b %Y")
     button(activity_date+": 1 checked, 0 left open, 0 skipped; No study minutes logged",scroll=True)
     ui.scroll_find("1 checked, 0 left open, 0 skipped");ui.capture("native-progress-activity-calendar")
     button("Open saved records for "+activity_date,scroll=True);ui.scroll_find("Birch archived history")

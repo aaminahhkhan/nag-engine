@@ -123,6 +123,8 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    await r('14 days').tap();await date(today).waitFor();assert.equal(await date(today).getAttribute('aria-checked'),'true');
    const readsOnPage=requests.length;await b('Earlier activity dates').tap();await date('2026-12-10').waitFor();
    await date('2026-12-10').tap();assert.equal(await date('2026-12-10').getAttribute('aria-checked'),'true');
+   // Selecting the already-active period must not discard the older date.
+   await r('14 days').tap();await date('2026-12-10').waitFor();assert.equal(await date('2026-12-10').getAttribute('aria-checked'),'true');
    assert.equal(requests.length,readsOnPage);
    await b('Later activity dates').tap();await date(today).waitFor();assert.equal(await date(today).getAttribute('aria-checked'),'true');
    await b('Earlier activity dates').tap();await date('2026-12-10').tap();

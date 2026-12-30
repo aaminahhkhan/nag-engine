@@ -1,0 +1,45 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',fixture='http://127.0.0.1:18765',w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),h=w===320?700:w===430?900:844;
+const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-chat-routine-records',clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW);assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
+const date=n=>new Date(+clock+n*86400000).toISOString().slice(0,10),title='Birch schedule habit';
+(async()=>{const browser=await chromium.launch({headless:true}),ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'America/Los_Angeles':'UTC',reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
+const b=n=>page.getByRole('button',{name:n,exact:true}),f=n=>page.getByRole('textbox',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true}),heading=n=>page.getByRole('heading',{name:n,exact:true}),lookup=page.getByTestId('chat-routine-calendar-lookup'),schedule=page.getByTestId('routine-schedule-screen'),history=page.getByTestId('routine-history-screen'),choice=m=>lookup.getByRole('button',{name:new RegExp('Open saved routine: .*'+m+' min')}),requests=[],lookups=[],writes=[],external=[],errors=[];
+let corrupt=false,stage='sign in';
+await page.clock.install({time:clock});page.on('pageerror',e=>errors.push(e.message));
+await ctx.route('**/*',async r=>{
+ const req=r.request(),u=new URL(req.url());if(u.origin===new URL(site).origin)return r.continue();if(u.origin!==fixture){external.push(u.origin);return r.abort();}
+ if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('select')==='id,user_id,title,kind,effort,important,schedule_time,duration_min,recurrence,routine_start_date,offline_revision,archived_at'&&u.searchParams.get('kind')==='eq.routine'){
+  lookups.push(u.searchParams.get('user_id'));if(corrupt){const reply=await r.fetch(),rows=await reply.json();assert(rows.length);return r.fulfill({response:reply,json:rows.map(x=>({...x,user_id:'00000000-0000-4000-8000-000000000099'}))});}
+ }
+ if(/\/rpc\/routine_(schedule|history)_snapshot$/.test(u.pathname))requests.push({name:u.pathname.split('/').at(-1),body:req.postDataJSON()});
+ if(req.method()==='PATCH'||req.method()==='DELETE'||/\/rpc\/.*(?:complete_occurrence|uncomplete_occurrence|create.*task|stop_reviewed_routine|move_task|purchase_reward|claim_reward|adjust_trust|correct_closed_task_history)/.test(u.pathname)||u.pathname.includes('/functions/v1/'))writes.push(u.pathname);
+ return r.continue();
+});
+ const login=async(email,name)=>{await f('Email').fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();};
+ const chat=async()=>{await b('Chat with X').tap();await f('Message X').waitFor();};
+ const send=async message=>{await f('Message X').fill(message);await b('Send message').tap();};
+ const choose=async min=>{await choice(min).waitFor();const a=await choice(min).boundingBox();assert(a&&a.width>=44&&a.height>=44);await choice(min).tap();};
+ const shot=async n=>{assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth));await page.screenshot({path:out+'/'+n+'-'+w+'.png'});};
+ try{
+ await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await chat();
+ stage='explicit invalid range does not start a reader';await send('Routine history: '+title+' | 90 days');await page.getByText(/Tell me the exact saved routine and 7, 14 or 30 dates/).waitFor();assert.equal(await lookup.count(),0);assert.equal(requests.length,0);
+ stage='natural calendar opens only verified duplicate choices';await send('Show routine calendar for '+title+' for the next 14 days');await lookup.waitFor();await lookup.getByRole('heading',{name:'Choose the exact saved routine'}).waitFor();assert.equal(await lookup.getByRole('button',{name:/^Open saved routine:/}).count(),2);assert.equal(requests.length,0);assert(lookups.length>=1);await shot('exact-choices');
+ stage='select 25-minute real routine, 14 day schedule and exact occurrence exception';await choose(25);await schedule.getByRole('heading',{name:'6 planned or saved'}).waitFor();assert.equal(requests.at(-1).name,'routine_schedule_snapshot');assert.equal(requests.at(-1).body.window_days,14);const firstId=requests.at(-1).body.routine_id;
+ await schedule.getByTestId('routine-schedule-date-'+date(1)).tap();await schedule.getByTestId('routine-schedule-detail').getByText('13:45 · individual saved time (not the repeat time)',{exact:true}).waitFor();await shot('exact-upcoming');
+ stage='switch to real history for same id';await schedule.getByRole('tab',{name:'Routine history'}).tap();await history.getByTestId('routine-history-summary').waitFor();assert.equal(requests.at(-1).name,'routine_history_snapshot');assert.equal(requests.at(-1).body.routine_id,firstId);assert.equal(requests.at(-1).body.window_days,14);await history.getByTestId('routine-history-date-'+date(0)).tap();await history.getByTestId('routine-history-detail').getByText('Original: Open',{exact:true}).waitFor();await shot('exact-history');
+ stage='return to same verified choices and select distinct series';await b('Back to routine choices').tap();await lookup.getByRole('heading',{name:'Choose the exact saved routine'}).waitFor();await choose(45);await schedule.getByTestId('routine-schedule-summary').waitFor();assert.notEqual(requests.at(-1).body.routine_id,firstId);await schedule.getByRole('tab',{name:'7 days'}).tap();await schedule.getByRole('heading',{name:'1 planned or saved'}).waitFor();await schedule.getByTestId('routine-schedule-date-'+date(0)).tap();await schedule.getByTestId('routine-schedule-detail').getByText('Before the saved routine start date.',{exact:true}).waitFor();await b('Back to routine choices').tap();await b('Back to Chat').tap();await f('Message X').waitFor();
+ stage='history intent opens correct mode and range';await send('Show history of my routine '+title+' for the last 7 days');await lookup.getByRole('heading',{name:'Choose the exact saved routine'}).waitFor();
+ if(w===390){
+  stage='peer foreign source refused after exact choice';corrupt=true;const before=requests.length;await choose(25);await lookup.getByRole('alert').filter({hasText:'Could not verify the exact saved routines'}).waitFor();assert.equal(requests.length,before);assert.equal(await history.count(),0);assert.equal(await choice(25).count(),0);await shot('foreign-refusal');corrupt=false;await b('Check saved routines again').tap();await lookup.getByRole('heading',{name:'Choose the exact saved routine'}).waitFor();
+ }
+ await choose(25);await history.getByTestId('routine-history-summary').waitFor();assert.equal(requests.at(-1).name,'routine_history_snapshot');assert.equal(requests.at(-1).body.window_days,7);assert.equal(requests.at(-1).body.routine_id,firstId);await b('Back to routine choices').tap();await b('Back to Chat').tap();
+ if(w===320){
+  stage='one exact source opens directly without arbitrary choices';await send('Routine calendar: Birch future routine | 14 days');await schedule.getByRole('heading',{name:'0 planned or saved'}).waitFor();assert.equal(requests.at(-1).body.window_days,14);assert.notEqual(requests.at(-1).body.routine_id,firstId);await schedule.getByText('Before the saved routine start date.',{exact:true}).waitFor();assert.equal(await lookup.count(),0);await b('Back to Chat').tap();await f('Message X').waitFor();
+  stage='explicit missing exact name no records inferred';const before=requests.length;await send('Routine history: Birch not a routine');await lookup.getByText('No active routine matches that exact name.',{exact:true}).waitFor();assert.equal(requests.length,before);await b('Back to Chat').tap();
+ }
+ if(w===430){
+  stage='owner switch and unrelated exact absence';await b('Home').tap();await b('Settings').tap();await b('Sign out').tap();await login('returning@example.invalid','Returning River');await t('River private task').waitFor();await b('Agenda').tap();await t('River private task').waitFor();await b('← Home').tap();await chat();const before=requests.length;await send('Routine calendar: '+title);await lookup.getByText('No active routine matches that exact name.',{exact:true}).waitFor();assert.equal(await lookup.getByRole('button',{name:/^Open saved routine:/}).count(),0);assert.equal(requests.length,before);await b('Back to Chat').tap();
+ }
+ assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);console.log('PASS '+w+' actual credential X routine calendar/history: exact duplicate identity, period, saved exception, current history, before-start, peer refusal and owner isolation; no writes');
+ }catch(e){console.error('FAILED',stage,e,(await page.locator('body').innerText().catch(()=>'' )).slice(-3500),{requests,lookups,writes,errors,external});await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

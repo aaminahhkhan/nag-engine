@@ -16,9 +16,9 @@ const tones={done:meaning.done,pending:meaning.plan,skipped:meaning.pending,miss
 const kind=(row:RoutineHistoryDay)=>row.status??'missing';
 const shortDate=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
 
-export default function RoutineHistoryScreen({owner,today,zone,source,ready,onClose}:{owner:string;today:string;zone:string;source:RoutineScheduleSource;ready:boolean;onClose:()=>void}){
+export default function RoutineHistoryScreen({owner,today,zone,source,ready,onClose,initialMode='schedule',initialPeriod=7,backLabel='Back to routines',backVisibleLabel='Routines'}:{owner:string;today:string;zone:string;source:RoutineScheduleSource;ready:boolean;onClose:()=>void;initialMode?:'schedule'|'history';initialPeriod?:ProgressWindow;backLabel?:string;backVisibleLabel?:string}){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
- const [mode,setMode]=useState<'schedule'|'history'>('schedule'),[period,setPeriod]=useState<ProgressWindow>(7),[attempt,setAttempt]=useState(0),[selected,setSelected]=useState(today),[loaded,setLoaded]=useState<{key:string;result:RoutineHistory|RoutineSchedule;mode:'schedule'|'history'}|null>(null),[failed,setFailed]=useState(false);
+ const [mode,setMode]=useState<'schedule'|'history'>(initialMode),[period,setPeriod]=useState<ProgressWindow>(initialPeriod),[attempt,setAttempt]=useState(0),[selected,setSelected]=useState(today),[loaded,setLoaded]=useState<{key:string;result:RoutineHistory|RoutineSchedule;mode:'schedule'|'history'}|null>(null),[failed,setFailed]=useState(false);
  const key=JSON.stringify([owner,today,zone,source,mode,period,attempt,ready]),liveKey=useRef(key);liveKey.current=key;
  const currentDay=profileDayKey(new Date(),zone)===today;
  const verified=ready&&currentDay&&loaded?.key===key?loaded:null;
@@ -45,7 +45,7 @@ export default function RoutineHistoryScreen({owner,today,zone,source,ready,onCl
  },[key]);
  useEffect(()=>{if(Platform.OS==='web')return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{onClose();return true;});return()=>sub.remove();},[onClose]);
  return <View style={s.root} testID={mode==='history'?"routine-history-screen":"routine-schedule-screen"}>
-  <BlueHourHeader title={mode==='history'?"History":"Calendar"} back={{label:'Back to routines',visibleLabel:'Routines',onPress:onClose}} action={{label:mode==='history'?'Refresh history':'Refresh schedule',visibleLabel:'Refresh',onPress:()=>setAttempt(n=>n+1),disabled:!ready||!currentDay}}/>
+  <BlueHourHeader title={mode==='history'?"History":"Calendar"} back={{label:backLabel,visibleLabel:backVisibleLabel,onPress:onClose}} action={{label:mode==='history'?'Refresh history':'Refresh schedule',visibleLabel:'Refresh',onPress:()=>setAttempt(n=>n+1),disabled:!ready||!currentDay}}/>
   <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
    <View style={[s.hero,mode==='schedule'&&s.scheduleHero]}><Text style={s.kicker}>{mode==='history'?'YOUR HABIT · SAVED RECORDS':'YOUR HABIT · NEXT DATES'}</Text><Text accessibilityRole="header" style={[s.heading,mode==='schedule'&&s.scheduleHeading]}>{source.title}</Text>
     <Text style={s.copy}>{mode==='history'?'Actual checkmarks for this routine, not a guess based on its current repeat days.':'Saved entries and future repeat dates.'}</Text></View>

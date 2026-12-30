@@ -66,6 +66,16 @@ class NativePhaseFixture(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,"Unexpected foreground"):smoke.cancel_open_document()
             adb.assert_not_called()
 
+    def test_folder_save_cancel_returns_to_exact_worksheet_not_another_route(self):
+        nested=ET.fromstring('<hierarchy><node package="com.google.android.documentsui" text="LifeQuestTextQA" bounds="[0,24][320,72]"/></hierarchy>')
+        root=ET.fromstring('<hierarchy><node package="com.google.android.documentsui" text="Download" bounds="[0,24][320,72]"/></hierarchy>')
+        returned=ET.fromstring(f'<hierarchy><node package="{smoke.ui.PACKAGE}" text="Practice sheet" bounds="[0,24][320,72]"/></hierarchy>')
+        with patch.object(smoke.ui,"ui_tree",side_effect=[nested,root,returned]),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.time,"sleep"),patch.object(smoke.ui,"scroll_find") as heading:
+            smoke.cancel_open_document("Practice sheet")
+            heading.assert_called_once_with("Practice sheet")
+            self.assertEqual(adb.call_count,2)
+            self.assertTrue(all(c.args==("shell","input","keyevent","KEYCODE_BACK") for c in adb.call_args_list))
+
     def test_onboarding_retry_requires_exact_refusal_and_missing_listener(self):
         refusal=smoke.ONBOARDING_CONNECT_REFUSAL
         with patch.object(smoke,"button") as button,patch.object(smoke.ui,"wait_either",return_value="Fresh Cedar"),patch.object(smoke.ui,"adb") as adb:
