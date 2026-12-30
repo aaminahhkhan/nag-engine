@@ -297,6 +297,14 @@ def agenda_account():
                 row.update(status=status,completed_at=now().isoformat() if status=="done" else None)
     if os.environ.get("LIFEQUEST_QA_PROJECT_TASK_LINKS")=="1":
         add_task(a,"Birch chat check",(now().date()+timedelta(days=1)).isoformat(),duration=15)
+    if os.environ.get("LIFEQUEST_QA_DENSE_AGENDA")=="today":
+        for i in range(105):
+            add_task(a,"Dense current task "+str(i+1),now().date().isoformat(),duration=5)
+    if os.environ.get("LIFEQUEST_QA_DENSE_AGENDA")=="1":
+        # The production PostgREST default response cap is 1000. Put more
+        # real saved rows than that inside a single ordinary Agenda week.
+        for i in range(1005):
+            add_task(a,"Dense saved task "+str(i+1),day,duration=5)
     if os.environ.get("LIFEQUEST_QA_AGENDA_FINDER")=="1":
         for offset in range(20,45):
             add_task(a,"Overflow fictional task",(now().date()+timedelta(days=offset)).isoformat(),duration=10)
@@ -750,17 +758,30 @@ def get_filtered(rows, q):
                 rows = [r for r in rows if str(r.get(key)) in rhs.strip("()").split(",")]
     return rows
 
+def agenda_read_page(rows, q):
+    # Implement the real explicit keyset query and response cap. Other
+    # fixtures retain their previous order for legacy small reads.
+    if q.get("order")==["id.asc"]:
+        rows=sorted(rows,key=lambda row:row["id"])
+    if os.environ.get("LIFEQUEST_QA_DENSE_AGENDA")=="1" or "limit" in q:
+        rows=rows[:min(1000,int(q.get("limit",["1000"])[0]))]
+    return rows
+
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         # Never log authorization headers or request bodies.
         pass
 
-    def respond(self, data, status=200):
+    def respond(self, data, status=200, count=None):
         body = json.dumps(data).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if count is not None:
+            self.send_header("Content-Range", (f"0-{len(data)-1}/{count}" if data else f"*/{count}"))
+            self.send_header("Access-Control-Expose-Headers", "Content-Range")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "*")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,PATCH,PUT,OPTIONS")
@@ -998,9 +1019,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reject("Different fixture task owner",403)
                     rows=[{**row,"user_id":owner,"archived_at":row.get("archived_at")} for row in a["tasks"].values()]
                     if q.get("archived_at")==["is.null"]:rows=[r for r in rows if r["archived_at"] is None]
-                    return self.respond(get_filtered(rows,q))
+                    filtered=get_filtered(rows,q)
+                    return self.respond(agenda_read_page(filtered,q),count=len(filtered) if "count=exact" in self.headers.get("Prefer","") else None)
                 if endpoint == "task_occurrences":
-                    return self.respond(get_filtered([{**row,"user_id":owner} for row in a["occurrences"].values()], q))
+                    if "user_id" in q and q["user_id"]!=["eq."+owner]:
+                        return self.reject("Different fixture occurrence owner",403)
+                    filtered=get_filtered([{**row,"user_id":owner} for row in a["occurrences"].values()], q)
+                    return self.respond(agenda_read_page(filtered,q),count=len(filtered) if "count=exact" in self.headers.get("Prefer","") else None)
                 if endpoint == "promises":
                     if "user_id" in q and q["user_id"]!=["eq."+owner]:
                         return self.reject("Different promise owner",403)

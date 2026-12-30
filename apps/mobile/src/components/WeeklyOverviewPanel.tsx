@@ -1,5 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useState} from 'react';
+import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {formatProjectDate,outstandingDaySections,dayWorkload,type WeeklyOverviewDay,type WeeklyOverviewEntry} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -16,6 +17,11 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
  const [showRecorded,setShowRecorded]=useState(false);
  const shown=selectedDay?days.filter(d=>d.day===selectedDay):days;
  const focusedDate=selectedDay??expanded??undefined;
+ const expandedRows=useLargeAgendaRows(JSON.stringify([zone,expanded]),days.find(d=>d.day===expanded)?.entries??[]);
+ const dueSections=outstanding&&shown[0]?outstandingDaySections(shown[0]):null;
+ const dueRows=useLargeAgendaRows(JSON.stringify([zone,selectedDay,'due']),dueSections?.work??[]);
+ const recordedRows=useLargeAgendaRows(JSON.stringify([zone,selectedDay,'recorded']),dueSections?.recorded??[]);
+
  const loads=days.map(dayWorkload);
  const maxLoad=Math.max(1,...loads.map(d=>d.taskMinutes+d.studyMinutes));
  const total=loads.reduce((acc,d)=>({task:acc.task+d.taskMinutes,study:acc.study+d.studyMinutes,unknown:acc.unknown+d.unknownCount,open:acc.open+d.openCount}),{task:0,study:0,unknown:0,open:0});
@@ -60,13 +66,13 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
       <Text style={styles.dueCopy}>{taskCount} task{taskCount===1?'':'s'} · {studyCount} study · {deadlineCount} deadline{deadlineCount===1?'':'s'}</Text>
       <Text style={styles.dueCopy}>{work.length?'These are saved for today, not a suggested workload.':'This doesn’t mean all of your time is free.'}</Text>
      </View>
-     {work.map(renderRow)}
+     {dueRows.visible.map(renderRow)}<LargeAgendaRows shown={dueRows.visible.length} total={dueRows.total} long={dueRows.long} showMore={dueRows.showMore}/>
      {checkIns.length>0&&<View style={styles.dueSchedule}><Text accessibilityRole="header" style={styles.date}>Chosen X check-ins</Text><Text style={styles.copy}>Optional follow-ups, not open work.</Text>{checkIns.map(renderRow)}</View>}
      {schedule.length>0&&<View style={styles.dueSchedule}><Text accessibilityRole="header" style={styles.date}>Fixed time & reminders</Text><Text style={styles.copy}>Saved schedule, not a completion check.</Text>{schedule.map(renderRow)}</View>}
      {renderActions()}
      {recorded.length>0&&<View style={styles.dueSchedule}>
       {action((showRecorded?'Hide':'Show')+' checked or skipped ('+recorded.length+')',()=>setShowRecorded(v=>!v))}
-      {showRecorded&&recorded.map(renderRow)}
+      {showRecorded&&<>{recordedRows.visible.map(renderRow)}<LargeAgendaRows shown={recordedRows.visible.length} total={recordedRows.total} long={recordedRows.long} showMore={recordedRows.showMore}/></>}
      </View>}
     </View>;
    })():shown.map(day=>{
@@ -93,7 +99,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
        <View style={styles.taskSummary}><Text style={styles.taskSummaryText}>{day.openTasks} open task{day.openTasks===1?'':'s'} · {day.checkedTasks} checked{day.skippedTasks?' · '+day.skippedTasks+' skipped':''}</Text></View>
        <View style={styles.planSummary}><Text style={styles.planSummaryText}>{day.studyBlocks} study block{day.studyBlocks===1?'':'s'} · {day.studyMinutes} min left · {day.protectedWindows} protected · {day.deadlines} deadline{day.deadlines===1?'':'s'}{day.checkIns?' · '+day.checkIns+' X check-in'+(day.checkIns===1?'':'s'):''}</Text></View>
       </View>}
-      {isOpen&&day.entries.map(renderRow)}
+      {isOpen&&<>{expandedRows.visible.map(renderRow)}<LargeAgendaRows shown={expandedRows.visible.length} total={expandedRows.total} long={expandedRows.long} showMore={expandedRows.showMore}/></>}
      </>}
     </View>;
    })}

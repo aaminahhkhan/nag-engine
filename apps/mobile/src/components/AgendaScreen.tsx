@@ -1,3 +1,4 @@
+import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
 import type {StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
 import MixedPlanningWindowsPanel,{type MixedPlanningWindowsPanelProps} from './MixedPlanningWindowsPanel';
@@ -199,6 +200,7 @@ export default function AgendaScreen({
     list.current?.scrollTo({y:0,animated:false});
   },[reminderFocus?.key]);
   const displayedTasks=focusedAlert?sortedTasks.filter(task=>task.id===focusedAlert.taskId):blueHourReview?filterAgendaTasks(sortedTasks,taskView,taskQuery,taskWorkFilter):sortedTasks;
+  const renderedToday=useLargeAgendaRows(JSON.stringify([todayDate,timeZone,taskView,taskQuery,taskWorkFilter,focusedAlert?.key]),displayedTasks);
   const todayTaskLabels=agendaTaskDisplayLabels(sortedTasks);
   const filtering=taskView!=='all'||taskWorkFilter!=='any'||!!taskQuery.trim();
 
@@ -565,7 +567,7 @@ export default function AgendaScreen({
               <Text accessibilityRole="header" style={review.heading}>No matching tasks</Text>
               <Text style={review.body}>{taskView==='pending'&&taskWorkFilter==='any'&&!taskQuery.trim()?'Nothing open in this view. Switch to Done if you need to undo a check.':'Try another status, work filter or task name. Your saved list is still there.'}</Text>
             </View>}
-            {displayedTasks.map((task) => {
+            {renderedToday.visible.map((task) => {
               const displayTitle=todayTaskLabels.get(task.id)??task.title;
               const locked = isTaskLocked(task.task_id);
               const isDone = task.status === 'done',isSkipped=task.status==='skipped',isPending=task.status==='pending';
@@ -657,6 +659,7 @@ export default function AgendaScreen({
                 </View>
               );
             })}
+            <LargeAgendaRows shown={renderedToday.visible.length} total={renderedToday.total} long={renderedToday.long} showMore={renderedToday.showMore}/>
           </>}
         </ScrollView>
       </BlueHourReveal>

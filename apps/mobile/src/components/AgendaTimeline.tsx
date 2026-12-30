@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatProjectDate } from '@foundation/core';
@@ -32,6 +33,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
   const allEntries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders);
   const datedEntries=focus?(focus.valid?allEntries.filter(row=>row.day===focus.date):[]):allEntries;
   const {visible:entries,counts}=filterAgendaTimeline(datedEntries,source);
+  const rendered=useLargeAgendaRows(JSON.stringify([today,timeZone,source,focus?.date,focus?.valid]),entries);
   const canFilter=!focus||focus.valid;
   return <View testID="agenda-timeline" style={styles.root}>
     <View style={styles.intro}>
@@ -81,7 +83,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <Text accessibilityRole="header" style={review.heading}>{source!=='all'?'No matching entries':focus?'No saved Agenda entries on this date':'No scheduled items'}</Text>
       <Text style={review.body}>{source!=='all'?'Choose another source or clear the filter. Nothing was changed.':'Add a task or link a study session from Cards.'}</Text>
     </View>}
-    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=timelineEntryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'||entry.status==='info'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
+    {rendered.visible.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=timelineEntryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'||entry.status==='info'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
       {(index===0 || entries[index-1].day!==entry.day) &&
         <Text accessibilityRole="header" style={styles.date}>{entry.day===today?'Today':formatProjectDate(entry.day)}</Text>}
       <View style={[review.panel,styles.entry,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},!tone&&styles.taskEntry]}>
@@ -106,6 +108,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       </View>
       {planPrayer&&<Pressable accessibilityRole="button" accessibilityLabel={'Plan time for '+entry.title} onPress={()=>onPlanPrayer!(prayerId!)} style={[review.lightButton,styles.prayerAction]}><Text style={review.actionText}>Plan a prayer break</Text></Pressable>}
     </View>;})}
+    <LargeAgendaRows shown={rendered.visible.length} total={rendered.total} long={rendered.long} showMore={rendered.showMore}/>
   </View>;
 }
 const styles=StyleSheet.create({

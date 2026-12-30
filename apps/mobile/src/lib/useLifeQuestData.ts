@@ -19,7 +19,7 @@ import {
   checkedPrayerTimings,
   type PrayerLocationChoice,
   type PrayerLocationReview,
-  catchUpDays,
+  catchUpDays,readAgendaPages,readAgendaTaskMetadata,
   DevClock,
   formatDevClockBanner,
   PokeBurst,
@@ -130,6 +130,7 @@ export type CreateTaskInput = {
 
 type OccurrenceRow = {
   id: string;
+  user_id?:string;
   offline_revision?:string;
   task_id: string;
   occurrence_date: string;
@@ -144,6 +145,8 @@ type OccurrenceRow = {
 
 type TaskRow = {
   id: string;
+  user_id?:string;
+  archived_at?:string|null;
   title: string;
   kind: 'routine' | 'one_off';
   effort: number;
@@ -719,48 +722,50 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           return;
         }
 
-        const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at, completed_at, planned_clock, clock_override, offline_revision';
+        const occurrenceSelect = 'id, user_id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at, completed_at, planned_clock, clock_override, offline_revision';
         const agendaDays = catchUpDays(occurrenceDate);
         const horizon = agendaDays.at(-1) ?? occurrenceDate;
         // Seed the full bounded week with one call, including days the app is closed.
-        const routinePreparation = supabase.rpc('prepare_routine_week',{p_date:occurrenceDate,...calendarGuard})
+        const client=supabase,owner=session.user.id;
+        const routinePreparation = client.rpc('prepare_routine_week',{p_date:occurrenceDate,...calendarGuard})
           .then(({error}) => Boolean(error), () => true);
-        const taskSelect = 'id, title, kind, effort, important, schedule_time, duration_min, recurrence, routine_start_date, offline_revision, quick_mark_created_at';
+        const taskSelect = 'id, user_id, archived_at, title, kind, effort, important, schedule_time, duration_min, recurrence, routine_start_date, offline_revision, quick_mark_created_at';
+        const readOccurrences=(future:boolean)=>readAgendaPages<OccurrenceRow>(owner,isCurrent,(after,limit)=>{
+          const query=client.from('task_occurrences').select(occurrenceSelect,after===null?{count:'exact'}:undefined).eq('user_id',owner);
+          const scoped=future?query.gt('occurrence_date',occurrenceDate).lte('occurrence_date',horizon).eq('status','pending'):query.eq('occurrence_date',occurrenceDate);
+          return (after===null?scoped:scoped.gt('id',after)).order('id',{ascending:true}).limit(limit);
+        });
         const [todayRows, futureRows, failedRoutinePrep, routineRows] = await Promise.all([
-          supabase.from('task_occurrences').select(occurrenceSelect)
-            .eq('occurrence_date', occurrenceDate).order('scheduled_at',{ascending:true,nullsFirst:false}),
-          routinePreparation.then(() => supabase!.from('task_occurrences').select(occurrenceSelect)
-            .gt('occurrence_date', occurrenceDate).lte('occurrence_date',horizon).eq('status','pending')
-            .order('occurrence_date',{ascending:true}).order('scheduled_at',{ascending:true,nullsFirst:false})),
+          readOccurrences(false),
+          routinePreparation.then(failed=>failed?{data:null,error:{message:'Routine week could not be prepared.'}}:readOccurrences(true)),
           routinePreparation,
-          supabase.from('tasks').select(taskSelect).eq('kind','routine').is('archived_at',null).order('title'),
+          readAgendaPages<TaskRow>(owner,isCurrent,(after,limit)=>{
+            const query=client.from('tasks').select(taskSelect,after===null?{count:'exact'}:undefined).eq('user_id',owner).eq('kind','routine').is('archived_at',null);
+            return (after===null?query:query.gt('id',after)).order('id',{ascending:true}).limit(limit);
+          }),
         ]);
-        if (!isCurrent()) return;
-        if (todayRows.error) {setError(todayRows.error.message);return;}
-        if (futureRows.error || failedRoutinePrep) setError('Upcoming tasks couldn’t be prepared. Refresh Agenda to try again.');
-        if (routineRows.error) setError('Routines couldn’t load. Refresh Agenda to try again.');
-        else setRoutines(((routineRows.data ?? []) as TaskRow[]).filter(t=>t.kind==='routine').map(t=>({
+        if(!isCurrent())return;
+        if(todayRows.error||futureRows.error||failedRoutinePrep||routineRows.error){
+          setError('Couldn’t verify the complete saved Agenda. Refresh to try again.');return;
+        }
+        // Keep the old planned-time presentation, independent of the ID
+        // cursor order. A failed page cannot publish counts or arm alerts.
+        const occurrenceRows=[...todayRows.data,...futureRows.data].sort((a,b)=>
+          a.occurrence_date.localeCompare(b.occurrence_date)||
+          (a.scheduled_at==null?(b.scheduled_at==null?0:1):b.scheduled_at==null?-1:Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at))||
+          a.id.localeCompare(b.id));
+        const taskIds=[...new Set(occurrenceRows.map(row=>row.task_id))];
+        const metadata=await readAgendaTaskMetadata<TaskRow>(taskIds,owner,isCurrent,ids=>client
+          .from('tasks').select(taskSelect).eq('user_id',owner).in('id',ids));
+        if(!isCurrent())return;
+        if(metadata.error){setError(metadata.error.message);return;}
+        // Archived definitions are still read to establish completeness;
+        // their ordinary visibility remains unchanged.
+        const taskRows=metadata.data.filter(row=>row.archived_at==null);
+        setRoutines(routineRows.data.filter(t=>t.kind==='routine'&&t.archived_at==null).sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id)).map(t=>({
           task_id:t.id,title:t.title,kind:t.kind,effort:t.effort,important:t.important,schedule_time:t.schedule_time,
           duration_min:t.duration_min,routineDays:readRoutineDays(t.recurrence),routineScheduleTime:t.schedule_time??null,routineStartDate:t.routine_start_date??null,routineRevision:t.offline_revision,
         })));
-        const occurrenceRows = [...(todayRows.data ?? []), ...(futureRows.data ?? [])] as OccurrenceRow[];
-        const taskIds = [...new Set(occurrenceRows.map(row=>row.task_id))];
-        let taskRows: TaskRow[] = [];
-
-        if (taskIds.length > 0) {
-          const { data: taskData, error: taskError } = await supabase
-            .from('tasks')
-            .select(taskSelect)
-            .in('id', taskIds)
-            .is('archived_at', null);
-
-          if (!isCurrent()) return;
-          if (taskError) {
-            setError(taskError.message);
-            return;
-          }
-          taskRows = (taskData ?? []) as TaskRow[];
-        }
 
         const tasksById = new Map(taskRows.map((task) => [task.id, task]));
         const mergedRows: HomeTaskItem[] = occurrenceRows.flatMap((occurrence) => {
@@ -796,7 +801,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const upcoming = mergedRows.filter(item=>item.occurrence_date>occurrenceDate);
         loadedAgendaDateRef.current = occurrenceDate;
         setOccurrences(mergedOccurrences);
-        if (!futureRows.error) setUpcomingOccurrences(upcoming);
+        setUpcomingOccurrences(upcoming);
 
         let currentPrayerRows:PrayerOccurrenceItem[]=[];
         prayerDataReadyRef.current=false;
