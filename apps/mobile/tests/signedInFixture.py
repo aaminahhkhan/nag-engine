@@ -319,6 +319,19 @@ def agenda_account():
 
     add_task(a,"Birch prepare lesson",(now().date()+timedelta(days=2)).isoformat(),important=True,duration=30)
     add_task(a,"Birch review homework",(now().date()+timedelta(days=4)).isoformat(),duration=25)
+    if os.environ.get("LIFEQUEST_QA_ROUTINE_HISTORY")=="1":
+        base=now().date()
+        a["routine_history_corrections"]={}
+        for title,duration,records in [("Birch reading habit",25,[(-25,"done"),(-12,"done"),(-6,"done"),(-4,"skipped"),(-2,"pending"),(0,"pending")]),
+                                       ("Birch reading habit",45,[(-1,"done")])]:
+            tid=str(uuid.uuid4())
+            a["tasks"][tid]={"id":tid,"title":title,"kind":"routine","effort":2,"important":False,"schedule_time":None,"duration_min":duration,
+                              "recurrence":{"days":[base.isoweekday()]},"routine_start_date":(base-timedelta(days=35)).isoformat(),"offline_revision":str(uuid.uuid4())}
+            for offset,status in records:
+                oid=str(uuid.uuid4());date=(base+timedelta(days=offset)).isoformat()
+                a["occurrences"][oid]={"id":oid,"task_id":tid,"occurrence_date":date,"status":status,"xp_awarded":0,"coins_awarded":0,"scheduled_at":None,"planned_clock":None,"clock_override":False,"offline_revision":str(uuid.uuid4())}
+                if duration==25 and offset==-4:a["routine_history_corrections"][oid]="done"
+                if offset<0:a["closures"].add(date)
     # Future-start routine and a later fixed appointment for native series review.
     start=(now().date()+timedelta(days=30)).isoformat()
     tid=str(uuid.uuid4())
@@ -1306,6 +1319,23 @@ class Handler(BaseHTTPRequestHandler):
             if b.get("expected_owner")!=owner:return self.reject("Exact rhythm owner required",403)
             if b!={"expected_owner":owner,"expected_zone":zone,"expected_today":today}:return self.reject("Exact rhythm calendar required",409)
             return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":rhythm_fixture_target(a),"plan_target":plan_fixture_target(a)})
+        if action=="routine_history_snapshot":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date()
+            if set(b)!={"expected_owner","expected_zone","expected_today","routine_id","expected_revision","window_days"} or b.get("expected_owner")!=owner:
+                return self.reject("Exact routine history owner required",403)
+            if b["expected_zone"]!=zone or b["expected_today"]!=today.isoformat() or b["window_days"] not in (7,14,30):
+                return self.reject("Routine calendar changed",409)
+            task=a["tasks"].get(b["routine_id"])
+            if not task or task["kind"]!="routine" or task.get("archived_at") or task["offline_revision"]!=b["expected_revision"]:
+                return self.reject("Routine changed",409)
+            days=[]
+            for offset in range(1-b["window_days"],1):
+                date=(today+timedelta(days=offset)).isoformat()
+                row=next((o for o in a["occurrences"].values() if o["task_id"]==task["id"] and o["occurrence_date"]==date),None)
+                days.append({"day":date,"occurrence_id":row["id"] if row else None,"status":row["status"] if row else None,
+                             "corrected_status":a.get("routine_history_corrections",{}).get(row["id"]) if row and offset<0 else None})
+            return self.respond({"owner_id":owner,"today":today.isoformat(),"zone":zone,"task_id":task["id"],"revision":task["offline_revision"],
+                                 "title":task["title"],"window_days":b["window_days"],"days":days})
         if action=="progress_history_snapshot":
             owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date()
             if b.get("expected_owner")!=owner:return self.reject("Exact progress owner required",403)

@@ -294,3 +294,5 @@ export * from "./planner/helpDestinationSearch";
 
 export * from "./planner/taskFileImport";
 export * from './promises/promiseArchive';
+
+export * from "./planner/routineHistory";

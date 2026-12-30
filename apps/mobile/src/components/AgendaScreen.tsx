@@ -1,4 +1,6 @@
 import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
+import RoutineHistoryScreen from './RoutineHistoryScreen';
+import {routineHistorySource,type RoutineHistorySource} from '@foundation/core';
 import type {StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
 import MixedPlanningWindowsPanel,{type MixedPlanningWindowsPanelProps} from './MixedPlanningWindowsPanel';
@@ -174,8 +176,9 @@ export default function AgendaScreen({
 
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const [deleteRoutine,setDeleteRoutine] = useState<{review:ReviewedRoutineStop;attempted:boolean;message:string;blocked:boolean}|null>(null);
+  const [routineHistory,setRoutineHistory]=useState<{source:RoutineHistorySource;owner:string;day:string;zone:string}|null>(null);
   const stopping=useRef(false);
-  const stopOpen=!!deleteRoutine;
+  const stopOpen=!!deleteRoutine||!!routineHistory;
   useEffect(()=>{onRoutineStopActive?.(stopOpen);return()=>onRoutineStopActive?.(false);},[stopOpen,onRoutineStopActive]);
   const [upcomingView,setUpcomingView]=useState<'scheduled'|'routines'>('scheduled');
   const catalogScope=JSON.stringify([projects.ownerId,todayDate,timeZone,section,upcomingView]);
@@ -194,7 +197,7 @@ export default function AgendaScreen({
   const focusedAlert=blueHourReview&&section==='Today'?reminderFocus:undefined;
   useEffect(()=>{
     if(!reminderFocus)return;
-    setSection('Today');setPlannerOpen(false);setIncomingWindow(undefined);setSelectedStudy(null);setDeleteRoutine(null);resetTaskFilters();
+    setRoutineHistory(null);setSection('Today');setPlannerOpen(false);setIncomingWindow(undefined);setSelectedStudy(null);setDeleteRoutine(null);resetTaskFilters();
     // The normal canonical row and its controls are reused, not a second
     // completion implementation. Put this one occurrence first and alone.
     list.current?.scrollTo({y:0,animated:false});
@@ -314,6 +317,12 @@ export default function AgendaScreen({
             onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
             onViewToday={()=>{setPlannerOpen(false);setIncomingWindow(undefined);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>:null;
+  if(routineHistory){
+    const scope=routineHistory,live=routines.filter(r=>r.task_id===scope.source.id);
+    const current=live.length===1?routineHistorySource(live[0]):null;
+    const ready=!loading&&!busy&&!error&&scope.owner===projects.ownerId&&scope.day===todayDate&&scope.zone===timeZone&&JSON.stringify(current)===JSON.stringify(scope.source);
+    return <RoutineHistoryScreen owner={scope.owner} today={scope.day} zone={scope.zone} source={scope.source} ready={ready} onClose={()=>setRoutineHistory(null)}/>;
+  }
   // A direct historical read from X, Journal or a saved promise is not a
   // task-editing screen. Render one actual record surface, without today's
   // metrics, Add task, unrelated tabs or the companion dock.
@@ -477,12 +486,13 @@ export default function AgendaScreen({
           {showRoutines&&!deleteRoutine && !loading && savedRoutines.rows.length>0 && <View testID="agenda-upcoming-routines" style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
             <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>Your routines</Text>
             {!catalogFocused&&<Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days and future reminder times, even on a day off.</Text>}
-            {savedRoutines.rows.map(routine=><View key={routine.task_id} style={styles.routineCard}>
+            {savedRoutines.rows.map(routine=><View key={routine.task_id} testID={'routine-card-'+routine.task_id} style={styles.routineCard}>
               <Text style={[styles.taskTitle,blueHourReview&&review.ink]}>{routine.title}</Text>
               <View style={styles.routineTiming}><Text style={styles.routineTimingText}>{routineDaysLabel(routine.routineDays??[])} · {formatScheduleLabel(routine.schedule_time)??'No time set'}</Text></View>
               {!!routine.routineStartDate&&routine.routineStartDate>todayDate&&<Text style={styles.routineFuture}>Starts {formatProjectDate(routine.routineStartDate)}</Text>}
               <Text style={[styles.metaText,blueHourReview&&review.body]}>{routine.duration_min==null?'No work length set':routine.duration_min+' min'} · Effort {routine.effort}/5</Text>
               <View style={styles.metaRow}>
+                {blueHourReview&&!!recoveryOwner&&<Pressable accessibilityRole="button" accessibilityLabel={'View history for '+routine.title} disabled={busy||loading||!!error||!routineHistorySource(routine)} onPress={()=>{const source=routineHistorySource(routine);if(source)setRoutineHistory({source,owner:recoveryOwner,day:todayDate,zone:timeZone});}} style={[styles.editBtn,review.lightButton]}><Text style={[styles.editText,review.actionText]}>History</Text></Pressable>}
                 <Pressable accessibilityRole="button" accessibilityLabel={'Edit routine '+routine.title} disabled={busy} onPress={()=>onEditTask(routine)} style={[styles.editBtn,blueHourReview&&review.lightButton]}><Text style={[styles.editText,blueHourReview&&review.actionText]}>Edit</Text></Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={'Stop routine '+routine.title} disabled={busy||!onStopRoutine} onPress={()=>requestRoutineStop(routine.task_id)} style={[styles.deleteBtn,blueHourReview&&review.destructive]}><Text style={[styles.deleteText,blueHourReview&&review.destructiveText]}>Review stop</Text></Pressable>
               </View>
