@@ -12,6 +12,7 @@ export * from './home/homeSchedule';
 export * from './home/taskPlannedWindow';
 export * from './home/xSession';
 export * from './prayers/prayerSchedule';
+export * from './prayers/prayerHistory';
 export * from './promises/promiseValidation';
 export * from './promises/vowCheckinUi';
 export * from './clock/devClock';

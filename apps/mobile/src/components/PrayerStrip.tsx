@@ -20,6 +20,7 @@ type PrayerStripProps = {
   locationReady: boolean;
   onTogglePrayer: (item: PrayerOccurrenceItem) => void;
   onOpenLocation: () => void;
+  onOpenHistory?:()=>void;
 };
 
 export default function PrayerStrip({
@@ -33,7 +34,7 @@ export default function PrayerStrip({
   hasLocation,
   locationReady,
   onTogglePrayer,
-  onOpenLocation,
+  onOpenLocation,onOpenHistory,
 }: PrayerStripProps) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -52,10 +53,18 @@ export default function PrayerStrip({
         <Text style={styles.emptyHint}>{prior.occurrence_date} · {now.getTime()<Date.parse(prior.window_end)?'ends':'ended'} {formatClock(prior.window_end)}</Text>
       </View><Text style={styles.carryTitle}>{prior.status==='done'?'✓':now.getTime()<Date.parse(prior.window_end)?'Due':'Mark late'}</Text>
     </Pressable>;
+  const historyLink=onOpenHistory&&<Pressable key="history" accessibilityRole="button" accessibilityLabel="Prayer history" onPress={onOpenHistory} style={({pressed})=>[styles.historyLink,pressed&&styles.pressed]}><Text style={styles.historyLabel}>History ›</Text></Pressable>;
+  // Keep the history control in the same header during current-day hydration.
+  // The first provider response must not replace a live touch target.
+  const header=<View style={styles.header}><Text style={styles.title}>Prayers</Text><View style={styles.headerRight}>
+    {current.length?<>
+      {dayLocked?<Text style={styles.lockedBadge}>Upcoming locked until next prayer</Text>:earlyAttempts>0?<Text style={styles.warnBadge}>Early {earlyAttempts}/3</Text>:null}
+      <Text style={styles.counter}>{doneCount}/{current.length}</Text>
+    </>:<Pressable key="location" accessibilityRole="button" accessibilityLabel={hasLocation?'Review prayer location':'Set prayer location'} disabled={!locationReady} accessibilityState={{disabled:!locationReady}} onPress={onOpenLocation} style={{minHeight:44,justifyContent:'center'}}><Text style={styles.setupLink}>{!locationReady?'Checking…':hasLocation?'Review location →':'Set location →'}</Text></Pressable>}
+    {historyLink}
+  </View></View>;
   if(!current.length)return <View style={styles.card}>
-    <View style={styles.header}><Text style={styles.title}>Prayers</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={hasLocation?'Review prayer location':'Set prayer location'} disabled={!locationReady} accessibilityState={{disabled:!locationReady}} onPress={onOpenLocation} style={{minHeight:44,justifyContent:'center'}}><Text style={styles.setupLink}>{!locationReady?'Checking…':hasLocation?'Review location →':'Set location →'}</Text></Pressable>
-    </View>
+    {header}
     <Text style={styles.emptyHint}>{!locationReady?'Checking your saved day and prayer settings.':hasLocation?'Verified prayer times are not loaded yet. Refresh or review your location and timezone.':'Choose your location and review calculated prayer times.'}</Text>
     {!!selected&&<Text testID="selected-prayer-window" style={styles.selectedWindow}>Last night’s Isha · {formatClock(selected.window_start)}–{formatClock(selected.window_end)}</Text>}
     {carry}
@@ -63,19 +72,7 @@ export default function PrayerStrip({
 
   return (
     <View style={[styles.card, dayLocked && styles.cardLocked]}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Prayers</Text>
-        <View style={styles.headerRight}>
-          {dayLocked ? (
-            <Text style={styles.lockedBadge}>Upcoming locked until next prayer</Text>
-          ) : earlyAttempts > 0 ? (
-            <Text style={styles.warnBadge}>Early {earlyAttempts}/3</Text>
-          ) : null}
-          <Text style={styles.counter}>
-            {doneCount}/{current.length}
-          </Text>
-        </View>
-      </View>
+      {header}
 
       {!!selected&&<Text testID="selected-prayer-window" accessibilityLiveRegion="polite" style={styles.selectedWindow}>
         {selected===prior?'Last night’s Isha':PRAYER_LABELS[selected.prayer]} · {formatClock(selected.window_start)}–{formatClock(selected.window_end)}
@@ -153,6 +150,7 @@ export default function PrayerStrip({
 }
 
 const styles = StyleSheet.create({
+  historyLink:{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',paddingHorizontal:4},historyLabel:{fontSize:13,fontWeight:'800',color:blue.ink},
   carry:{flexDirection:'row',alignItems:'center',gap:6,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,padding:8,minHeight:48,backgroundColor:'#e9def3'},
   carryTitle:{fontSize:12,color:blue.ink,fontWeight:'800'},
   card: {
@@ -172,11 +170,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap:'wrap',
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexShrink:1,flexWrap:'wrap',justifyContent:'flex-end',
   },
   title: {
     fontSize: theme.typography.size.xs,

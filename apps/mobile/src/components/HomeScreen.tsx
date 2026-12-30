@@ -87,6 +87,7 @@ type HomeScreenProps = {
   onOpenSettings: () => void;
   onOpenDev: () => void;
   onOpenPrayerLocation:()=>void;
+  onOpenPrayerHistory?:()=>void;
   onPokeX?: () => void;
   onDismissBubbles: () => void;
   onOpenMorningCheckIn?:()=>void;
@@ -168,7 +169,7 @@ export default function HomeScreen({
   onOpenPromises,
   onOpenAddTask,
   onOpenSettings,
-  onOpenDev,onOpenPrayerLocation,
+  onOpenDev,onOpenPrayerLocation,onOpenPrayerHistory,
   onPokeX,
   onDismissBubbles,onOpenMorningCheckIn,
 }: HomeScreenProps) {
@@ -258,7 +259,7 @@ export default function HomeScreen({
   };
   const prayerStrip=prayersEnabled?<PrayerStrip
     busy={busy} dayLocked={prayerDayLocked} earlyAttempts={prayerEarlyAttempts}
-    hasLocation={hasPrayerLocation} locationReady={prayerSetupReady} now={now} onOpenLocation={onOpenPrayerLocation}
+    hasLocation={hasPrayerLocation} locationReady={prayerSetupReady} now={now} onOpenLocation={onOpenPrayerLocation} onOpenHistory={onOpenPrayerHistory}
     onTogglePrayer={onTogglePrayer} prayers={prayerOccurrences} timeZone={prayerTimeZone}
     selectedPrayerId={selectedPrayerId}/>:null;
   const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);

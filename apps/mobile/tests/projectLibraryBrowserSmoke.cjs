@@ -67,6 +67,13 @@ const seed=[
    assert(first&&first.y<h*.55&&first.y+first.height<h,'the first saved card is fully visible near the top of the library');
    assert(second&&second.y<h*.8,'the next saved card is already within the initial viewport');
    await page.screenshot({path:out+'/library-'+w+'.png'});
+   // Small collections keep ordering out of the first viewport until the
+   // owner asks. The existing geometry checks above are unchanged.
+   assert.equal(await r('Sort by name').count(),0);await b('Sort cards').tap();await r('Sort by name').tap();
+   assert.equal(await lib.getByRole('button',{name:/Open card:/}).first().getAttribute('aria-label'),'Open card: Kotlin course');
+   await r('Sort by deadline').tap();await b('Sort cards').tap();assert.equal(await r('Sort by name').count(),0);
+   assert.equal(await lib.getByRole('button',{name:/Open card:/}).first().getAttribute('aria-label'),'Open card: Past exam');
+
    await b('Open card: Past exam').tap();await detail.getByText('1 day past deadline',{exact:true}).waitFor();await detail.getByText('1 of 2 chapters reviewed',{exact:true}).waitFor();
    await page.screenshot({path:out+'/past-detail-'+w+'.png'});
    await cardSection(page,'Plan');await b('Open syllabus').tap();await b('Edit chapter: Sets').tap();await r('Reviewed').tap();await b('Save chapter').tap();

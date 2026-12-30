@@ -18,9 +18,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 const rangeLabels:Record<ProgressWindow,string>={7:'7 days',14:'14 days',30:'30 days'};
 type JournalView='overview'|'days'|'coins';
 const sections:readonly {id:JournalView;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
-export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,onCheckinHistory,initialDay,initialWindow,initialView,backLabel='Home'}:{
+export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,onCheckinHistory,onPrayerHistory,initialDay,initialWindow,initialView,backLabel='Home'}:{
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
- onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onRecovery:(day?:string,window?:ProgressWindow,view?:'overview'|'days')=>void;initialDay?:string;initialWindow?:ProgressWindow;initialView?:JournalView;backLabel?:string;
+ onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onPrayerHistory?:()=>void;onRecovery:(day?:string,window?:ProgressWindow,view?:'overview'|'days')=>void;initialDay?:string;initialWindow?:ProgressWindow;initialView?:JournalView;backLabel?:string;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -151,6 +151,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
      <Text style={styles.copy}>{total.daysWithEntries} of {windowDays} days have saved Agenda entries. Credits reflect saved completed task rows only, not gifts, purchases or any other wallet movement.</Text>
     </>}
    </View>
+   {onPrayerHistory&&action('Open prayer history',onPrayerHistory,!profileReady)}
    <View style={styles.card} testID="progress-local-summary">{cardHeading('Study & focus','focus',semantic.care)}
     {studyReady?<><View style={styles.metrics}>{metric('Study min logged',totalStudy,semantic.plan)}{metric('Finished timer min',totalFocus,semantic.care)}</View>
      <Text style={styles.copy}>Device-local records, including completed cards. Finished timers and study credits may describe the same time, so they are never added together.</Text></>:<Text style={styles.copy}>Your saved study records could not be opened yet.</Text>}

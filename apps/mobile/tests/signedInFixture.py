@@ -125,6 +125,8 @@ def prayer_day_rows(owner, day):
 
 
 ACCOUNTS = {EXISTING: account(EXISTING, "Returning River"), PRAYER_USER: prayer_account()}
+if os.environ.get("LIFEQUEST_QA_PRAYER_HISTORY")=="1":
+    ACCOUNTS[EXISTING]["profile"]["prayer_location"]={"enabled":False,"method":1,"school":1}
 if os.environ.get("LIFEQUEST_QA_TONE_PREVIEW")=="1":
     ACCOUNTS[EXISTING]["state"]["trust"]=60
 if RECOVERY_ENABLED:
@@ -784,6 +786,8 @@ def get_filtered(rows, q):
                 rows = [r for r in rows if str(r.get(key)) == rhs]
             elif op == "gt":
                 rows = [r for r in rows if str(r.get(key)) > rhs]
+            elif op == "gte":
+                rows = [r for r in rows if str(r.get(key)) >= rhs]
             elif op == "lte":
                 rows = [r for r in rows if str(r.get(key)) <= rhs]
             elif op == "in":
@@ -1097,8 +1101,35 @@ class Handler(BaseHTTPRequestHandler):
                         if values.startswith("in.("):rows=[r for r in rows if r["result_id"] in values[4:-1].split(",")]
                     return self.respond(rows)
                 if endpoint == "prayer_occurrences" and email == PRAYER_USER:
-                    dates = [now().date()-timedelta(days=1),now().date(),now().date()+timedelta(days=22),now().date()+timedelta(days=24)]
-                    return self.respond(get_filtered([row for day in dates for row in prayer_day_rows(owner,day)],q))
+                    if "user_id" in q and q["user_id"]!=["eq."+owner]:
+                        return self.reject("Different prayer owner",403)
+                    current=now().date()
+                    dates = [current-timedelta(days=1),current,current+timedelta(days=22),current+timedelta(days=24)]
+                    rows=[row for day in dates for row in prayer_day_rows(owner,day)]
+                    if os.environ.get("LIFEQUEST_QA_PRAYER_HISTORY")=="1":
+                        yesterday=(current-timedelta(days=1)).isoformat()
+                        for row in rows:
+                            if row["occurrence_date"]!=yesterday:continue
+                            if row["prayer"]=="fajr":
+                                row.update(status="done",marked_at=(current-timedelta(days=1)).isoformat()+"T05:30:00Z",within_window=True)
+                            elif row["prayer"]=="dhuhr":
+                                row.update(status="done",marked_at=yesterday+"T15:05:00Z",within_window=False)
+                            elif row["prayer"]=="isha":
+                                row.update(status="done",marked_at=current.isoformat()+"T01:00:00Z",within_window=True)
+                            elif row["prayer"]=="maghrib":row.update(status="skipped")
+                        partial=prayer_day_rows(owner,current-timedelta(days=3))[0]
+                        partial.update(status="done",marked_at=None,within_window=None)
+                        rows.append(partial)
+                        rows.extend(prayer_day_rows(owner,current-timedelta(days=8)))
+                        rows.extend(prayer_day_rows(owner,current-timedelta(days=20)))
+                        rows.extend(prayer_day_rows(owner,current-timedelta(days=31)))
+                    filtered=get_filtered(rows,q)
+                    if q.get("order")==["occurrence_date.desc"]:
+                        filtered.sort(key=lambda row:row["occurrence_date"],reverse=True)
+                    return self.respond(filtered[:int(q.get("limit",[len(filtered)])[0])],count=len(filtered) if "count=exact" in self.headers.get("Prefer","") else None)
+                if endpoint == "prayer_occurrences":
+                    if "user_id" in q and q["user_id"]!=["eq."+owner]:return self.reject("Different prayer owner",403)
+                    return self.respond([],count=0 if "count=exact" in self.headers.get("Prefer","") else None)
                 if endpoint == "prayer_daily_locks" and email == PRAYER_USER:
                     return self.respond({"early_attempts":0,"locked":False,"locked_until":None})
                 if endpoint == "day_closures":

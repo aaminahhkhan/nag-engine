@@ -1,3 +1,4 @@
+import {prayerHistoryIntent} from '@foundation/core';
 import NamedCardNotesScreen from './NamedCardNotesScreen';
 import {parseNamedCardNotes,namedNotesCandidates,type NamedNotesRequest} from '@foundation/core';
 import {chatQuietPauseIntent,type QuietPauseMinutes} from '@foundation/core';
@@ -134,6 +135,7 @@ type ChatProps = {
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
   onProgress?:(window?:ProgressWindow)=>void;
+  onPrayerHistory?:(window:ProgressWindow)=>void;
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
   onAvailability?:(offset:PlanningDayOffset,window?:{start:string;end:string},weeklyConflicts?:boolean)=>void;
@@ -161,7 +163,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -1806,6 +1808,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!countMissedStudy(projects,today)){say('I don’t see a past study session I can safely move. No need to create one.');return;}
       setCatchUpOpen('single');say('Choose free minutes after your other plans. We’ll review just one study session. The rest can wait.');return;
     }
+    const prayerRead=prayerHistoryIntent(trimmed);
+    if(prayerRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(prayerRead.kind==='clarify'){say('I can show 7, 14 or 30 saved calendar dates, including today. Try “Show my prayer history for the last 14 days”.');return;}
+      if(!active||!ownerId||!onPrayerHistory||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved prayer records yet. Try Prayer history from Home or the Progress journal when your calendar is ready.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
+      say('Here are your saved prayer records. An unmarked or missing date doesn’t tell me whether you prayed.');onPrayerHistory(prayerRead.window);return;
+    }
     const progressRead=progressPeriodIntent(contextualHistory??trimmed);
     const pastRead=progressRead?null:pastHistoryIntent(contextualHistory??trimmed,today);
     if(progressRead||pastRead){
@@ -2910,6 +2921,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {label:'Evening review',keywords:["night day summary wrap up"],action:()=>quickSubmit('Evening review')},
       {label:'Check-in history',keywords:["morning evening journal"],action:()=>quickSubmit('Daily review history')},
       ...(onProgress?[{label:'Review saved progress',keywords:["history progress journal stats"],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>quickSubmit('Show my progress')}]:[]),
+      ...(onPrayerHistory?[{label:'Review prayer history',keywords:['prayers salah namaz marked dates'],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>quickSubmit('Show my prayer history')}]:[]),
     ]},
     {id:'x',label:'X & me',description:'Take a break, chat, or review what X knows.',tools:[
       {label:'X’s real name',keywords:["character name"],action:()=>quickSubmit('What’s your real name?')},

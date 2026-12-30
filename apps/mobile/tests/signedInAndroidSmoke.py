@@ -783,6 +783,10 @@ def prayer_break():
     credentials(PRAYER_USER, "fixturepass123")
     ui.find("Prayer Willow")
     ui.find("0 Coins")
+    # Real read-only history uses today's and yesterday's stored windows.
+    button("Prayer history",scroll=True);ui.find("Prayer history");ui.scroll_find("2 of 7 dates have saved records.")
+    button("Previous prayer date",scroll=True);ui.scroll_find("Saved window:",exact=False)
+    ui.capture("native-prayer-history");button("Home");ui.find("Prayer Willow");ui.find("0 Coins")
     # Independent real Android request check for safe opt-in. The fixture
     # already supplies exact UTC prayer windows; never use guessed device
     # clocks. Do not require a positive alarm if the current UTC day has no
@@ -1461,10 +1465,11 @@ def multi_day_study(review_free_study=False):
     # The ordinary card library can now find a saved step by its own label,
     # rather than requiring the owner to remember the project title.
     button("Show all cards",scroll=True)
+    button("Sort cards",scroll=True)
     button("Sort by name",scroll=True);assert ui.find("Sort by name",checkable=True).get("checked")=="true"
     ui.capture("native-project-library-name-order")
     button("Sort by deadline",scroll=True);assert ui.find("Sort by deadline",checkable=True).get("checked")=="true"
-    fill_exact("Search cards","Arrays")
+    button("Sort cards",scroll=True);fill_exact("Search cards","Arrays")
     ui.scroll_find("1 matching card in this group")
     ui.capture("native-roadmap-library-search");button("Open card: Cedar roadmap",scroll=True)
     ui.scroll_find("Hide learning path");ui.scroll_find("Ready now (1)");ui.scroll_find("Arrays")

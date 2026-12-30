@@ -77,6 +77,7 @@ import {useLocalAISettings} from './src/lib/useLocalAISettings';
 import XNagStrip from './src/components/XNagStrip';
 import HomeScreen from './src/components/HomeScreen';
 import ProgressJournalScreen from './src/components/ProgressJournalScreen';
+import PrayerHistoryScreen from './src/components/PrayerHistoryScreen';
 import PlayerProfileScreen from './src/components/PlayerProfileScreen';
 import MedicationScreen from './src/components/MedicationScreen';
 import HelpScreen from './src/components/HelpScreen';
@@ -131,7 +132,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'player' | 'agenda-batch' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'player' | 'agenda-batch' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'prayer-history' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -146,6 +147,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/study-focus') return 'study-focus';
   if (hash === '#/study-recall') return 'study-recall';
   if (hash === '#/prayer-break') return 'prayer-break';
+  if (hash === '#/prayer-history') return 'prayer-history';
   if (hash === '#/offline-plan') return 'offline-plan';
   if (hash === '#/memory') return 'memory';
   if (hash === '#/medications') return 'medications';
@@ -267,6 +269,7 @@ function SignedInShell({
   const [progressPlayerEntry,setProgressPlayerEntry]=useState<'overview'|'coins'|null>(null);
   useEffect(()=>{if(route!=='progress'&&route!=='agenda')setProgressPlayerEntry(null);},[route]);
   const [progressChatSeed,setProgressChatSeed]=useState<{owner:string;day:string;zone:string;window:ProgressWindow}>();
+  const [prayerHistoryOrigin,setPrayerHistoryOrigin]=useState<{back:'home'|'progress'|'chat';window:ProgressWindow}>({back:'home',window:7});
   useEffect(()=>{if(route!=='progress'&&route!=='agenda')setProgressChatSeed(undefined);},[route]);
   useEffect(()=>{if(route!=='agenda')setRecoveryOrigin(null);},[route]);
   useEffect(()=>{if(route!=='progress')setProgressReturnDay(undefined);},[route]);
@@ -341,7 +344,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='protected'||route==='care'||route==='progress'||route==='player'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
+  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='prayer-history'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='protected'||route==='care'||route==='progress'||route==='player'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const deviceAlerts=useDeviceAlertPreferences(session.user.id);
   const quietPause=useInAppQuietPause(session.user.id);
@@ -738,7 +741,7 @@ function SignedInShell({
             if(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||data.error||!data.calendarSnapshotReady||!taskSpotlightScopeCurrent(seed,session.user.id,data.todayDate,data.timezone,new Date())||taskSpotlightRows(data.occurrences,data.todayDate,seed.kind,new Date())===null)return false;
             setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(false);setInitialRecovery(false);setRecoveryOrigin(null);setAgendaAlert(null);
             setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setAgendaTaskSpotlight(seed);setAgendaEntryVersion(n=>n+1);setRoute('agenda');return true;
-          }} onRecovery={(day,recent)=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(day);setInitialRecoveryOverview(recent?{owner:session.user.id,today:data.todayDate,zone:data.timezone}:undefined);setInitialRecovery(true);setRecoveryOrigin('chat');setRoute('agenda');}} onDayWindow={(start,end)=>{setReturnToTimeline(false);setReturnToStudy(false);setDayWindowDraft({day:data.todayDate,zone:data.timezone,start,end});setRoute('agenda');}} onVerifyStudyOffer={verifyPlanSnapshot} onFocusStudy={seed=>{setStudyFocusSeed(seed);setReturnToStudy(true);setReturnToTimeline(false);setRoute('study-focus');}} onStudySlots={(window,windows,delay,revision)=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window,windows,day:data.todayDate,zone:data.timezone,delay,owner:session.user.id,revision});setRoute('agenda');}} onProgress={window=>{if(window&&(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||profileDayKey(new Date(Date.now()),data.timezone)!==data.todayDate))return;setProgressChatSeed(window?{owner:session.user.id,day:data.todayDate,zone:data.timezone,window}:undefined);setRoute('progress');}} onFocusEarn={()=>openFocus('chat')} onAgendaBatch={(offset,windows,mixed)=>openAgendaBatch(offset,'chat',windows,mixed,!windows?{owner:session.user.id,today:data.todayDate,zone:data.timezone,day:studySlotDay(data.todayDate,offset)??data.todayDate,start:'',end:'',rest:restPreference}:undefined)} onAvailability={(offset,window,weeklyConflicts)=>openAgendaBatch(offset,'chat',undefined,false,{owner:session.user.id,today:data.todayDate,zone:data.timezone,day:studySlotDay(data.todayDate,offset)??data.todayDate,start:window?.start??'',end:window?.end??'',rest:restPreference},true,!!weeklyConflicts)} onLaterAgenda={(date,includeCards)=>openLaterAgenda('chat',date,includeCards)} onWeeklyTimeline={date=>{if(date&&!weeklyOverviewContainsDate(data.todayDate,date))return;setTimelineChatFocus(date?{owner:session.user.id,today:data.todayDate,zone:data.timezone,date}:undefined);setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onPrivateReminder={(intent,reply)=>{
+          }} onRecovery={(day,recent)=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(day);setInitialRecoveryOverview(recent?{owner:session.user.id,today:data.todayDate,zone:data.timezone}:undefined);setInitialRecovery(true);setRecoveryOrigin('chat');setRoute('agenda');}} onDayWindow={(start,end)=>{setReturnToTimeline(false);setReturnToStudy(false);setDayWindowDraft({day:data.todayDate,zone:data.timezone,start,end});setRoute('agenda');}} onVerifyStudyOffer={verifyPlanSnapshot} onFocusStudy={seed=>{setStudyFocusSeed(seed);setReturnToStudy(true);setReturnToTimeline(false);setRoute('study-focus');}} onStudySlots={(window,windows,delay,revision)=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window,windows,day:data.todayDate,zone:data.timezone,delay,owner:session.user.id,revision});setRoute('agenda');}} onProgress={window=>{if(window&&(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||profileDayKey(new Date(Date.now()),data.timezone)!==data.todayDate))return;setProgressChatSeed(window?{owner:session.user.id,day:data.todayDate,zone:data.timezone,window}:undefined);setRoute('progress');}} onPrayerHistory={window=>{setPrayerHistoryOrigin({back:'chat',window});setRoute('prayer-history');}} onFocusEarn={()=>openFocus('chat')} onAgendaBatch={(offset,windows,mixed)=>openAgendaBatch(offset,'chat',windows,mixed,!windows?{owner:session.user.id,today:data.todayDate,zone:data.timezone,day:studySlotDay(data.todayDate,offset)??data.todayDate,start:'',end:'',rest:restPreference}:undefined)} onAvailability={(offset,window,weeklyConflicts)=>openAgendaBatch(offset,'chat',undefined,false,{owner:session.user.id,today:data.todayDate,zone:data.timezone,day:studySlotDay(data.todayDate,offset)??data.todayDate,start:window?.start??'',end:window?.end??'',rest:restPreference},true,!!weeklyConflicts)} onLaterAgenda={(date,includeCards)=>openLaterAgenda('chat',date,includeCards)} onWeeklyTimeline={date=>{if(date&&!weeklyOverviewContainsDate(data.todayDate,date))return;setTimelineChatFocus(date?{owner:session.user.id,today:data.todayDate,zone:data.timezone,date}:undefined);setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onPrivateReminder={(intent,reply)=>{
             if(!data.profile||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return false;
             if(intent.kind!=='open'&&(!medications.ready||medications.saving||medications.error))return false;
             setMedicationTarget(undefined);setMedicationFromAgenda(false);setMedicationFromChat(true);medicationChatReply.current=reply;
@@ -927,12 +930,17 @@ function SignedInShell({
         }} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route==='player'? (
         <PlayerProfileScreen key={session.user.id} name={data.displayName} state={data.userState} rules={data.progressionRules} ready={!!data.profile?.onboarded_at&&!data.loading&&!data.calendarChanging} refreshing={data.loading||data.busy} onBack={()=>setRoute('home')} onRefresh={()=>void data.refreshData()} onFocus={()=>openFocus('player')} onJournal={view=>{setProgressChatSeed(undefined);setProgressReturnDay(undefined);setProgressReturnRange(undefined);setProgressPlayerEntry(view);setRoute('progress');}}/>
+      ) : route==='prayer-history'?(
+        <PrayerHistoryScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
+          ready={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} initialWindow={prayerHistoryOrigin.window}
+          backLabel={prayerHistoryOrigin.back==='progress'?'Journal':prayerHistoryOrigin.back==='chat'?'Chat':'Home'} onBack={()=>setRoute(prayerHistoryOrigin.back)}/>
       ) : route === 'progress' ? (
         progressChatSeed&&(progressChatSeed.owner!==session.user.id||progressChatSeed.day!==data.todayDate||progressChatSeed.zone!==data.timezone)?
           <View style={{flex:1,padding:24,gap:16}}><Text style={{color:blue.cream}}>Your profile calendar changed. Open progress again for the current dates.</Text><Pressable accessibilityRole="button" accessibilityLabel="Back to Chat" style={{minHeight:44,justifyContent:'center'}} onPress={()=>setRoute('chat')}><Text style={{color:blue.cream}}>Back to Chat</Text></Pressable></View>:
         <ProgressJournalScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
           profileReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} userState={data.userState} cards={projects.allCards} studyReady={projects.ready&&!projects.error}
           onHome={()=>setRoute(progressChatSeed?'chat':progressPlayerEntry?'player':'home')} backLabel={progressChatSeed?'Chat':progressPlayerEntry?'Player':'Home'} onCards={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
+          onPrayerHistory={()=>{setPrayerHistoryOrigin({back:'progress',window:7});setRoute('prayer-history');}}
           onCheckinHistory={()=>{if(!data.profile?.onboarded_at||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;setDailyReviewRequest({owner:session.user.id,day:data.todayDate,zone:data.timezone,id:Crypto.randomUUID(),mode:'history'});setRoute('chat');}}
           initialDay={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnDay:undefined} initialWindow={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnRange.window:progressChatSeed?.window} initialView={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnRange.view:progressPlayerEntry??undefined} onRecovery={(day,window,view)=>{if(window)setProgressReturnRange({owner:session.user.id,day:data.todayDate,zone:data.timezone,window,view:view??'days'});if(progressChatSeed&&window)setProgressChatSeed({...progressChatSeed,window});setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(day);setInitialRecoveryOverview(undefined);setInitialRecovery(true);setRecoveryOrigin('progress');setRoute('agenda');}}/>
       ) : route === 'cards' ? (
@@ -1114,6 +1122,7 @@ function SignedInShell({
           onOpenAddTask={() => {setAgendaDateTaskSeed(undefined);setAddModalOpen(true);}}
           onOpenSettings={() => { data.clearError(); setSettingsOpen(true); }}
           onOpenDev={() => setRoute('dev')}
+          onOpenPrayerHistory={()=>{setPrayerHistoryOrigin({back:'home',window:7});setRoute('prayer-history');}}
           onOpenPrayerLocation={()=>{if(!data.profile||data.loading||data.calendarChanging||data.needsOnboarding||data.agendaUnavailable)return;data.clearError();setPrayerLocationOpen(true);}}
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles} onOpenMorningCheckIn={openMorningCheckIn}

@@ -1,6 +1,6 @@
 import QuestArtBadge from './QuestArtBadge';
 import ProjectCardStatus,{cardStatusHint} from './ProjectCardStatus';
-import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,type ComponentRef} from 'react';
+import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import {Keyboard,Platform,Pressable,StyleSheet,Text,TextInput,View,type LayoutChangeEvent,type ViewProps} from 'react-native';
 import {sortProjectLibrary,projectLibraryPage,importantProjectCards,formatProjectDate,projectDeadlineReviewCards,projectLibraryMatch,projectFollowUpReview,savedProjectCheckIns,type CardLibraryMatch,type ProjectCard,type ProjectLibrarySort} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -43,6 +43,9 @@ export default function ProjectCardLibrary({cards,today,disabled,preparing=false
   return ordered.map(card=>({card,match:q?projectLibraryMatch(card,q):null,group:filter==='followups'?followUpGroups.get(card.id):undefined})).filter(row=>!q||row.match!==null);
  },[cards,attention,important,followups,followUpGroups,filter,query,reorder,sort]);
  const window=projectLibraryPage(rows,page);
+ const [sortOpen,setSortOpen]=useState(false);
+ useEffect(()=>setSortOpen(false),[filter,query]);
+ const compactSort=reorder&&rows.length>1&&window.pages===1;
  useEffect(()=>{if(page!==window.page)onPage(window.page,false);},[page,window.page,onPage]);
  const topPrev=useRef<ComponentRef<typeof Pressable>>(null),topNext=useRef<ComponentRef<typeof Pressable>>(null),focusPage=useRef<'previous'|'next'|null>(null);
  const sortRefs=useRef<Partial<Record<ProjectLibrarySort,ComponentRef<typeof Pressable>|null>>>({});
@@ -67,6 +70,7 @@ export default function ProjectCardLibrary({cards,today,disabled,preparing=false
    {cards.length>0&&<View style={styles.searchField}>
     <TextInput accessibilityLabel="Search cards" placeholder="Find a card, subject or topic…" placeholderTextColor={theme.colors.textMuted} value={query} onChangeText={onQuery} editable={!disabled} style={styles.search} maxLength={100}/>
     {!!query&&<Pressable accessibilityRole="button" accessibilityLabel="Clear card search" disabled={disabled} onPress={()=>onQuery('')} style={({pressed})=>[styles.clear,pressed&&buttonArt.pressed]}><Text style={styles.clearLabel}>Clear</Text></Pressable>}
+    {compactSort&&<Pressable accessibilityRole="button" accessibilityLabel="Sort cards" accessibilityState={{expanded:sortOpen,disabled}} disabled={disabled} onPress={()=>{Keyboard.dismiss();setSortOpen(value=>!value);}} style={({pressed})=>[styles.clear,pressed&&buttonArt.pressed]}><Text style={styles.clearLabel}>{sortOpen?'Close':sort==='name'?'A–Z':'Sort'}</Text></Pressable>}
    </View>}
    <View style={styles.filters} accessibilityRole="radiogroup" accessibilityLabel="Filter cards">
     {filters.map(({id,label})=><Pressable key={id} ref={node=>{radioRefs.current[id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===id?0:-1,onKeyDown:(event:KeyEvent)=>radioKey(event,id)}:{})} disabled={disabled} accessibilityRole="radio" accessibilityLabel={id==='followups'?'X check-ins':(id==='exam'?'Exam':id==='project'?'Project':label)+' cards'} accessibilityState={{checked:filter===id,disabled}} aria-checked={filter===id} onPress={()=>onFilter(id)} style={({pressed})=>[styles.filter,filter===id&&[styles.selectedFilter,{backgroundColor:filterTone(id).surface,borderColor:filterTone(id).ink,borderBottomColor:filterTone(id).ink}],pressed&&buttonArt.pressed]}>
@@ -77,7 +81,7 @@ export default function ProjectCardLibrary({cards,today,disabled,preparing=false
    {filter==='attention'&&<View style={styles.reviewHint}><Text style={styles.reviewTitle}>{today?'Review saved dates':'Calendar unavailable'}</Text><Text style={styles.reviewCopy}>{today?'Past or current deadlines, and cards with no valid date. A missing date can be intentional. Nothing is marked or moved.':'Refresh your profile calendar before reviewing saved dates.'}</Text></View>}
    {filter==='followups'&&<View style={[styles.reviewHint,styles.followUpHint]} testID="check-in-review-summary"><Text style={[styles.reviewTitle,styles.followUpInk]}>{followups?'Review your X check-ins':'Calendar unavailable'}</Text><Text style={[styles.reviewCopy,styles.followUpInk]}>{followups?'Your chosen follow-up dates, not deadlines. Earlier dates do not mean missed work. Open a card to review its date.':'Refresh your profile calendar before reviewing dates.'}</Text>{followups&&<Text style={[styles.reviewTitle,styles.followUpInk]}>{followups.filter(row=>row.group==='today').length} today · {followups.filter(row=>row.group==='earlier').length} earlier · {followups.filter(row=>row.group==='upcoming').length} upcoming</Text>}</View>}
    {!!query.trim()&&<Text accessibilityLiveRegion="polite" style={styles.matchCount}>{rows.length} {rows.length===1?'matching card':'matching cards'} in this group</Text>}
-   {reorder&&rows.length>1&&<View style={styles.browseControls}>
+   {reorder&&rows.length>1&&(!compactSort||sortOpen)&&<View style={styles.browseControls}>
     <Text style={styles.browseTitle}>Browse by</Text>
     <View accessibilityRole="radiogroup" accessibilityLabel="Card sort order" style={styles.sortRow}>
      {([{id:'deadline',label:'Deadline'},{id:'name',label:'Name A–Z'}] as const).map(item=><Pressable key={item.id} ref={node=>{sortRefs.current[item.id]=node;}} {...(Platform.OS==='web'?{tabIndex:sort===item.id?0:-1,onKeyDown:(event:KeyEvent)=>sortKey(event,item.id)}:{})} accessibilityRole="radio" accessibilityLabel={'Sort by '+(item.id==='name'?'name':'deadline')} accessibilityState={{checked:sort===item.id,disabled}} aria-checked={sort===item.id} disabled={disabled} onPress={()=>onSort(item.id)} style={({pressed})=>[styles.sortChoice,sort===item.id&&styles.sortSelected,pressed&&buttonArt.pressed]}><Text style={sort===item.id?styles.sortSelectedText:styles.sortText}>{item.label}</Text></Pressable>)}
