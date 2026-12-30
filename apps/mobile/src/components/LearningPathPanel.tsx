@@ -12,8 +12,8 @@ import LearningRoadmapEditor from './LearningRoadmapEditor';
 
 type Draft={expected:LearningStep|null;input:LearningStepInput;owner:string;day:string;zone:string;projectDeadline:string};
 type Review={kind:'complete'|'undo'|'remove';expected:LearningStep;day:string;zone:string};
-export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,onReload,initialOpen=false}:{
- card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;initialOpen?:boolean;
+export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,onReload,initialOpen=false,initialSelectedStepId}:{
+ card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;initialOpen?:boolean;initialSelectedStepId?:string;
  onChange:(change:LearningChange,reviewDay:string,reviewZone:string)=>Promise<{ok:boolean;error?:string}>;
  onBatchChange:(review:LearningRoadmapReview)=>Promise<{ok:boolean;error?:string}>;onReload:()=>void;
 }){
@@ -27,6 +27,7 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
  useProjectDraftGuard(open&&!!(draft||review||roadmapOpen));
  const lock=useRef(false),disabled=saving||pending||!ready||!!card.completed;
  const byId=new Map(path.map(s=>[s.id,s]));
+ const selectedReady=summary.ready.find(step=>step.id===initialSelectedStepId);
  const draftStale=!!draft&&(peerChanged||draft.owner!==owner||draft.day!==today||draft.zone!==zone||draft.projectDeadline!==card.dueDate||!!draft.expected&&JSON.stringify(byId.get(draft.expected.id))!==JSON.stringify(draft.expected));
  // A second web tab can save a newer account-owned roadmap during
  // editing. Keep the unsent draft visible but require an explicit reopen.
@@ -63,10 +64,12 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
  const row=(step:LearningStep)=>{
   const missing=step.prerequisites.filter(id=>!byId.get(id)?.completedOn),done=!!step.completedOn,locked=!done&&missing.length>0;
   const reviewing=review?.expected.id===step.id;
+  const highlighted=step.id===initialSelectedStepId&&summary.ready.some(s=>s.id===step.id);
   const available=!disabled&&!draft&&!review&&!roadmapOpen;
   const target=learningTargetLabel(step,card,today),targetAttention=!!target&&(!done&&step.targetDate!<today||target.includes('After project deadline')||target.includes('Prerequisite has a later target'));
   const minutes=focusTotals.get(step.id)??0,tone=done?semantic.done:locked?semantic.pending:semantic.plan;
-  return <View key={step.id} style={[styles.step,{borderLeftColor:tone.ink}]}>
+  return <View key={step.id} testID={highlighted?"free-time-selected-learning-step":undefined} style={[styles.step,{borderLeftColor:tone.ink},highlighted&&styles.highlightedStep]}>
+   {highlighted&&<Text style={styles.highlightKicker}>FROM YOUR FREE-TIME REVIEW</Text>}
    <View style={styles.row}><Text style={styles.tag}>{learningKindLabels[step.kind]}</Text><Text style={[styles.badge,done?styles.done:locked?styles.locked:styles.ready]}>{done?'Checked':locked?'Waiting':'Ready'}</Text></View>
    <Text accessibilityRole="header" style={styles.subtitle}>{step.title}</Text>
    <Text style={styles.copy}>{step.minutes===null?'No estimate':step.minutes+' min estimated'}{step.completedOn?' · '+formatProjectDate(step.completedOn):''}</Text>
@@ -93,6 +96,7 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
   {targets.some(row=>row.label.includes('After project deadline'))&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{targets.filter(row=>row.label.includes('After project deadline')).length+' '+(targets.filter(row=>row.label.includes('After project deadline')).length===1?'target date needs':'target dates need')+' review after the project deadline changed.'}</Text>}
   {!!path.length&&<View accessibilityRole="progressbar" accessibilityLabel="Learning steps completed" accessibilityValue={{min:0,max:path.length,now:summary.complete.length}} style={styles.track}><View style={[styles.fill,{width:`${summary.complete.length/path.length*100}%`}]}/></View>}
   {open&&<>
+   {selectedReady&&!roadmapOpen&&<><Text accessibilityRole="header" style={styles.subtitle}>Ready now ({summary.ready.length})</Text>{row(selectedReady)}</>}
    <Text style={styles.copy}>Choose skills, lessons, practice, review and milestones. Optional target dates are personal goals, not alarms. A step waits until its prerequisites are checked. No automatic rewards or tasks.</Text>
    {!card.completed&&!draft&&!roadmapOpen&&<View style={styles.row}>
      <StudyAction label="Add learning step" disabled={disabled||!!review} onPress={newStep}/>
@@ -117,7 +121,7 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
    {!!notice&&!review&&!draft&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
    {roadmapOpen?<Text style={styles.copy}>{path.length?path.length+' saved '+(path.length===1?'step stays':'steps stay')+' unchanged during this review.':'Nothing has been added to your learning path yet.'}</Text>:<>
     {!path.length&&!draft&&<Text style={styles.copy}>Your learning path is empty. Add a step you want to work on.</Text>}
-    {summary.ready.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Ready now ({summary.ready.length})</Text>{summary.ready.map(row)}</>}
+    {summary.ready.length>(selectedReady?1:0)&&<><Text accessibilityRole="header" style={styles.subtitle}>{selectedReady?'Other ready steps ('+(summary.ready.length-1)+')':'Ready now ('+summary.ready.length+')'}</Text>{summary.ready.filter(step=>step.id!==selectedReady?.id).map(row)}</>}
     {summary.blocked.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Waiting ({summary.blocked.length})</Text>{summary.blocked.map(row)}</>}
     {summary.complete.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Checked ({summary.complete.length})</Text>{summary.complete.map(row)}</>}
    </>}
@@ -128,6 +132,7 @@ const styles=StyleSheet.create({
  panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:8},
  headingRow:{flexDirection:'row',alignItems:'center',gap:6,flexWrap:'wrap'},headingText:{flex:1,minWidth:100},title:{fontSize:17,fontWeight:'800',color:blue.ink},subtitle:{color:blue.ink,fontSize:15,fontWeight:'800'},copy:{color:blue.secondary,fontSize:13,lineHeight:19},label:{color:blue.ink,fontWeight:'700',fontSize:13},
  track:{height:8,borderRadius:6,backgroundColor:blue.paperBorder,overflow:'hidden'},fill:{height:8,backgroundColor:blue.violet},
+ highlightedStep:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},highlightKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.6},
  step:{borderColor:blue.paperBorder,borderWidth:1,borderLeftWidth:4,borderRadius:10,backgroundColor:'#fffbf0',padding:9,gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},
  tag:{color:blue.secondary,fontWeight:'700',fontSize:12},badge:{fontWeight:'800',fontSize:12,borderRadius:6,paddingHorizontal:7,paddingVertical:4},ready:{backgroundColor:'#e4e8cb',color:'#36543a'},locked:{backgroundColor:'#eee1ca',color:'#795927'},done:{backgroundColor:'#ded5ed',color:blue.ink},
  targetBadge:{alignSelf:'flex-start',paddingHorizontal:8,paddingVertical:5,borderWidth:1,borderRadius:7},targetText:{fontSize:13,fontWeight:'700'},targetNormal:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},targetNormalText:{color:semantic.plan.ink},targetAttention:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},targetAttentionText:{color:semantic.pending.ink},

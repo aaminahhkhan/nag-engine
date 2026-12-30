@@ -128,3 +128,43 @@ describe('one free-time activity across Agenda and study',()=>{
   expect(chooseFreeTimeActivity([],cards.map(c=>({...c,studyPlan:{targetMinutes:5,sessions:[study('untimed',5)]}})),new Date(today+'T18:55Z'),new Date(today+'T19:30Z'),{timeZone:zone})).toMatchObject({kind:'no_fit',minutesAvailable:5});
  });
 });
+
+describe('authored project learning fallback',()=>{
+ const zone='Asia/Karachi',today='2026-12-08';
+ const step=(id:string,minutes:number|null,extra:Partial<import('../src/planner/learningPath').LearningStep>={}):import('../src/planner/learningPath').LearningStep=>({id,title:id,kind:'practice',minutes,prerequisites:[],...extra});
+ const course=(id:string,path:import('../src/planner/learningPath').LearningStep[],extra:Partial<ProjectCard>={}):ProjectCard=>({id,title:id,kind:'project',dueDate:'2026-12-20',nextStep:'',progress:[],learningPath:path,...extra});
+ const choose=(tasks:Parameters<typeof chooseFreeTimeActivity>[0],cards:ProjectCard[],minutes=25,extra:Partial<Parameters<typeof chooseFreeTimeActivity>[4]>={})=>chooseFreeTimeActivity(tasks,cards,now,later(minutes),{timeZone:zone,...extra});
+ const cards=[course('course',[step('Arrays',10),step('Lists',3,{prerequisites:['Arrays']}),step('Unknown',null)])];
+ it('offers only a fitting ready authored step after actual Agenda and study',()=>{
+  expect(choose([make('unknown',null)],cards)).toMatchObject({kind:'learning',cardId:'course',step:{id:'Arrays',minutes:10}});
+  expect(choose([make('task',5)],cards)).toMatchObject({kind:'task',task:{id:'task'}});
+  const exam:ProjectCard={kind:'exam',id:'exam',title:'Exam',dueDate:'2026-12-20',nextStep:'',progress:[],studyPlan:{targetMinutes:5,sessions:[{id:'review',topic:'Review',day:today,minutes:5,complete:false,onAgenda:true}]}};
+  expect(choose([],[...cards,exam])).toMatchObject({kind:'study',cardId:'exam'});
+ });
+ it('preserves rest, commitments, safety buffer and timer protection',()=>{
+  expect(choose([],cards,25,{rest:true})).toMatchObject({kind:'rest'});
+  expect(choose([],cards,25,{reserveFirstMinutes:14})).toMatchObject({kind:'no_fit',minutesAvailable:11});
+  expect(choose([],cards,25,{reserveFirstMinutes:13})).toMatchObject({kind:'learning',minutesAvailable:12,reservedRestMinutes:13});
+  expect(choose([],cards,25,{commitments:[{starts_at:later(10).toISOString(),ends_at:later(30).toISOString()}]})).toMatchObject({kind:'next_commitment'});
+  expect(choose([make('unknown fixed',null,{schedule_time:'17:00'})],cards)).toMatchObject({kind:'unknown_commitment'});
+  expect(choose([],[{...cards[0],focusSession:{id:'timer',minutes:15,remainingMs:300000,endAtMs:later(5).getTime(),zone}}])).toMatchObject({kind:'focus_in_progress'});
+ });
+ it('refuses duplicates, checked steps, missing estimates, future prerequisites, invalid paths and expired projects',()=>{
+  const p=course('future',[step('Future',5,{completedOn:'2026-12-09'}),step('Prerequisite dependent',3,{prerequisites:['Future']})]);
+  expect(choose([make('  ARRAYS ',null,{occurrence_date:today})],cards)).toMatchObject({kind:'missing_duration'});
+  expect(choose([make('Arrays',10,{status:'done',occurrence_date:today})],cards)).toMatchObject({kind:'no_fit'});
+  expect(choose([make('Arrays',5,{occurrence_date:'2026-12-09'})],cards)).toMatchObject({kind:'learning'});
+  expect(choose([],[p,course('expired',[step('Expired',5)],{dueDate:'2026-12-07'}),course('archived',[step('Archived',5)],{archived:{day:today,zone}}),course('invalid',[step('Invalid',5,{targetDate:'2026-12-21'})]),course('dup',[step('A',5)]),course('dup',[step('B',5)]),course('checked',[step('Checked',5,{completedOn:today})]),course('cycle',[step('cycle',5,{prerequisites:['cycle']})])])).toMatchObject({kind:'no_fit'});
+ });
+ it('clips a ready learning step at the saved profile midnight rather than device time',()=>{
+  const cards=[course('course',[step('Short',3),step('Long',10)])];
+  const start=new Date(today+'T18:55:00Z'),end=new Date(today+'T19:30:00Z');
+  expect(chooseFreeTimeActivity([],cards,start,end,{timeZone:zone})).toMatchObject({kind:'learning',step:{id:'Short'},minutesAvailable:5});
+  expect(chooseFreeTimeActivity([],[course('long',[step('Long',10)])],start,end,{timeZone:zone})).toMatchObject({kind:'no_fit',minutesAvailable:5});
+ });
+ it('uses explicit earliest target and stable per-step exclusion without duplicate recommendation',()=>{
+  const c=[course('long',[step('later',3,{targetDate:'2026-12-19'})]),course('soon',[step('near',10,{targetDate:'2026-12-10'})])];
+  expect(choose([],c)).toMatchObject({kind:'learning',cardId:'soon',step:{id:'near'}});
+  expect(choose([],c,25,{excludedIds:new Set(['learning:'+JSON.stringify(['soon','near'])])})).toMatchObject({kind:'learning',cardId:'long'});
+ });
+});

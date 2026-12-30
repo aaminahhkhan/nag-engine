@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState,type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInMinutes, planDayCheckIn,freeTimeStudyKey,type ProjectCard, type CheckInStage, type CheckInValues, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
+import { parseCheckInMinutes, planDayCheckIn,freeTimeStudyKey,freeTimeLearningKey,type ProjectCard, type CheckInStage, type CheckInValues, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -61,6 +61,10 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks,cards
     if(plan.choice.kind==='study'){
       const choice=plan.choice,topic=choice.session.topic||choice.exam;
       onResult(lead+'After rest, '+open+' is open'+boundary+'. If you want to study, “'+topic+'” ('+choice.session.minutes+' min) from '+choice.exam+' fits. '+(choice.nearDeadline?'That exam is close. ':'')+'This is your saved block, not a new appointment. Nothing moved.',freeTimeStudyKey(choice.cardId,choice.session.id));return;
+    }
+    if(plan.choice.kind==='learning'){
+      const choice=plan.choice;
+      onResult(lead+'After rest, '+open+' is open'+boundary+'. If you want to learn, “'+choice.step.title+'” ('+choice.step.minutes+' min) from '+choice.project+' fits. It is a saved ready step, not a new appointment. Nothing moved.',freeTimeLearningKey(choice.cardId,choice.step.id));return;
     }
     if (plan.choice.kind !== 'task') {
       onResult(lead+'After rest, you have '+open+boundary+'. Nothing on your flexible list fits. No need to fill it.'); return;

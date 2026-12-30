@@ -3074,6 +3074,33 @@ def delayed_study_entry():
     print("PASS: installed late-class handoff asks for explicit time and cancels; explicit tomorrow date and hours also reviewed without scheduling.",flush=True)
 
 
+def native_free_learning_path():
+    # Separate existing fictional owner: no dated study and one saved task
+    # with no estimate. Author the actual learning path through the real app.
+    credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
+    button("Cards",scroll=True);button("New card");button("Project",scroll=True)
+    fill("Card name","River spare-time learning",clear=True);button("Save card",scroll=True)
+    ui.scroll_find("River spare-time learning");button("Home");button("Chat with X",scroll=True)
+    fill_chat_command("Add learning steps to River spare-time learning: Lesson: Arrays for 10 min; Practice: Lists for 5 min")
+    button("Send message");button("Review learning steps",scroll=True)
+    button("Require each selected step in order",scroll=True);ui.scroll_find("Requires Arrays")
+    button("Save selected learning steps",scroll=True);ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
+    button("Chat");fill_chat_command("What can I do in 25 minutes");button("Send message")
+    ui.scroll_find("READY LEARNING STEP");ui.scroll_find("Arrays · 10 min")
+    ui.capture("native-spare-learning-x");button("Open saved learning step",scroll=True)
+    ui.scroll_find("FROM YOUR FREE-TIME REVIEW");ui.scroll_find("Arrays")
+    ui.scroll_find("Waiting (1)");ui.capture("native-spare-learning-exact")
+    button("Chat");ui.find("Message X");button("Home");ui.find("0 Coins")
+    button("Agenda");button("Plan or rest",scroll=True);button("Suggest work for 25 minutes",scroll=True)
+    ui.scroll_find("READY LEARNING STEP");ui.scroll_find("Arrays · 10 min");ui.capture("native-spare-learning-agenda")
+    button("Open saved learning step",scroll=True);ui.scroll_find("FROM YOUR FREE-TIME REVIEW")
+    button("Agenda");button("Plan or rest",scroll=True);button("Suggest work for 25 minutes",scroll=True)
+    button("Keep gap free",scroll=True);ui.scroll_find("Take a break. Your tasks will still be here.")
+    button("← Home");ui.find("0 Coins")
+    sign_out();ui.find("Sign in")
+    print("PASS: installed exact X/Agenda authored learning offer, unchanged checklist, optional rest and zero Coins.",flush=True)
+
+
 def learning_phase(existing=False):
     # The account matrix exceeded 35 minutes after its recall-card duplicate
     # stage (run 51912663506). These study and project journeys still use
@@ -3087,6 +3114,8 @@ def learning_phase(existing=False):
     delayed_study_entry()
     multi_day_study(review_free_study=not existing)
     sign_out()
+    if not existing:
+        native_free_learning_path()
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("learning-signed-out-after-restart")

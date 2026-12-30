@@ -65,7 +65,7 @@ export function planDayCheckIn<T extends Task>(tasks: readonly T[], input: {
   if (conflict) return {kind:'commitment' as const, task:conflict.task, arrival, startsAt};
   const next = scheduled.find(({start}) => start > startsAt.getTime() && start < latest);
   const endsAt = new Date(next?.start ?? latest);
-  const choice = chooseFreeTimeActivity(dayTasks.filter(task => !task.scheduled_at && !task.schedule_time),cards,startsAt,endsAt,{excludedIds:exclude,timeZone});
+  const choice = chooseFreeTimeActivity(dayTasks,cards,startsAt,endsAt,{excludedIds:exclude,timeZone});
   return {kind:'proposal' as const, arrival, startsAt, endsAt, next:next?.task, choice};
 }
 

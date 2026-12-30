@@ -379,13 +379,15 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_learning_phase_bootstraps_real_owner_and_runs_study_once(self):
         for existing in (False,True):
-            with self.subTest(existing=existing),patch.object(smoke,"fresh_cedar") as fresh,patch.object(smoke,"credentials") as credentials,patch.object(smoke,"delayed_study_entry") as delay,patch.object(smoke,"multi_day_study") as study,patch.object(smoke,"sign_out") as logout,patch.object(smoke,"ui") as ui:
+            with self.subTest(existing=existing),patch.object(smoke,"fresh_cedar") as fresh,patch.object(smoke,"credentials") as credentials,patch.object(smoke,"delayed_study_entry") as delay,patch.object(smoke,"multi_day_study") as study,patch.object(smoke,"native_free_learning_path") as free_learning,patch.object(smoke,"sign_out") as logout,patch.object(smoke,"ui") as ui:
                 smoke.learning_phase(existing=existing)
                 if existing:
                     credentials.assert_called_once_with("fresh@example.invalid","fixturepass123")
                     fresh.assert_not_called()
+                    free_learning.assert_not_called()
                 else:
                     fresh.assert_called_once_with()
+                    free_learning.assert_called_once_with()
                     credentials.assert_not_called()
                 delay.assert_called_once_with()
                 study.assert_called_once_with(review_free_study=not existing)

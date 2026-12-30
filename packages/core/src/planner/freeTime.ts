@@ -4,7 +4,8 @@ import {profileDayKey} from '../clock/profileDay';
 import {nextLocalDayBoundary} from './agendaDayPreview';
 import {activeStudyBlocks} from './taskMove';
 import {studySessionClock,studyClockNeedsReview,type StudySession} from './studyWeek';
-import type {ProjectCard} from './projects';
+import {validProjectDate,type ProjectCard} from './projects';
+import {learningPathSummary,validLearningPath,type LearningStep} from './learningPath';
 import {isFocusSession,focusRemainingMs} from './focusSession';
 
 type PlannerTask = Pick<HomeTaskItem, 'id' | 'title' | 'status' | 'important' | 'duration_min' | 'scheduled_at'> & Partial<Pick<HomeTaskItem,'schedule_time'|'occurrence_date'>>;
@@ -78,13 +79,19 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
 
 export const freeTimeStudyKey=(cardId:string,sessionId:string)=>'study:'+JSON.stringify([cardId,sessionId]);
 export type FreeTimeStudyChoice={kind:'study';cardId:string;exam:string;deadline:string;session:StudySession;minutesAvailable:number;reservedRestMinutes?:number;nearDeadline:boolean};
-export type FreeTimeActivityChoice=FreeTimeChoice|FreeTimeStudyChoice|{kind:'study_clock_review';minutesAvailable:0;reservedRestMinutes?:never}|{kind:'focus_in_progress';cardId:string;title:string;minutesAvailable:0;reservedRestMinutes?:never};
+export const freeTimeLearningKey=(cardId:string,stepId:string)=>'learning:'+JSON.stringify([cardId,stepId]);
+export type FreeTimeLearningChoice={kind:'learning';cardId:string;project:string;deadline:string;step:LearningStep & {minutes:number};minutesAvailable:number;reservedRestMinutes?:number};
+export function sameFreeTimeLearning(a:FreeTimeLearningChoice,b:FreeTimeLearningChoice):boolean{
+ return a.cardId===b.cardId&&a.project===b.project&&a.deadline===b.deadline&&JSON.stringify(a.step)===JSON.stringify(b.step);
+}
+export type FreeTimeActivityChoice=FreeTimeChoice|FreeTimeStudyChoice|FreeTimeLearningChoice|{kind:'study_clock_review';minutesAvailable:0;reservedRestMinutes?:never}|{kind:'focus_in_progress';cardId:string;title:string;minutesAvailable:0;reservedRestMinutes?:never};
 
 /** One advisory activity, not a new appointment or reward. Use the very same
  * rest, fixed task, private reservation and profile-midnight budget for both
  * dated study and Agenda tasks. Explicit important tasks win; a saved exam
  * within three days can take precedence over ordinary tasks. Otherwise offer
- * study when no task fits. Never invent a lesson or pull future/missed work in. */
+ * study when no task fits. A valid authored, ready learning step is the last
+ * fallback, never ahead of today's fitting work. Nothing creates an appointment. */
 export function chooseFreeTimeActivity<T extends PlannerTask>(
  tasks:readonly T[],cards:readonly ProjectCard[],now:Date,freeUntil:Date,
  options:{rest?:boolean;reserveFirstMinutes?:number;excludedIds?:ReadonlySet<string>;timeZone:string;commitments?:readonly {starts_at:string;ends_at:string}[]}
@@ -99,7 +106,7 @@ export function chooseFreeTimeActivity<T extends PlannerTask>(
   const running=cards.find(card=>!card.completed&&!card.archived&&isFocusSession(card.focusSession)&&card.focusSession.endAtMs!==null&&focusRemainingMs(card.focusSession,now.getTime())>0);
   if(running)return {kind:'focus_in_progress',cardId:running.id,title:running.title,minutesAvailable:0};
  }
- const active=cards.filter(card=>card.kind==='exam'&&!card.completed);
+ const active=cards.filter(card=>card.kind==='exam'&&!card.completed&&!card.archived);
  if(active.some(card=>(card.studyPlan?.sessions??[]).some(session=>session.day===day&&!session.complete&&studySessionClock(session)&&
    (studyClockNeedsReview(session,options.timeZone)||!Number.isSafeInteger(session.minutes)||session.minutes<1||session.minutes>240))))return {kind:'study_clock_review',minutesAvailable:0};
  if(base.kind==='unknown_commitment'||base.kind==='rest'||base.kind==='rest_buffer'||base.minutesAvailable<3||
@@ -112,7 +119,30 @@ export function chooseFreeTimeActivity<T extends PlannerTask>(
     .map(session=>({cardId:card.id,exam:card.title,deadline:card.dueDate,session,days}));
  }).sort((a,b)=>a.days-b.days||a.session.minutes-b.session.minutes||a.cardId.localeCompare(b.cardId)||a.session.id.localeCompare(b.session.id));
  const next=rows[0];
- if(!next||base.kind==='task'&&next.days>3)return base;
- return {kind:'study',cardId:next.cardId,exam:next.exam,deadline:next.deadline,session:{...next.session},nearDeadline:next.days<=3,
+ if(next&&(base.kind!=='task'||next.days<=3))return {kind:'study',cardId:next.cardId,exam:next.exam,deadline:next.deadline,session:{...next.session},nearDeadline:next.days<=3,
+  minutesAvailable:base.minutesAvailable,...(base.reservedRestMinutes?{reservedRestMinutes:base.reservedRestMinutes}:{})};
+ if(base.kind==='task')return base;
+ // The roadmap is the owner's own work, not something X invents. Targets
+ // are deadlines, not appointments; passed project deadlines or inconsistent
+ // target dates need review. Exclude duplicate same-day Agenda work, even if
+ // already checked, and never take an unchecked/future prerequisite as done.
+ const counts=new Map<string,number>();for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
+ const key=(s:string)=>s.trim().replace(/\s+/g,' ').toLowerCase();
+ const titles=new Set(tasks.filter(task=>!task.occurrence_date||task.occurrence_date===day).map(task=>key(task.title)));
+ const learning=cards.flatMap(card=>{
+  const path=card.learningPath;
+  if(card.kind!=='project'||card.completed||card.archived||!card.id||counts.get(card.id)!==1||!card.title.trim()||
+     card.dueDate&&(!validProjectDate(card.dueDate)||card.dueDate<day)||!path||!validLearningPath(path))return [];
+  return learningPathSummary(path).ready.flatMap(step=>{
+   if(step.minutes===null||step.minutes+2>base.minutesAvailable||titles.has(key(step.title))||
+     options.excludedIds?.has(freeTimeLearningKey(card.id,step.id))||
+     step.targetDate&&card.dueDate&&step.targetDate>card.dueDate||
+     !step.prerequisites.every(id=>path.some(p=>p.id===id&&!!p.completedOn&&p.completedOn<=day)))return [];
+   return [{card,step:{...step,minutes:step.minutes,prerequisites:[...step.prerequisites]}}];
+  });
+ }).sort((a,b)=>(a.step.targetDate||a.card.dueDate||'9999').localeCompare(b.step.targetDate||b.card.dueDate||'9999')||
+    Number(b.card.important===true)-Number(a.card.important===true)||a.step.minutes-b.step.minutes||a.card.id.localeCompare(b.card.id)||a.step.id.localeCompare(b.step.id));
+ const found=learning[0];if(!found)return base;
+ return {kind:'learning',cardId:found.card.id,project:found.card.title,deadline:found.card.dueDate,step:found.step,
   minutesAvailable:base.minutesAvailable,...(base.reservedRestMinutes?{reservedRestMinutes:base.reservedRestMinutes}:{})};
 }

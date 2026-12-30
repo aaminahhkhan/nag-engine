@@ -76,7 +76,7 @@ import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,taskB
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice,sameFreeTimeLearning, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import EarlyDepartureReview from './EarlyDepartureReview';
@@ -157,7 +157,7 @@ type ChatProps = {
   onCaptureLearningStatus?:(review:LearningStatusReview,choice:LearningStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean}|{error:string}>;
   onCaptureStudyStatus?:(review:StudyStatusReview,choice:StudyStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean;minutes:number}|{error:string}>;
   onCaptureProgressBatch?:(review:ProgressBatchReview,guard:()=>boolean)=>Promise<{count:number}|{error:string}>;
-  onCards: (cardId?:string,returnToCheckin?:boolean,overview?:boolean,learningPath?:boolean) => void;
+  onCards: (cardId?:string,returnToCheckin?:boolean,overview?:boolean,learningPath?:boolean,learningStepId?:string) => void;
   onCardDeadline?:(seed:ChatCardReviewSeed)=>void;
   onCardArchive?:(seed:ChatArchiveSeed,reply:(seed:ChatArchiveSeed)=>void)=>boolean;
   onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
@@ -236,7 +236,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     () => ({ day: today, ids: new Set() }),
   );
   const [freeUntil, setFreeUntil] = useState<number | null>(null);
-  type StudyOffer={seed:StudyFocusSeed;until:number;restEnds:number;choice:FreeTimeStudyChoice};
+  type StudyOffer=({kind:'study';seed:StudyFocusSeed;choice:FreeTimeStudyChoice}|{kind:'learning';owner:string;day:string;zone:string;choice:FreeTimeLearningChoice})&{until:number;restEnds:number};
   const [studyOffer,setStudyOffer]=useState<StudyOffer|null>(null);
   const studyOfferRef=useRef<StudyOffer|null>(null);
   const keepStudyOffer=(offer:StudyOffer|null)=>{studyOfferRef.current=offer;setStudyOffer(offer);};
@@ -245,18 +245,20 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   useEffect(()=>{keepStudyOffer(null);return()=>{studyOfferRef.current=null;};},[moveIdentity]);
   const offerIsCurrent=(offer:StudyOffer)=>{
     const live=studyOfferLive.current,current=new Date();
-    if(!live.ready||!live.active||profileDayKey(current,live.timeZone)!==live.today||!verifyStudyFocusSeed(offer.seed,live.ownerId,live.today,live.timeZone,live.projects)||offer.until<=current.getTime())return false;
+    if(!live.ready||!live.active||profileDayKey(current,live.timeZone)!==live.today||offer.until<=current.getTime())return false;
     const fresh=chooseFreeTimeActivity(live.tasks,live.projects,current,new Date(offer.until),{reserveFirstMinutes:remainingReservedRest(offer.restEnds,current.getTime()),timeZone:live.timeZone,commitments:live.protectedBlocks});
-    return fresh.kind==='study'&&fresh.cardId===offer.seed.cardId&&fresh.session.id===offer.seed.target.id&&fresh.exam===offer.choice.exam&&fresh.deadline===offer.choice.deadline;
+    if(offer.kind==='learning')return offer.owner===live.ownerId&&offer.day===live.today&&offer.zone===live.timeZone&&fresh.kind==='learning'&&sameFreeTimeLearning(offer.choice,fresh);
+    return verifyStudyFocusSeed(offer.seed,live.ownerId,live.today,live.timeZone,live.projects)&&fresh.kind==='study'&&fresh.cardId===offer.seed.cardId&&fresh.session.id===offer.seed.target.id&&fresh.exam===offer.choice.exam&&fresh.deadline===offer.choice.deadline;
   };
   const openOfferedStudy=async(offer:StudyOffer)=>{
-    if(studyOfferRef.current!==offer||!onVerifyStudyOffer||!onFocusStudy)return;
+    if(studyOfferRef.current!==offer||!onVerifyStudyOffer||offer.kind==='study'&&!onFocusStudy)return;
     const serial=moveSerial.current;
-    const ok=offerIsCurrent(offer)&&await onVerifyStudyOffer();
+    let ok:boolean|null=false;try{ok=offerIsCurrent(offer)&&await onVerifyStudyOffer();}catch{}
     if(studyOfferRef.current!==offer||serial!==moveSerial.current)return;
-    keepStudyOffer(null);
-    if(!ok||!offerIsCurrent(offer)){say('That gap or study block changed. Ask me again before starting. Nothing changed.');return;}
-    onFocusStudy(offer.seed);
+    keepStudyOffer(null);setRestOfferUntil(null);setRestOfferEnds(null);
+    if(!ok||!offerIsCurrent(offer)){say('That gap or '+(offer.kind==='learning'?'learning step':'study block')+' changed. Ask me again before starting. Nothing changed.');return;}
+    if(offer.kind==='learning')onCards(offer.choice.cardId,true,false,true,offer.choice.step.id);
+    else onFocusStudy?.(offer.seed);
   };
 
   const [restOfferUntil,setRestOfferUntil] = useState<number|null>(null);
@@ -1171,7 +1173,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     });
     if(choice.reservedRestMinutes){
       setRestOfferUntil(until);
-      if(choice.kind==='task'||choice.kind==='study')setRestOfferEnds(current.getTime()+choice.reservedRestMinutes*60000);
+      if(choice.kind==='task'||choice.kind==='study'||choice.kind==='learning')setRestOfferEnds(current.getTime()+choice.reservedRestMinutes*60000);
     }
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
     else if (choice.kind === 'task') sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
@@ -1179,7 +1181,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       const card=projects.find(c=>c.id===choice.cardId),seed=card&&makeStudyFocusSeed(ownerId,today,timeZone,card,choice.session);
       const rest=choice.reservedRestMinutes??0;
       say((rest?'After '+rest+' minutes to rest, ':'')+'“'+(choice.session.topic||choice.exam)+'” fits ('+choice.session.minutes+' min). '+(choice.nearDeadline?'That exam is close. ':'')+'It’s a saved study block, not a new appointment. Nothing moved.');
-      if(seed&&onFocusStudy&&onVerifyStudyOffer)keepStudyOffer({seed,until,restEnds:current.getTime()+rest*60000,choice});
+      if(seed&&onFocusStudy&&onVerifyStudyOffer)keepStudyOffer({kind:'study',seed,until,restEnds:current.getTime()+rest*60000,choice});
+    }
+    else if(choice.kind==='learning'){
+      const rest=choice.reservedRestMinutes??0;
+      say((rest?'After '+rest+' minutes to rest, ':'')+'“'+choice.step.title+'” fits ('+choice.step.minutes+' min). It’s a ready step in '+choice.project+'. Nothing is scheduled or checked.');
+      if(onVerifyStudyOffer)keepStudyOffer({kind:'learning',owner:ownerId,day:today,zone:timeZone,until,restEnds:current.getTime()+rest*60000,choice});
     }
     else if(choice.kind==='focus_in_progress'){if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}say('Your focus timer for “'+choice.title+'” is still running. I won’t suggest another task until it ends or you pause it.');}
     else if(choice.kind==='study_clock_review')say('A saved study time needs review. I won’t fill that gap.');
@@ -3240,12 +3247,20 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             <Text style={styles.linkText}>{move.source.title} · {formatProjectDate(move.source.day)} · {move.source.clock?.slice(0,5) || 'No time set'}{move.archive||move.proposedDetails?(' · '+(move.source.minutes===null?'No length':move.source.minutes+' min')+' · Effort '+move.source.effort+(move.source.important?' · Important':'')):''}</Text>
           </Pressable>
         ))}<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{++moveSerial.current;setMoveChoices([]);say('Okay. Nothing moved.')}}><Text style={styles.linkText}>Cancel task search</Text></Pressable></View>}
-        {studyOffer&&offerIsCurrent(studyOffer)&&<View testID="chat-free-study-offer" style={styles.freeStudyOffer}>
+        {studyOffer?.kind==='study'&&offerIsCurrent(studyOffer)&&<View testID="chat-free-study-offer" style={styles.freeStudyOffer}>
           <Text style={styles.freeStudyKicker}>{studyOffer.choice.nearDeadline?'EXAM COMING UP':'ONE STUDY BLOCK'}</Text>
           <Text accessibilityRole="header" style={styles.freeStudyTitle}>{studyOffer.choice.exam}</Text>
           <Text style={styles.freeStudyCopy}>{studyOffer.choice.session.topic||studyOffer.choice.exam} · {studyOffer.choice.session.minutes} min</Text>
           <Text style={styles.freeStudyCopy}>Saved for today · No scheduled time. You choose when to start.</Text>
           <Pressable accessibilityRole="button" style={styles.primary} onPress={()=>void openOfferedStudy(studyOffer)}><Text style={styles.primaryText}>Review study focus</Text></Pressable>
+          <Pressable accessibilityRole="button" style={[styles.freeChoiceButton,styles.freeChoiceLeave]} onPress={()=>{keepStudyOffer(null);setRestOfferUntil(null);setRestOfferEnds(null);say('Okay. Leave that time for yourself.');}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
+        </View>}
+        {studyOffer?.kind==='learning'&&offerIsCurrent(studyOffer)&&<View testID="chat-free-learning-offer" style={styles.freeStudyOffer}>
+          <Text style={styles.freeStudyKicker}>READY LEARNING STEP</Text>
+          <Text accessibilityRole="header" style={styles.freeStudyTitle}>{studyOffer.choice.project}</Text>
+          <Text style={styles.freeStudyCopy}>{studyOffer.choice.step.title} · {studyOffer.choice.step.minutes} min</Text>
+          <Text style={styles.freeStudyCopy}>From your saved path. No scheduled time, automatic checkmark or reward.</Text>
+          <Pressable accessibilityRole="button" style={styles.primary} onPress={()=>void openOfferedStudy(studyOffer)}><Text style={styles.primaryText}>Open saved learning step</Text></Pressable>
           <Pressable accessibilityRole="button" style={[styles.freeChoiceButton,styles.freeChoiceLeave]} onPress={()=>{keepStudyOffer(null);setRestOfferUntil(null);setRestOfferEnds(null);say('Okay. Leave that time for yourself.');}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
         </View>}
         {restOfferUntil!==null && !!restPreference && <View style={styles.examples}>

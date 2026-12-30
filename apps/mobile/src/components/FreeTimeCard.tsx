@@ -1,20 +1,21 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import { useEffect,useState } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { activeStudyBlocks, chooseFreeTimeActivity,remainingReservedRest, previewAgendaDay, previewAgendaWindow, profileDayKey, type AgendaPlanningWindow, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard, type StudySessionRef } from '@foundation/core';
+import { activeStudyBlocks, chooseFreeTimeActivity,sameFreeTimeLearning,type FreeTimeLearningChoice,remainingReservedRest, previewAgendaDay, previewAgendaWindow, profileDayKey, type AgendaPlanningWindow, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard, type StudySessionRef } from '@foundation/core';
 import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourButtons as homeButtons} from '../theme/blueHourButtons';
 
-export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow,onOpenStudy,onReviewMissing,canReviewMissing }: {
+export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow,onOpenStudy,onOpenLearning,verifyLearningOffer,onReviewMissing,canReviewMissing }: {
   blueHourReview?: boolean;
   tasks: HomeTaskItem[]; now: Date; restPreference?: number;
   onReviewSuggestion?: (suggestion:AgendaSuggestion)=>void;
   ready?:boolean;timeZone?:string;protectedBlocks?:NamedStudyBlock[];onProtectedTime?:()=>void;
   dayPlanner?: { timeZone: string; cards: ProjectCard[] };
   initialWindow?:AgendaPlanningWindow;onOpenStudy?:(ref:StudySessionRef)=>void;
+  onOpenLearning?:(cardId:string,stepId:string)=>void;verifyLearningOffer?:()=>Promise<boolean>;
   onReviewMissing?:(id?:string)=>void;canReviewMissing?:(id:string)=>boolean;
 }) {
   const review=usePaletteStyles(paletteBase_review);
@@ -26,17 +27,42 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
   const [windowStart,setWindowStart]=useState(initialWindow?.start??'');
   const [windowEnd,setWindowEnd]=useState(initialWindow?.end??'');
   const [windowReview,setWindowReview]=useState<AgendaPlanningWindow|null>(initialWindow??null);
-  const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; restEndsAt:number; skipPreference?:boolean } | null>(null);
+  const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; restEndsAt:number;scope:string; skipPreference?:boolean } | null>(null);
+  const zone=timeZone??dayPlanner?.timeZone??'UTC';
+  const quickScope=JSON.stringify([profileDayKey(now,zone),zone]);
   const [heldForFocus,setHeldForFocus]=useState<Date|null>(null);
   const studyBlocks = [...(dayPlanner ? activeStudyBlocks(dayPlanner.cards, now, dayPlanner.timeZone) : []),...protectedBlocks];
-  const evaluated = choice && (ready||choice.rest) && choice.until.getTime() > now.getTime()
+  const evaluated = choice && choice.scope===quickScope && (ready||choice.rest) && choice.until.getTime() > now.getTime()
     ? chooseFreeTimeActivity(tasks,dayPlanner?.cards??[],now,choice.until,{rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:remainingReservedRest(choice.restEndsAt,now.getTime()),commitments:protectedBlocks,timeZone:timeZone??dayPlanner?.timeZone??'UTC'})
     : null;
   // A prior explicit request that hit a running timer must not silently
   // become a new recommendation when the timer expires or is paused.
   useEffect(()=>{if(choice&&!choice.rest&&evaluated?.kind==='focus_in_progress')setHeldForFocus(choice.until);},[choice,evaluated?.kind]);
-  const held=!!choice&&!choice.rest&&heldForFocus===choice.until&&evaluated?.kind!=='focus_in_progress';
+  const held=!!choice&&choice.scope===quickScope&&!choice.rest&&heldForFocus===choice.until&&evaluated?.kind!=='focus_in_progress';
   const result=held?null:evaluated;
+  const focusedActivity=result?.kind==='study'||result?.kind==='learning';
+  const [learningOpening,setLearningOpening]=useState(false),[learningError,setLearningError]=useState('');
+  const learningLive=useRef({choice,ready,result,tasks,cards:dayPlanner?.cards??[],protectedBlocks,zone:timeZone??dayPlanner?.timeZone??'UTC'});
+  learningLive.current={choice,ready,result,tasks,cards:dayPlanner?.cards??[],protectedBlocks,zone:timeZone??dayPlanner?.timeZone??'UTC'};
+  const openingRef=useRef(false),mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const openLearning=async(expected:FreeTimeLearningChoice)=>{
+    if(!onOpenLearning||!verifyLearningOffer||openingRef.current)return;
+    const selected=choice;
+    const valid=()=>{
+      const live=learningLive.current,current=new Date();
+      if(!mounted.current||!live.ready||!selected||live.choice!==selected||live.result?.kind!=='learning'||
+        !sameFreeTimeLearning(expected,live.result)||selected.until<=current||selected.scope!==JSON.stringify([profileDayKey(current,live.zone),live.zone]))return false;
+      const fresh=chooseFreeTimeActivity(live.tasks,live.cards,current,selected.until,{timeZone:live.zone,commitments:live.protectedBlocks,reserveFirstMinutes:selected.skipPreference?0:remainingReservedRest(selected.restEndsAt,current.getTime())});
+      return fresh.kind==='learning'&&sameFreeTimeLearning(expected,fresh);
+    };
+    openingRef.current=true;setLearningOpening(true);setLearningError('');
+    try{
+      if(valid()&&await verifyLearningOffer()&&valid())onOpenLearning(expected.cardId,expected.step.id);
+      else if(mounted.current&&learningLive.current.choice===selected){setChoice(null);setLearningError('That gap or learning step changed. Ask again before starting. Nothing changed.');}
+    }catch{if(mounted.current&&learningLive.current.choice===selected){setChoice(null);setLearningError('Could not verify the saved learning step. Keep the gap free for now.');}}
+    finally{openingRef.current=false;if(mounted.current)setLearningOpening(false);}
+  };
   const dayRest = extraRest ? Math.max(restPreference, 25) : restPreference;
   const windowResult=ready&&dayOpen&&dayPlanner&&windowReview
     ?previewAgendaWindow(tasks,now,dayPlanner.timeZone,windowReview,dayRest,studyBlocks):null;
@@ -45,7 +71,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
     : (windowResult&&'plan'in windowResult?windowResult.plan:null);
   let message: string | null = held?'That suggestion stayed on hold while your focus timer was running. Ask again when you’re ready.':null;
   if (result?.kind === 'task') message = `${result.task.title} · about ${result.task.duration_min} min`;
-  if (result?.kind === 'study') message = 'One thing that fits your '+choice?.minutes+'-minute window.';
+  if (focusedActivity) message = 'One thing that fits your '+choice?.minutes+'-minute window.';
   if (result?.kind === 'focus_in_progress') message = 'Your focus timer for “'+result.title+'” is still running. I won’t suggest another task until it ends or you pause it.';
   if (result?.kind === 'study_clock_review') message = 'A saved study time needs review. Keep the gap free.';
   if (result?.kind === 'rest') message = 'Take a break. Your tasks will still be here.';
@@ -57,10 +83,10 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
     message=conflict?'Time is set aside for '+conflict.title+'. Keep the gap free.':'Nothing fits around your scheduled tasks. Keep the gap free.';
   }
   if (result?.kind === 'no_fit') message = 'Nothing on today’s list fits. It’s okay to leave the time open.';
-  const pick = (minutes: number, rest = false) => {setDayOpen(false);setHeldForFocus(null);setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes,restEndsAt:now.getTime()+Math.min(minutes,Math.max(0,restPreference))*60_000 });};
-  const activeChoice=choice&&choice.until.getTime()>now.getTime()&&!dayOpen?choice:null;
+  const pick = (minutes: number, rest = false) => {setLearningError('');setDayOpen(false);setHeldForFocus(null);setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes,scope:quickScope,restEndsAt:now.getTime()+Math.min(minutes,Math.max(0,restPreference))*60_000 });};
+  const activeChoice=choice&&choice.scope===quickScope&&choice.until.getTime()>now.getTime()&&!dayOpen?choice:null;
   const answerTone=result?.kind==='rest'||result?.kind==='rest_buffer'?'care':
-    result?.kind==='task'||result?.kind==='study'?'plan':'pending';
+    result?.kind==='task'||focusedActivity?'plan':'pending';
   return (
     <View testID="free-time-card" style={[styles.card, blueHourReview && review.panel]}>
       {blueHourReview && <Text style={review.eyebrow}>A MOMENT WITH X</Text>}
@@ -72,9 +98,10 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
         <Pressable accessibilityRole="button" onPress={()=>pick(15,true)} style={[styles.studySecondaryAction,styles.studyRest,styles.focusRest]}><Text style={styles.studyRestText}>Rest</Text></Pressable>
       </View>:<Text accessibilityLiveRegion="polite" style={[styles.caption, blueHourReview && review.body, !!message && styles.answer,
         blueHourReview&&!!message&&styles.answerCard,blueHourReview&&!!message&&(answerTone==='care'?styles.answerCare:answerTone==='plan'?styles.answerPlan:styles.answerPending)]}>
-        {message ?? (!ready?'I can’t check all your commitments yet. You can still choose rest.':'Ask X to find a task or study block that fits, or use the gap to rest. Nothing on your schedule moves.')}
+        {message ?? (!ready?'I can’t check all your commitments yet. You can still choose rest.':'Ask X to find a task, study block or learning step that fits, or use the gap to rest. Nothing on your schedule moves.')}
       </Text>}
-      {result?.kind!=='study'&&result?.kind!=='focus_in_progress'&&<View style={styles.options}>
+      {!!learningError&&<Text accessibilityLiveRegion="polite" style={[styles.caption,blueHourReview&&review.body,styles.answerPending]}>{learningError}</Text>}
+      {!focusedActivity&&result?.kind!=='focus_in_progress'&&<View style={styles.options}>
         {[15, 25, 45].map((minutes) => {
           const selected=!!activeChoice&&!activeChoice.rest&&activeChoice.minutes===minutes;
           return <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Suggest work for ${minutes} minutes`}
@@ -101,6 +128,13 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
             <Text style={styles.studyCopy}>Today's untimed block · Fits with time to spare. Nothing is scheduled.</Text>
             {!!onOpenStudy&&<Pressable accessibilityRole="button" onPress={()=>onOpenStudy({cardId:result.cardId,sessionId:result.session.id})} style={[styles.option,blueHourReview&&review.add,{alignItems:'center',justifyContent:'center'}]}><Text style={[styles.optionText,blueHourReview&&review.addText]}>Open saved study block</Text></Pressable>}
           </View>}
+          {result?.kind==='learning'&&<View testID="free-time-learning-suggestion" style={styles.studyChoice}>
+            <Text style={styles.studyKicker}>READY LEARNING STEP</Text>
+            <Text style={styles.studyTitle}>{result.step.title} · {result.step.minutes} min</Text>
+            <Text style={styles.studyCopy}>{result.project}</Text>
+            <Text style={styles.studyCopy}>From your saved path · Fits with time to spare. Nothing is scheduled or checked.</Text>
+            {!!onOpenLearning&&!!verifyLearningOffer&&<Pressable accessibilityRole="button" accessibilityState={{disabled:learningOpening}} disabled={learningOpening} onPress={()=>void openLearning(result)} style={[styles.option,blueHourReview&&review.add,{alignItems:'center',justifyContent:'center',opacity:learningOpening ? .6 : 1}]}><Text style={[styles.optionText,blueHourReview&&review.addText]}>{learningOpening?'Checking saved step…':'Open saved learning step'}</Text></Pressable>}
+          </View>}
           {!!result?.reservedRestMinutes && <>
             <Text style={[styles.caption, blueHourReview && review.body]}>{result.reservedRestMinutes} min of your chosen rest still reserved.</Text>
             <Pressable accessibilityRole="button" style={[styles.clear, blueHourReview && review.lightLink]}
@@ -121,15 +155,15 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
                 <Text style={[styles.optionText,blueHourReview&&review.actionText]}>Try a longer window</Text>
               </Pressable>}
             </View>}
-          {result?.kind==='study'?<View style={styles.studySecondary}>
+          {focusedActivity?<View style={styles.studySecondary}>
             <Pressable accessibilityRole="button" onPress={()=>pick(choice?.minutes??15,true)} style={[styles.studySecondaryAction,styles.studyRest]}><Text style={styles.studyRestText}>Keep gap free</Text></Pressable>
-            <Pressable accessibilityRole="button" onPress={()=>setChoice(null)} style={[styles.studySecondaryAction,styles.studyEdit]}><Text style={styles.studyEditText}>Change window</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={()=>{setLearningError('');setChoice(null);}} style={[styles.studySecondaryAction,styles.studyEdit]}><Text style={styles.studyEditText}>Change window</Text></Pressable>
           </View>:<Pressable accessibilityRole="button" onPress={() => setChoice(null)} style={[styles.clear, blueHourReview && review.lightLink]}>
             <Text style={[styles.optionText, blueHourReview && review.actionText]}>Clear suggestion</Text>
           </Pressable>}
         </View>
       )}
-      {result?.kind!=='study'&&(!!onProtectedTime||ready&&!!dayPlanner)&&<View style={blueHourReview?styles.longerPlanGroup:undefined}>
+      {!focusedActivity&&(!!onProtectedTime||ready&&!!dayPlanner)&&<View style={blueHourReview?styles.longerPlanGroup:undefined}>
         {blueHourReview&&<Text style={styles.longerPlanLabel}>LOOKING BEYOND THIS GAP</Text>}
         {ready&&dayPlanner&&<Pressable accessibilityRole="button" accessibilityState={{expanded:dayOpen}}
           onPress={() => { setChoice(null);setHeldForFocus(null);setDayOpen(!dayOpen);setExtraRest(false);setWindowOpen(false);setWindowReview(null);setWindowStart('');setWindowEnd(''); }}
@@ -138,7 +172,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
         </Pressable>}
         {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={({pressed})=>[styles.clear,blueHourReview&&review.lightLink,blueHourReview&&styles.protectedAction,blueHourReview&&pressed&&styles.protectedPressed]}><Text style={[styles.optionText,blueHourReview&&styles.protectedLabel]}>Manage protected time</Text></Pressable>}
       </View>}
-      {result?.kind!=='study'&&dayOpen&&ready&&dayPlanner&&<>
+      {!focusedActivity&&dayOpen&&ready&&dayPlanner&&<>
         <Pressable accessibilityRole="button" accessibilityState={{expanded:windowOpen}}
           onPress={()=>{setWindowOpen(!windowOpen);setWindowReview(null);}} style={[styles.clear,blueHourReview&&review.lightLink]}>
           <Text style={[styles.optionText,blueHourReview&&review.actionText]}>{windowOpen?'Use the rest of today':'Choose my own free window'}</Text>

@@ -73,7 +73,7 @@ type AgendaScreenProps = {
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus };
-  onOpenCards: (cardId?: string,overview?:boolean,source?:'Today'|'Coming up') => void;
+  onOpenCards: (cardId?: string,overview?:boolean,source?:'Today'|'Coming up',learningStepId?:string) => void;
   onFocusStudy?:(seed:StudyFocusSeed)=>void;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
@@ -300,6 +300,8 @@ export default function AgendaScreen({
             }}
             canReviewMissing={id=>!loading&&!busy&&!error&&sortedTasks.some(row=>row.id===id&&row.occurrence_date===todayDate&&row.status==='pending'&&!isTaskLocked(row.task_id))}
             onOpenStudy={ref=>{setSelectedStudy(ref);setSection('Study');setPlannerOpen(false);setIncomingWindow(undefined);}}
+            verifyLearningOffer={verifyPrivatePlan} onOpenLearning={(cardId,stepId)=>{setPlannerOpen(false);setIncomingWindow(undefined);onOpenCards(cardId,false,'Today',stepId);}}
+
             onReviewSuggestion={suggestion=>{
               setMoveNotice('');
               onReviewSuggestion(suggestion,notice=>{
