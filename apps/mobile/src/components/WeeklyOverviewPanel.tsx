@@ -1,20 +1,49 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import {useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,outstandingDaySections,dayWorkload,type WeeklyOverviewDay,type WeeklyOverviewEntry} from '@foundation/core';
+import {formatProjectDate,outstandingDaySections,dayWorkload,weeklyPlanCopy,type WeeklyOverviewDay,type WeeklyOverviewEntry} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {timelineEntryTone} from '../theme/timelineSemantics';
+import {canSaveArchive,saveReviewedLocalFile} from '../lib/archiveFile';
 
-export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstanding=false,workloadMap=false,onClose,onTimeline,onCards}:{
- days:WeeklyOverviewDay[];zone:string;stale:boolean;selectedDay?:string;outstanding?:boolean;workloadMap?:boolean;onClose:()=>void;onTimeline:(date?:string)=>void;onCards:()=>void;
+export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstanding=false,workloadMap=false,onClose,onTimeline,onCards,verifyCopy}:{
+ days:WeeklyOverviewDay[];zone:string;stale:boolean;selectedDay?:string;outstanding?:boolean;workloadMap?:boolean;onClose:()=>void;onTimeline:(date?:string)=>void;onCards:()=>void;verifyCopy?:()=>Promise<boolean>;
 }){
  const buttons=usePaletteStyles(paletteBase_buttons);
  const styles=usePaletteStyles(paletteBase_styles);
  const [expanded,setExpanded]=useState<string|null>(selectedDay??null);
  const [showRecorded,setShowRecorded]=useState(false);
+ const [copyReview,setCopyReview]=useState<{day?:string;includeProtected:boolean}|null>(null);
+ const [copyStatus,setCopyStatus]=useState(''),[copySaving,setCopySaving]=useState(false);
+ const [copyPreviewPage,setCopyPreviewPage]=useState<number|null>(null);
+ const reviewedCopySource=useRef<{bytes:string;zone:string}|null>(null);
+ const copyLock=useRef(false),mounted=useRef(true);
+ const reviewBytes=useMemo(()=>JSON.stringify(days),[days]);
+ const copyLive=useRef({bytes:reviewBytes,zone,stale,copyReview});copyLive.current={bytes:reviewBytes,zone,stale,copyReview};
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;}},[]);
+ const sourceMatches=!!reviewedCopySource.current&&reviewedCopySource.current.bytes===reviewBytes&&reviewedCopySource.current.zone===zone;
+ const preview=copyReview&&sourceMatches&&weeklyPlanCopy(days,zone,copyReview);
+ const textLines=preview&&copyPreviewPage!==null?preview.text.split('\n'):[];
+ const previewPages=Math.max(1,Math.ceil(textLines.length/24));
+ function chooseCopyScope(scope:{day?:string;includeProtected:boolean}){setCopyStatus('');setCopyPreviewPage(null);setCopyReview(scope);}
+ function closeCopy(){setCopyReview(null);setCopyStatus('');setCopyPreviewPage(null);reviewedCopySource.current=null;}
+
+ async function saveCopy(){
+  if(copyLock.current||!copyReview||!preview||stale||!verifyCopy||!sourceMatches)return;
+  const snapshot=copyLive.current;copyLock.current=true;setCopySaving(true);setCopyStatus('');
+  const ownedReview=()=>mounted.current&&copyLive.current.zone===snapshot.zone&&copyLive.current.copyReview===snapshot.copyReview;
+  const valid=()=>ownedReview()&&!copyLive.current.stale&&copyLive.current.bytes===snapshot.bytes;
+  const guard=async()=>{if(!ownedReview()||!await verifyCopy()||!valid())throw Error('The saved plan changed. Close this review and refresh before saving.');};
+  try{
+   const result=await saveReviewedLocalFile(preview.text,preview.filename,'text/plain',guard);
+   if(mounted.current)setCopyStatus(result==='cancelled'?'No file saved.':result==='saved'?'Plan saved in the chosen folder.':'Plan download started.');
+  }catch(e){if(mounted.current)setCopyStatus(e instanceof Error?e.message:'Could not save this plan.');}
+  finally{copyLock.current=false;if(mounted.current)setCopySaving(false);}
+ }
+
  const shown=selectedDay?days.filter(d=>d.day===selectedDay):days;
  const focusedDate=selectedDay??expanded??undefined;
  const expandedRows=useLargeAgendaRows(JSON.stringify([zone,expanded]),days.find(d=>d.day===expanded)?.entries??[]);
@@ -105,12 +134,35 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
    })}
    {workloadMap&&!focusedDate&&renderActions()}
   </>}
+  {!unavailable&&!outstanding&&!workloadMap&&verifyCopy&&canSaveArchive&&<View style={styles.copySection} testID="weekly-plan-copy">
+   {!copyReview?action('Save plan as text',()=>{reviewedCopySource.current={bytes:reviewBytes,zone};chooseCopyScope({day:selectedDay,includeProtected:false});}):<>
+    <Text accessibilityRole="header" style={styles.date}>Save a private plan copy</Text>
+    <Text style={styles.copy}>{copyReview.day?formatProjectDate(copyReview.day):formatProjectDate(days[0].day)+' – '+formatProjectDate(days[6].day)} · {zone}</Text>
+    <Text style={styles.copy}>Task, study and deadline titles and saved status are included. Nothing is uploaded. Keep this file private if it contains personal information.</Text>
+    {!selectedDay&&<View style={styles.copyChoices}>
+     <Pressable accessibilityRole="radio" accessibilityState={{checked:!copyReview.day,disabled:copySaving||!sourceMatches}} disabled={copySaving||!sourceMatches} onPress={()=>{chooseCopyScope({...copyReview,day:undefined});}} style={[styles.button,!copyReview.day&&styles.dayHeadSelected]}><Text style={styles.buttonLabel}>All 7 days</Text></Pressable>
+     {!!expanded&&<Pressable accessibilityRole="radio" accessibilityState={{checked:copyReview.day===expanded,disabled:copySaving||!sourceMatches}} disabled={copySaving||!sourceMatches} onPress={()=>{chooseCopyScope({...copyReview,day:expanded});}} style={[styles.button,copyReview.day===expanded&&styles.dayHeadSelected]}><Text style={styles.buttonLabel}>{formatProjectDate(expanded)}</Text></Pressable>}
+    </View>}
+    <Pressable accessibilityRole="checkbox" accessibilityLabel="Include protected time titles" accessibilityState={{checked:copyReview.includeProtected,disabled:copySaving||!sourceMatches}} disabled={copySaving||!sourceMatches} onPress={()=>{chooseCopyScope({...copyReview,includeProtected:!copyReview.includeProtected});}} style={styles.button}><Text style={styles.buttonLabel}>{copyReview.includeProtected?'☑':'☐'} Include protected time titles</Text></Pressable>
+    <Text style={styles.copy}>Private reminders, prayers and X check-ins are never included.</Text>
+    {preview?<View style={styles.copyPreview}><Text style={styles.date}>{preview.count} saved {preview.count===1?'entry':'entries'} · text file</Text><Text style={styles.copy}>{preview.filename}</Text>
+      <Pressable accessibilityRole="button" accessibilityState={{expanded:copyPreviewPage!==null}} onPress={()=>setCopyPreviewPage(p=>p===null?0:null)} style={styles.button}><Text style={styles.buttonLabel}>{copyPreviewPage===null?'Preview copied text':'Hide copied text'}</Text></Pressable>
+      {copyPreviewPage!==null&&<View testID="plan-copy-text-preview" style={styles.copyTextBox}><Text selectable style={styles.copyText}>{textLines.slice(copyPreviewPage*24,(copyPreviewPage+1)*24).join('\n')}</Text>
+       {previewPages>1&&<View style={styles.copyChoices}><Text style={styles.copy}>Page {copyPreviewPage+1} of {previewPages}</Text><Pressable accessibilityRole="button" disabled={copyPreviewPage===0} accessibilityState={{disabled:copyPreviewPage===0}} onPress={()=>setCopyPreviewPage(p=>Math.max(0,(p??0)-1))} style={styles.button}><Text style={styles.buttonLabel}>Previous page</Text></Pressable><Pressable accessibilityRole="button" disabled={copyPreviewPage>=previewPages-1} accessibilityState={{disabled:copyPreviewPage>=previewPages-1}} onPress={()=>setCopyPreviewPage(p=>Math.min(previewPages-1,(p??0)+1))} style={styles.button}><Text style={styles.buttonLabel}>Next page</Text></Pressable></View>}
+      </View>}
+     </View>:<Text accessibilityRole="alert" style={styles.copy}>{sourceMatches?'This plan is unavailable or too large to save. Open a smaller date range.':'The saved plan changed. Close this review and refresh before saving.'}</Text>}
+    <Pressable accessibilityRole="button" disabled={copySaving||!preview} accessibilityState={{disabled:copySaving||!preview}} onPress={()=>void saveCopy()} style={[styles.primary,(copySaving||!preview)&&{opacity:0.5}]}><Text style={buttons.label}>{copySaving?'Checking saved plan…':'Confirm save text file'}</Text></Pressable>
+    {copyStatus!==''&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{copyStatus}</Text>}
+    <Pressable accessibilityRole="button" disabled={copySaving} onPress={closeCopy} style={styles.button}><Text style={styles.buttonLabel}>Close copy review</Text></Pressable>
+   </>}
+  </View>}
  </View>;
 }
 const styles=StyleSheet.create({
  panel:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12,padding:9,gap:8},
  header:{backgroundColor:blue.paper,borderRadius:8,padding:10,gap:4,borderWidth:1,borderColor:blue.paperBorder},
  headerRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},close:{minHeight:44,minWidth:44,paddingHorizontal:6,justifyContent:'center',alignItems:'center'},kicker:{color:blue.secondary,fontSize:10,fontWeight:'800',letterSpacing:1},title:{color:blue.ink,fontSize:18,lineHeight:23,fontWeight:'800'},
+ copySection:{backgroundColor:blue.paper,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,padding:8,gap:7},copyChoices:{flexDirection:'row',flexWrap:'wrap',gap:6},copyPreview:{backgroundColor:semantic.plan.surface,padding:8,borderRadius:6,gap:5},copyTextBox:{backgroundColor:blue.paper,borderRadius:6,padding:8,gap:8},copyText:{fontSize:12,lineHeight:18,color:blue.ink},
  copy:{color:blue.secondary,fontSize:13,lineHeight:18},date:{color:blue.ink,fontWeight:'800',fontSize:14,lineHeight:20},
  dueBody:{gap:8},dueHero:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:10,gap:4},dueTitle:{fontSize:21,lineHeight:27,fontWeight:'800',color:semantic.pending.ink},dueCopy:{fontSize:13,lineHeight:18,color:semantic.pending.ink},dueSchedule:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:8,gap:6},
  workHero:{padding:12,gap:6,borderRadius:8,borderWidth:1,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},

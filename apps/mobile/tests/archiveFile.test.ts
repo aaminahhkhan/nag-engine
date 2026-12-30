@@ -1,5 +1,5 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
-import {canSaveArchive,saveArchiveFile} from '../src/lib/archiveFile';
+import {canSaveArchive,saveArchiveFile,saveReviewedLocalFile} from '../src/lib/archiveFile';
 const phone=vi.hoisted(()=>({pick:vi.fn(),create:vi.fn(),write:vi.fn(),remove:vi.fn()}));
 vi.mock('react-native',()=>({Platform:{OS:'android'}}));
 vi.mock('expo-file-system/legacy',()=>({
@@ -21,6 +21,14 @@ describe('Android user-chosen account archive file',()=>{
   expect(verify).toHaveBeenCalledTimes(3);
   expect(phone.create).toHaveBeenCalledWith('content://test/folder',expect.stringMatching(/^lifequest-data-.*\.json$/),'application/json');
   expect(phone.write).toHaveBeenCalledWith('content://test/file','{"fictional":true}',{encoding:'utf8'});
+ });
+ it('uses a separately reviewed plain-text filename, never a user-authored path',async()=>{
+  const verify=vi.fn().mockResolvedValue(undefined);
+  expect(await saveReviewedLocalFile('a saved plan','lifequest-plan-2026-12-23.txt','text/plain',verify)).toBe('saved');
+  expect(phone.create).toHaveBeenCalledWith('content://test/folder','lifequest-plan-2026-12-23.txt','text/plain');
+  expect(phone.write).toHaveBeenCalledWith('content://test/file','a saved plan',{encoding:'utf8'});
+  await expect(saveReviewedLocalFile('private','../personal.txt','text/plain',verify)).rejects.toThrow('Invalid export filename');
+  expect(phone.pick).toHaveBeenCalledTimes(1);
  });
  it('does not write if folder access is cancelled or the account changes during selection',async()=>{
   const verify=vi.fn().mockResolvedValue(undefined);

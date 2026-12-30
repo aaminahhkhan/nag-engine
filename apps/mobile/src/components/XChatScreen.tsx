@@ -1868,6 +1868,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           say('Here’s the work you’ve actually estimated for the next seven days. Some things may still need an estimate. This isn’t a guess at your free time.');
         });return;
       }
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       setWeekContext({owner:ownerId,day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
     }
     const deadlineReviewBrief=projectDeadlineReviewIntent(trimmed);
@@ -2914,8 +2915,27 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const back=BackHandler.addEventListener('hardwareBackPress',()=>{++briefSerial.current;setWeekContext(null);startFollowing(true);return true;});
     return()=>back.remove();
   },[workloadFocused,active]);
+  const weekCopyLive=useRef({context:weekContext,rows:weekRows,ownerId,today,timeZone,active,ready:dueReadReady&&weekCalendarReady,verify:onVerifyStudyOffer});
+  weekCopyLive.current={context:weekContext,rows:weekRows,ownerId,today,timeZone,active,ready:dueReadReady&&weekCalendarReady,verify:onVerifyStudyOffer};
+  // Android's actual document picker temporarily backgrounds the app. On
+  // return it refreshes canonical data. Wait briefly for that fresh read,
+  // never export an old or different account/calendar snapshot.
+  async function verifyWeekCopy(context:NonNullable<typeof weekContext>,rows:typeof weekRows){
+    const expected=JSON.stringify(rows);
+    const scoped=()=>{const live=weekCopyLive.current;return live.context===context&&live.active&&live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&profileDayKey(new Date(),context.zone)===context.day;};
+    const exact=()=>scoped()&&weekCopyLive.current.ready&&JSON.stringify(weekCopyLive.current.rows)===expected;
+    for(let attempt=0;attempt<((Platform.OS==='web')?1:40);attempt++){
+      if(!scoped())return false;
+      const live=weekCopyLive.current;
+      if(live.ready){if(!exact()||!live.verify)return false;const ok=await live.verify().catch(()=>false);if(ok&&exact())return true;if(!scoped()||weekCopyLive.current.ready)return false;}
+      if(Platform.OS==='web')return false;
+      await new Promise(resolve=>setTimeout(resolve,250));
+    }
+    return false;
+  }
   const renderWeekPanel=()=>weekContext&&<WeeklyOverviewPanel key={(weekContext.selectedDay??'week')+(weekContext.outstanding?'-due':weekContext.workloadMap?'-workload':'')} days={weekRows} selectedDay={weekContext.selectedDay} outstanding={weekContext.outstanding} workloadMap={weekContext.workloadMap}
           zone={weekContext.zone} stale={weekStale}
+          verifyCopy={onVerifyStudyOffer&&weekCalendarReady?()=>verifyWeekCopy(weekContext,weekRows):undefined}
           onClose={closeWeekPanel} onTimeline={date=>{
             if(weekStale||date&&!weekRows.some(row=>row.day===date))return;
             const open=()=>{if(!date||!onWeeklyTimeline)setWeekContext(null);if(onWeeklyTimeline)onWeeklyTimeline(date);else onAgenda();};

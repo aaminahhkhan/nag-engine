@@ -3589,8 +3589,39 @@ def native_deadline_review():
     assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None, "Weekly workload must release the native composer"
     ui.scroll_find("KNOWN ESTIMATES · NEXT 7 DAYS");ui.scroll_find("Bars compare known minutes, not capacity or available time.",exact=False)
     ui.capture("native-weekly-workload")
-    button("Close workload map",scroll=True);button("Home");ui.find("0 Coins")
-    print("PASS: installed real date review, read-only exact-card handoff and weekly workload.",flush=True)
+    button("Close workload map",scroll=True)
+    # Actual reviewed text save, no broad Android storage permission. Picker
+    # cancel must produce no file and allow a deliberate retry.
+    fill_chat_command("Show my week");button("Send message");ui.scroll_find("Your next seven days")
+    button("Save plan as text",scroll=True);ui.scroll_find("Save a private plan copy")
+    ui.capture("native-week-plan-copy-review")
+    button("Confirm save text file",scroll=True)
+    picker_until=time.monotonic()+20
+    while time.monotonic()<picker_until:
+        if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
+        time.sleep(.2)
+    else:raise AssertionError("Plan copy must open Android DocumentsUI")
+    ui.adb("shell","input","keyevent","KEYCODE_BACK");ui.scroll_find("No file saved.")
+    folder="/sdcard/Download/LifeQuestPlanCopyQA"
+    ui.adb("shell","mkdir","-p",folder)
+    button("Confirm save text file",scroll=True)
+    try:
+        directory=document_node(["LifeQuestPlanCopyQA"],timeout=5,scroll=True)
+    except AssertionError:
+        try:
+            downloads=document_node(["Download","Downloads"],timeout=45,scroll=True)
+        except AssertionError:
+            ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
+            downloads=document_node(["Downloads","Download"],timeout=15)
+        ui.touch(downloads);directory=document_node(["LifeQuestPlanCopyQA"],timeout=45,scroll=True)
+    ui.touch(directory);ui.touch(document_node(["Use this folder"]));ui.touch(document_node(["Allow"]))
+    ui.scroll_find("Plan saved in the chosen folder.");ui.capture("native-week-plan-copy-saved")
+    files=ui.adb("shell","ls",folder).decode().splitlines()
+    assert len(files)==1 and re.fullmatch(r"lifequest-plan-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.txt",files[0]),files
+    contents=ui.adb("shell","cat",shlex.quote(folder+"/"+files[0])).decode()
+    assert "LIFEQUEST · SAVED PLAN" in contents and "Cedar date review" not in contents and "Private reminders, prayers, and X check-ins are omitted." in contents
+    button("Close copy review",scroll=True);button("Close weekly overview",scroll=True);button("Home");ui.find("0 Coins")
+    print("PASS: installed real date review, read-only exact-card handoff, weekly workload and reviewed local plan copy.",flush=True)
 
 
 def planning_review_phase(existing=False):
