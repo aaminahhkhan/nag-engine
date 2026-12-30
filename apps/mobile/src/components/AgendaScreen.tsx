@@ -67,7 +67,7 @@ type AgendaScreenProps = {
   onOpenBatchPlanner?:(offset:number)=>void;
   onResumeMixedTaskPlan?:()=>void;
   savedPlanningWindows?:MixedPlanningWindowsPanelProps;
-  onOpenLaterAgenda?:()=>void;
+  onOpenLaterAgenda?:()=>void;onOpenWeek?:()=>void;
   onFindSavedTask?:(section:'Today'|'Coming up')=>void;
   onReviewEditRecovery?:()=>void;
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
@@ -111,7 +111,7 @@ export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
-  todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onFindSavedTask,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
+  todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onOpenWeek,onFindSavedTask,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,reminderReviewSource,onReminderSettings,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,onFocusStudy,
@@ -516,7 +516,7 @@ export default function AgendaScreen({
             </View>
           </View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline key={timelineFocus?.date??'all'}
-            tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers} focus={timelineFocus} onClearFocus={onClearTimelineFocus} onReopenFocus={onReopenTimelineFocus}
+            tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers} focus={timelineFocus} onClearFocus={onClearTimelineFocus} onReopenFocus={onReopenTimelineFocus} onOpenWeek={onOpenWeek}
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
             projectError={projects.error} onRetryProjects={projects.retryLoad} onPlanPrayer={onPlanPrayer} canPlanPrayer={canPlanPrayer}
             getToggle={entry=>{

@@ -17,10 +17,10 @@ const filterOptions:TimelineSourceFilter[]=['all',...timelineSources];
 const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,'check-in':semantic.care,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus,onReopenFocus}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus,onReopenFocus,onOpenWeek}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
-  focus?:{date:string;valid:boolean;calendarReady?:boolean};onClearFocus?:()=>void;onReopenFocus?:()=>void;
+  focus?:{date:string;valid:boolean;calendarReady?:boolean};onClearFocus?:()=>void;onReopenFocus?:()=>void;onOpenWeek?:()=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
   projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
 }) {
@@ -46,6 +46,10 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
         <Pressable accessibilityRole="button" onPress={onClearFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show all dates</Text></Pressable>
       </View>:focus&&<Pressable accessibilityRole="button" onPress={onClearFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show all dates</Text></Pressable>}
     </View>
+    {!focus&&!!onOpenWeek&&<Pressable accessibilityRole="button" accessibilityLabel="Week at a glance" onPress={onOpenWeek} style={({pressed})=>[styles.weekEntry,pressed&&buttons.pressed]}>
+      <View style={styles.weekLabel}><Text style={styles.weekTitle}>Week at a glance</Text><Text style={styles.weekCopy}>Compare task & study estimates for seven days.</Text></View>
+      <Text accessible={false} style={styles.weekArrow}>›</Text>
+    </Pressable>}
     {(!focus||focus.valid)&&<View style={styles.actions}>
     {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.managementAction,styles.careAction]}><Text style={[review.actionText,styles.managementText,styles.careActionText]}>Manage protected time</Text></Pressable>}
     {!!onPrivateReminders&&<Pressable accessibilityRole="button" onPress={onPrivateReminders} style={[review.lightButton,styles.managementAction,styles.privateAction]}><Text style={[review.actionText,styles.managementText,styles.privateActionText]}>Private reminders</Text></Pressable>}
@@ -112,6 +116,9 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
   </View>;
 }
 const styles=StyleSheet.create({
+ weekEntry:{minHeight:64,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:10,flexDirection:'row',alignItems:'center',gap:8},
+ weekLabel:{flex:1,minWidth:0,gap:3},weekTitle:{fontSize:15,fontWeight:'800',color:semantic.plan.ink},weekCopy:{fontSize:12,lineHeight:17,color:semantic.plan.ink},weekArrow:{fontSize:25,color:semantic.plan.ink,fontWeight:'700'},
+
   root:{gap:8},
   intro:{paddingHorizontal:4,gap:3},introHeading:{color:blue.cream,fontSize:18,fontWeight:'800'},introCopy:{color:blue.cream,fontSize:13,lineHeight:18},
   actions:{flexDirection:'row',gap:8},focusClear:{alignSelf:'flex-start',minHeight:44,justifyContent:'center'},stalePanel:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:10,gap:7},staleTitle:{color:semantic.pending.ink,fontWeight:'800',fontSize:15,lineHeight:20},staleCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:19},reopenButton:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},

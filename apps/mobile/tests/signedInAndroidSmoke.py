@@ -4066,6 +4066,15 @@ def native_deadline_review():
     contents=ui.adb("shell","cat",shlex.quote(folder+"/"+files[0])).decode()
     assert "LIFEQUEST · SAVED PLAN" in contents and "Cedar date review" not in contents and "Private reminders, prayers, and X check-ins are omitted." in contents
     button("Close copy review",scroll=True);button("Close weekly overview",scroll=True);button("Home");ui.find("0 Coins")
+    # A direct ordinary Agenda route must not depend on Chat.
+    button("Agenda");button("Timeline");button("Week at a glance",scroll=True)
+    ui.find("Your week");ui.scroll_find("Your weekly workload")
+    today=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    stamp=today.strftime("%-d %b %Y")
+    button("Details for "+stamp,scroll=True);ui.scroll_find("Open "+stamp+" in Agenda")
+    ui.capture("native-ordinary-agenda-week");button("Open Agenda timeline",scroll=True)
+    ui.scroll_find("Agenda for "+stamp);button("← Week");ui.scroll_find("Open "+stamp+" in Agenda")
+    button("Back to Timeline");ui.scroll_find("Today and ahead");button("← Home");ui.find("0 Coins")
     print("PASS: installed real date review, read-only exact-card handoff, weekly workload and reviewed local plan copy.",flush=True)
 
 

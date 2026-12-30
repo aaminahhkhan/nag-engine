@@ -9,12 +9,12 @@ import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {timelineEntryTone} from '../theme/timelineSemantics';
 import {canSaveArchive,saveReviewedLocalFile} from '../lib/archiveFile';
 
-export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstanding=false,workloadMap=false,onClose,onTimeline,onCards,verifyCopy}:{
- days:WeeklyOverviewDay[];zone:string;stale:boolean;selectedDay?:string;outstanding?:boolean;workloadMap?:boolean;onClose:()=>void;onTimeline:(date?:string)=>void;onCards:()=>void;verifyCopy?:()=>Promise<boolean>;
+export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,initialExpanded,compactWorkload=false,outstanding=false,workloadMap=false,onClose,onTimeline,onCards,verifyCopy}:{
+ days:WeeklyOverviewDay[];zone:string;stale:boolean;selectedDay?:string;initialExpanded?:string;compactWorkload?:boolean;outstanding?:boolean;workloadMap?:boolean;onClose:()=>void;onTimeline:(date?:string)=>void;onCards?:()=>void;verifyCopy?:()=>Promise<boolean>;
 }){
  const buttons=usePaletteStyles(paletteBase_buttons);
  const styles=usePaletteStyles(paletteBase_styles);
- const [expanded,setExpanded]=useState<string|null>(selectedDay??null);
+ const [expanded,setExpanded]=useState<string|null>(selectedDay??initialExpanded??null);
  const [showRecorded,setShowRecorded]=useState(false);
  const [copyReview,setCopyReview]=useState<{day?:string;includeProtected:boolean}|null>(null);
  const [copyStatus,setCopyStatus]=useState(''),[copySaving,setCopySaving]=useState(false);
@@ -60,7 +60,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
  const renderActions=()=> <View style={styles.actionGroup} testID="week-overview-actions">
     <Text style={styles.actionHint}>{focusedDate?'Open '+formatProjectDate(focusedDate)+' in Agenda':workloadMap?'Choose a date above, or open all dates in Agenda.':'Choose a day below, or open all dates in Agenda.'}</Text>
     {action('Open Agenda timeline',()=>onTimeline(focusedDate),true,focusedDate?'Open only '+formatProjectDate(focusedDate):'Open the full timeline')}
-    {action('Open study and project cards',onCards)}
+    {!!onCards&&action('Open study and project cards',onCards)}
    </View>;
  const renderRow=(row:WeeklyOverviewEntry)=>{
        const tone=timelineEntryTone(row);const ink=tone?{color:tone.ink}:undefined;
@@ -71,21 +71,22 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
         {row.source==='study'&&row.linkedToAgenda===false&&<Text style={[styles.detailNote,ink]}>In Cards only · not linked to Agenda</Text>}
        </View>;
  };
- return <View style={styles.panel} testID={workloadMap?"weekly-workload-map":outstanding?"outstanding-day-overview":selectedDay?"dated-life-overview":"weekly-life-overview"}>
-  <View style={styles.header}>
+ return <View style={[styles.panel,compactWorkload&&styles.compactWorkloadPanel]} testID={workloadMap?"weekly-workload-map":outstanding?"outstanding-day-overview":selectedDay?"dated-life-overview":"weekly-life-overview"}>
+  {(!compactWorkload||unavailable)&&<View style={styles.header}>
    <View style={styles.headerRow}><Text style={styles.kicker}>SAVED PLAN · READ ONLY</Text>{!workloadMap&&<Pressable accessibilityRole="button" accessibilityLabel={selectedDay?'Close day overview':'Close weekly overview'} onPress={onClose} style={styles.close}><Text style={styles.buttonLabel}>Close</Text></Pressable>}</View>
    <Text accessibilityRole="header" style={styles.title}>{workloadMap?"Your weekly workload":outstanding?"Still open today":selectedDay?"Your plan for "+formatProjectDate(selectedDay):"Your next seven days"}</Text>
    {!unavailable&&<Text style={styles.copy}>{selectedDay?'Saved times · '+zone:formatProjectDate(days[0].day)+' – '+formatProjectDate(days[6].day)+' · '+zone}</Text>}
    <Text style={styles.copy}>{workloadMap?'Saved open task and study estimates only. Classes, rest, reminders and deadlines stay separate.':outstanding?'Saved work for this date only. Prayer, recall practice and care tracking are separate. Fixed time is not unfinished work.':'Nothing moves here. Prayer tracking is separate; study not linked to Agenda stays in Cards.'}</Text>
-  </View>
+  </View>}
   {unavailable?<View style={styles.warning}><Text accessibilityRole="alert" style={styles.copy}>Your saved calendar changed or couldn’t load. Close this and ask again after refreshing.</Text></View>:<>
    {workloadMap&&<View testID="workload-summary" style={styles.workHero}>
+    {compactWorkload&&<><Text accessibilityRole="header" style={styles.workHeading}>Your weekly workload</Text><Text style={styles.workDate}>{formatProjectDate(days[0].day)} – {formatProjectDate(days[6].day)} · {zone}</Text></>}
     <Text style={styles.workLabel}>KNOWN ESTIMATES · NEXT 7 DAYS</Text>
     <Text accessibilityRole="header" style={styles.workTotal}>{total.task+total.study} min</Text>
     <Text style={styles.workLabel}>{total.task} min tasks · {total.study} min study</Text>
     {total.unknown>0&&<Text style={styles.workWarning}>{total.unknown} open {total.unknown===1?'item needs':'items need'} an estimate</Text>}
     <View style={styles.legend}><Text style={styles.taskLegend}>● Tasks</Text><Text style={styles.studyLegend}>● Study</Text></View>
-    <Text style={styles.workLabel}>Bars compare known minutes, not capacity or available time. Saved entries may overlap; unsaved work and future routines not yet in Agenda are not counted.</Text>
+    <Text style={styles.workLabel}>{compactWorkload?'Estimates, not available time. Saved entries may overlap. Unsaved work and routines not yet in Agenda are excluded. Fixed time and deadlines are separate.':'Bars compare known minutes, not capacity or available time. Saved entries may overlap; unsaved work and future routines not yet in Agenda are not counted.'}</Text>
    </View>}
    {!focusedDate&&!workloadMap&&renderActions()}
    {outstanding&&shown[0]?(()=>{
@@ -159,6 +160,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,outstan
  </View>;
 }
 const styles=StyleSheet.create({
+ compactWorkloadPanel:{borderWidth:0,padding:0,backgroundColor:blue.night},workHeading:{fontSize:18,lineHeight:23,color:semantic.plan.ink,fontWeight:'800'},workDate:{fontSize:12,lineHeight:17,color:semantic.plan.ink},
  panel:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12,padding:9,gap:8},
  header:{backgroundColor:blue.paper,borderRadius:8,padding:10,gap:4,borderWidth:1,borderColor:blue.paperBorder},
  headerRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},close:{minHeight:44,minWidth:44,paddingHorizontal:6,justifyContent:'center',alignItems:'center'},kicker:{color:blue.secondary,fontSize:10,fontWeight:'800',letterSpacing:1},title:{color:blue.ink,fontSize:18,lineHeight:23,fontWeight:'800'},

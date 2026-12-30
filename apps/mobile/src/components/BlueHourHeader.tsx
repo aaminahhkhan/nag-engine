@@ -1,24 +1,26 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import type {ReactNode} from 'react';
-import {Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle} from 'react-native';
+import {useLayoutEffect,useRef,type ComponentRef,type ReactNode} from 'react';
+import {Platform, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle} from 'react-native';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type HeaderAction = {label:string; visibleLabel?:string; primary?:boolean; onPress:()=>void; disabled?:boolean};
 
-export default function BlueHourHeader({title,back,action,aside,titleStyle}:{
-  title:string; back:HeaderAction; action?:HeaderAction; aside?:ReactNode; titleStyle?:StyleProp<TextStyle>;
+export default function BlueHourHeader({title,back,action,aside,titleStyle,focusBack=false}:{
+  title:string; back:HeaderAction; action?:HeaderAction; aside?:ReactNode; titleStyle?:StyleProp<TextStyle>;focusBack?:boolean;
 }) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const renderAction=(item:HeaderAction)=><Pressable accessibilityRole="button"
+  const backControl=useRef<ComponentRef<typeof Pressable>>(null);
+  useLayoutEffect(()=>{if(focusBack&&Platform.OS==='web')(backControl.current as unknown as {focus?:(options:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true});},[focusBack]);
+  const renderAction=(item:HeaderAction,isBack=false)=><Pressable ref={isBack?backControl:undefined} accessibilityRole="button"
     accessibilityLabel={item.label} accessibilityState={{disabled:!!item.disabled}} disabled={item.disabled}
     onPress={item.onPress} style={({pressed})=>[styles.control,item.primary&&buttonArt.primary,!!item.disabled&&styles.disabled,pressed&&buttonArt.pressed]}>
     <Text style={styles.controlText}>{item.visibleLabel??item.label}</Text>
   </Pressable>;
   return <View style={styles.header} testID="blue-hour-screen-header">
-    {renderAction(back)}
+    {renderAction(back,true)}
     <Text accessibilityRole="header" style={[styles.title,titleStyle]}>{title}</Text>
     {action ? renderAction(action) : aside ?? <View style={styles.spacer}/>}
   </View>;
