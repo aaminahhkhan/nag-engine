@@ -183,6 +183,7 @@ export * from './promises/promiseHistory';
 export * from './planner/chatProtectedTime';
 
 export * from './planner/learningPath';
+export * from './planner/learningTargetReview';
 export * from './planner/learningRoadmap';
 export * from './planner/chatLearningRoadmap';
 export * from './planner/teachingPreparation';

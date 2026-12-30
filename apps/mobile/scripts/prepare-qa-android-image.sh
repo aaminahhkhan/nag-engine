@@ -19,12 +19,27 @@ log_dir="${1:?Provide the phase evidence directory}"
 mkdir -p "$log_dir"
 log="$log_dir/sdk-image-preflight.log"
 exec > >(tee "$log") 2>&1
-# Metadata plus the actual boot image files must exist. A failed extraction
-# must not be reported as ready solely on sdkmanager's exit status.
+# Observed complete API36 Google APIs x86_64 extraction (hosted
+# 52809695087 alerts job 163475184692) contains system/vendor, kernel,
+# ramdisk and build metadata. It uses data/ entries instead of the older
+# userdata.img. Do not delete a valid image because of an older layout.
+required=(package.xml source.properties system.img vendor.img ramdisk.img kernel-ranchu)
 complete_image() {
-  [[ -s "$image/package.xml" && -s "$image/source.properties" &&
-     -s "$image/system.img" && -s "$image/ramdisk.img" &&
-     -s "$image/kernel-ranchu" && -s "$image/userdata.img" ]]
+  local file
+  for file in "${required[@]}"; do [[ -s "$image/$file" ]] || return 1; done
+}
+# Explain the exact failed predicate, so a future layout change cannot
+# produce an anonymous "incomplete" report after a successful extraction.
+image_diagnostics() {
+  local file
+  for file in "${required[@]}"; do
+    if [[ -s "$image/$file" ]]; then
+      printf 'SDK_IMAGE_FILE: %s bytes=%s\n' "$file" "$(stat -c %s "$image/$file")"
+    else
+      printf 'SDK_IMAGE_FILE_MISSING: %s\n' "$file"
+    fi
+  done
+  if registered_image; then echo 'SDK_IMAGE_REGISTERED: yes'; else echo 'SDK_IMAGE_REGISTERED: no'; fi
 }
 # Installed packages are reported locally; use the exact package ID column.
 registered_image() {
@@ -40,12 +55,13 @@ if complete_image && registered_image; then
 fi
 # The emulator action normally accepts licenses itself. Preflight runs first;
 # retain sdkmanager's status rather than treating yes(1)'s SIGPIPE as failure.
-timeout 60s bash -c 'yes | "$1" --sdk_root="$2" --licenses >/dev/null' bash "$sdkmanager_bin" "$sdk_root"
+timeout 60s bash -c 'yes 2>/dev/null | "$1" --sdk_root="$2" --licenses >/dev/null' bash "$sdkmanager_bin" "$sdk_root"
 for attempt in 1 2 3; do
   echo "SDK_IMAGE_INSTALL: attempt $attempt/3"
   # Incomplete but registered packages will otherwise be skipped by
   # sdkmanager. Remove ONLY that exact test image on this disposable runner.
   if registered_image && ! complete_image; then
+    image_diagnostics
     echo 'Removing incomplete registered QA system image only.'
     timeout 45s "$sdkmanager_bin" --sdk_root="$sdk_root" --uninstall "$package" ||
       echo 'SDK image uninstall failed; installation will still be checked.'
@@ -56,6 +72,7 @@ for attempt in 1 2 3; do
     exit 0
   fi
   echo "SDK_IMAGE_INCOMPLETE: attempt $attempt did not yield a registered complete image."
+  image_diagnostics
   if [[ "$attempt" != 3 ]]; then sleep "$((attempt * 5))"; fi
 done
 echo 'SDK_IMAGE_PREPARATION_FAILED: no app tests executed.' >&2

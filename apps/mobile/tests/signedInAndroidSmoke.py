@@ -1525,7 +1525,7 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     button("Require each selected step in order",scroll=True);ui.scroll_find("Requires Arrays")
     ui.capture("chat-roadmap-reviewed");button("Save selected learning steps",scroll=True)
     ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
-    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    restart_online_owner("Fresh Cedar","native-roadmap-cold-offline-transport");button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");ui.study_card_section("Plan");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
     ui.scroll_find("Target: "+arrays_target_label);ui.scroll_find("Target: "+lists_target_label)
@@ -1552,8 +1552,18 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     button("Clear card search",scroll=True)
     button("Home");ui.find("0 Coins")
     button("Chat with X",scroll=True);fill_chat_command("Show my project milestones");button("Send message")
-    ui.scroll_find("Your saved roadmap targets:",exact=False);ui.scroll_find(arrays_target_label,exact=False);ui.scroll_find(lists_target_label,exact=False)
-    ui.capture("native-learning-targets-recap");button("Home");ui.find("0 Coins")
+    ui.find("Roadmap targets");ui.scroll_find(arrays_target_label,exact=False);ui.scroll_find(lists_target_label,exact=False)
+    ui.scroll_find("Waiting for prerequisites");ui.capture("native-learning-targets-recap")
+    # Open the exact waiting dated step from the verified review. It must
+    # remain waiting, not turn into a ready spare-time selection or checkmark.
+    target_node=ui.scroll_find("Open roadmap target: Lists",exact=False)
+    target_label=target_node.get("content-desc","")
+    assert target_label.startswith("Open roadmap target: Lists") and lists_target_label in target_label
+    button(target_label,scroll=True);ui.scroll_find("FROM YOUR ROADMAP TARGETS");ui.scroll_find("Target: "+lists_target_label)
+    ui.scroll_find("Complete learning: Lists")
+    assert ui.find("Complete learning: Lists").get("enabled")=="false"
+    ui.capture("native-roadmap-exact-waiting-target")
+    button("Chat");ui.find("Message X");button("Home");ui.find("0 Coins")
     print("PASS: installed Chat learning roadmap exact target dates, cancel/review/explicit chain, cold restore and read-only target recap, no new reward.",flush=True)
     if review_free_study:
         button("Chat with X",scroll=True)
@@ -2955,6 +2965,25 @@ def fresh_cedar():
     ui.scroll_find("No tasks today");ui.capture("home-compact-empty")
 
 
+def confirm_native_estimate_edit(title,day,minutes):
+    # e3e73402 actual account artifact exposed an unconfirmed exact edit,
+    # not the normal plan result. Retry ONLY the original reviewed receipt
+    # if an independently verified isolated reverse listener is absent.
+    refusal="The edit was not confirmed. Retry this exact review; it cannot save twice."
+    try: outcome=ui.wait_either([refusal,"Back to tasks"],timeout=30)
+    except AssertionError: outcome=ui.wait_scrolled_either([refusal,"Back to tasks"],max_swipes=6)
+    if outcome=="Back to tasks":return
+    ui.find("Recover task edit");ui.scroll_find("Exact saved review")
+    ui.scroll_find(title+" · "+datetime.fromisoformat(day).strftime("%-d %b %Y")+" · Any time · "+str(minutes)+" min · Effort 1 · Not important")
+    ui.scroll_find("The edit was not confirmed. Retry this exact review; it cannot save twice.")
+    ui.capture("native-agenda-estimate-unconfirmed-transport")
+    restore_missing_fixture_reverse()
+    button("Check or retry exact edit",scroll=True)
+    try: ui.find("Back to tasks",timeout=90)
+    except AssertionError: ui.scroll_find("Back to tasks")
+    print("PASS: restored only an absent fixture listener and checked the same exact estimate-edit receipt once.",flush=True)
+
+
 def native_agenda_estimate_repair():
     # One real saved pending task with no estimate. The planner links to its
     # exact existing reviewed editor, never supplies a time or completes it.
@@ -2985,7 +3014,10 @@ def native_agenda_estimate_repair():
     assert ui.editable_input("Work time in minutes").get("text") in ("","Optional")
     fill("Work time in minutes","18",clear=True,verify_focus=True)
     assert ui.editable_input("Work time in minutes").get("text")=="18"
+    review_day=ui.editable_input("Task date").get("text")
+    assert datetime.fromisoformat(review_day).date().isoformat()==review_day
     button("Save reviewed changes",scroll=True)
+    confirm_native_estimate_edit("River private task",review_day,18)
     current_clock=datetime.now(timezone.utc)
     remaining_minutes=1440-current_clock.hour*60-current_clock.minute
     # Rest-of-day suggestions include a five-minute start buffer. The ece

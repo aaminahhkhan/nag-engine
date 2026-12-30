@@ -12,8 +12,8 @@ import LearningRoadmapEditor from './LearningRoadmapEditor';
 
 type Draft={expected:LearningStep|null;input:LearningStepInput;owner:string;day:string;zone:string;projectDeadline:string};
 type Review={kind:'complete'|'undo'|'remove';expected:LearningStep;day:string;zone:string};
-export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,onReload,initialOpen=false,initialSelectedStepId}:{
- card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;initialOpen?:boolean;initialSelectedStepId?:string;
+export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,onReload,initialOpen=false,initialSelectedStepId,initialSelectionOrigin}:{
+ card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;initialOpen?:boolean;initialSelectedStepId?:string;initialSelectionOrigin?:'target-review';
  onChange:(change:LearningChange,reviewDay:string,reviewZone:string)=>Promise<{ok:boolean;error?:string}>;
  onBatchChange:(review:LearningRoadmapReview)=>Promise<{ok:boolean;error?:string}>;onReload:()=>void;
 }){
@@ -27,7 +27,9 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
  useProjectDraftGuard(open&&!!(draft||review||roadmapOpen));
  const lock=useRef(false),disabled=saving||pending||!ready||!!card.completed;
  const byId=new Map(path.map(s=>[s.id,s]));
- const selectedReady=summary.ready.find(step=>step.id===initialSelectedStepId);
+ const selectedTarget=initialSelectionOrigin==='target-review'?path.find(step=>step.id===initialSelectedStepId&&!!step.targetDate&&!step.completedOn):undefined;
+ const selectedReady=initialSelectionOrigin==='target-review'?undefined:summary.ready.find(step=>step.id===initialSelectedStepId);
+ const selectedStep=selectedTarget??selectedReady;
  const draftStale=!!draft&&(peerChanged||draft.owner!==owner||draft.day!==today||draft.zone!==zone||draft.projectDeadline!==card.dueDate||!!draft.expected&&JSON.stringify(byId.get(draft.expected.id))!==JSON.stringify(draft.expected));
  // A second web tab can save a newer account-owned roadmap during
  // editing. Keep the unsent draft visible but require an explicit reopen.
@@ -64,12 +66,12 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
  const row=(step:LearningStep)=>{
   const missing=step.prerequisites.filter(id=>!byId.get(id)?.completedOn),done=!!step.completedOn,locked=!done&&missing.length>0;
   const reviewing=review?.expected.id===step.id;
-  const highlighted=step.id===initialSelectedStepId&&summary.ready.some(s=>s.id===step.id);
+  const highlighted=step.id===selectedStep?.id;
   const available=!disabled&&!draft&&!review&&!roadmapOpen;
   const target=learningTargetLabel(step,card,today),targetAttention=!!target&&(!done&&step.targetDate!<today||target.includes('After project deadline')||target.includes('Prerequisite has a later target'));
   const minutes=focusTotals.get(step.id)??0,tone=done?semantic.done:locked?semantic.pending:semantic.plan;
-  return <View key={step.id} testID={highlighted?"free-time-selected-learning-step":undefined} style={[styles.step,{borderLeftColor:tone.ink},highlighted&&styles.highlightedStep]}>
-   {highlighted&&<Text style={styles.highlightKicker}>FROM YOUR FREE-TIME REVIEW</Text>}
+  return <View key={step.id} testID={highlighted?(selectedTarget?"roadmap-selected-learning-step":"free-time-selected-learning-step"):undefined} style={[styles.step,{borderLeftColor:tone.ink},highlighted&&styles.highlightedStep]}>
+   {highlighted&&<Text style={styles.highlightKicker}>{selectedTarget?'FROM YOUR ROADMAP TARGETS':'FROM YOUR FREE-TIME REVIEW'}</Text>}
    <View style={styles.row}><Text style={styles.tag}>{learningKindLabels[step.kind]}</Text><Text style={[styles.badge,done?styles.done:locked?styles.locked:styles.ready]}>{done?'Checked':locked?'Waiting':'Ready'}</Text></View>
    <Text accessibilityRole="header" style={styles.subtitle}>{step.title}</Text>
    <Text style={styles.copy}>{step.minutes===null?'No estimate':step.minutes+' min estimated'}{step.completedOn?' · '+formatProjectDate(step.completedOn):''}</Text>
@@ -96,6 +98,7 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
   {targets.some(row=>row.label.includes('After project deadline'))&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{targets.filter(row=>row.label.includes('After project deadline')).length+' '+(targets.filter(row=>row.label.includes('After project deadline')).length===1?'target date needs':'target dates need')+' review after the project deadline changed.'}</Text>}
   {!!path.length&&<View accessibilityRole="progressbar" accessibilityLabel="Learning steps completed" accessibilityValue={{min:0,max:path.length,now:summary.complete.length}} style={styles.track}><View style={[styles.fill,{width:`${summary.complete.length/path.length*100}%`}]}/></View>}
   {open&&<>
+   {selectedTarget&&!roadmapOpen&&<><Text accessibilityRole="header" style={styles.subtitle}>Selected roadmap target</Text>{row(selectedTarget)}</>}
    {selectedReady&&!roadmapOpen&&<><Text accessibilityRole="header" style={styles.subtitle}>Ready now ({summary.ready.length})</Text>{row(selectedReady)}</>}
    <Text style={styles.copy}>Choose skills, lessons, practice, review and milestones. Optional target dates are personal goals, not alarms. A step waits until its prerequisites are checked. No automatic rewards or tasks.</Text>
    {!card.completed&&!draft&&!roadmapOpen&&<View style={styles.row}>
@@ -121,8 +124,8 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
    {!!notice&&!review&&!draft&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
    {roadmapOpen?<Text style={styles.copy}>{path.length?path.length+' saved '+(path.length===1?'step stays':'steps stay')+' unchanged during this review.':'Nothing has been added to your learning path yet.'}</Text>:<>
     {!path.length&&!draft&&<Text style={styles.copy}>Your learning path is empty. Add a step you want to work on.</Text>}
-    {summary.ready.length>(selectedReady?1:0)&&<><Text accessibilityRole="header" style={styles.subtitle}>{selectedReady?'Other ready steps ('+(summary.ready.length-1)+')':'Ready now ('+summary.ready.length+')'}</Text>{summary.ready.filter(step=>step.id!==selectedReady?.id).map(row)}</>}
-    {summary.blocked.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Waiting ({summary.blocked.length})</Text>{summary.blocked.map(row)}</>}
+    {summary.ready.some(step=>step.id!==selectedStep?.id)&&<><Text accessibilityRole="header" style={styles.subtitle}>{selectedStep&&summary.ready.some(step=>step.id===selectedStep.id)?'Other ready steps ('+(summary.ready.length-1)+')':'Ready now ('+summary.ready.length+')'}</Text>{summary.ready.filter(step=>step.id!==selectedStep?.id).map(row)}</>}
+    {summary.blocked.some(step=>step.id!==selectedTarget?.id)&&<><Text accessibilityRole="header" style={styles.subtitle}>Waiting ({summary.blocked.filter(step=>step.id!==selectedTarget?.id).length})</Text>{summary.blocked.filter(step=>step.id!==selectedTarget?.id).map(row)}</>}
     {summary.complete.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Checked ({summary.complete.length})</Text>{summary.complete.map(row)}</>}
    </>}
   </>}

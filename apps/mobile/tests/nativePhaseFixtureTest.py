@@ -195,6 +195,28 @@ class NativePhaseFixture(unittest.TestCase):
             repair.assert_called_once();button.assert_called_once_with("Refresh")
             find.assert_called_once_with("Fresh Cedar",timeout=90)
 
+    def test_estimate_edit_retries_only_confirmed_exact_receipt_and_missing_listener(self):
+        args=("River private task","2026-12-30",18)
+        with patch.object(smoke.ui,"wait_either",return_value="Back to tasks"),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.confirm_native_estimate_edit(*args)
+            repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",side_effect=AssertionError("normal heading out of viewport")),patch.object(smoke.ui,"wait_scrolled_either",return_value="Back to tasks") as scroll,patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            smoke.confirm_native_estimate_edit(*args)
+            scroll.assert_called_once();repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",return_value="The edit was not confirmed. Retry this exact review; it cannot save twice."),patch.object(smoke.ui,"find"),patch.object(smoke.ui,"scroll_find",side_effect=[{},AssertionError("metadata mismatch")]),patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"metadata mismatch"):smoke.confirm_native_estimate_edit(*args)
+            repair.assert_not_called();button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",return_value="The edit was not confirmed. Retry this exact review; it cannot save twice."),patch.object(smoke.ui,"find"),patch.object(smoke.ui,"scroll_find"),patch.object(smoke.ui,"capture"),patch.object(smoke,"restore_missing_fixture_reverse",side_effect=AssertionError("Reverse still exists")) as repair,patch.object(smoke,"button") as button:
+            with self.assertRaisesRegex(AssertionError,"Reverse still exists"):smoke.confirm_native_estimate_edit(*args)
+            repair.assert_called_once();button.assert_not_called()
+        with patch.object(smoke.ui,"wait_either",return_value="The edit was not confirmed. Retry this exact review; it cannot save twice."),patch.object(smoke.ui,"scroll_find") as fields,patch.object(smoke.ui,"capture") as capture,patch.object(smoke,"restore_missing_fixture_reverse") as repair,patch.object(smoke,"button") as button,patch.object(smoke.ui,"find") as find:
+            smoke.confirm_native_estimate_edit(*args)
+            fields.assert_any_call("River private task · 30 Dec 2026 · Any time · 18 min · Effort 1 · Not important")
+            fields.assert_any_call("The edit was not confirmed. Retry this exact review; it cannot save twice.")
+            capture.assert_called_once_with("native-agenda-estimate-unconfirmed-transport")
+            repair.assert_called_once();button.assert_called_once_with("Check or retry exact edit",scroll=True)
+            find.assert_any_call("Recover task edit");find.assert_any_call("Back to tasks",timeout=90)
+
     def test_text_picker_navigates_physical_storage_not_virtual_downloads(self):
         labels=["qa-oversized-source.txt","qa-oversized-source"]
         show,root,download,folder,file=object(),object(),object(),object(),object()

@@ -8,7 +8,7 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/prepare-qa-android-image.sh"
 PACKAGE = "system-images;android-36;google_apis;x86_64"
-FILES = ("package.xml", "source.properties", "system.img", "ramdisk.img", "kernel-ranchu", "userdata.img")
+FILES = ("package.xml", "source.properties", "system.img", "ramdisk.img", "kernel-ranchu", "vendor.img")
 
 FAKE = r"""#!/usr/bin/env python3
 import os, sys
@@ -40,8 +40,8 @@ if mode=='false-success':
     (image/'registered').touch()
     (image/'package.xml').write_text('partial')
     sys.exit(0)
-for name in ('package.xml','source.properties','system.img','ramdisk.img','kernel-ranchu','userdata.img'):
-    (image/name).write_text('verified fixture')
+for name in ('package.xml','source.properties','system.img','ramdisk.img','kernel-ranchu','vendor.img'):
+    if name != 'vendor.img' or mode != 'missing-vendor': (image/name).write_text('verified fixture')
 (image/'registered').touch()
 """
 
@@ -77,6 +77,20 @@ class AndroidImagePreflightTest(unittest.TestCase):
         self.assertIn("already installed", r.stdout)
         self.assertEqual(self.calls("--install "), [])
         self.assertEqual(self.calls("--uninstall "), [])
+    def test_observed_modern_api36_layout_accepts_vendor_not_legacy_userdata(self):
+        r=self.run_preflight()
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        self.assertTrue((self.image/"vendor.img").exists())
+        self.assertFalse((self.image/"userdata.img").exists())
+        self.assertEqual(len(self.calls("--install ")),1)
+        self.assertEqual(self.calls("--uninstall "),[])
+    def test_missing_actual_vendor_image_is_diagnosed_and_refused(self):
+        r=self.run_preflight("missing-vendor")
+        self.assertNotEqual(r.returncode,0)
+        self.assertIn("SDK_IMAGE_FILE_MISSING: vendor.img",r.stdout)
+        self.assertIn("SDK_IMAGE_REGISTERED: yes",r.stdout)
+        self.assertIn("SDK_IMAGE_PREPARATION_FAILED",r.stdout)
+        self.assertNotIn("SDK_IMAGE_READY",r.stdout)
     def test_actual_retry_after_failed_extraction(self):
         r = self.run_preflight("retry")
         self.assertEqual(r.returncode, 0, r.stdout+r.stderr)
