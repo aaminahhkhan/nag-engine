@@ -31,7 +31,7 @@ fs.mkdirSync(out,{recursive:true});
   step='author study and private commitments';await send('I have Whole day exam on '+deadline);await heading('Review what’s on your plate').waitFor();await b('Save selected cards').tap();await heading('Review what’s on your plate').waitFor({state:'hidden'});
   await send('Add chapters to Whole day exam: Testing / Boundaries / 45 min; Testing / Review / 45 min');const syllabus=page.getByTestId('chat-syllabus-review');await syllabus.waitFor();await syllabus.getByRole('button',{name:'Add 2 selected chapters',exact:true}).tap();await b('Open saved syllabus').tap();await heading('Whole day exam').waitFor();await b('Open syllabus').tap();
   for(const [title,day] of [['Boundaries',first],['Review',later]]){await b('Plan study: '+title).tap();await f('Chapter study day').fill(day);await b('Save chapter study block').tap();await t('Study block added to Agenda.').waitFor();}
-  await b('Home').tap();await chat();
+  await b('Chat').tap();await f('Message X').waitFor();await b('Home').tap();await chat();
   await send('Set aside time for rest tomorrow at 11:45 for 15 min');await f('Window start').waitFor();await b('Save window').tap();await t('Rest').first().waitFor();await b('Chat').tap();
   await send('Private reminder: Fictional mixed label tomorrow at 9 am');await f('Medication name').waitFor();await f('Dose as written').fill('sample dose');await f('Dose unit').fill('sample unit');await f('Medication instruction source').fill('Fictional label');await b('Save reminder').tap();await t('Your private reminder is saved on this device. I won’t include its details in chat.').waitFor();
   const baseline=await read(key),privateBefore=await Promise.all([read(protectKey),read(medKey)]);

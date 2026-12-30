@@ -30,7 +30,7 @@ fs.mkdirSync(out,{recursive:true});
   const running=await stored(),timer=running.find(c=>c.id===exam.id).focusSession;
   assert(timer.endAtMs>await page.evaluate(()=>Date.now()));
   const focusGuard='Your focus timer for “Quick review exam” is still running. I won’t suggest another task until it ends or you pause it.';
-  await b('Home').tap();await b('Agenda').tap();await b('Plan or rest').tap();await b('Suggest work for 25 minutes').tap();await t(focusGuard).waitFor();
+  await b('Chat').tap();await f('Message X').waitFor();await b('Home').tap();await b('Agenda').tap();await b('Plan or rest').tap();await b('Suggest work for 25 minutes').tap();await t(focusGuard).waitFor();
   assert.equal(await page.getByTestId('free-time-study-suggestion').count(),0);await page.getByTestId('free-time-focus-hold').getByText('FOCUS TIMER RUNNING').waitFor();assert.equal(await b('Suggest work for 25 minutes').count(),0);await snap('agenda-current-focus',page.getByTestId('free-time-focus-hold'));assert.deepEqual(await stored(),running);
   await b('Rest').tap();await t('Take a break. Your tasks will still be here.').waitFor();assert.deepEqual(await stored(),running);
   await b('← Home').tap();await chat();

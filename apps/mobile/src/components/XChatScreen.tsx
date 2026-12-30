@@ -3394,7 +3394,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         {showCardsLink && !workload && !mixed && !liveProgress && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
-        {chapterTarget&&projects.some(c=>c.id===chapterTarget)&&<Pressable accessibilityRole="button" accessibilityLabel="Open saved syllabus" style={styles.link} onPress={()=>{onCards(chapterTarget);setChapterTarget(null)}}><Text style={styles.linkText}>Open saved syllabus</Text></Pressable>}
+        {chapterTarget&&projects.some(c=>c.id===chapterTarget)&&<Pressable accessibilityRole="button" accessibilityLabel="Open saved syllabus" style={styles.link} onPress={()=>{onCards(chapterTarget,true);setChapterTarget(null)}}><Text style={styles.linkText}>Open saved syllabus</Text></Pressable>}
         {syllabus.review&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;
           if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}

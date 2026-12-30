@@ -3170,7 +3170,7 @@ def focused_late_completion_checkin():
         with urlopen(req,timeout=5) as resp:return json.load(resp)
     before=result();assert before=={"attempts":0,"claims":0,"shown":[]}
     button("Agenda")
-    ui.touch(checked("Night notes",False));checked("Night notes",True)
+    ui.touch(checked_scrolled("Night notes",False));checked_scrolled("Night notes",True)
     # Diagnose device/server skew without altering either clock or the eligibility window.
     before_clock=time.time();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=time.time()
     print(f"D6 fictional device-host clock delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
@@ -3191,7 +3191,7 @@ def focused_late_completion_checkin():
         time.sleep(.25)
     else:raise AssertionError("Cold restart did not exercise fresh late claim refusal")
     assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
-    ui.capture("native-late-completion-restart");button("Agenda");ui.touch(checked("Night notes",True));checked("Night notes",False)
+    ui.capture("native-late-completion-restart");button("Agenda");ui.touch(checked_scrolled("Night notes",True));checked_scrolled("Night notes",False)
     assert result()["shown"]==state["shown"]
     ui.capture("native-late-completion-undo");button("← Home");ui.find("0 Coins");sign_out()
     print("PASS: actual installed late task tap, exact pattern cue, cold restart cross-rule duplicate refusal, undo and no extra rewards.",flush=True)
@@ -4300,6 +4300,48 @@ def focused_achievements():
 
 
 
+def select_previous_activity_date(latest_range,older_range,label):
+    """Select the exact saved radio on the previous visible calendar page.
+    The 6ae641e native failure ended on the newest page after the prior
+    range check and generic scroll search. Require the page and its radio
+    in the same stable hierarchy. Never tap an unverified date or replay
+    a write.
+    """
+    ui.scroll_find(latest_range)
+    button("Earlier activity dates",scroll=True)
+    attempts=1
+    stable=0
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        tree=ui.ui_tree()
+        old=ui.matching_node(tree,older_range,exact=True,checkable=False)
+        target=ui.matching_node(tree,label,exact=True,checkable=True,min_height=44)
+        if old is not None and target is not None and target.get("enabled")=="true":
+            stable+=1
+            if stable>=2:
+                ui.touch(target)
+                selected_deadline=time.monotonic()+10
+                while time.monotonic()<selected_deadline:
+                    chosen=ui.find(label,checkable=True,timeout=3)
+                    if chosen.get("checked")=="true":
+                        ui.find(older_range)
+                        return
+                    time.sleep(.2)
+                raise AssertionError("Exact calendar radio did not become selected")
+        else:
+            stable=0
+            # Only retry the proven read-only arrow if the exact newest page
+            # still occupies the same viewport after a quiet settle.
+            if attempts<2 and ui.matching_node(tree,latest_range,exact=True,checkable=False) is not None:
+                time.sleep(.8)
+                confirm=ui.ui_tree()
+                arrow=ui.matching_node(confirm,"Earlier activity dates",exact=True,checkable=False,min_height=44)
+                if ui.matching_node(confirm,latest_range,exact=True,checkable=False) is not None and arrow is not None and arrow.get("enabled")=="true":
+                    ui.touch(arrow);attempts+=1
+        time.sleep(.25)
+    raise AssertionError(f"Exact prior calendar date {label!r} was not actionable on {older_range!r}")
+
+
 def focused_first_plan():
     # Real installed optional first plan through Help; all inputs are fictional.
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch")
@@ -4334,15 +4376,8 @@ def focused_first_plan():
         return start+" – "+last.strftime("%-d %b %Y")
     latest_range=activity_range(calendar_today-timedelta(days=6),calendar_today)
     older_range=activity_range(calendar_today-timedelta(days=13),calendar_today-timedelta(days=7))
-    ui.scroll_find(latest_range);button("Earlier activity dates",scroll=True)
-    try:ui.find(older_range,timeout=8)
-    except AssertionError:
-        # Actual prior 9b image remained on the newest seven dates, despite
-        # the attempted arrow. Retry only that proven read-only page action.
-        ui.scroll_find(latest_range);button("Earlier activity dates",scroll=True)
-        ui.find(older_range,timeout=15)
     activity_date=(calendar_today-timedelta(days=12)).strftime("%-d %b %Y")
-    button(activity_date+": 1 checked, 0 left open, 0 skipped; No study minutes logged",scroll=True)
+    select_previous_activity_date(latest_range,older_range,activity_date+": 1 checked, 0 left open, 0 skipped; No study minutes logged")
     ui.scroll_find("1 checked, 0 left open, 0 skipped");ui.capture("native-progress-activity-calendar")
     button("Open saved records for "+activity_date,scroll=True);ui.scroll_find("Birch archived history")
     button("← Journal");assert ui.find("14 days",checkable=True).get("checked")=="true"

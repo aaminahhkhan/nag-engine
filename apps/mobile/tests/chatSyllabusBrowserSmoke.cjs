@@ -92,7 +92,7 @@ const seed=[{id:'exam-one',kind:'exam',title:'January exam',dueDate:'2027-01-20'
    const syllabus=detail.getByTestId('exam-syllabus');
    assert.equal(await page.getByRole('tab',{name:'Card plan',exact:true}).getAttribute('aria-selected'),'true');await syllabus.getByRole('button',{name:'Open syllabus',exact:true}).tap();
    await syllabus.getByRole('heading',{name:'Regression',exact:true}).waitFor();await syllabus.getByRole('heading',{name:'Arrays',exact:true}).waitFor();
-   await go('chat');await send('Add chapters to Other exam: Testing / Regression / 15 min; Maths / Sorting / 20 min');
+   await btn('Chat').tap();await page.getByLabel('Message X',{exact:true}).waitFor();await send('Add chapters to Other exam: Testing / Regression / 15 min; Maths / Sorting / 20 min');
    await panel.waitFor();await b('Add 2 selected chapters').tap();
    await panel.getByText('That exam already has a matching chapter. Unselect it or change the name. Nothing was added.',{exact:true}).waitFor();
    assert.equal((await cards())[2].chapters.length,1);assert.equal(await recovery(),null);

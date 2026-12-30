@@ -121,6 +121,28 @@ class NativePhaseFixture(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,"no exact review"):smoke.confirm_native_mixed_task_receipt(day)
             button.assert_called_once_with("Go to task review")
 
+    def test_activity_calendar_uses_exact_stable_page_and_radio(self):
+        latest="24 Dec – 30 Dec 2026";older="17 Dec – 23 Dec 2026"
+        label="18 Dec 2026: 1 checked, 0 left open, 0 skipped; No study minutes logged"
+        def tree(range_label,date=None):
+            root=ET.Element("hierarchy")
+            ET.SubElement(root,"node",{"text":range_label,"bounds":"[75,317][245,335]"})
+            ET.SubElement(root,"node",{"content-desc":"Earlier activity dates","enabled":"true","bounds":"[25,304][69,348]"})
+            if date:ET.SubElement(root,"node",{"content-desc":date,"checkable":"true","enabled":"true","bounds":"[94,406][157,464]"})
+            return root
+        newest=tree(latest);previous=tree(older,label)
+        selected=ET.Element("node",{"checked":"true"})
+        with patch.object(smoke.ui,"scroll_find"),patch.object(smoke,"button") as button,patch.object(smoke.ui,"ui_tree",side_effect=[newest,newest,previous,previous]),patch.object(smoke.ui,"touch") as touch,patch.object(smoke.ui,"find",side_effect=[selected,{}]) as find,patch.object(smoke.time,"sleep"):
+            smoke.select_previous_activity_date(latest,older,label)
+            button.assert_called_once_with("Earlier activity dates",scroll=True)
+            self.assertEqual([c.args[0].get("content-desc") for c in touch.call_args_list],["Earlier activity dates",label])
+            find.assert_any_call(label,checkable=True,timeout=3);find.assert_any_call(older)
+        # Matching date but wrong page is not valid. A stopped clock avoids
+        # a real 35-second wait while exercising the fail-closed branch.
+        with patch.object(smoke.ui,"scroll_find"),patch.object(smoke,"button"),patch.object(smoke.ui,"ui_tree",return_value=tree("Wrong period",label)),patch.object(smoke.ui,"touch") as touch,patch.object(smoke.time,"monotonic",side_effect=[0,1,36]),patch.object(smoke.time,"sleep"):
+            with self.assertRaisesRegex(AssertionError,"Exact prior calendar date"):smoke.select_previous_activity_date(latest,older,label)
+            touch.assert_not_called()
+
     def test_scrolled_checkmark_requires_actual_visible_state_after_reorder(self):
         def tree(bounds,checked):
             return ET.fromstring(f'<hierarchy><node class="android.view.View" enabled="true" checkable="true" checked="{checked}" content-desc="Early notes 12:49 Effort 1" bounds="{bounds}"/></hierarchy>')

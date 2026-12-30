@@ -35,7 +35,7 @@ fs.mkdirSync(out,{recursive:true});
  // Entire next-day plan is authored by the fictional owner through X.
  // Class and lunch overlap intentionally: lunch is a break within class,
  // but no study may be allocated inside either protected interval.
- await b('Home').tap();await chat();
+ await b('Chat').tap();await f('Message X').waitFor();await b('Home').tap();await chat();
  const window=async(text,name,day,clock,minutes)=>{
   await send(text);await f('Window start').waitFor();
   assert.equal(await f('Window date').inputValue(),day);assert.equal(await f('Window start').inputValue(),clock);assert.equal(await f('Window minutes').inputValue(),String(minutes));

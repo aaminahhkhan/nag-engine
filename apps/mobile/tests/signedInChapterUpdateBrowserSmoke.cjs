@@ -25,6 +25,12 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});const today=c
  await page.getByText('Testing · Medium',{exact:true}).locator('..').getByRole('button',{name:'Plan study: Coverage',exact:true}).tap();await f('Chapter study day').fill(today);await b('Save chapter study block').tap();await t('Study block added to Agenda.').waitFor();
  const base=await stored(),exam=base.find(c=>c.title==='QA chapter exam'),target=exam.chapters.find(c=>c.subject==='Testing'),other=exam.chapters.find(c=>c.subject==='Networks');
  assert.equal(exam.chapters.length,2);assert.equal(other.estimatedMinutes,45);assert.equal(exam.studyPlan.sessions.length,1);assert(!exam.studyPlan.sessions[0].complete);
+ step='saved syllabus keeps its Chat origin after searching the ordinary library';
+ await b('Show all cards').tap();await f('Search cards').fill('Testing Coverage');await t('1 matching card in this group').waitFor();
+ await b('Open card: QA chapter exam').tap();await b('Hide syllabus').waitFor();await b('Show all cards').tap();
+ assert.equal(await f('Search cards').inputValue(),'Testing Coverage');await b('Clear card search').tap();
+ await b('Chat').waitFor();assert.equal(await b('Home').count(),0);await page.screenshot({path:out+'/syllabus-library-chat-return-'+w+'.png'});
+ await b('Chat').tap();await f('Message X').waitFor();assert.deepEqual(await stored(),base);
  await b('Home').tap();await chat();
  step='quick action drafts, malformed and unknown commands do not save';
  await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await b('Update a chapter').tap();assert.equal(await f('Message X').inputValue(),'Set chapter confidence: ');assert.equal(await panel.count(),0);

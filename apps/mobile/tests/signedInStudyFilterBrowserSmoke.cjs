@@ -24,7 +24,7 @@ const today=clock.toISOString().slice(0,10);
  const tomorrow=new Date(+clock+86400000).toISOString().slice(0,10);
  for(const name of names){await b('Plan study: '+name).tap();await f('Chapter study day').fill(name.startsWith('Current')?today:tomorrow);await b('Save chapter study block').tap();await t('Study block added to Agenda.').waitFor();}
  const base=await store();assert.equal(base.find(c=>c.title==='QA study filter exam').studyPlan.sessions.length,7);
- await b('Home').tap();await b('Agenda').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();
+ await b('Chat').tap();await f('Message X').waitFor();await b('Home').tap();await b('Agenda').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();
  const panel=page.getByTestId('study-session-filter'),section=page.getByTestId('agenda-study-section'),row=name=>page.getByRole('checkbox',{name:'Studied: Testing: '+name,exact:true});
  await panel.waitFor();assert.equal(await section.getByRole('checkbox').count(),5);
  const summary=page.getByTestId('study-today-summary');assert.match(await summary.innerText(),/0 \/ 40 min/);

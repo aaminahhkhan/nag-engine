@@ -31,7 +31,7 @@ fs.mkdirSync(out,{recursive:true});
 
  // The owner actually enables X reminders through Settings, then opens the
  // regular morning review with an exam they authored in the app.
- await b('Home').tap();await b('Settings').tap();await b('Reminder settings').tap();
+ await b('Chat').tap();await f('Message X').waitFor();await b('Home').tap();await b('Settings').tap();await b('Reminder settings').tap();
  const reminder=page.getByRole('switch',{name:'X reminders'});await reminder.waitFor();
  if(await page.getByTestId('phone-alert-saved').innerText()==='Saved X reminders: Off'){await reminder.tap();await b('Save changes').tap();await heading('Profile & Settings').waitFor({state:'hidden'});}else await b('Close settings').tap();
  await chat();await send('Morning check-in');const daily=page.getByTestId('daily-review'),cue=daily.getByTestId('daily-exam-cue');

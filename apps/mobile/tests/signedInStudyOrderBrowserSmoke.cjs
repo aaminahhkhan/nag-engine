@@ -17,7 +17,7 @@ const day=n=>new Date(Date.parse(clock.toISOString().slice(0,10)+'T00:00:00Z')+n
   await send('I have '+title+' on '+due);await heading('Review what’s on your plate').waitFor();await b('Save selected cards').tap();await heading('Review what’s on your plate').waitFor({state:'hidden'});
   await send('Add chapters to '+title+': '+subject+' / '+topic+' / '+minutes+' min');await page.getByTestId('chat-syllabus-review').waitFor();await b('Add 1 selected chapter').tap();await b('Open saved syllabus').tap();await heading(title).waitFor();await b('Open syllabus').tap();
   for(const d of days){await b('Plan study: '+topic).tap();await f('Chapter study day').fill(d);await b('Save chapter study block').tap();await t('Study block added to Agenda.').waitFor();}
-  await b('Home').tap();await chat();
+  await b('Chat').tap();await f('Message X').waitFor();await b('Home').tap();await chat();
  };
  step='real two saved exams with competing untimed blocks';
  await author('Earlier exam','2026-12-29','Testing','Earlier topic',25,[d1,d2]);

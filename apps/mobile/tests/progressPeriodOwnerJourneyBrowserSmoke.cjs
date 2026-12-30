@@ -25,6 +25,19 @@ fs.mkdirSync(out,{recursive:true});
   assert.deepEqual(reads.at(-1),{expected_owner:owner,expected_zone:'UTC',expected_today:today,window_days:14});
   assert.equal(wallet.length,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.screenshot({path:out+'/progress-'+width+'.png'});
+  const calendar=page.getByTestId('progress-calendar'),tile=calendar.getByTestId('progress-calendar-date-'+older),chosen=page.getByTestId('progress-calendar-selection');
+  const oldLabel=new Date(older+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+  const beforePage=reads.length;await b('Earlier activity dates').tap();await tile.waitFor();
+  assert.equal(await tile.getAttribute('aria-label'),oldLabel+': 1 checked, 0 left open, 0 skipped; No study minutes logged');
+  await tile.tap();assert.equal(await tile.getAttribute('aria-checked'),'true');await chosen.getByText('1 checked, 0 left open, 0 skipped',{exact:true}).waitFor();assert.equal(reads.length,beforePage);
+  await chosen.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/prior-calendar-date-'+width+'.png'});
+  // Refresh the actual same 14-day snapshot. A still-valid selected date
+  // must remain on its original previous page, including a cold response.
+  const refreshed=page.waitForResponse(r=>r.url().endsWith('/rpc/progress_history_snapshot')&&r.ok());await b('Refresh').tap();await refreshed;await tile.waitFor();
+  assert.equal(await tile.getAttribute('aria-checked'),'true');await chosen.getByText('1 checked, 0 left open, 0 skipped',{exact:true}).waitFor();
+  assert.equal(reads.at(-1).window_days,14);
+  await b('Open saved records for '+oldLabel).tap();await t('Birch archived history').waitFor();await b('← Journal').tap();await tile.waitFor();assert.equal(await tile.getAttribute('aria-checked'),'true');
+  assert.equal(await r('14 days').getAttribute('aria-checked'),'true');
   await tab('Day by day').tap();const old=page.getByTestId('progress-day-'+older);await old.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();await old.tap();
   await t('Birch archived history').waitFor();await b('← Journal').tap();await r('14 days').waitFor();assert.equal(await r('14 days').getAttribute('aria-checked'),'true');await old.waitFor();
   await b('Chat').tap();assert.equal(await f('Message X').inputValue(),'Retain this unsent draft');await choice.waitFor({state:'hidden'});
