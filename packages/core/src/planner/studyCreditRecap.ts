@@ -28,15 +28,42 @@ export function studyCreditRead(message:string,today:string):StudyCreditRead|nul
  if(/^how much have i studied for /i.test(text)&&! /^(?:today|yesterday|tomorrow|(?:this|last|next|past|previous) (?:\d+|seven|fourteen|thirty|week|month|year)\b|on \d{4}-\d{2}-\d{2})/i.test(suffix))return null;
  return {kind:'clarify'};
 }
+export type NamedStudyCreditRequest={kind:'named';title:string;cardKind?:ProjectCard['kind'];range:Extract<StudyCreditRead,{kind:'range'}>};
+const studyPeriod='(?:today|yesterday|tomorrow|(?:this|last|next|previous) (?:week|month|year)|(?:(?:the )?(?:last|past|next|previous) (?:[0-9]+|seven|fourteen|thirty) days)|on [0-9]{4}-[0-9]{2}-[0-9]{2})';
+const namedPeriodEnd=new RegExp('^(.+?) (?:in |over |during |for )?('+studyPeriod+')$','i');
+const justPeriod=new RegExp('^(?:in |over |during |for )?'+studyPeriod+'$','i');
+const nameKey=(value:string)=>value.normalize('NFC').trim().replace(/\s+/gu,' ').toLocaleLowerCase('en');
+/** Named plus explicit date period is a different question from an all-card
+ * recap or the existing unqualified named syllabus question. Never silently
+ * treat a missing/unmatched name as an all-card aggregate. */
+export function namedStudyCreditRead(message:string,today:string):NamedStudyCreditRequest|{kind:'clarify'}|null{
+ const text=message.trim().replace(/[’]/g,"'").replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ const prefix=/^(?:(?:please )?(?:show|tell|review) (?:me )?(?:about )?(?:my |the )?(?:saved )?study (?:progress|time|minutes)|study (?:progress|time|minutes)|how (?:much (?:did i study|have i studied)|many (?:study minutes|minutes did i study))) (?:for|on) (.+)$/i.exec(text);
+ if(!prefix||justPeriod.test(prefix[1]))return null;
+ const tail=namedPeriodEnd.exec(prefix[1]);if(!tail)return null;
+ let title=tail[1].trim();
+ const kindMatch=/^(?:(?:my )?(exam|project)\s*:\s*|my (exam|project)\s+)(.+)$/i.exec(title);
+ const cardKind=(kindMatch?.[1]??kindMatch?.[2])?.toLowerCase() as ProjectCard['kind']|undefined;
+ if(kindMatch)title=kindMatch[3].trim(); // Preserve literal titles starting with 'My'.
+ if((title.startsWith('"')&&title.endsWith('"'))||(title.startsWith('“')&&title.endsWith('”'))||(title.startsWith("'")&&title.endsWith("'")))title=title.slice(1,-1).trim();
+ if(!title||title.length>120||/[\u0000-\u001f]/u.test(title))return {kind:'clarify'};
+ const range=studyCreditRead('Study progress '+tail[2],today);
+ if(!range||range.kind!=='range')return {kind:'clarify'};
+ return {kind:'named',title,...(cardKind?{cardKind}:{}),range};
+}
+export function namedStudyCreditCandidates(cards:readonly ProjectCard[],request:NamedStudyCreditRequest):ProjectCard[]|null{
+ if(new Set(cards.map(c=>c.id)).size!==cards.length)return null;
+ return cards.filter(c=>(!request.cardKind||c.kind===request.cardKind)&&nameKey(c.title)===nameKey(request.title));
+}
 type Row={title:string;credited:number;unchecked:number;planned:number;focus:number};
 const positive=(n:number)=>Number.isSafeInteger(n)&&n>0;
 /** Read every saved card including completed and archived cards. A study
  * check is credited on its recorded completion date, not its planned date.
  * Pending archived work is not an active obligation. Timer notes are
  * displayed separately because they may describe the same checked study. */
-export function studyCreditRecap(cards:readonly ProjectCard[],request:Extract<StudyCreditRead,{kind:'range'}>,today:string){
+function calculateStudyCredit(cards:readonly ProjectCard[],request:Extract<StudyCreditRead,{kind:'range'}>,today:string,allowFutureDay=false){
  const {start,end}=request;
- if(![start,end,today].every(validProjectDate)||start>end||start>today||
+ if(![start,end,today].every(validProjectDate)||start>end||!allowFutureDay&&start>today||
     !Number.isFinite(Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))||
     (Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/86400000>29||
     new Set(cards.map(c=>c.id)).size!==cards.length)return null;
@@ -62,6 +89,28 @@ export function studyCreditRecap(cards:readonly ProjectCard[],request:Extract<St
  }
  const totals=rows.reduce((sum,row)=>({credited:sum.credited+row.credited,unchecked:sum.unchecked+row.unchecked,planned:sum.planned+row.planned,focus:sum.focus+row.focus}),{credited:0,unchecked:0,planned:0,focus:0});
  return {rows:rows.sort((a,b)=>b.credited-a.credited||b.focus-a.focus||a.title.localeCompare(b.title)),...totals};
+}
+
+export function studyCreditRecap(cards:readonly ProjectCard[],request:Extract<StudyCreditRead,{kind:'range'}>,today:string){
+ return calculateStudyCredit(cards,request,today);
+}
+/** Every displayed date uses the same credit logic as the aggregate.
+ * Future day rows are possible only inside an accepted current-week range;
+ * they show saved pending plans, never future completed credit. */
+export function namedStudyCreditDetail(card:ProjectCard,request:NamedStudyCreditRequest,today:string){
+ if(!namedStudyCreditCandidates([card],request)?.length)return null;
+ const totals=studyCreditRecap([card],request.range,today);if(!totals)return null;
+ const days:Array<{date:string;credited:number;focus:number;unchecked:number;planned:number;legacy:number}>=[];
+ const legacyByDay=new Map<string,number>();
+ for(const session of card.studyPlan?.sessions??[])if(session.complete&&!session.completedOn&&session.day>=request.range.start&&session.day<=request.range.end&&session.day<=today)legacyByDay.set(session.day,(legacyByDay.get(session.day)??0)+session.minutes);
+ const start=Date.parse(request.range.start+'T00:00:00Z'),end=Date.parse(request.range.end+'T00:00:00Z');
+ for(let at=start;at<=end;at+=86400000){
+  const date=new Date(at).toISOString().slice(0,10);
+  const value=calculateStudyCredit([card],{kind:'range',start:date,end:date},today,true);if(!value)return null;
+  if(value.credited||value.focus||value.unchecked||value.planned)days.push({date,credited:value.credited,focus:value.focus,unchecked:value.unchecked,planned:value.planned,legacy:legacyByDay.get(date)??0});
+ }
+ if((['credited','focus','unchecked','planned'] as const).some(key=>days.reduce((sum,row)=>sum+row[key],0)!==totals[key]))return null;
+ return {credited:totals.credited,focus:totals.focus,unchecked:totals.unchecked,planned:totals.planned,legacy:days.reduce((sum,row)=>sum+row.legacy,0),days,noRecordDates:Math.round((end-start)/86400000)+1-days.length};
 }
 
 export function studyCreditReply(request:Extract<StudyCreditRead,{kind:'range'}>,recap:NonNullable<ReturnType<typeof studyCreditRecap>>,today:string):string{
