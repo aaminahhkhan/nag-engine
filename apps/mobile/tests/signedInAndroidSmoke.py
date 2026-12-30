@@ -4277,6 +4277,21 @@ def private_reminder_chat():
     start=end-timedelta(days=6)
     ui.scroll_find(start.strftime("%-d %b %Y")+" – "+end.strftime("%-d %b %Y"))
     ui.capture("native-private-care-history-from-chat")
+    # Explicitly requested duration uses the same actual local records, not a
+    # generated weekly summary. Keep the dated original and range on return.
+    button("14 days",scroll=True);ui.scroll_find("Your 14-day history")
+    ui.scroll_find((end-timedelta(days=13)).strftime("%-d %b %Y")+" – "+end.strftime("%-d %b %Y"))
+    ui.scroll_find("Dates 1–7 of 14");button("Older dates in this period",scroll=True)
+    ui.scroll_find("Dates 8–14 of 14");ui.capture("native-private-care-14-day-older")
+    button("Newer dates in this period",scroll=True);ui.scroll_find("Dates 1–7 of 14")
+    button("30 days",scroll=True);ui.scroll_find("Your 30-day history")
+    ui.scroll_find((end-timedelta(days=29)).strftime("%-d %b %Y")+" – "+end.strftime("%-d %b %Y"))
+    ui.capture("native-private-care-30-day")
+    button("Chat");ui.find("Message X")
+    fill_chat_command("Show my daily care history for the last 14 days ending on "+exact_care_day);button("Send message")
+    ui.scroll_find("Your 14-day history")
+    ui.scroll_find((end-timedelta(days=13)).strftime("%-d %b %Y")+" – "+end.strftime("%-d %b %Y"))
+    assert not ui.matching_node(ui.ui_tree(),"Record water",exact=True,checkable=False),"Period read must not open an editor"
     button("Chat");ui.find("Message X")
     fill_care_command("Log meal: Lunch now");button("Send message")
     ui.scroll_find("Record meal");assert ui.editable_input("Meal date").get("text")==exact_care_day

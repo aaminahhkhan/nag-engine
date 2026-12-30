@@ -64,3 +64,23 @@ it('opens only explicitly requested meal log reviews and redacts their details',
  expect(privateCareHistoryDraft('Show my meal log yesterday')).toBe('');
  expect(blankChatCareInput('meal')).toEqual({kind:'meal',meal:'',day:'',time:''});
 });
+
+it('requests explicit bounded periods and anchored dates privately, including meal counts',()=>{
+ expect(parse('Show my daily care history for the last 30 days')).toEqual({kind:'read',target:{date:day,view:'history',category:'all',period:30}});
+ expect(parse('How much water did I log in the past 14 days?')).toEqual({kind:'read',target:{date:day,view:'history',category:'all',period:14}});
+ expect(parse('How much sleep did I log for the last fourteen days?')).toEqual({kind:'read',target:{date:day,view:'history',category:'all',period:14}});
+ expect(parse('How many meals did I log yesterday?')).toEqual({kind:'read',target:{date:'2026-12-22',view:'day',category:'meal'}});
+ expect(parse('How many meals did I record for the last 30 days?')).toEqual({kind:'read',target:{date:day,view:'history',category:'all',period:30}});
+ expect(parse('Show my water log 14-day history ending on December 20, 2026')).toEqual({kind:'read',target:{date:'2026-12-20',view:'history',category:'all',period:14}});
+ expect(parse('Show my meal history for the past thirty days ending yesterday')).toEqual({kind:'read',target:{date:'2026-12-22',view:'history',category:'all',period:30}});
+ for(const message of ['Show my daily care history for the last 60 days','Show my water log 14-day history ending tomorrow','How many meals did I log for 14 days and tell my tutor','Show my water history for the last 30 days; create task']){
+  expect(parse(message),message).toEqual({kind:'clarify_read'});expect(privateCareHistoryDraft(message)).toBe('');
+ }
+ expect(privateCareHistoryDraft('How many meals did I record for the last 30 days?')).toBe('');
+ const seed={owner,day,zone,target:{date:day,view:'history' as const,category:'all' as const,period:30 as const}};
+ expect(sameChatCareReadScope(seed,owner,day,zone,now)).toBe(true);
+ expect(sameChatCareReadScope(seed,'else',day,zone,now)).toBe(false);
+ expect(sameChatCareReadScope(seed,owner,day,zone,new Date('2026-12-24T00:01:00+05:00'))).toBe(false);
+ expect(validCareReadTarget({...seed.target,period:60 as 30},day)).toBe(false);
+ expect(validCareReadTarget({...seed.target,view:'day'},day)).toBe(false);
+});

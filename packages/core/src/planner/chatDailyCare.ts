@@ -2,14 +2,14 @@ import {normalizeChatClock,normalizeChatNamedDate} from './chatTimeWords';
 import {validProjectDate} from './projects';
 import {validLifeQuestTimezone} from './onboarding';
 import {profileDayKey} from '../clock/profileDay';
-import {careDateOffset,careMealLabels,type CareMealKind,type CareInput,type CareEntry} from './dailyCare';
-export type CareReadTarget={date:string;view:'day'|'history';category:'all'|'water'|'sleep'|'meal'};
+import {careHistoryDateOffset,validCareHistoryPeriod,type CareHistoryPeriod,careMealLabels,type CareMealKind,type CareInput,type CareEntry} from './dailyCare';
+export type CareReadTarget={date:string;view:'day'|'history';category:'all'|'water'|'sleep'|'meal';period?:CareHistoryPeriod};
 export type ChatDailyCareReadSeed={owner:string;day:string;zone:string;target:CareReadTarget};
 export type ChatDailyCareIntent={kind:'open'}|{kind:'read';target:CareReadTarget}|{kind:'clarify_read'}|{kind:'draft';input:CareInput}|{kind:'blank';recordKind:CareInput['kind']};
 export type ChatDailyCareSeed={owner:string;day:string;zone:string;input:CareInput};
 const logging=/^\s*(?:please\s+)?(?:log|record)\s+(?:my\s+)?(water|sleep|meal)\b/i;
 const opening=/^\s*(?:please\s+)?(?:open|show|view)\s+(?:me\s+)?(?:my\s+)?((?:daily care|water and sleep|water & sleep)(?: log| history)?|water log|sleep log|water history|sleep history|meal log|meal history)\b/i;
-const reading=/^\s*(?:please\s+)?how much (water|sleep) did i (?:log|record)\b/i;
+const reading=/^\s*(?:please\s+)?(?:how much (water|sleep)|how many (meals)) did i (?:log|record)\b/i;
 /** Prefix-first: keep private health details out of unsent chat drafts, even
  * if an incomplete or malformed command needs clarification. */
 export function isPrivateCareText(text:string):boolean{return logging.test(text)||opening.test(text)||reading.test(text);}
@@ -32,32 +32,35 @@ function exactMoment(text:string,today:string):{day:string;time:string}|null{
  return day&&time?{day,time}:null;
 }
 /** Private read-only navigation uses exact profile dates. A named day is
- * never silently mapped to today; a week has seven dates ending at its
- * explicit anchor. No care values enter the chat transcript. */
+ * never silently mapped to today; a supported 7/14/30-date period ends at
+ * its explicit anchor. No care values enter the chat transcript. */
 function readCareTarget(text:string,today:string,zone:string,now:Date):ChatDailyCareIntent|null{
  const open=opening.exec(text),question=reading.exec(text),match=open??question;
  if(!match)return null;
  const invalid={kind:'clarify_read' as const};
  if(!validProjectDate(today)||!validLifeQuestTimezone(zone)||profileDayKey(now,zone)!==today||/[;\r\n]/.test(text))return invalid;
- const subject=match[1].toLowerCase();
- const category=subject==='water'||subject.startsWith('water log')||subject==='water history'?'water':subject==='sleep'||subject.startsWith('sleep log')||subject==='sleep history'?'sleep':subject.startsWith('meal log')||subject==='meal history'?'meal':'all';
+ const subject=(match[1]??match[2]).toLowerCase();
+ const category=subject==='water'||subject.startsWith('water log')||subject==='water history'?'water':subject==='sleep'||subject.startsWith('sleep log')||subject==='sleep history'?'sleep':subject==='meals'||subject.startsWith('meal log')||subject==='meal history'?'meal':'all';
  let tail=text.slice(match[0].length).trim().replace(/[.!?]+$/,'').toLowerCase();
- let history=subject.endsWith('history');
- const directHistory=/^(?:(?:for )?(?:the )?(?:last|latest|past) (?:7|seven) days|7-day history|history)$/.test(tail);
- if(directHistory){history=true;tail='';}
- else if(/^(?:7-day )?history\b/.test(tail)){history=true;tail=tail.replace(/^(?:7-day )?history\s*/,'');}
+ let history=subject.endsWith('history'),period:CareHistoryPeriod=7;
+ // Preserve the relative period and an optional exact historical end date.
+ // Unsupported durations, extra clauses and future dates still fail closed.
+ const periodMatch=/^(?:(?:(?:for|in|over) )?(?:the )?(?:last|latest|past) (7|seven|14|fourteen|30|thirty) days|(7|14|30)-day history)(?:\s+|$)/.exec(tail);
+ if(periodMatch){
+  const raw=periodMatch[1]??periodMatch[2];period=raw==='seven'?7:raw==='fourteen'?14:raw==='thirty'?30:Number(raw) as CareHistoryPeriod;
+  history=true;tail=tail.slice(periodMatch[0].length).trim();
+  if(tail&&!/^ending\s+(?:on\s+)?/.test(tail))return invalid;
+ }else if(/^history\b/.test(tail)){history=true;tail=tail.replace(/^history\s*/,'');}
  if(history)tail=tail.replace(/^ending\s+(?:on\s+)?/,'');
  tail=tail.replace(/^(?:for|from|on)\s+/,'');
  if(!tail&&!history&&category==='all'&&open)return {kind:'open'};
  const date=!tail?today:careDate(tail,today)??normalizeChatNamedDate(tail);
- if(!date||!validProjectDate(date)||date>today||history&&!careDateOffset(date,-6))return invalid;
- // Weekly view is shared water/sleep history; category-specific day view
- // chooses only the requested record list (the private summary remains).
- return {kind:'read',target:{date,view:history?'history':'day',category:history?'all':category}};
+ if(!date||!validProjectDate(date)||date>today||history&&!careHistoryDateOffset(date,1-period))return invalid;
+ return {kind:'read',target:{date,view:history?'history':'day',category:history?'all':category,...(history&&period!==7?{period}:{})}};
 }
 export function validCareReadTarget(target:CareReadTarget,today:string):boolean{
  return !!target&&validProjectDate(today)&&validProjectDate(target.date)&&target.date<=today
-  &&(target.view==='day'&&['all','water','sleep','meal'].includes(target.category)||target.view==='history'&&target.category==='all'&&!!careDateOffset(target.date,-6));
+  &&(target.view==='day'&&target.period===undefined&&['all','water','sleep','meal'].includes(target.category)||target.view==='history'&&target.category==='all'&&(target.period===undefined||validCareHistoryPeriod(target.period))&&!!careHistoryDateOffset(target.date,1-(target.period??7)));
 }
 export function sameChatCareReadScope(seed:ChatDailyCareReadSeed,owner:string,today:string,zone:string,now:Date):boolean{
  return !!owner&&seed.owner===owner&&seed.day===today&&seed.zone===zone&&validLifeQuestTimezone(zone)&&profileDayKey(now,zone)===today&&validCareReadTarget(seed.target,today);

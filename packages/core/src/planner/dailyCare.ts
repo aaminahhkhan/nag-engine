@@ -94,19 +94,30 @@ export function careDateOffset(day:string,offset:number):string|null{
  const result=new Date(Date.parse(day+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
  return validProjectDate(result)?result:null;
 }
+export type CareHistoryPeriod=7|14|30;
+export const validCareHistoryPeriod=(value:unknown):value is CareHistoryPeriod=>value===7||value===14||value===30;
+/** Unlike the single-week helper, this is bounded to a supported history range. */
+export function careHistoryDateOffset(day:string,offset:number):string|null{
+ if(!validProjectDate(day)||!Number.isSafeInteger(offset)||Math.abs(offset)>30)return null;
+ const result=new Date(Date.parse(day+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
+ return validProjectDate(result)?result:null;
+}
 export type CareHistoryDay={day:string;waterMl:number|null;waterCount:number;sleepMinutes:number|null;sleepCount:number;mealCount:number};
 /** Readback only: water belongs to its saved day, sleep to its saved wake
  * day, even after a zone change. An absent metric is unknown, not zero.
  * The interval ends on a selected day, not later than today's profile day. */
-export function careHistoryWindow(entries:readonly CareEntry[],endDay:string,today:string){
- if(!validProjectDate(today)||!validProjectDate(endDay)||endDay>today||!careDateOffset(endDay,-6))return null;
- const days:CareHistoryDay[]=Array.from({length:7},(_,index)=>{
-  const day=careDateOffset(endDay,-index)!;
-  const total=careSummary(entries,day);
+export function careHistoryWindow(entries:readonly CareEntry[],endDay:string,today:string,period:CareHistoryPeriod=7){
+ if(!validCareHistoryPeriod(period)||!validProjectDate(today)||!validProjectDate(endDay)||endDay>today||!careHistoryDateOffset(endDay,1-period))return null;
+ const startDay=careHistoryDateOffset(endDay,1-period)!;
+ const byDay=new Map<string,CareEntry[]>();
+ for(const entry of entries){const day=careDay(entry);if(day<startDay||day>endDay)continue;const rows=byDay.get(day);if(rows)rows.push(entry);else byDay.set(day,[entry]);}
+ const days:CareHistoryDay[]=Array.from({length:period},(_,index)=>{
+  const day=careHistoryDateOffset(endDay,-index)!;
+  const total=careSummary(byDay.get(day)??[],day);
   return {day,waterMl:total.waterCount?total.waterMl:null,waterCount:total.waterCount,sleepMinutes:total.sleepCount?total.sleepMinutes:null,sleepCount:total.sleepCount,mealCount:total.mealCount};
  });
  const waterDays=days.filter(d=>d.waterCount>0).length,sleepDays=days.filter(d=>d.sleepCount>0).length;
- return {endDay,startDay:days[6].day,days,waterDays,sleepDays,mealDays:days.filter(d=>d.mealCount>0).length,mealCount:days.reduce((sum,d)=>sum+d.mealCount,0),
+ return {endDay,startDay,days,waterDays,sleepDays,mealDays:days.filter(d=>d.mealCount>0).length,mealCount:days.reduce((sum,d)=>sum+d.mealCount,0),
   waterMl:waterDays?days.reduce((sum,d)=>sum+(d.waterMl??0),0):null,
   sleepMinutes:sleepDays?days.reduce((sum,d)=>sum+(d.sleepMinutes??0),0):null};
 }

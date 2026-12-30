@@ -91,3 +91,19 @@ it('records an explicit private meal without inferring intake or changing other 
  expect(()=>decodeDailyCare(JSON.stringify({version:1,entries:[a,{...a,id:'duplicate'}]}))).toThrow();
  expect(()=>decodeDailyCare(JSON.stringify({version:1,entries:[{...a,meal:'__proto__'}]}))).toThrow();
 });
+
+it('reads exact 14/30-date care windows across months with original wake days, unknowns and bounded dates',()=>{
+ const rows=[entry(voda,'current'),entry(sleep,'overnight'),entry({...voda,day:'2026-12-10',ml:'100'},'fourteen-edge'),entry({...voda,day:'2026-11-24',ml:'375'},'thirty-edge'),entry({...voda,day:'2026-11-23',ml:'900'},'outside'),entry({kind:'meal',meal:'lunch',day:'2026-12-12',time:'12:45'},'meal')];
+ const fourteen=careHistoryWindow(rows,'2026-12-23','2026-12-23',14)!;
+ expect(fourteen.startDay).toBe('2026-12-10');expect(fourteen.days).toHaveLength(14);
+ expect(fourteen).toMatchObject({waterMl:350,waterDays:2,sleepMinutes:510,sleepDays:1,mealDays:1,mealCount:1});
+ expect(fourteen.days[13]).toMatchObject({day:'2026-12-10',waterMl:100,sleepMinutes:null});
+ const month=careHistoryWindow(rows,'2026-12-23','2026-12-23',30)!;
+ expect(month.startDay).toBe('2026-11-24');expect(month.days).toHaveLength(30);
+ expect(month.days[29]).toMatchObject({day:'2026-11-24',waterMl:375,sleepMinutes:null});
+ expect(month).toMatchObject({waterMl:725,waterDays:3,sleepMinutes:510,sleepDays:1,mealDays:1,mealCount:1});
+ expect(month.days[1]).toMatchObject({waterMl:null,sleepMinutes:null,mealCount:0});
+ expect(careHistoryWindow(rows,'2026-12-10','2026-12-23',14)).toMatchObject({startDay:'2026-11-27',waterMl:100,waterDays:1,sleepMinutes:null,mealCount:0});
+ expect(careHistoryWindow(rows,'2026-12-24','2026-12-23',30)).toBeNull();
+ expect(careHistoryWindow(rows,'2026-12-23','2026-12-23',31 as 30)).toBeNull();
+});

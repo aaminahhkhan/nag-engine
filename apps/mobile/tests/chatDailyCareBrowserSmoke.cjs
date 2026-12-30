@@ -11,7 +11,8 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
  try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'America/Los_Angeles':'UTC',reducedMotion:w===430?'reduce':'no-preference',acceptDownloads:true});
   try{
-   const page=await ctx.newPage(),errors=[],writes=[],external=[],network=[];let owner=A;
+   const page=await ctx.newPage(),errors=[],writes=[],external=[],network=[];let owner=A,holdCareCalendar=false,calendarBlocked=false,releaseCalendar;
+   const heldCalendar=new Promise(resolve=>{releaseCalendar=resolve;});
    page.on('pageerror',error=>errors.push(error.message));
    await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
    await page.addInitScript(({first,otherKey,other})=>{
@@ -24,7 +25,10 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
     const u=new URL(route.request().url());
     if(u.origin===new URL(site).origin)return route.continue();
     if(u.host!=='lifequest-demo.invalid'){external.push(u.host);return route.abort();}
-    const method=route.request().method(),body=route.request().postData();if(body)network.push(body);const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    const method=route.request().method(),body=route.request().postData();if(body)network.push(body);
+    // The profile has been returned before its config/Agenda refresh. Hold
+    // this real route after cold reload to reproduce the observed draft loss.
+    if(holdCareCalendar&&method==='GET'&&u.pathname.endsWith('/rest/v1/config')){calendarBlocked=true;await heldCalendar;}const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
     const reply=(json,status=200)=>route.fulfill({json,status,headers});
     if(method==='OPTIONS')return route.fulfill({status:200,headers});
     if(u.pathname==='/auth/v1/logout')return route.fulfill({status:204,headers});
@@ -57,13 +61,21 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    await openChat();await btn('Chat history').tap();await btn('Keep future messages').tap();await t('History is on · Saved on this device').waitFor();await btn('Back to chat').tap();
    await field('Message X').fill('A normal draft');await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).draft==='A normal draft',historyKey);
    await field('Message X').fill(command);await t(hint).waitFor();await waitHistory();await assertPrivate();
-   if(w===320){await page.reload();await field('Message X').waitFor();await page.waitForFunction(()=>!document.querySelector('[aria-label="Message X"]').disabled);assert.equal(await field('Message X').inputValue(),'');}
+   if(w===320){holdCareCalendar=true;await page.reload();await field('Message X').waitFor();await page.waitForFunction(()=>!document.querySelector('[aria-label="Message X"]').disabled);assert.equal(await field('Message X').inputValue(),'');}
    if(w===430){
     await send('Add: Keep the task draft');await field('Draft task title').waitFor();
     await send(command);await t('Finish or close your current review first. No care record was saved.').waitFor();
     assert.equal(await field('Draft task title').inputValue(),'Keep the task draft');await btn('Discard draft').tap();await assertPrivate();assert.equal(await read(),null);
    }
    await send('Log water: 2 mystery cups at 3');await editor.waitFor();assert.equal(await field('Amount (mL)').inputValue(),'');assert.equal(await field('Water date').inputValue(),'');assert.equal(await field('Water time').inputValue(),'');
+   if(w===320){
+    assert(calendarBlocked,'Held config refresh must follow the restored profile');
+    await t('Waiting for your profile calendar. Your private review is kept; nothing was saved.').waitFor();
+    assert.equal(await btn('Save care record').isEnabled(),false);assert.equal(await read(),null);
+    await page.screenshot({path:out+'/care-chat-held-calendar-'+w+'.png'});holdCareCalendar=false;releaseCalendar();
+    await page.waitForFunction(()=>document.querySelector('[aria-label="Save care record"]')?.getAttribute('aria-disabled')!=='true');
+    assert.equal(await field('Amount (mL)').inputValue(),'');assert.equal(await field('Water date').inputValue(),'');assert.equal(await field('Water time').inputValue(),'');
+   }
    assert.equal(await read(),null);await btn('Cancel care record').tap();assert.equal(await read(),null);await goChat();
    await send(command);await editor.waitFor();assert.equal(await field('Amount (mL)').inputValue(),'412');assert.equal(await field('Water date').inputValue(),today);assert.equal(await field('Water time').inputValue(),'09:13');
    assert.equal(await read(),null);await btn('Chat').tap();await page.getByTestId('care-draft-leave').waitFor();await btn('Keep editing').tap();assert.equal(await field('Amount (mL)').inputValue(),'412');assert.equal(await read(),null);
