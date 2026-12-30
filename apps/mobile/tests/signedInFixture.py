@@ -125,6 +125,8 @@ def prayer_day_rows(owner, day):
 
 
 ACCOUNTS = {EXISTING: account(EXISTING, "Returning River"), PRAYER_USER: prayer_account()}
+if os.environ.get("LIFEQUEST_QA_TONE_PREVIEW")=="1":
+    ACCOUNTS[EXISTING]["state"]["trust"]=60
 if RECOVERY_ENABLED:
     ACCOUNTS[RECOVERY_USER] = account(RECOVERY_USER, "Recovery Willow")
 TOKENS = {}
@@ -1117,7 +1119,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Explicitly enabled only for isolated card-cue browser/installed
                 # planning review or installed planner-alert phase, with distinct test owners.
                 # This is not an alert permission or a production path.
-                reminder_fixture=(os.environ.get("LIFEQUEST_QA_EXAM_CUE")=="1" and email==FRESH) or (os.environ.get("LIFEQUEST_QA_PLANNER_ALERTS")=="1" and email==EXISTING) or email==OVERDUE_REST
+                reminder_fixture=(os.environ.get("LIFEQUEST_QA_EXAM_CUE")=="1" and email==FRESH) or (os.environ.get("LIFEQUEST_QA_PLANNER_ALERTS")=="1" and email==EXISTING) or (os.environ.get("LIFEQUEST_QA_TONE_PREVIEW")=="1" and email==EXISTING) or email==OVERDUE_REST
                 if reminder_fixture and set(b)=={"nags_enabled"}:
                     if type(b["nags_enabled"]) is not bool or not a["profile"].get("onboarded_at"):
                         return self.reject("Exact authored fictional reminder preference required")

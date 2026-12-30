@@ -1262,6 +1262,7 @@ function SignedInShell({
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
         owner={session.user.id}
+        trust={data.userState?.trust??null}
         initialSection={localAISettingsEntry?'localAI':reminderSettingsEntry?'reminders':'profile'}
         localAI={localAI}
         deviceAlerts={deviceAlerts} prayerPhoneStatus={prayerPhoneStatus} tomorrowPrayer={tomorrowPrayer}

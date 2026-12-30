@@ -221,7 +221,14 @@ def profile_settings_peer():
     button("Settings");ui.find("Profile & Settings");ui.find("No unsaved profile changes")
     button("Done");ui.find("Returning River");assert current()==before_clean
     button("Settings");ui.find("Profile & Settings")
-    button("Reminder settings",scroll=True);button("Direct",scroll=True)
+    button("Reminder settings",scroll=True);button("Preview X’s tone",scroll=True);ui.find("X’s tone")
+    ui.scroll_find("How should X talk?");ui.scroll_find("Preview only.",exact=False)
+    button("Direct tone preview",scroll=True);button("Single poke example",scroll=True)
+    ui.scroll_find("You give X one friendly tap.");ui.capture("native-x-tone-preview")
+    button("Another example",scroll=True);button("Back to settings from tone preview")
+    ui.find("Profile & Settings");assert current()==before_clean
+    button("Preview X’s tone",scroll=True);button("Direct tone preview",scroll=True);button("Use Direct tone",scroll=True)
+    ui.find("Profile & Settings");ui.find("Unsaved changes · Save changes to apply");assert current()==before_clean
     button("Prayer and calendar settings",scroll=True);button("Reminder settings",scroll=True)
     ui.capture("settings-grouped-draft-retained")
     peer_edit({"quiet_hours_start":"22:00:00","quiet_hours_end":"07:00:00"})

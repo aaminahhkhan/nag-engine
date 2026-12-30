@@ -1,6 +1,7 @@
 import InAppQuietPauseControls,{type QuietPauseEntry} from './InAppQuietPauseControls';
 import type {useInAppQuietPause} from '../lib/useInAppQuietPause';
-import {reviewQuietHours} from '@foundation/core';
+import {reviewQuietHours,isXTone,type XTone} from '@foundation/core';
+import XTonePreview from './XTonePreview';
 import QuestArtBadge from './QuestArtBadge';
 import type {HomeQuestGlyphId} from './HomeQuestGlyph';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -49,6 +50,7 @@ export type ProfileSettingsInput = {
 type ProfileSettingsModalProps = {
   profile: ProfileData;
   owner?:string;
+  trust?:number|null;
   localAI?:ReturnType<typeof useLocalAISettings>;
   deviceAlerts?:ReturnType<typeof useDeviceAlertPreferences>;
   prayerPhoneStatus?:string;
@@ -76,7 +78,7 @@ const settingsGlyphs:Record<SettingsSection,HomeQuestGlyphId>={profile:'cards',c
 type LeaveSettings='close'|'privacy'|'timezone'|'signOut'|'dev';
 
 export default function ProfileSettingsModal({
-  profile,owner,localAI,deviceAlerts,prayerPhoneStatus,tomorrowPrayer,quietPause,quietPauseEntry,
+  profile,owner,trust,localAI,deviceAlerts,prayerPhoneStatus,tomorrowPrayer,quietPause,quietPauseEntry,
   prayersEnabled,
   busy,
   error,
@@ -110,11 +112,13 @@ export default function ProfileSettingsModal({
   const [localError, setLocalError] = useState<string | null>(null);
   const [openSection,setOpenSection]=useState<SettingsSection|null>(initialSection);
   const [leaveReview,setLeaveReview]=useState<LeaveSettings|null>(null);
+  const [tonePreview,setTonePreview]=useState<{initialTone:XTone;trust:number|null|undefined;gender:GenderOption}|null>(null);
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const offsets=useRef<Partial<Record<SettingsSection,number>>>({});
   const pendingScroll=useRef<SettingsSection|null>(initialSection==='profile'?null:initialSection);
   const formScroll=useRef(0),beforeLeaveScroll=useRef(0);
   const beforeLeaveFocus=useRef<HTMLElement|null>(null);
+  const beforeToneScroll=useRef(0),beforeToneFocus=useRef<HTMLElement|null>(null);
   const scrollToSection=(id:SettingsSection)=>{
     const y=offsets.current[id];if(y!==undefined)scroll.current?.scrollTo({y:Math.max(0,y-2),animated:false});
   };
@@ -179,8 +183,35 @@ export default function ProfileSettingsModal({
     if(node&&section)node.scrollTop=Math.max(0,node.scrollTop+section.getBoundingClientRect().top-node.getBoundingClientRect().top-2);
   },[openSection,visible]);
 
+  const openTonePreview=()=>{
+    if(submitting.current||busy||leaveReview||tonePreview)return;
+    beforeToneScroll.current=currentWebScroll()?.scrollTop??formScroll.current;
+    beforeToneFocus.current=Platform.OS==='web'&&typeof document!=='undefined'&&document.activeElement instanceof HTMLElement?document.activeElement:null;
+    if(Platform.OS!=='web')Keyboard.dismiss();
+    // Capture this confirmed/example trust once so the comparison does not
+    // change when the account refreshes. No actual conversation is started.
+    setTonePreview({initialTone:isXTone(intensity)?intensity:2,trust,gender});
+  };
+  const closeTonePreview=(chosen?:XTone)=>{
+    if(!tonePreview||chosen!==undefined&&(busy||submitting.current))return;
+    if(chosen!==undefined)setIntensity(chosen);
+    const y=beforeToneScroll.current;
+    setTonePreview(null);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const node=currentWebScroll();
+      if(node){
+        node.scrollTop=y;
+        const target=beforeToneFocus.current?.isConnected&&beforeToneFocus.current!==document.body?beforeToneFocus.current:node.querySelector<HTMLElement>('[data-testid="settings-tone-preview-launch"]');
+        target?.focus({preventScroll:true});
+      }else scroll.current?.scrollTo({y,animated:false});
+    }));
+  };
+  useLayoutEffect(()=>{
+    if(Platform.OS==='web'&&tonePreview&&visible)document.querySelector<HTMLElement>('[aria-label="Back to settings from tone preview"]')?.focus({preventScroll:true});
+  },[tonePreview,visible]);
+
   const requestLeave=(target:LeaveSettings)=>{
-    if(submitting.current||busy)return;
+    if(submitting.current||busy||tonePreview)return;
     if(anyDirty){
       beforeLeaveScroll.current=currentWebScroll()?.scrollTop??formScroll.current;
       beforeLeaveFocus.current=Platform.OS==='web'&&typeof document!=='undefined'&&document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -195,13 +226,14 @@ export default function ProfileSettingsModal({
     }));
   };
   const requestClose = () => {
+    if(tonePreview){closeTonePreview();return;}
     if(submitting.current||busy)return;
     if(leaveReview){keepEditing();return;}
     requestLeave('close');
   };
 
   const handleSave = async (afterSave?:LeaveSettings) => {
-    if (submitting.current || busy) return;
+    if (submitting.current || busy || tonePreview) return;
     setLeaveReview(null);
     setLocalError(null);
     const trimmedStart = quietStart.trim();
@@ -246,20 +278,21 @@ export default function ProfileSettingsModal({
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="profile-settings-sheet">
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>Profile & Settings</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close settings" disabled={busy}
+            <Text accessibilityRole="header" style={styles.title}>{tonePreview?"X’s tone":"Profile & Settings"}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tonePreview?"Back to settings from tone preview":"Close settings"} disabled={busy&&!tonePreview}
               onPress={requestClose} style={styles.closeBtn}>
-              <Text style={styles.closeText}>✕</Text>
+              <Text style={styles.closeText}>{tonePreview?"←":"✕"}</Text>
             </Pressable>
           </View>
 
-          {!!(localError || error) && (
+          {!tonePreview&&!!(localError || error) && (
             <View style={styles.errorBox}>
               <Text accessibilityLiveRegion="polite" style={styles.errorText}>{localError || error}</Text>
             </View>
           )}
 
-          <Text accessibilityLiveRegion="polite" style={[styles.dirtyNotice,anyDirty?styles.dirtyOn:styles.dirtyOff]}>{anyDirty?"Unsaved changes · Save changes to apply":"No unsaved profile changes"}</Text>
+          {!tonePreview&&<Text accessibilityLiveRegion="polite" style={[styles.dirtyNotice,anyDirty?styles.dirtyOn:styles.dirtyOff]}>{anyDirty?"Unsaved changes · Save changes to apply":"No unsaved profile changes"}</Text>}
+          {tonePreview&&<XTonePreview initialTone={tonePreview.initialTone} trust={tonePreview.trust} gender={tonePreview.gender} busy={busy} onUse={closeTonePreview}/>}
           {leaveReview&&<View testID="settings-unsaved-review" style={styles.leaveReview}>
             <Text accessibilityRole="header" style={styles.groupTitle}>Save your changes first?</Text>
             <Text style={styles.hint}>You are about to {leaveDescriptions[leaveReview]}. The profile edits in this sheet have not been saved.</Text>
@@ -267,7 +300,7 @@ export default function ProfileSettingsModal({
             <Pressable accessibilityRole="button" disabled={busy} onPress={()=>runLeave(leaveReview)} style={[styles.linkBtn,buttonArt.danger]}><Text style={buttonArt.dangerLabel}>Discard changes and continue</Text></Pressable>
             <Pressable accessibilityRole="button" onPress={keepEditing} style={styles.linkBtn}><Text style={styles.linkText}>Keep editing</Text></Pressable>
           </View>}
-          <ScrollView ref={scroll} testID="settings-form-scroll" onScroll={e=>{if(!leaveReview)formScroll.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={80} style={leaveReview?styles.hiddenContent:undefined} accessibilityElementsHidden={!!leaveReview} importantForAccessibility={leaveReview?'no-hide-descendants':'auto'} aria-hidden={!!leaveReview} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scroll} testID="settings-form-scroll" onScroll={e=>{if(!leaveReview&&!tonePreview)formScroll.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={80} style={leaveReview||tonePreview?styles.hiddenContent:undefined} accessibilityElementsHidden={!!leaveReview||!!tonePreview} importantForAccessibility={leaveReview||tonePreview?'no-hide-descendants':'auto'} aria-hidden={!!leaveReview||!!tonePreview} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
             {section('profile','Profile','Profile settings','Name and personal preferences',profileDirty,<>
             {/* Display Name */}
             <View style={styles.field}>
@@ -404,6 +437,9 @@ export default function ProfileSettingsModal({
                   );
                 })}
               </View>
+              <Pressable testID="settings-tone-preview-launch" accessibilityRole="button" accessibilityLabel="Preview X’s tone" disabled={busy} onPress={openTonePreview} style={[styles.linkBtn,styles.tonePreviewAction]}>
+                <Text style={styles.linkText}>Preview X’s replies ›</Text>
+              </Pressable>
             </View>
 
             {/* Quiet Hours */}
@@ -488,7 +524,7 @@ export default function ProfileSettingsModal({
               </Pressable>
             </View>
           </ScrollView>
-          {!leaveReview&&<Pressable
+          {!leaveReview&&!tonePreview&&<Pressable
             accessibilityRole="button"
             accessibilityLabel={categorySaving?"Saving category":busy?"Saving changes":cleanDone?"Done":"Save changes"}
             disabled={busy||categorySaving}
@@ -614,6 +650,7 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
   },
   pillTextActive: { ...buttonArt.selectedLabel },
+  tonePreviewAction:{minHeight:44},
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
