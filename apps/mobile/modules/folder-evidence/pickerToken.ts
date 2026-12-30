@@ -5,3 +5,7 @@ let sequence=0;
 export function newTextPickerToken():string{
  return 'text-'+Date.now()+'-'+(++sequence);
 }
+
+export function newWordPickerToken():string{
+ return 'word-'+Date.now()+'-'+(++sequence);
+}

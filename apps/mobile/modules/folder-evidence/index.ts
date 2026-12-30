@@ -4,6 +4,7 @@ import {Platform} from 'react-native';
 type FolderNative={
   choose(token:string):Promise<unknown>;
   chooseText?(token:string):Promise<unknown>;
+  chooseWord?(token:string):Promise<unknown>;
   cancel(token:string):void;
 };
 export const folderEvidenceNative=Platform.OS==='android'

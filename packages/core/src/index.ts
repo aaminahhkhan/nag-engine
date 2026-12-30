@@ -36,6 +36,7 @@ export * from './planner/memory';
 
 export * from './planner/fileEvidence';
 export * from './planner/selectedTextEvidence';
+export * from './planner/selectedWordEvidence';
 export * from './planner/projectReferences';
 
 export * from './planner/dayCheckIn';

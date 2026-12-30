@@ -56,7 +56,7 @@ class FolderEvidenceModule : Module() {
     OnDestroy {
       synchronized(pickLock) { current.set(null); cancelled.clear(); activeQuery.getAndSet(null)?.cancel() }
     }
-    Function("cancel") { token: String -> if (token.matches(Regex("^(folder|text)-[0-9]+-[0-9]+$"))) cancel(token) }
+    Function("cancel") { token: String -> if (token.matches(Regex("^(folder|text|word)-[0-9]+-[0-9]+$"))) cancel(token) }
     AsyncFunction("choose") Coroutine { token: String ->
       if (!token.matches(Regex("^folder-[0-9]+-[0-9]+$"))) return@Coroutine status("unavailable")
       synchronized(pickLock) {
@@ -85,17 +85,26 @@ class FolderEvidenceModule : Module() {
     }
     AsyncFunction("chooseText") Coroutine { token: String ->
       if (!token.matches(Regex("^text-[0-9]+-[0-9]+$"))) return@Coroutine status("unavailable")
+      pickDocument(token, false)
+    }
+    AsyncFunction("chooseWord") Coroutine { token: String ->
+      if (!token.matches(Regex("^word-[0-9]+-[0-9]+$"))) return@Coroutine status("unavailable")
+      pickDocument(token, true)
+    }
+  }
+
+  private suspend fun pickDocument(token: String, word: Boolean): Map<String, Any> {
       synchronized(pickLock) {
-        if (cancelled.remove(token)) return@Coroutine status("cancelled")
-        if (!picking.compareAndSet(false, true)) return@Coroutine status("busy")
+        if (cancelled.remove(token)) return status("cancelled")
+        if (!picking.compareAndSet(false, true)) return status("busy")
         current.set(token)
       }
-      try {
+      return try {
         // Only a result from this single-document system contract is accepted.
         val uri = textLauncher.launch(token)
-        if (current.get() != token || uri == null) return@Coroutine status("cancelled")
-        val context = appContext.reactContext ?: return@Coroutine status("unavailable")
-        withContext(Dispatchers.IO) { readText(context, uri, token) }
+        if (current.get() != token || uri == null) return status("cancelled")
+        val context = appContext.reactContext ?: return status("unavailable")
+        withContext(Dispatchers.IO) { readDocument(context, uri, token, word) }
       } catch (error: CancellationException) {
         throw error
       } catch (_: Exception) {
@@ -109,7 +118,6 @@ class FolderEvidenceModule : Module() {
           picking.set(false)
         }
       }
-    }
   }
 
   private fun status(value: String): Map<String, Any> = mapOf("status" to value)
@@ -174,8 +182,8 @@ class FolderEvidenceModule : Module() {
    * bytes from the explicitly selected document, verify an available size,
    * and never return a URI, ID, path or any unrelated content. UTF-8 and
    * control-character verification use the same bounded JS core as web. */
-  private fun readText(context: Context, uri: Uri, token: String): Map<String, Any> {
-    val limit = 16384
+  private fun readDocument(context: Context, uri: Uri, token: String, word: Boolean): Map<String, Any> {
+    val limit = if (word) 262144 else 16384
     if (uri.scheme != ContentResolver.SCHEME_CONTENT || DocumentsContract.isTreeUri(uri) ||
         !DocumentsContract.isDocumentUri(context, uri)) return status("invalid_type")
     val resolver = context.contentResolver
@@ -205,8 +213,8 @@ class FolderEvidenceModule : Module() {
       val mime = resolver.getType(uri)?.lowercase(Locale.ROOT) ?: ""
       if (name.isEmpty() || name != name.trim() || name.length > 180 ||
           name.any { it == '/' || it == '\\' || it.code < 32 || it.code == 127 || it.code in 0x202a..0x202e || it.code in 0x2066..0x2069 } ||
-          !name.lowercase(Locale.ROOT).matches(Regex(".*\\.(txt|md)$")) ||
-          mime !in setOf("", "text/plain", "text/markdown", "text/x-markdown")) return status("invalid_type")
+          !name.lowercase(Locale.ROOT).matches(Regex(if (word) ".*\\.docx$" else ".*\\.(txt|md)$")) ||
+          mime !in (if (word) setOf("", WORD_MIME) else setOf("", "text/plain", "text/markdown", "text/x-markdown"))) return status("invalid_type")
       if (declared != null && (declared!! < 1 || declared!! > limit)) return status("too_large")
       if (current.get() != token) return status("cancelled")
       val descriptor = resolver.openAssetFileDescriptor(uri, "r", signal) ?: return status("unavailable")
@@ -242,10 +250,14 @@ class FolderEvidenceModule : Module() {
     }
   }
 
+  companion object {
+    private const val WORD_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  }
+
   private class TextContract : AppContextActivityResultContract<String, Uri?> {
     override fun createIntent(context: Context, input: String): Intent =
       Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-        .setType("text/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .setType(if (input.startsWith("word-")) WORD_MIME else "text/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
     override fun parseResult(input: String, resultCode: Int, intent: Intent?): Uri? {
       if (resultCode != Activity.RESULT_OK) return null

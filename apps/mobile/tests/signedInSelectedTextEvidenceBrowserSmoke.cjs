@@ -22,6 +22,11 @@ fs.mkdirSync(out,{recursive:true});
   step='author card';await b('Chat with X').tap();await f('Message X').fill('I have Text evidence exam on '+date(5));await b('Send message').tap();await heading('Review what’s on your plate').waitFor();await b('Save selected cards').tap();await heading('Review what’s on your plate').waitFor({state:'hidden'});
   let original=await exam();assert(original);
   step='explicit chat selected file handoff';
+  // The earlier exact 430px run saved the card but the live calendar/card
+  // guard was still loading; X correctly refused the premature read. Wait
+  // for the actual action which shares that readiness gate, not a delay.
+  await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await b('Review a text file').waitFor();
+  await page.waitForFunction(()=>{const e=document.querySelector('[aria-label="Review a text file"]');return !!e&&e.getAttribute('aria-disabled')!=='true'&&!e.disabled;});await b('Close quick actions').tap();
   const command=async value=>{await f('Message X').fill(value);await b('Send message').tap();};
   await command('Review a text file for exam Missing exam');await page.getByText(/couldn’t find an active exam with that exact name/).waitFor();assert.deepEqual(await exam(),original);
   await command('Review a text file for exam "Text evidence exam"');

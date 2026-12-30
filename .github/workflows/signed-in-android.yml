@@ -89,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [account, chat-tools, learning, learning-recall, chapter-revision, domain, domain-outcomes, evidence, engagement, care, personal-history, reactions, reminders, planning-review, folder-peer]
+        phase: [account, chat-tools, learning, learning-recall, chapter-revision, domain, domain-outcomes, evidence, word-evidence, engagement, care, personal-history, reactions, reminders, planning-review, folder-peer]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

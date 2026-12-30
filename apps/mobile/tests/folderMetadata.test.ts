@@ -1,12 +1,15 @@
 import {describe,expect,it} from 'vitest';
 import {FILE_SCAN_LIMIT,reviewProjectFolder} from '@foundation/core';
 import {parseNativeFolderResult,folderPickNotice,formatFileTimestamp} from '../src/lib/folderMetadata';
-import {newTextPickerToken} from '../modules/folder-evidence/pickerToken';
+import {newTextPickerToken,newWordPickerToken} from '../modules/folder-evidence/pickerToken';
 describe('explicit native folder listing bridge',()=>{
  it('shares the exact native text-picker token contract for both file features and same-millisecond requests',()=>{
   const tokens=Array.from({length:20},()=>newTextPickerToken());
   expect(tokens.every(token=>/^text-[0-9]+-[0-9]+$/.test(token))).toBe(true);
   expect(new Set(tokens).size).toBe(tokens.length);
+  const words=Array.from({length:20},()=>newWordPickerToken());
+  expect(words.every(token=>/^word-[0-9]+-[0-9]+$/.test(token))).toBe(true);
+  expect(new Set([...tokens,...words]).size).toBe(tokens.length+words.length);
  });
  it('copies only filename and date metadata, including duplicates for ambiguity checks',()=>{
   const input={status:'ok',files:[

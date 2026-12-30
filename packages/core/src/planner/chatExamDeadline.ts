@@ -139,7 +139,7 @@ export type ChatCardFileRequest=Pick<ChatCardDeadlineRequest,'title'|'literalTit
 export type ChatCardFileIntent={kind:'review';request:ChatCardFileRequest}|{kind:'clarify'};
 /** Explicit card handoff only. Never interprets a typed path or reads a file. */
 export function parseChatCardFile(message:string):ChatCardFileIntent|null{
- const prefix=/^(?:please )?(?:review|choose|select) (?:a |my )?(?:local )?text file(?:\s+|$)/i.exec(message.trim());
+ const prefix=/^(?:please )?(?:review|choose|select) (?:a |my )?(?:local )?(?:text file|word (?:document|file)|docx (?:document|file))(?:\s+|$)/i.exec(message.trim());
  if(!prefix)return null;
  const body=message.trim().slice(prefix[0].length).trim();
  const exact=/^(?:for|on) (?:my )?(exam|project)(?:\s+(.*))?$/i.exec(body);

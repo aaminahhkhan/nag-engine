@@ -124,6 +124,8 @@ describe('reviewed card progress notes',()=>{
 describe('explicit chat selected text file handoff',()=>{
  it('matches only an explicitly named project or exam and never interprets a path',()=>{
   expect(parseChatCardFile('Review a text file for exam Software testing')).toEqual({kind:'review',request:{cardKind:'exam',title:'Software testing',literalTitle:'Software testing'}});
+  expect(parseChatCardFile('Review a Word document for project Worksheet')).toEqual({kind:'review',request:{cardKind:'project',title:'Worksheet',literalTitle:'Worksheet'}});
+  expect(parseChatCardFile('Choose a docx file for project C:\\private')).toEqual({kind:'clarify'});
   expect(parseChatCardFile('Please choose a local text file for project “Portfolio”')).toEqual({kind:'review',request:{cardKind:'project',title:'Portfolio',literalTitle:'Portfolio'}});
   for(const value of ['Review a text file','Review a text file for exam','Review a text file for project D:\\private','Review a text file for exam /tmp/notes.txt','Review a text file for project "unclosed','Review a text file for project A\nB'])expect(parseChatCardFile(value),value).toEqual({kind:'clarify'});
   for(const value of ['Check my project files','Open my notes','Review my exam','Log progress for exam Portfolio: draft'])expect(parseChatCardFile(value)).toBeNull();

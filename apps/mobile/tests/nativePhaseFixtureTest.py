@@ -395,7 +395,7 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_all_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","chat_tools_phase","learning_phase","evidence_phase","native_durable_folder_peer","engagement_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","personal_history_phase","reactions_phase","planner_reminders_phase"]),
+            ("all",["setup_native","account_phase","chat_tools_phase","learning_phase","evidence_phase","word_evidence_phase","native_durable_folder_peer","engagement_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","personal_history_phase","reactions_phase","planner_reminders_phase"]),
             ("account",["setup_native","account_phase"]),
             ("chat-tools",["setup_native","chat_tools_phase"]),
             ("learning",["setup_native","learning_phase"]),
@@ -404,6 +404,7 @@ class NativePhaseFixture(unittest.TestCase):
             ("domain",["setup_native","domain_phase"]),
             ("domain-outcomes",["setup_native","domain_outcomes_phase"]),
             ("evidence",["setup_native","evidence_phase"]),
+            ("word-evidence",["setup_native","word_evidence_phase"]),
             ("folder-peer",["setup_native","native_durable_folder_peer"]),
             ("engagement",["setup_native","engagement_phase"]),
             ("care",["setup_native","care_phase"]),
@@ -414,7 +415,7 @@ class NativePhaseFixture(unittest.TestCase):
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"chat_tools_phase",calls.chat_tools_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"learning_recall_phase",calls.learning_recall_phase),patch.object(smoke,"chapter_revision_phase",calls.chapter_revision_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"native_durable_folder_peer",calls.native_durable_folder_peer),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"personal_history_phase",calls.personal_history_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"chat_tools_phase",calls.chat_tools_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"learning_recall_phase",calls.learning_recall_phase),patch.object(smoke,"chapter_revision_phase",calls.chapter_revision_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"word_evidence_phase",calls.word_evidence_phase),patch.object(smoke,"native_durable_folder_peer",calls.native_durable_folder_peer),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"personal_history_phase",calls.personal_history_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
                     if phase in ("all","chat-tools"):
@@ -423,6 +424,8 @@ class NativePhaseFixture(unittest.TestCase):
                         calls.learning_phase.assert_called_once_with(existing=phase=="all")
                     if phase in ("all","evidence"):
                         calls.evidence_phase.assert_called_once_with(existing=phase=="all")
+                    if phase in ("all","word-evidence"):
+                        calls.word_evidence_phase.assert_called_once_with(existing=phase=="all")
                     if phase in ("all","planning-review"):
                         calls.planning_review_phase.assert_called_once_with(existing=phase=="all")
         with patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":"invalid"}),patch.object(smoke,"setup_native") as setup:
@@ -445,7 +448,7 @@ class NativePhaseFixture(unittest.TestCase):
         match=re.search(r"^\s+phase: \[([^\]]+)\]$",workflow,re.M)
         self.assertIsNotNone(match)
         phases=[name.strip() for name in match.group(1).split(",")]
-        self.assertEqual(phases,["account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-outcomes","evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"])
+        self.assertEqual(phases,["account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"])
         self.assertIn("fail-fast: false",workflow)
         self.assertIn("needs: [android-build, android-phase]",workflow)
         self.assertIn("needs['android-phase'].result",workflow)

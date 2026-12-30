@@ -2334,7 +2334,7 @@ def locate_text_fixture_document(name):
     contained no items: adb pushed raw files that its index did not expose.
     The storage provider reads that actual filesystem directory.
     """
-    labels=[name,name.removesuffix(".txt")]
+    labels=[name,Path(name).stem]
     try:
         return document_node(labels,timeout=6,scroll=True)
     except AssertionError:
@@ -2442,6 +2442,61 @@ def native_selected_text_evidence():
     ui.scroll_find("Project cards");absent("Cedar relative exam");absent(chosen)
     button("Home");sign_out();credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar");ui.find("0 Coins")
     print("PASS: installed explicit text document picker, cancel/oversize/invalid UTF-8 refusal, literal search and multi-line review/cancel, exact selected note save/cold restore, owner isolation, no filename, unchosen line, fixture modification or Coins.",flush=True)
+
+
+
+def word_evidence_phase(existing=False):
+    # Independent fresh real credentials; test the new native MIME-specific
+    # DocumentsUI path without extending the already long evidence phase.
+    from wordEvidenceFixture import word_fixture, CHOSEN, SECOND, UNCHOSEN, NAME
+    if existing:
+        credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
+    else:
+        fresh_cedar()
+    folder="/sdcard/Download/LifeQuestTextQA";ui.adb("shell","mkdir","-p",folder)
+    source=ui.OUTPUT/NAME;source.write_bytes(word_fixture())
+    ui.adb("push",str(source),folder+"/"+NAME)
+    title="Native Word worksheet"
+    button("Cards",scroll=True);button("New card");button("Project",scroll=True)
+    fill("Card name",title,clear=True);button("Save card",scroll=True)
+    ui.scroll_find(title);ui.study_card_section("Records")
+    def reviewer():
+        button("Log progress",scroll=True);button("Review a text file",scroll=True)
+        ui.scroll_find("Review a local text file")
+    def choose_word():
+        button("Choose Word document",scroll=True)
+        target=locate_text_fixture_document(NAME)
+        ui.capture("native-word-document-picker");ui.touch(target)
+        ui.scroll_find(NAME);ui.scroll_find("4 selectable paragraphs",exact=False)
+    reviewer();button("Choose Word document",scroll=True)
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        if any("documentsui" in n.get("package","").lower() for n in ui.ui_tree().iter("node")):break
+        time.sleep(.2)
+    else:raise AssertionError("Word picker did not open actual Android DocumentsUI")
+    cancel_open_document()
+    ui.scroll_find("File selection cancelled. Nothing was saved.")
+    choose_word();button("Choose several paragraphs",scroll=True)
+    button("Select paragraph 3 from file: "+SECOND,scroll=True)
+    button("Select paragraph 2 from file: "+CHOSEN,scroll=True)
+    ui.capture("native-word-paragraph-selection")
+    button("Use selected paragraphs",scroll=True)
+    assert ui.editable_input("Progress note").get("text")==CHOSEN+"\n"+SECOND
+    button("Cancel note",scroll=True);ui.scroll_find("No progress notes yet. Your notes, focus and recall.")
+    reviewer();choose_word();button("Select paragraph 2 from file: "+CHOSEN,scroll=True)
+    button("Use selected paragraph",scroll=True);assert ui.editable_input("Progress note").get("text")==CHOSEN
+    ui.capture("native-word-note-review");button("Save progress",scroll=True)
+    ui.scroll_find("1 saved record. Your notes, focus and recall.");ui.scroll_find(CHOSEN)
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True)
+    button("Open card: "+title,scroll=True);ui.study_card_section("Records")
+    ui.scroll_find("1 saved record. Your notes, focus and recall.");ui.scroll_find(CHOSEN)
+    absent(UNCHOSEN);absent(SECOND);absent(NAME);ui.capture("native-word-cold-note")
+    assert ui.adb("shell","cat",shlex.quote(folder+"/"+NAME))==source.read_bytes(),"Selected original Word bytes changed"
+    button("Home");ui.find("0 Coins");sign_out()
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Cards",scroll=True)
+    ui.scroll_find("Project cards");absent(title);absent(CHOSEN);button("Home");sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
+    print("PASS: installed actual Word DocumentsUI cancel, exact paragraph review without save, one reviewed note, original file unchanged, cold owner isolation and no reward.",flush=True)
 
 
 def native_recall_file_import():
@@ -5123,7 +5178,7 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-outcomes","evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"):
+    if phase not in ("all","account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -5139,6 +5194,8 @@ def run():
         chapter_revision_phase()
     if phase in ("all","evidence"):
         evidence_phase(existing=phase=="all")
+    if phase in ("all","word-evidence"):
+        word_evidence_phase(existing=phase=="all")
     if phase in ("all","folder-peer"):
         native_durable_folder_peer(existing=phase=="all")
     if phase in ("all","engagement"):
