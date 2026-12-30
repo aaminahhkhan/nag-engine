@@ -1143,7 +1143,15 @@ def quick_chat_tools():
     button("Close");ui.find("Message X")
     fill_chat_command("Archive task Cedar tea report");button("Send message")
     ui.scroll_find("Archive this task?");button("Confirm archive task",scroll=True)
-    ui.scroll_find("was archived",exact=False)
+    # eaa05894's actual failure showed the composer keyboard still open,
+    # older bubbles and erroneous swipe-typed characters. A confirmed archive
+    # must return to the newest exact receipt with an unfocused empty composer.
+    # No blind swipes through the keyboard or weakening the saved assertion.
+    assert_result_keyboard_closed()
+    ui.find("“Cedar tea report” was archived.",exact=False)
+    composer=ui.editable_input("Message X")
+    assert composer.get("text") in ("",composer.get("hint"),"Tell X what’s on your plate")
+    ui.capture("native-chat-task-archive-confirmed")
     button("Chat history");ui.find("History is off")
     button("Keep future messages",scroll=True);ui.scroll_find("History is on · Saved on this device")
     button("Back to chat",scroll=True)
@@ -1431,6 +1439,15 @@ def multi_day_study(review_free_study=False,study_only=False):
         ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");checked("Studied: Cedar direct focus",True)
         ui.capture("native-study-check-cold");button("← Home");ui.find("0 Coins")
         print("PASS: installed exact reviewed study check undo/re-mark and cold readback, no additional reward.",flush=True)
+        # Read the same actual checked one-minute block and its saved timer
+        # from natural X chat; neither the check nor timer can be double-counted.
+        button("Chat with X",scroll=True);fill_chat_command("How much did I study today?");button("Send message")
+        assert_result_keyboard_closed()
+        ui.find("1 min checked as studied · 1 min in saved focus timers (separate, not added)",exact=False)
+        ui.find("Cedar study week: 1 min",exact=False)
+        ui.capture("native-study-credit-recap");button("Home");ui.find("0 Coins");button("Agenda");button("Study");checked("Studied: Cedar direct focus",True)
+        button("← Home");ui.find("0 Coins")
+        print("PASS: installed natural study recall reads the actual check separately from timer and leaves reward/study unchanged.",flush=True)
 
     if review_free_study:
         # A real authored 3-minute block, real elapsed emulator minutes,

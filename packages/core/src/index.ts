@@ -317,3 +317,4 @@ export * from './planner/chatRoutineCalendar';
 export * from './planner/chatLearningRead';
 
 export * from './notifications/medicationPhoneQueue';
+export * from './planner/studyCreditRecap';

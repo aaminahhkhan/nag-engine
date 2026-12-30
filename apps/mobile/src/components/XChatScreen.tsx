@@ -76,7 +76,7 @@ import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,taskB
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice,sameFreeTimeLearning, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyProgressForChat, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice,sameFreeTimeLearning, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyCreditRead, studyCreditRecap, studyCreditReply, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import EarlyDepartureReview from './EarlyDepartureReview';
@@ -716,7 +716,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const [atLatest,setAtLatest]=useState(true);
   const scrollY=useRef(0),beforeTools=useRef({y:0,latest:true}),stickToLatest=useRef(true);
   const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
-  const latestScrollAttempt=useRef(0);
+  const latestScrollAttempt=useRef(0),reviewReturnGesture=useRef(0);
   const webJump=useRef<{attempt:number;until:number;remaining:number}|null>(null);
   // A content-follow intent is separate from the explicit Latest jump. A send
   // or a confirmed action can land before the browser/native layout catches
@@ -986,7 +986,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   },[toolsOpen,historyOpen,active]);
   useEffect(()=>{
     if(!active)return;const node=webFeed();if(!node)return;
-    const gesture=()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}};
+    const gesture=()=>{if(!auxiliaryLive.current){++reviewReturnGesture.current;++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}};
     const keyboard=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;if(target?.matches('input,textarea,[contenteditable="true"]'))return;if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))gesture();};
     // React Native Web intentionally throttles its synthetic onScroll. A
     // jump followed straight away by another reading movement can therefore
@@ -1124,7 +1124,38 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const openMove = (move: ChatMoveSeed) => {
     setMoveChoices([]);
     if(!active||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today||move.owner!==ownerId||move.today!==today||move.zone!==timeZone){say('Your account or calendar changed. Ask me again for the task.');return;}
-    onPreviewReviewedMove(move,notice=>{if(moveIdentityRef.current===moveIdentity)say(notice);});
+    // A modal entered from the focused composer can return to an older
+    // scroll offset or restore its IME. The explicit review/confirm owns
+    // one bounded latest-message receipt, not a persistent scroll lock.
+    if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+    onPreviewReviewedMove(move,notice=>{
+      if(moveIdentityRef.current!==moveIdentity)return;
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      startFollowing(true);say(notice);
+      // Modal focus restoration happens *after* the save callback. In a
+      // reduced-motion browser it can restore an older conversation offset
+      // after the initial follow pulse. Wait for this specific modal to leave,
+      // then follow the exact returned receipt once, unless the person has
+      // begun reading/typing, opened a tool, sent another message or left.
+      const serial=moveSerial.current,gesture=reviewReturnGesture.current;
+      const current=()=>scrollActive.current&&moveIdentityRef.current===moveIdentity&&moveSerial.current===serial&&reviewReturnGesture.current===gesture&&!auxiliaryLive.current;
+      const settle=()=>{
+        if(!current())return;
+        startFollowing(true);scrollLatestNow(true,true);
+      };
+      if(Platform.OS==='web'&&typeof document!=='undefined'){
+        let checks=0;
+        const afterDismiss=()=>{
+          if(!current())return;
+          if(document.querySelector('[data-testid="reviewed-one-off-editor"]')){
+            if(++checks<15)setTimeout(afterDismiss,60);
+            return;
+          }
+          requestAnimationFrame(()=>requestAnimationFrame(settle));
+        };
+        requestAnimationFrame(afterDismiss);
+      }else setTimeout(settle,220);
+    });
   };
   const openRoutine=async(request:ChatRoutineRequest,sources:ReviewedRoutineSource[],source:ReviewedRoutineSource)=>{
     if(routineLock.current)return;
@@ -1418,6 +1449,23 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       revealNewTaskReview.current=true;keepTaskSpotlight(seed);
       say('Here’s what matches today. Your Agenda stays as it is.');
+      return;
+    }
+    const studyRead=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?studyCreditRead(trimmed,today):null;
+    if(studyRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(studyRead.kind==='clarify'){say('Which study period? Try today, yesterday, this week, last week, the last 7, 14 or 30 days, or an exact date in the last 30 days. I won’t guess.');return;}
+      if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!historyProjects||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved study records right now. Reload Cards and ask again.');return;}
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      const cards=projects,library=historyProjects,owner=ownerId,day=today,zone=timeZone,serial=++briefSerial.current;
+      void onVerifyCards(cards).then(ok=>{
+        const live=archiveLive.current;
+        if(serial!==briefSerial.current||!live.active||live.ownerId!==owner||live.today!==day||live.timeZone!==zone)return;
+        if(!ok||!live.projectsReady||live.projectsSaving||live.busy||live.agendaLoading||live.offlineAgenda||live.projects!==cards||live.historyProjects!==library||profileDayKey(new Date(),zone)!==day){say('Your saved study records or calendar changed. Reload Cards before asking again.');return;}
+        const recap=studyCreditRecap(library,studyRead,day);
+        say(recap?studyCreditReply(studyRead,recap,day):'I couldn’t verify all of the saved study records. Reload Cards before asking again.');
+      }).catch(()=>{if(serial===briefSerial.current&&archiveLive.current.active&&archiveLive.current.ownerId===owner)say('I couldn’t check your saved study records. Try again.');});
       return;
     }
     const namedNotesRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseNamedCardNotes(trimmed):null;
@@ -2685,13 +2733,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         say(primary + followup);
       }
     } else if (intent.kind === 'study_progress') {
-      if (!projectsReady) say('I can’t read your study plans right now.');
-      else {
-        const plans = studyProgressForChat(projects, today);
-        say(plans.length
-          ? 'This week:\n' + plans.map(plan => plan.title+': '+plan.done+' min studied, '+plan.planned+' min planned.').join('\n')
-          : 'There’s no weekly study plan saved on this device yet.');
-      }
+      say('Try “How much did I study this week?” to check your saved study minutes.');
     } else if (intent.kind === 'next_deadline') {
       const card = projectsReady ? nextDatedProject(projects, today, intent.examOnly) : null;
       if (!projectsReady) say('I can’t read your saved cards right now.');
@@ -2956,6 +2998,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       ...(!offlineAgenda&&onOfflineDrafts?[{label:'Open saved task drafts',keywords:["offline local unsent drafts"],action:onOfflineDrafts}]:[]),
     ]},
     {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
+      {label:'Review study minutes',hint:'See checked study and separately recorded focus time for an exact period.',keywords:['study progress history minutes time week'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('How much did I study ','Try today, yesterday, this week or the last 14 days.')},
       {label:'Catch up on study',keywords:["missed overdue revision"],action:()=>quickSubmit('Help me catch up on study')},
       ...(onCaptureChapterUpdate?[{label:'Update a chapter',keywords:["confidence syllabus method completed"],disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Set chapter confidence: ','Try Needs practice, Getting there or Confident, then | Chapter name | Exam name | Subject. You can also set chapter status or method. Use clear to remove confidence or method.')}]:[]),
       ...(onVerifyCards?[{label:'Open a learning path',keywords:['learning path progress course skill roadmap'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('Show my learning path for ','Enter the exact saved project name.')}]:[]),
@@ -3120,7 +3163,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       <ScrollView ref={scroll} testID="chat-conversation-feed" style={[styles.feed,auxiliaryOpen&&styles.threadHidden]} contentContainerStyle={styles.feedContent}
         pointerEvents={auxiliaryOpen?'none':'auto'} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}
         keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onLayout={event=>{if(Platform.OS!=='web')nativeGeometry.current.view=event.nativeEvent.layout.height;}}
-        onScrollBeginDrag={()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}}}
+        onScrollBeginDrag={()=>{if(!auxiliaryLive.current){++reviewReturnGesture.current;++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}}}
         onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;
           if(Platform.OS!=='web')nativeGeometry.current={y:contentOffset.y,height:contentSize.height,view:layoutMeasurement.height};
           if(auxiliaryLive.current){pinHiddenFeed();return;}
@@ -3539,7 +3582,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       <View style={styles.composer}>
         <TextInput ref={composerRef} accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
-          value={input} onChangeText={text=>{setPendingTemplate(null);setInput(text);}} editable={!saving&&!syllabus.saving&&history.mode!=='loading'} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
+          value={input} onChangeText={text=>{++reviewReturnGesture.current;setPendingTemplate(null);setInput(text);}} editable={!saving&&!syllabus.saving&&history.mode!=='loading'} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         {/* Keep the feed height fixed when the scroll threshold changes. A
             late scroll event must not move an in-flight review button. */}
