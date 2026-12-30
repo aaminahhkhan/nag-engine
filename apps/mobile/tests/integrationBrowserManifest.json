@@ -114,6 +114,10 @@
       "timeout_seconds": 180
     },
     {
+      "name": "guestPlanCopyBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
       "name": "guestTimingBrowserSmoke.cjs",
       "timeout_seconds": 180
     },

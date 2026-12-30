@@ -119,6 +119,7 @@ export * from './voice/chatVoiceHistory';
 export * from './planner/onboarding';
 
 export * from './planner/guestPlan';
+export * from './planner/guestPlanCopy';
 
 export * from './planner/chatTaskBatch';
 export * from './planner/starterPlan';

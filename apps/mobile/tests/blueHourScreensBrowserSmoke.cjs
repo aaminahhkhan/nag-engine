@@ -133,6 +133,7 @@ fs.mkdirSync(out,{recursive:true});
      await button.waitFor();
      assert.deepEqual(await chrome(button),expected,(await button.textContent())+' should use Home button styling');
    };
+   console.log(w+'px Blue Hour: Home and Agenda');
    await page.goto(site);
    const tile=await chrome(page.getByRole('button',{name:'Agenda',exact:true}));
    const primary=await chrome(page.getByRole('button',{name:'Add task',exact:true}));
@@ -246,6 +247,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.waitForFunction(()=>[...document.querySelectorAll('input')]
      .some(input=>input.placeholder==='Your name'&&input.getBoundingClientRect().top<innerHeight*.6));
    await hasChrome(page.getByRole('button',{name:'Close settings',exact:true}),tile);
+   console.log(w+'px Blue Hour: Settings and exact preference save');
    const cleanDoneButton=page.getByRole('button',{name:'Done',exact:true});
    // Clean Settings has an honest Done action, not a pretend save. It uses
    // the secondary Home colour with the fixed Settings dock geometry.
@@ -355,6 +357,7 @@ fs.mkdirSync(out,{recursive:true});
      assert.equal(await draft.count(),0);
      assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'AI and discard cannot alter tasks');
    }
+   console.log(w+'px Blue Hour: Chat and memory');
    await verify('Chat with X','chat');
    const send=page.getByRole('button',{name:'Send message',exact:true});
    assert.equal(await send.isEnabled(),false);await hasChrome(send,['rgb(233, 225, 239)','3px','rgb(197, 185, 208)','6px']);
@@ -399,6 +402,7 @@ fs.mkdirSync(out,{recursive:true});
    await memoryAction('Chat').tap();
    await page.getByText('This reply used a note that is no longer available to chat.',{exact:true}).waitFor();
    assert.equal(await sharedText.count(),0,'Forgetting must remove previously recalled text from chat');
+   console.log(w+'px Blue Hour: Medication, planner and cards');
    await screen('medications');await verify('Medication & supplements','medications');
    await page.getByText('Device alerts are available in the installed Android or iOS app.',{exact:true}).waitFor();
    const medKey='@lifequest/medications/v1/'+user.id;
@@ -496,6 +500,7 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await page.getByRole('button',{name:'Check selected app activity',exact:true}).count(),0);
    await page.getByRole('button',{name:'Promises',exact:true}).tap();
    await page.getByRole('heading',{name:'Promises',exact:true}).waitFor();
+   console.log(w+'px Blue Hour: Help, Shop, gifts, room and reload');
    await screen('help');await verify('Help','help');
    await screen('shop');await verify('Shop','shop');
    await page.getByTestId('shop-catalog-grid').getByText('Equipped',{exact:true}).waitFor();

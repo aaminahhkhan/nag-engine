@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import BlueHourHeader from './BlueHourHeader';
+import GuestPlanCopyScreen from './GuestPlanCopyScreen';
 import QuestArtBadge from './QuestArtBadge';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
@@ -16,6 +17,7 @@ const ordered=(rows:GuestPlanTask[])=>[...rows].sort((a,b)=>a.occurrenceDate.loc
 export default function GuestPlannerScreen({guest,onAccount}:{guest:GuestPlannerState;onAccount:()=>void}){
  const [title,setTitle]=useState(''),[time,setTime]=useState(''),[date,setDate]=useState(guest.today),[duration,setDuration]=useState(''),[routine,setRoutine]=useState(false),[days,setDays]=useState<number[]>([...ISO_WEEKDAYS]),[effort,setEffort]=useState(2),[important,setImportant]=useState(false),[editing,setEditing]=useState<GuestPlanTask|null>(null),[removing,setRemoving]=useState<GuestPlanTask|null>(null),[history,setHistory]=useState<string|null>(null),[archive,setArchive]=useState(false),[localError,setLocalError]=useState('');
  const [timingReview,setTimingReview]=useState<{review:GuestTimingReview;input:GuestTaskInput;loadRevision:number}|null>(null),[overlapLimit,setOverlapLimit]=useState(6);
+ const [copyOpen,setCopyOpen]=useState(false);
  const [composerOpen,setComposerOpen]=useState(false),[section,setSection]=useState<PlanSection>('today'),[leave,setLeave]=useState<(()=>void)|null>(null);
  const [savedNotice,setSavedNotice]=useState(''),[options,setOptions]=useState<string|null>(null),[moreDetails,setMoreDetails]=useState(false);
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null),saveLock=useRef(false);
@@ -27,7 +29,7 @@ export default function GuestPlannerScreen({guest,onAccount}:{guest:GuestPlanner
  const requestLeave=(next:()=>void)=>{if(guest.saving||saveLock.current||leave)return;if(dirty)setLeave(()=>next);else next();};
  const account=()=>requestLeave(onAccount);
  const cancelComposer=()=>{if(timingReview){setTimingReview(null);return;}requestLeave(closeComposer);};
- useEffect(()=>{if(Platform.OS==='web')return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{if(leave){setLeave(null);return true;}if(composerOpen)cancelComposer();else account();return true;});return()=>sub.remove();});
+ useEffect(()=>{if(Platform.OS==='web'||copyOpen)return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{if(leave){setLeave(null);return true;}if(composerOpen)cancelComposer();else account();return true;});return()=>sub.remove();});
  const openEdit=(task:GuestPlanTask)=>{setEditing(task);setTitle(task.title);setTime(task.scheduleTime);setDate(task.occurrenceDate);setDuration(task.durationMinutes===null?'':String(task.durationMinutes));setRoutine(task.kind==='routine');setDays(task.kind==='routine'?[...task.routineDays]:[...ISO_WEEKDAYS]);setEffort(task.effort);setImportant(task.important);setMoreDetails(!!task.scheduleTime||task.durationMinutes!==null||task.effort!==2||task.important);setLocalError('');setRemoving(null);setOptions(null);setSavedNotice('');setComposerOpen(true);scroll.current?.scrollTo({y:0,animated:false});};
  const save=async(approved?:GuestTimingReview)=>{
   if(blocked||saveLock.current)return;
@@ -83,6 +85,7 @@ export default function GuestPlannerScreen({guest,onAccount}:{guest:GuestPlanner
  const staleEdit=!!editing&&guest.ready&&!guest.loading&&!guest.tasks.some(t=>guestTaskSame(t,editing));
  const timingStale=!!timingReview&&(guest.loadRevision!==timingReview.loadRevision||guest.today!==timingReview.review.day||staleEdit);
  const fixedKind=!!editing&&(editing.completed||!!editing.completedDays?.length);
+ if(copyOpen)return <GuestPlanCopyScreen guest={guest} onBack={()=>{setCopyOpen(false);if(Platform.OS==='web')requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelector<HTMLElement>('[aria-label="Review a private copy"]')?.focus({preventScroll:true})));}}/>;
  return <View style={s.screen} testID="guest-plan-screen">
  <BlueHourHeader title={timingReview?'Review timing':composerOpen?'Offline task':'Offline plan'} back={{label:composerOpen?'Close form':'Account',onPress:composerOpen?cancelComposer:account,disabled:guest.saving||!!leave}} action={!composerOpen&&(guest.tasks.length>0||section!=='today')?{label:'New task',onPress:openNew,disabled:blocked||!!leave}:undefined}/>
  {leave?<View style={s.leave} testID="guest-draft-leave"><Text accessibilityRole="header" style={s.title}>Leave this task unfinished?</Text><Text style={s.copy}>Your saved tasks are safe. This draft has not been saved yet.</Text>{action('Keep editing',()=>setLeave(null),false,true)}{action('Discard draft and continue',()=>{const next=leave;closeComposer();next();},false)}</View>:<>
@@ -121,7 +124,7 @@ export default function GuestPlannerScreen({guest,onAccount}:{guest:GuestPlanner
  {!!checkedToday.length&&<><Text accessibilityRole="header" style={s.section}>Checked locally · {checkedToday.length}</Text>{checkedToday.map(t=>renderTask(t))}</>}
  </>}
  {section==='upcoming'&&<><Text accessibilityRole="header" style={s.section}>Coming up · {upcoming.length}</Text>{upcoming.length?upcoming.map(t=>renderTask(t)):<View style={s.emptyCard}><Text style={s.emptyInk}>Nothing scheduled for later yet.</Text></View>}</>}
- {section==='history'&&<><Text accessibilityRole="header" style={s.section}>Local completion history · {historyRows.length}</Text>{historyRows.length?historyRows.map(t=>renderTask(t,true)):<Text style={s.empty}>Your completed tasks and habit check-ins will appear here.</Text>}
+ {section==='history'&&<><Text accessibilityRole="header" style={s.section}>Local completion history · {historyRows.length}</Text>{(guest.tasks.length>0||guest.importArchive.length>0)&&action('Review a private copy',()=>setCopyOpen(true),blocked,false,'Save a private copy ›')}{historyRows.length?historyRows.map(t=>renderTask(t,true)):<Text style={s.empty}>Your completed tasks and habit check-ins will appear here.</Text>}
  {!!guest.importArchive.length&&<>{action((archive?'Hide':'Show')+' imported local history',()=>setArchive(v=>!v))}
  {archive&&guest.importArchive.map(a=><View key={a.task.id} style={s.task}><Text style={s.taskTitle}>{a.task.title}</Text><Text style={s.meta}>Local original · {formatProjectDate(a.task.occurrenceDate)} · {a.targetDate?'account plan '+formatProjectDate(a.targetDate):'routine imported'}</Text><Text style={s.meta}>{a.task.completed?'Completed locally. ':''}{a.task.completedDays?.length??0} dated routine check-ins retained on this device. No rewards imported.</Text></View>)}</>}
  </>}

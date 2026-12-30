@@ -1768,6 +1768,23 @@ def offline_guest_native_smoke():
     study_tap("History: Guest daily QA")
     study_find("Local completion history · 1 dated check-ins")
     capture("native-guest-routine-history")
+    study_tap("History")
+    study_tap("Review a private copy")
+    find("Private copy")
+    study_find("2 local · 0 imported")
+    study_find("2 dated local checks · 0 awaiting import confirmation")
+    capture("native-guest-private-copy")
+    study_tap("Save private text file")
+    until=time.monotonic()+20
+    while time.monotonic()<until:
+        if any("documentsui" in node.get("package","").lower() for node in ui_tree().iter("node")):break
+        time.sleep(.2)
+    else:raise AssertionError("Guest plan copy must open the real Android folder chooser")
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    study_find("No file saved. Your local plan is unchanged.")
+    study_tap("Back to offline plan")
+    study_find("Local completion history · 2")
+    capture("native-guest-copy-cancel")
     open_guest()
     study_find("Checked locally · 2")
     assert study_find("Complete Guest notes QA").get("checked") == "true"
