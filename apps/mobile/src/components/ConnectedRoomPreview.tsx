@@ -164,6 +164,8 @@ export default function ConnectedRoomPreview({ companion, companionProgress, sta
     ? scene==='out'?'out':scene==='panning'||scene==='returning'?'back':undefined
     : undefined;
   const active=scene==='rising'||traveling||scene==='panning';
+  const canGreetCompanion=!!companion&&second&&!active&&!cupboardToolsOpen&&!inspected
+    &&!controlsBlocked&&!interactionPaused&&!activitiesOpen&&!duel;
   const at=active&&!reduceMotion?0:1;
   const index=scene==='beside'?0:at;
   const point=route[index===1?route.length-1:0]!;
@@ -257,14 +259,14 @@ export default function ConnectedRoomPreview({ companion, companionProgress, sta
       onLoad={()=>markLoaded('standing')} onError={onArtFailure}/>
     {start==='chair'&&<Image source={startChairArt} style={styles.preload} accessible={false}
       onLoad={()=>markLoaded('chair')} onError={onArtFailure}/>}
-    {W>0&&<Animated.View testID="room-crossing-world" pointerEvents="none"
+    {W>0&&<Animated.View testID="room-crossing-world" pointerEvents={canGreetCompanion?'box-none':'none'}
       style={{position:'absolute',top:0,left:0,width:(1+cupboardOrigin)*W,height:H,transform:[{translateX:camera}]}}>
       <Image source={panorama} testID="room-crossing-panorama" style={styles.full} resizeMode="stretch" accessible={false}
         onLoad={()=>markLoaded('panorama')} onError={onArtFailure}/>
       <CupboardDoors width={W} height={H} left={cupboardOrigin*W} open={open} reduceMotion={reduceMotion}
         onOpened={setDoorsOpened}/>
       <RoomDusk state={living} daylight={daylight}/>
-      <View style={{position:'absolute',left:0,top:0,width:W,height:H}}>
+      <View pointerEvents="none" style={{position:'absolute',left:0,top:0,width:W,height:H}}>
         <RoomAtmosphereOverlay side="chair" state={living} daylight={daylight} wateredToday={wateredToday} includeDusk={false}/>
         {chairSideProps}
       </View>
@@ -291,11 +293,12 @@ export default function ConnectedRoomPreview({ companion, companionProgress, sta
       </Animated.View>}
       {companion && sceneReady && !controlsBlocked && !interactionPaused && !activitiesOpen && !duel &&
         <CrossingStudyCompanion companion={companion} chairProgress={companionProgress} crossingProgress={progress}
-          width={W} height={H} side={second?'cupboard':'chair'} travel={companionTravel}/>}
-      <Image source={foreground} testID="room-crossing-foreground" resizeMode="stretch" accessible={false}
+          width={W} height={H} side={second?'cupboard':'chair'} travel={companionTravel}
+          allowGreeting={canGreetCompanion}/>}
+      <Image source={foreground} testID="room-crossing-foreground" pointerEvents="none" resizeMode="stretch" accessible={false}
         style={[styles.crossingForeground,foregroundPosition]}
         onLoad={()=>markLoaded('foreground')} onError={onArtFailure}/>
-      <Image source={foreground} testID="room-crossing-foreground-dusk" resizeMode="stretch" accessible={false}
+      <Image source={foreground} testID="room-crossing-foreground-dusk" pointerEvents="none" resizeMode="stretch" accessible={false}
         style={[styles.crossingForeground,foregroundPosition,{tintColor:roomDuskColor,opacity:roomDuskOpacity(living,daylight)}]}/>
       <View testID="room-crossing-tabletop-props" pointerEvents="none"
         style={{position:'absolute',left:0,top:0,width:W,height:H,zIndex:4}}>

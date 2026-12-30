@@ -25,6 +25,30 @@ async function openDuringIdentityLoad(page, context, releaseState, stateRequeste
  await page.waitForURL(/#\/achievements$/);
 }
 
+async function greetRoomCompanion(page,name,keyboard=false) {
+ const greet=page.getByRole('button',{name:'Greet '+name,exact:true});
+ const response=page.getByText(name+(name==='Mochi'?' purrs.':' croaks softly.'),{exact:true});
+ const pet=page.getByTestId('room-study-companion');
+ const first=await pet.boundingBox();
+ const appearance=()=>page.getByTestId('room-study-companion-body').evaluate(node=>node.innerHTML);
+ const restingArt=await appearance();
+ const target=await greet.boundingBox();
+ assert.ok(target&&target.width>=44&&target.height>=44,'Companion greeting has a 44px target');
+ const point={x:target.x+target.width/2,y:target.y+target.height-4};
+ assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[role="button"]')?.getAttribute('aria-label'),point),'Greet '+name);
+ if(keyboard){
+  await greet.focus();
+  await page.keyboard.press('Enter');
+ }else{
+  await page.touchscreen.tap(point.x,point.y);
+ }
+ await response.waitFor();
+ assert.notEqual(await appearance(),restingArt,'The companion changes expression in the room');
+ assert.deepEqual(await pet.boundingBox(),first,'Greeting keeps the same floor position');
+ await response.waitFor({state:'hidden'});
+ assert.equal(await appearance(),restingArt,'The companion returns to its resting expression');
+}
+
 async function checkCompanionCrossing(page,width,name) {
  const companion=page.getByTestId('room-study-companion');
  const begin=await companion.boundingBox();
@@ -57,6 +81,7 @@ async function checkCompanionCrossing(page,width,name) {
    && document.querySelector('[data-testid="room-crossing-back"]')?.getAttribute('aria-disabled')!=='true');
  await page.getByRole('img',{name:name+' in X’s room',exact:true}).waitFor();
  const outward=await end();
+ await greetRoomCompanion(page,name,width===390);
  const room=await page.getByTestId('room-crossing-stage').boundingBox();
  const arrived=await companion.boundingBox();
  assert.ok(begin&&room&&arrived);
@@ -144,9 +169,11 @@ async function checkRoomCompanion(page, width, name, verifyMotion) {
    assert.ok(frame.samples.some(row=>row[2] < -1), 'The sprite lifts above its moving floor mark');
    assert.equal(frame.samples.at(-1)[2], 0, 'The sprite settles back on the floor');
   }
+  await greetRoomCompanion(page,name,width===390);
   await page.screenshot({path:out+'/companion-in-room-'+name.toLowerCase()+'-'+width+'.png'});
   await page.getByRole('button',{name:'Drawer',exact:true}).tap();
   await companion.waitFor({state:'hidden'});
+  assert.equal(await page.getByRole('button',{name:'Greet '+name,exact:true}).count(),0);
   await page.getByRole('button',{name:'Back to room',exact:true}).tap();
   await body.waitFor();
   await checkCompanionCrossing(page,width,name);

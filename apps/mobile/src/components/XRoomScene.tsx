@@ -815,6 +815,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
       {chairSideProps}
       {companion && <RoomStudyCompanion key={companion.id} id={companion.id} name={companion.name}
         roomWidth={idleRoomSize.width} roomHeight={idleRoomSize.height} visible={companionVisible} progress={companionProgress}
+        onGreet={!hideWorldControls && !focusPresent && !roomToolsOpen && !idleWalk ? noteRoomInteraction : undefined}
         moving={companionVisible && foreground && !reduceMotion && !focusPresent && !roomToolsOpen && !idleWalk}/>}
       {onDiscoverGift && canCross && !duel && !roomToolsOpen && !idleWalk && <Pressable
         accessibilityRole="button" accessibilityLabel="Daily gift on the shelf"
