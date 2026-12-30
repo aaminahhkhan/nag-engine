@@ -1,3 +1,5 @@
+import ProtectedScheduleReview from './ProtectedScheduleReview';
+import {protectedScheduleIntent,readProtectedSchedule,type ProtectedScheduleRead,type ProtectedTime as ProtectedReadSource} from '@foundation/core';
 import LearningTargetReviewScreen from './LearningTargetReviewScreen';
 import {learningTargetReviewRows,type LearningTargetReviewRow,type LearningTargetFilter} from '@foundation/core';
 import {prayerHistoryIntent} from '@foundation/core';
@@ -150,6 +152,7 @@ type ChatProps = {
   onPrivateReminder?:(intent:ChatPrivateReminderIntent,onSaved:()=>void)=>boolean;
   onCareReview?:(intent:ChatDailyCareIntent,onSaved:()=>void)=>boolean;
   onEarlyDeparture?:(seed:EarlyDepartureSeed,guard:()=>boolean)=>Promise<boolean>;
+  protectedReadReady?:boolean;onVerifyProtectedRead?:(rows:ProtectedReadSource[])=>Promise<boolean>;
   onProtectedDate?:(seed:ProtectedDateSeed,reply:(choice:ProtectedDateChoice)=>void)=>void;
   onProtectedEdit?:(seed:ChatProtectedEditSeed,reply:(title:string)=>void)=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
@@ -169,7 +172,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -624,6 +627,14 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const targetReviewCurrent=(context:TargetReviewContext)=>{const live=archiveLive.current;return live.active&&live.projectsReady&&!live.projectsSaving&&!live.busy&&live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&live.projects===context.cards&&profileDayKey(new Date(),context.zone)===context.day;};
   const verifyTargetReview=async(context:TargetReviewContext)=>!!onVerifyCards&&targetReviewLive.current===context&&targetReviewCurrent(context)&&await onVerifyCards(context.cards).catch(()=>false)&&targetReviewLive.current===context&&targetReviewCurrent(context);
   useEffect(()=>{setTargetReview(null);},[ownerId,today,timeZone,active]);
+  type ProtectedReadContext={owner:string;day:string;zone:string;source:ProtectedReadSource[];result:ProtectedScheduleRead;asOf:number};
+  const [protectedRead,setProtectedRead]=useState<ProtectedReadContext|null>(null);
+  const protectedReadRef=useRef(protectedRead);protectedReadRef.current=protectedRead;
+  const protectedReadLive=useRef({ownerId,today,timeZone,active,protectedTimes,protectedReadReady,busy,agendaLoading,offlineAgenda});
+  protectedReadLive.current={ownerId,today,timeZone,active,protectedTimes,protectedReadReady,busy,agendaLoading,offlineAgenda};
+  const protectedReadCurrent=(context:ProtectedReadContext)=>{const live=protectedReadLive.current;return live.active&&live.protectedReadReady&&!live.busy&&!live.agendaLoading&&!live.offlineAgenda&&live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&live.protectedTimes===context.source&&profileDayKey(new Date(),context.zone)===context.day;};
+  const verifyProtectedRead=async(context:ProtectedReadContext)=>!!onVerifyProtectedRead&&protectedReadRef.current===context&&protectedReadCurrent(context)&&await onVerifyProtectedRead(context.source).catch(()=>false)&&protectedReadRef.current===context&&protectedReadCurrent(context);
+  useEffect(()=>{setProtectedRead(null);},[ownerId,today,timeZone,active]);
   const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest;verifiedSnapshot?:string}|null>(null);
   const briefSerial=useRef(0),briefScope=JSON.stringify([ownerId,today,timeZone,active]);
   const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
@@ -1395,7 +1406,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
     const privateListenDraft=listeningInlineDraft(trimmed);
     if(listeningRequest(trimmed)||privateListenDraft!==null){
-      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||namedNotes||targetReview||taskLookup){
+      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||namedNotes||targetReview||protectedRead||taskLookup){
         if(privateListenDraft&&detectChatSupport(privateListenDraft)==='urgent')say('I’m glad you told me. If you might hurt yourself, call local emergency services now or ask someone you trust to stay with you. I can’t contact anyone for you. Your review stays unchanged.');else say('Close your current review first. We can take a private pause after that. Nothing changed.');return;
       }
       if(privateListenDraft&&privateListenDraft.length>LISTENING_MAX_TEXT){say('Open Just listen first, then send a shorter piece at a time. Nothing was sent.');return;}
@@ -1426,7 +1437,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setTargetReview(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
     if(isLocalConversationCommand(trimmed)){
       // A reserved explicit mode; do not let its text travel through the
@@ -1775,6 +1786,24 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!sources.length){say('I couldn’t find an active routine with that exact name. Check Agenda. I haven’t created or changed anything.');return;}
       if(sources.length===1){void openRoutine(request,sources,sources[0]);return;}
       setRoutineReview({request,sources,selected:null});say('There’s more than one routine with that exact name. Choose the saved series you mean.');return;
+    }
+    const protectedReadIntent=protectedScheduleIntent(trimmed);
+    if(protectedReadIntent){
+      // Keep the result in a transient screen, not the saved conversation.
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(protectedReadIntent==='clarify'){say('Tell me the exact saved window, like “Show protected schedule: Tuition”. I’ll check its next 14 profile dates.');return;}
+      if(!active||!protectedReadReady||busy||agendaLoading||offlineAgenda||!onVerifyProtectedRead||!ownerId||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved protected schedule right now. Reload Agenda and try again. Nothing changed.');return;}
+      const source=protectedTimes,asOf=Date.now(),serial=briefSerial.current,scope=briefScope;
+      composerRef.current?.blur();Keyboard.dismiss();
+      void onVerifyProtectedRead(source).then(ok=>{
+        if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+        const result=ok?readProtectedSchedule(source,protectedReadIntent,today,timeZone,asOf):null;
+        const context=result?{owner:ownerId,day:today,zone:timeZone,source,result,asOf}:null;
+        if(!context||!protectedReadCurrent(context)||learningDraftLive.current.blocked){say('Your saved schedule or profile day changed. Reload before asking again. Nothing changed.');return;}
+        say('Here are the saved dates, including any changes. I won’t guess whether you attended.');setProtectedRead(context);
+      }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify those saved dates. Nothing changed.');});
+      return;
     }
     const protectedDate=parseProtectedDateRequest(trimmed,today);
     if(protectedDate){
@@ -3080,6 +3109,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         {label:'Draft a task reminder',hint:'Review a task and its reminder time.',keywords:["alarm notification alert"],disabled:!timedDraftReady(),action:()=>fillComposer('Remind me to ','Try “Remind me to submit the report tomorrow at 6 pm”. Review the Agenda task and clock before saving.')},
         {label:'Draft routine',keywords:["habit recurring repeat weekly everyday"],disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',keywords:["habit recurring repeat weekday"],disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
       ...(onRoutineCalendar?[{label:'Review routine calendar',keywords:['routine upcoming repeat schedule dates habit'],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Routine calendar: ','Type the exact saved routine name. Optional | 7, 14 or 30 days.')},{label:'Review routine history',keywords:['routine habit history checkmarks saved repeat'],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Routine history: ','Type the exact saved routine name. Optional | 7, 14 or 30 days.')}]:[]),
+      ...(onVerifyProtectedRead?[{label:'Review named commitment dates',hint:'See the next 14 profile dates of one saved protected window.',keywords:['tuition university class work appointment protected schedule dates'],disabled:!protectedReadReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Show protected schedule: ','Enter the exact saved window name, like Tuition.')}]:[]),
       ...(onProtectedBatch?[{label:'Draft fixed commitments',keywords:["class university tuition work schedule protected"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('I have ','Try “I have university from 9 am to 3 pm weekdays; tuition from 3 pm to 7 pm weekdays”. Review each window before saving.')}]:[]),
       ...(onProtectedEdit?[{label:'Edit protected time',keywords:["class appointment rest schedule"],disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
       ...(onProtectedDate?[{label:'Move one protected window time',keywords:["reschedule class appointment"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('Move protected window: ','Enter the exact name | date | new 24-hour time, e.g. Tuition | tomorrow | 17:00. Restore regular time: Tuition | tomorrow will undo a one-date clock change.')}]:[]),
@@ -3230,7 +3260,8 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   if(listeningActive)return <XListeningScreen key={JSON.stringify([ownerId,today,timeZone])} initialDraft={listeningScope?.initialDraft??''} onClose={()=>{setListeningScope(null);startFollowing(true);}}/>;
   const namedNotesFocused=!!namedNotes&&active;
   const targetReviewFocused=!!targetReview&&active;
-  const threadHidden=!!dailyReview||workloadFocused||namedNotesFocused||targetReviewFocused;
+  const protectedReadFocused=!!protectedRead&&active;
+  const threadHidden=!!dailyReview||workloadFocused||namedNotesFocused||targetReviewFocused||protectedReadFocused;
   return (
     <View style={styles.root} testID="x-chat-screen">
       <View style={[styles.chatSurface,threadHidden&&styles.threadHidden]} pointerEvents={threadHidden?'none':'auto'} accessibilityElementsHidden={threadHidden} importantForAccessibility={threadHidden?'no-hide-descendants':'auto'} aria-hidden={threadHidden}>
@@ -3701,6 +3732,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           onOpen={(cardId,stepId)=>{if(!targetReviewCurrent(targetReview)||targetReviewLive.current!==targetReview||!targetReview.rows.some(r=>r.canOpen&&r.card.id===cardId&&r.step.id===stepId))return false;setTargetReview(null);onCards(cardId,true,false,true,stepId,'target-review');return true;}}
           onOpenLibrary={()=>{if(!targetReviewCurrent(targetReview)||targetReviewLive.current!==targetReview)return false;setTargetReview(null);onCards(undefined,true);return true;}}
           onClose={()=>{++briefSerial.current;setTargetReview(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
+      </View>}
+      {protectedRead&&protectedReadFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
+        <ProtectedScheduleReview key={JSON.stringify([protectedRead.owner,protectedRead.day,protectedRead.zone])} result={protectedRead.result} asOf={protectedRead.asOf} stale={!protectedReadCurrent(protectedRead)} onVerify={()=>verifyProtectedRead(protectedRead)}
+          onOpenDate={date=>{if(!protectedReadCurrent(protectedRead)||protectedReadRef.current!==protectedRead||!protectedRead.result.rows.some(r=>r.date===date&&r.state!=='unresolved'))return false;
+            const offset=(Date.parse(date+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
+            if(offset>=0&&offset<7&&onWeeklyTimeline){setProtectedRead(null);onWeeklyTimeline(date);return true;}
+            if(offset>=7&&offset<14&&onLaterAgenda){setProtectedRead(null);onLaterAgenda(date,true);return true;}
+            return false;}}
+          onClose={()=>{++briefSerial.current;setProtectedRead(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
       </View>}
       {workloadFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <BlueHourHeader title="Weekly workload" back={{label:'Close workload map',visibleLabel:'Chat',onPress:closeWeekPanel}}/>
