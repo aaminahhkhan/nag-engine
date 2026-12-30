@@ -3,14 +3,13 @@ import {pixelRendering} from '../theme/pixelArt';
 
 const openDrawer = require('../../assets/room-drawer-open.png');
 const foldedNote = require('../../assets/room-drawer-note.png');
-const noteCenter = 0.43625;
+const noteCenter = '43.625%';
 const targetSize = 44;
 
-export function drawerOverviewMaxHeight(height: number) {
-  // Keep the information below the complete envelope target, even after rotation.
-  const envelopeBottom = noteCenter * height + targetSize * 1.5;
-  return Math.max(0, Math.min(height * 0.45, height - envelopeBottom - 4));
-}
+// Frame the information below the envelope in the same layout pass as the art.
+export const drawerOverviewBounds = StyleSheet.create({
+  pane: {...StyleSheet.absoluteFill, top: noteCenter, marginTop: targetSize * 1.5 + 4},
+}).pane;
 
 export default function RoomDrawerScene({note,onOpen,hasPhotos=false,photoLabel="Inspect X’s photo packet",onPhotos,onLetters}: {
   note?:string; onOpen?:()=>void; hasPhotos?:boolean; photoLabel?:string; onPhotos?:()=>void; onLetters?:()=>void;
@@ -41,12 +40,12 @@ export default function RoomDrawerScene({note,onOpen,hasPhotos=false,photoLabel=
 const styles=StyleSheet.create({
   art:{...StyleSheet.absoluteFill,width:'100%',height:'100%',pointerEvents:'none'},
   // Centre of the paper's registered (63,166)–(102,183) grid footprint.
-  note:{position:'absolute',left:'42.31%',top:`${noteCenter * 100}%`,width:targetSize,height:targetSize,
+  note:{position:'absolute',left:'42.31%',top:noteCenter,width:targetSize,height:targetSize,
     transform:[{translateX:-targetSize/2},{translateY:-targetSize/2}]},
   photoTouch:{position:'absolute',left:'57%',top:'40.2%',width:44,height:44,transform:[{translateX:-22},{translateY:-22}],justifyContent:'center',alignItems:'center'},
   // Set against the drawer's front lip, below the folded note. The 44 dp
   // target starts at the edge of the note's target even in a short viewport.
-  letterTouch:{position:'absolute',left:'43%',top:`${noteCenter * 100}%`,width:targetSize,height:targetSize,
+  letterTouch:{position:'absolute',left:'43%',top:noteCenter,width:targetSize,height:targetSize,
     transform:[{translateX:-targetSize/2},{translateY:targetSize/2}],
     alignItems:'center',paddingTop:2},
   envelope:{width:25,height:14,borderRadius:2,borderWidth:1,borderColor:'#76533e',backgroundColor:'#e9bf84',

@@ -36,7 +36,7 @@ import ChairSideEye from './ChairSideEye';
 import ChairReadingBeat from './ChairReadingBeat';
 import {useRoomQuietHabit} from './useRoomQuietHabit';
 import FoldedRoomNote from './FoldedRoomNote';
-import RoomDrawerScene, {drawerOverviewMaxHeight} from './RoomDrawerScene';
+import RoomDrawerScene, {drawerOverviewBounds} from './RoomDrawerScene';
 import RoomPhotoAlbum from './RoomPhotoAlbum';
 import GiftPhotoFragments from './GiftPhotoFragments';
 import GiftNoteArchive from './GiftNoteArchive';
@@ -516,6 +516,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const jarSelected = ownsJar && keepsakeId === 'star_jar';
   const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen || !!drawerPacket
     : keepsakeId === 'star_jar' ? jarSelected : !!keepsakeId;
+  const isDrawerOverview = closeUp === 'drawer' && !inCloseUpDetail;
   const closeFurniture = useCallback(() => {
     setDrawerReturnFocus('back');setDetail(null);
     setDrawerPage(null);
@@ -1020,8 +1021,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         }}
         onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setDrawerReturnFocus('envelope');setLettersOpen(true);}}/>}
       {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !!drawerPacket || !hasRoomPhotos) &&
-      <ScrollView style={[styles.zoomDetails, closeUp==='drawer' && !inCloseUpDetail && idleRoomSize.height>0 &&
-        {maxHeight:drawerOverviewMaxHeight(idleRoomSize.height)}]} contentContainerStyle={styles.zoomContent}>
+      <View pointerEvents="box-none" style={isDrawerOverview ? drawerOverviewBounds : StyleSheet.absoluteFill}>
+      <ScrollView style={[styles.zoomDetails, isDrawerOverview && styles.drawerOverviewDetails]} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
@@ -1084,7 +1085,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
               {control('View photo unlocks',()=>setPhotoAlbumOpen(true),false,undefined,'room-photo-unlocks')}
             </View>}
           </>}
-      </ScrollView>}
+      </ScrollView></View>}
     </View>}
     {open && !crossing && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
       closeLabel={lettersFromDrawer?'Back to drawer':undefined} onClose={()=>setLettersOpen(false)}/>}
@@ -1199,6 +1200,7 @@ const styles=StyleSheet.create({
     flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},
   zoomDetails:{position:'absolute',bottom:0,left:0,right:0,maxHeight:'45%',backgroundColor:'#211b19ed',
     borderTopWidth:1,borderColor:'#91775a'},
+  drawerOverviewDetails:{maxHeight:'100%'},
   zoomContent:{padding:12,gap:8},
   giftPacketContents:{gap:10},
   keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},

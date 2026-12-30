@@ -60,6 +60,18 @@ async function checkAdjacentControls(page) {
 async function checkFurniture(browser, width, height) {
   const context = await browser.newContext({ viewport: {width,height}, hasTouch:true, isMobile:true,
     reducedMotion:width===430 ? 'reduce' : 'no-preference' });
+  await context.addInitScript(()=>{
+    const NativeResizeObserver = window.ResizeObserver;
+    window.ResizeObserver = class extends NativeResizeObserver {
+      constructor(callback) {
+        super((entries,observer)=>{
+          if(window.holdDrawerLayout) window.resumeDrawerLayout.push(()=>callback(entries,observer));
+          else callback(entries,observer);
+        });
+      }
+    };
+    window.resumeDrawerLayout = [];
+  });
   const page = await context.newPage();
   const button = name => page.getByRole('button', {name,exact:true});
   const note = button('Inspect note in the drawer: When the room gets quiet');
@@ -108,10 +120,16 @@ async function checkFurniture(browser, width, height) {
     await focusOn('room-drawer-return');
     await button('Back to drawer').tap();
     await checkLetterEnvelope(page,`${width}px portrait`,false);
+    // The native layout event can arrive after the viewport has already rotated.
+    await page.evaluate(()=>{window.holdDrawerLayout=true;});
     await page.setViewportSize({width:height,height:width});
     await page.waitForFunction(expected=>window.innerHeight===expected,width);
     if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-drawer-landscape.png`)});
     await checkLetterEnvelope(page,`${width}px rotated`,true);
+    await page.evaluate(()=>{
+      window.holdDrawerLayout=false;
+      window.resumeDrawerLayout.splice(0).forEach(deliver=>deliver());
+    });
     await page.setViewportSize({width,height});
     await button('Back to room').tap();
 
