@@ -1599,6 +1599,21 @@ def learning_roadmap_recall(review_free_study=True,current=None):
         ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
         button("Open card: Cedar roadmap",scroll=True);ui.study_card_section("Plan");button("Open learning path",scroll=True)
         ui.scroll_find("Checked (1)");ui.scroll_find("Ready now (1)");ui.capture("native-learning-status-cold")
+        # The ordinary path now offers the second exact ready step directly,
+        # not just the first suggestion from Chat. Its saved target is draft
+        # context only; closing must leave the original path unchanged.
+        button("Plan learning: Lists",scroll=True);ui.scroll_find("YOUR LEARNING PLAN")
+        assert ui.editable_input("Task title").get("text")=="Lists"
+        assert ui.editable_input("Task date").get("text")==lists_target
+        ui.capture("native-selected-learning-plan");button("Close",scroll=True);ui.scroll_find("Ready now (1)")
+        button("Plan learning: Lists",scroll=True);button("Add task",scroll=True)
+        ui.scroll_find("Agenda task saved");ui.scroll_find("Lists · "+lists_target_label)
+        ui.capture("native-selected-learning-receipt");button("Open saved learning date: "+lists_target_label,scroll=True)
+        ui.scroll_find("Agenda for "+lists_target_label);ui.scroll_find("Lists")
+        ui.capture("native-selected-learning-agenda");button("← Cards");ui.scroll_find("FROM YOUR SAVED AGENDA TASK")
+        ui.scroll_find("Lists");ui.scroll_find("Ready now (1)");ui.scroll_find("Checked (1)")
+        print("PASS: installed exact selected ordinary learning step, cancel/save, target date handoff and return, original check state kept.",flush=True)
+
         button("Home");button("Chat with X",scroll=True)
         fill_chat_command("Undo learning step: Arrays | Cedar roadmap");button("Send message");button("Go to learning check")
         button("Undo selected step",scroll=True);ui.scroll_find("Undid “Arrays” in Cedar roadmap.",exact=False)

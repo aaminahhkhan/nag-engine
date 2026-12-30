@@ -3,7 +3,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Platform,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {formatProjectDate,learningKindLabels,learningPathSummary,learningFocusTotals,learningTargetLabel,datedLearningTargets,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard,type LearningRoadmapReview} from '@foundation/core';
+import {formatProjectDate,learningKindLabels,learningPathSummary,learningFocusTotals,learningTargetLabel,datedLearningTargets,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard,type LearningRoadmapReview,selectedReadyLearningStep,type SelectedLearningTaskReceipt} from '@foundation/core';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -12,8 +12,9 @@ import LearningRoadmapEditor from './LearningRoadmapEditor';
 
 type Draft={expected:LearningStep|null;input:LearningStepInput;owner:string;day:string;zone:string;projectDeadline:string};
 type Review={kind:'complete'|'undo'|'remove';expected:LearningStep;day:string;zone:string};
-export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,onReload,initialOpen=false,initialSelectedStepId,initialSelectionOrigin}:{
- card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;initialOpen?:boolean;initialSelectedStepId?:string;initialSelectionOrigin?:'target-review';
+export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,onReload,onPlanStep,onOpenPlannedDate,planReceipt,planActionReady=true,initialOpen=false,initialSelectedStepId,initialSelectionOrigin}:{
+ card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;initialOpen?:boolean;initialSelectedStepId?:string;initialSelectionOrigin?:'target-review'|'agenda-task';
+ onPlanStep?:(step:LearningStep)=>Promise<{ok:boolean;message?:string}>;planReceipt?:SelectedLearningTaskReceipt;planActionReady?:boolean;onOpenPlannedDate?:(receipt:SelectedLearningTaskReceipt)=>boolean;
  onChange:(change:LearningChange,reviewDay:string,reviewZone:string)=>Promise<{ok:boolean;error?:string}>;
  onBatchChange:(review:LearningRoadmapReview)=>Promise<{ok:boolean;error?:string}>;onReload:()=>void;
 }){
@@ -25,7 +26,9 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
  const [open,setOpen]=useState(initialOpen),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
        [notice,setNotice]=useState(''),[pending,setPending]=useState(false),[roadmapOpen,setRoadmapOpen]=useState(false),[peerChanged,setPeerChanged]=useState(false);
  useProjectDraftGuard(open&&!!(draft||review||roadmapOpen));
- const lock=useRef(false),disabled=saving||pending||!ready||!!card.completed;
+ const [planError,setPlanError]=useState<{id:string;message:string}|null>(null);
+ const lock=useRef(false),mounted=useRef(true);useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ const disabled=saving||pending||!ready||!!card.completed;
  const byId=new Map(path.map(s=>[s.id,s]));
  const selectedTarget=initialSelectionOrigin==='target-review'?path.find(step=>step.id===initialSelectedStepId&&!!step.targetDate&&!step.completedOn):undefined;
  const selectedReady=initialSelectionOrigin==='target-review'?undefined:summary.ready.find(step=>step.id===initialSelectedStepId);
@@ -68,16 +71,32 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
   const reviewing=review?.expected.id===step.id;
   const highlighted=step.id===selectedStep?.id;
   const available=!disabled&&!draft&&!review&&!roadmapOpen;
+  const canPlan=!!onPlanStep&&!!selectedReadyLearningStep(card,today,step.id);
+  const receipt=planReceipt?.cardId===card.id&&planReceipt.stepId===step.id&&planReceipt.owner===owner&&planReceipt.day===today&&planReceipt.zone===zone?planReceipt:undefined;
   const target=learningTargetLabel(step,card,today),targetAttention=!!target&&(!done&&step.targetDate!<today||target.includes('After project deadline')||target.includes('Prerequisite has a later target'));
   const minutes=focusTotals.get(step.id)??0,tone=done?semantic.done:locked?semantic.pending:semantic.plan;
-  return <View key={step.id} testID={highlighted?(selectedTarget?"roadmap-selected-learning-step":"free-time-selected-learning-step"):undefined} style={[styles.step,{borderLeftColor:tone.ink},highlighted&&styles.highlightedStep]}>
-   {highlighted&&<Text style={styles.highlightKicker}>{selectedTarget?'FROM YOUR ROADMAP TARGETS':'FROM YOUR FREE-TIME REVIEW'}</Text>}
+  return <View key={step.id} testID={highlighted?(selectedTarget?"roadmap-selected-learning-step":initialSelectionOrigin==="agenda-task"?"agenda-selected-learning-step":"free-time-selected-learning-step"):undefined} style={[styles.step,{borderLeftColor:tone.ink},highlighted&&styles.highlightedStep]}>
+   {highlighted&&<Text style={styles.highlightKicker}>{selectedTarget?'FROM YOUR ROADMAP TARGETS':initialSelectionOrigin==='agenda-task'?'FROM YOUR SAVED AGENDA TASK':'FROM YOUR FREE-TIME REVIEW'}</Text>}
    <View style={styles.row}><Text style={styles.tag}>{learningKindLabels[step.kind]}</Text><Text style={[styles.badge,done?styles.done:locked?styles.locked:styles.ready]}>{done?'Checked':locked?'Waiting':'Ready'}</Text></View>
    <Text accessibilityRole="header" style={styles.subtitle}>{step.title}</Text>
    <Text style={styles.copy}>{step.minutes===null?'No estimate':step.minutes+' min estimated'}{step.completedOn?' · '+formatProjectDate(step.completedOn):''}</Text>
    {!!target&&<View style={[styles.targetBadge,targetAttention?styles.targetAttention:styles.targetNormal]}><Text style={[styles.targetText,targetAttention?styles.targetAttentionText:styles.targetNormalText]}>{target}</Text></View>}
    {minutes>0&&<View style={styles.focusEvidence}><Text style={styles.focusEvidenceText}>{minutes} min focus logged</Text><Text style={styles.copy}>Time evidence only · check completion separately</Text></View>}
    {!!step.prerequisites.length&&<View style={styles.prereqs}><Text style={styles.label}>Requires</Text>{step.prerequisites.map(id=><Text key={id} style={styles.copy}>{byId.get(id)?.completedOn?'✓ ':'□ '}{byId.get(id)?.title??'Unavailable step'}</Text>)}</View>}
+   {receipt&&<View style={styles.planReceipt} testID="selected-learning-task-receipt">
+     <Text accessibilityRole="header" style={styles.receiptTitle}>Agenda task saved</Text>
+     <Text style={styles.copy}>{receipt.title} · {formatProjectDate(receipt.date)}</Text>
+     <Text style={styles.copy}>Saving the task did not check this learning step.</Text>
+     {onOpenPlannedDate&&<Pressable accessibilityRole="button" accessibilityLabel={'Open saved learning date: '+formatProjectDate(receipt.date)} accessibilityState={{disabled:!available||!planActionReady}} disabled={!available||!planActionReady} onPress={()=>{if(!onOpenPlannedDate(receipt))setPlanError({id:step.id,message:"The saved date could not be opened. Refresh your calendar."});}} style={[styles.receiptButton,(!available||!planActionReady)&&styles.disabled]}><Text style={styles.receiptButtonLabel}>View saved date</Text></Pressable>}
+   </View>}
+   {canPlan&&!reviewing&&<Pressable accessibilityRole="button" accessibilityLabel={'Plan learning: '+step.title} accessibilityState={{disabled:!available||!planActionReady}} disabled={!available||!planActionReady} onPress={async()=>{
+     if(!available||!planActionReady||lock.current||!onPlanStep)return;
+     lock.current=true;setPending(true);setPlanError(null);
+     try{const r=await onPlanStep(step);if(mounted.current&&!r.ok)setPlanError({id:step.id,message:r.message??'Could not verify this learning step. Reload Cards and try again.'});}
+     catch{if(mounted.current)setPlanError({id:step.id,message:'Could not open the saved step. Nothing was added.'});}
+     finally{lock.current=false;if(mounted.current)setPending(false);}
+   }} style={({pressed})=>[receipt?styles.secondaryPlan:styles.planButton,(!available||!planActionReady)&&styles.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>{receipt?"Plan another date":"Plan in Agenda"}</Text></Pressable>}
+   {planError?.id===step.id&&<Text accessibilityRole="alert" style={styles.notice}>{planError.message}</Text>}
    {reviewing?<View style={styles.review}>
     <Text style={styles.subtitle}>{review.kind==='complete'?'Check this learning step?':review.kind==='undo'?'Reopen this learning step?':'Remove this learning step?'}</Text>
     <Text style={styles.copy}>{review.kind==='complete'?'You are recording your own progress. This won’t award XP or Coins.':review.kind==='undo'?'Dependent completed steps must be reopened first.':'Completed steps and prerequisites used by other steps cannot be removed.'}</Text>
@@ -85,9 +104,9 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
     <View style={styles.row}><StudyAction label={review.kind==='complete'?'Confirm learning completion':review.kind==='undo'?'Confirm learning undo':'Confirm learning removal'} disabled={disabled} onPress={()=>void finish({kind:review.kind,expected:review.expected},review.day,review.zone)}/>
      <StudyAction label="Keep learning step" disabled={disabled} onPress={()=>{setReview(null);setNotice('');}}/></View>
    </View>:<View style={styles.row}>
-    <StudyAction label={done?'Undo':'Mark checked'} accessibilityLabel={(done?'Undo learning: ':'Complete learning: ')+step.title} disabled={!available||locked} onPress={()=>record(step,done?'undo':'complete')}/>
-    {!done&&<StudyAction label="Edit" accessibilityLabel={'Edit learning: '+step.title} disabled={!available} onPress={()=>beginEdit(step)}/>}
-    {!done&&<StudyAction label="Remove" accessibilityLabel={'Remove learning: '+step.title} disabled={!available||path.some(s=>s.prerequisites.includes(step.id))} onPress={()=>record(step,'remove')}/>}
+    <StudyAction comfortable label={done?'Undo':'Mark checked'} accessibilityLabel={(done?'Undo learning: ':'Complete learning: ')+step.title} disabled={!available||locked} onPress={()=>record(step,done?'undo':'complete')}/>
+    {!done&&<StudyAction comfortable label="Edit" accessibilityLabel={'Edit learning: '+step.title} disabled={!available} onPress={()=>beginEdit(step)}/>}
+    {!done&&<StudyAction comfortable label="Remove" accessibilityLabel={'Remove learning: '+step.title} disabled={!available||path.some(s=>s.prerequisites.includes(step.id))} onPress={()=>record(step,'remove')}/>}
    </View>}
   </View>;
  };
@@ -134,6 +153,7 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
 const styles=StyleSheet.create({
  panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:8},
  headingRow:{flexDirection:'row',alignItems:'center',gap:6,flexWrap:'wrap'},headingText:{flex:1,minWidth:100},title:{fontSize:17,fontWeight:'800',color:blue.ink},subtitle:{color:blue.ink,fontSize:15,fontWeight:'800'},copy:{color:blue.secondary,fontSize:13,lineHeight:19},label:{color:blue.ink,fontWeight:'700',fontSize:13},
+ planButton:{...buttons.primary,minHeight:48,justifyContent:'center',alignItems:'center',padding:8},planReceipt:{padding:8,gap:6,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:8},receiptTitle:{color:semantic.care.ink,fontWeight:'800',fontSize:14},secondaryPlan:{...buttons.tile,minHeight:48,justifyContent:'center',alignItems:'center',padding:8},receiptButton:{...buttons.primary,minHeight:48,justifyContent:'center',alignItems:'center',padding:7},receiptButtonLabel:{...buttons.label},
  track:{height:8,borderRadius:6,backgroundColor:blue.paperBorder,overflow:'hidden'},fill:{height:8,backgroundColor:blue.violet},
  highlightedStep:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},highlightKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.6},
  step:{borderColor:blue.paperBorder,borderWidth:1,borderLeftWidth:4,borderRadius:10,backgroundColor:'#fffbf0',padding:9,gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},

@@ -266,7 +266,7 @@ export default function AddTaskModal({
         task:{...original.task,...(review.kind==='remote'?{conflict_policy:'allow' as const}:{})}};
       if(await recovery.confirm(request)){if(request.task.series)onReviewedSeriesSaved?.(request);else onReviewedSaved?.(request);resetForm();onClose();}
     };
-    return <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
+    return <Modal visible={visible} transparent animationType={initialDraft?.learningSource?.selectedStepId?'none':'fade'} onRequestClose={handleClose}>
       <View style={styles.backdrop}><ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
         <View style={styles.header}><Text style={styles.title}>{review.kind==='private'?'Private time overlap':'Agenda time overlap'}</Text><Pressable accessibilityRole="button" disabled={recovery.busy} onPress={handleClose} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
         <View testID="conflict-review-card" style={[styles.recoveryCard,styles.conflictCard]}>
@@ -285,7 +285,7 @@ export default function AddTaskModal({
   // an uncertain request, including after an app restart or account switch.
   if((!task||routineEdit)&&owner&&(!recovery.ready||recovery.pending)){
     const saved=recovery.pending;
-    return <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
+    return <Modal visible={visible} transparent animationType={initialDraft?.learningSource?.selectedStepId?'none':'fade'} onRequestClose={handleClose}>
       <View style={styles.backdrop}><ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
         <View style={styles.header}><Text style={styles.title}>{!recovery.ready&&!recovery.notice?'Opening task editor…':'Check task save'}</Text>
           <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={handleClose} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
@@ -400,7 +400,7 @@ export default function AddTaskModal({
 
   </>;
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
+    <Modal visible={visible} transparent animationType={initialDraft?.learningSource?.selectedStepId?'none':'fade'} onRequestClose={handleClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheetFrame}>
           <View style={[styles.header,styles.stickyHeader]}>
@@ -417,9 +417,9 @@ export default function AddTaskModal({
             <Text style={styles.xDraftCopy}>Opened from {formatProjectDate(initialAgendaDate)}. Check or change the date before saving; nothing has been added yet.</Text>
           </View>}
           {initialDraft&&!task&&<View style={styles.xDraftIntro} testID={initialDraft.learningSource?'learning-task-intro':initialDraft.cardNextSource?'card-next-task-intro':initialDraft.reminderRequested?'task-reminder-draft-intro':initialDraft.practiceRoutine?'practice-routine-intro':undefined}>
-            <Text style={styles.xDraftKicker}>{initialDraft.learningSource?'X · LEARNING PLAN':initialDraft.cardNextSource?'X · CARD TO AGENDA':initialDraft.reminderRequested?'X · TASK REMINDER':initialDraft.practiceRoutine?'X · PRACTICE HABIT':'X · YOUR PLAN'}</Text>
+            <Text style={styles.xDraftKicker}>{initialDraft.learningSource?(initialDraft.learningSource.selectedStepId?'YOUR LEARNING PLAN':'X · LEARNING PLAN'):initialDraft.cardNextSource?'X · CARD TO AGENDA':initialDraft.reminderRequested?'X · TASK REMINDER':initialDraft.practiceRoutine?'X · PRACTICE HABIT':'X · YOUR PLAN'}</Text>
             <Text accessibilityRole="header" style={styles.xDraftHeading}>{(initialDraft.learningSource??initialDraft.cardNextSource)?.original.title??(initialDraft.reminderRequested?'Review the reminder':initialDraft.practiceRoutine?'Make time to learn':'Check the details')}</Text>
-            <Text style={styles.xDraftCopy}>{initialDraft.learningSource?'Next ready step from your saved path. Choose its day and effort. This is a separate Agenda task; it will not check off the learning step.':initialDraft.cardNextSource?'Your saved next step. Choose its day, effort and estimate. This adds a separate task, not a card progress entry.':initialDraft.reminderRequested?'This adds a timed Agenda task, not a separate alarm. Phone alerts follow your Settings, quiet hours and device permission.':initialDraft.practiceRoutine?'Choose the days and length. Leave the clock blank for flexible practice and no timed alert. This is an Agenda task, not recorded study progress.':'Nothing is saved yet. Make it yours before adding it.'}</Text>
+            <Text style={styles.xDraftCopy}>{initialDraft.learningSource?(initialDraft.learningSource.selectedStepId?'Selected ready step from your saved path. Review the date (a future target date is prefilled when valid). This is a separate Agenda task; it will not check off the learning step.':'Next ready step from your saved path. Choose its day and effort. This is a separate Agenda task; it will not check off the learning step.'):initialDraft.cardNextSource?'Your saved next step. Choose its day, effort and estimate. This adds a separate task, not a card progress entry.':initialDraft.reminderRequested?'This adds a timed Agenda task, not a separate alarm. Phone alerts follow your Settings, quiet hours and device permission.':initialDraft.practiceRoutine?'Choose the days and length. Leave the clock blank for flexible practice and no timed alert. This is an Agenda task, not recorded study progress.':'Nothing is saved yet. Make it yours before adding it.'}</Text>
             {initialDraft.reminderRequested&&<Text style={styles.xDraftHeading} testID="task-reminder-when">{validReviewedTaskDate(targetDay,clockReview.day??'')?formatProjectDate(targetDay):'Choose date'} · {validReminderTime(scheduleTime.trim())?scheduleTime.trim():'Choose time'} · {clockReview.timeZone}</Text>}
             {initialDraft.reminderRequested&&<Text testID="task-reminder-delivery" style={styles.xDraftCopy}>{remindersEnabled===false?'Reminders are off in Settings. Saving won’t turn them on.':Platform.OS==='web'?'This browser does not post phone alerts.':'No phone alarm is confirmed yet.'}</Text>}
           </View>}

@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {learningScheduleIntent,learningScheduleMatches,makeLearningScheduleSeed,verifyLearningScheduleSeed,nextReadyLearningStep,parseLearningDayCheck,validReviewedTaskCreation,parseReviewedTaskCreationReceipt,type ProjectCard,type ReviewedTaskCreation} from '../src';
+import {learningScheduleIntent,learningScheduleMatches,makeLearningScheduleSeed,makeSelectedLearningScheduleSeed,selectedReadyLearningStep,selectedLearningTaskReceipt,verifyLearningScheduleSeed,nextReadyLearningStep,parseLearningDayCheck,validReviewedTaskCreation,parseReviewedTaskCreationReceipt,type ProjectCard,type ReviewedTaskCreation} from '../src';
 const today='2026-12-23',tomorrow='2026-12-24',owner='00000000-0000-4000-8000-000000000001',zone='UTC';
 const project:ProjectCard={id:'kotlin',kind:'project',title:'Kotlin course',dueDate:'2027-01-10',nextStep:'',progress:[],learningPath:[
  {id:'a',kind:'lesson',title:'Basics',minutes:20,prerequisites:[],completedOn:today},
@@ -30,6 +30,29 @@ describe('named and dated learning task review',()=>{
   expect(verifyLearningScheduleSeed(seed,owner,today,zone,[future])).toBe(false);
   expect(verifyLearningScheduleSeed(seed,owner,tomorrow,zone,[project])).toBe(false);
   expect(verifyLearningScheduleSeed(seed,'foreign',today,zone,[project])).toBe(false);
+ });
+ it('plans the exact deliberately selected ready step, not the first one; targets prefill only within the reviewed calendar',()=>{
+  const second={...project,learningPath:[...project.learningPath!,{id:'d',kind:'practice' as const,title:'Lists',minutes:45,prerequisites:[],targetDate:'2027-01-05'}]};
+  const seed=makeSelectedLearningScheduleSeed(second,owner,today,zone,'d')!;
+  expect(seed.step?.title).toBe('Lists');
+  expect(seed.targetDay).toBe('2027-01-05');
+  expect(nextReadyLearningStep(second,today)?.title).toBe('Arrays');
+  expect(verifyLearningScheduleSeed(seed,owner,today,zone,[second])).toBe(true);
+  expect(verifyLearningScheduleSeed({...seed,selectedStepId:'b'},owner,today,zone,[second])).toBe(false);
+  expect(verifyLearningScheduleSeed({...seed,targetDay:tomorrow},owner,today,zone,[second])).toBe(false);
+  expect(verifyLearningScheduleSeed(seed,owner,today,zone,[{...second,learningPath:second.learningPath.map(s=>s.id==='d'?{...s,minutes:50}:s)}])).toBe(false);
+  expect(verifyLearningScheduleSeed(seed,owner,today,zone,[second,second])).toBe(false);
+  expect(makeSelectedLearningScheduleSeed(second,owner,today,zone,'c')).toBeNull();
+  expect(makeSelectedLearningScheduleSeed(second,owner,today,zone,'a')).toBeNull();
+  expect(makeSelectedLearningScheduleSeed({...second,archived:{day:today,zone}},owner,today,zone,'d')).toBeNull();
+  expect(selectedReadyLearningStep({...second,learningPath:second.learningPath.map(s=>s.id==='a'?{...s,completedOn:tomorrow}:s)},today,'d')).toBeNull();
+  const past={...second,learningPath:second.learningPath.map(s=>s.id==='d'?{...s,targetDate:'2026-12-20'}:s)};
+  expect(makeSelectedLearningScheduleSeed(past,owner,today,zone,'d')?.targetDay).toBe(today);
+  const request:ReviewedTaskCreation={owner,id:'00000000-0000-4000-8000-000000000009',day:today,zone,task:{title:'Lists',kind:'one_off',effort:2,important:false,duration:45,clock:null,days:null,target_day:tomorrow,distinct_title:true}};
+  expect(selectedLearningTaskReceipt(seed,request)).toEqual({owner,day:today,zone,cardId:'kotlin',stepId:'d',title:'Lists',date:tomorrow});
+  expect(selectedLearningTaskReceipt(seed,{...request,owner:'foreign'})).toBeNull();
+  expect(selectedLearningTaskReceipt(seed,{...request,task:{...request.task,title:'Arrays'}})).toBeNull();
+  expect(selectedLearningTaskReceipt(seed,{...request,task:{...request.task,distinct_title:undefined}})).toBeNull();
  });
  it('accepts only an exact owner/calendar/title bounded response and exact marker receipt',()=>{
   const raw={owner_id:owner,today,zone,day:tomorrow,title:'Arrays',saved:0,planned:1,outcome:'duplicate'};

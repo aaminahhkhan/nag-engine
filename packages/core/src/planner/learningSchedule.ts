@@ -1,11 +1,11 @@
 import {CHAT_DAY_SOURCE,resolveChatTaskDay,containsUnresolvedChatSchedule} from './chatTimeWords';
-import {validReviewedTaskDate} from './reviewedTaskCreation';
+import {validReviewedTaskDate,type ReviewedTaskCreation} from './reviewedTaskCreation';
 import {validLearningPath,learningPathSummary,type LearningStep} from './learningPath';
 import type {ProjectCard} from './projects';
 
 export type LearningScheduleRequest={name:string|null;targetDay:string};
 export type LearningScheduleIntent={kind:'review';request:LearningScheduleRequest}|{kind:'clarify'};
-export type LearningScheduleSeed={owner:string;day:string;zone:string;original:ProjectCard;targetDay:string;step:LearningStep|null};
+export type LearningScheduleSeed={owner:string;day:string;zone:string;original:ProjectCard;targetDay:string;step:LearningStep|null;selectedStepId?:string};
 const titleKey=(v:string)=>v.trim().replace(/\s+/g,' ').toLowerCase();
 const daySuffix=new RegExp('^(.+?)\\s+('+CHAT_DAY_SOURCE+')$','i');
 const exactDay=new RegExp('^'+CHAT_DAY_SOURCE+'$','i');
@@ -42,16 +42,36 @@ export function learningScheduleMatches(cards:readonly ProjectCard[],request:Lea
 }
 export function nextReadyLearningStep(card:ProjectCard,today:string):LearningStep|null{
  const path=card.learningPath;
- if(card.kind!=='project'||card.completed||!path||!validLearningPath(path)||!validReviewedTaskDate(today,today))return null;
+ if(card.kind!=='project'||card.completed||card.archived||!path||!validLearningPath(path)||!validReviewedTaskDate(today,today))return null;
  return learningPathSummary(path).ready.find(step=>step.prerequisites.every(id=>path.some(p=>p.id===id&&!!p.completedOn&&p.completedOn<=today)))??null;
+}
+/** The ordinary path may plan a particular ready step, not just the
+ * first item. Prerequisites must actually be checked by the profile day;
+ * future-dated evidence is never used to manufacture readiness. */
+export function selectedReadyLearningStep(card:ProjectCard,today:string,stepId:string):LearningStep|null{
+ const path=card.learningPath;
+ if(card.kind!=='project'||card.completed||card.archived||!path||!validLearningPath(path)||!validReviewedTaskDate(today,today)||!stepId||path.some(s=>s.completedOn&&s.completedOn>today))return null;
+ const step=learningPathSummary(path).ready.find(s=>s.id===stepId);
+ return step&&step.prerequisites.every(id=>path.some(p=>p.id===id&&!!p.completedOn&&p.completedOn<=today))?step:null;
+}
+export function makeSelectedLearningScheduleSeed(card:ProjectCard,owner:string,day:string,zone:string,stepId:string):LearningScheduleSeed|null{
+ const step=selectedReadyLearningStep(card,day,stepId);
+ if(!owner||!zone||!step)return null;
+ const targetDay=step.targetDate&&validReviewedTaskDate(step.targetDate,day)?step.targetDate:day;
+ return {owner,day,zone,original:card,targetDay,step,selectedStepId:stepId};
 }
 export function makeLearningScheduleSeed(card:ProjectCard,owner:string,day:string,zone:string,targetDay:string):LearningScheduleSeed{
  return {owner,day,zone,original:card,targetDay,step:nextReadyLearningStep(card,day)};
 }
 export function verifyLearningScheduleSeed(seed:LearningScheduleSeed,owner:string,day:string,zone:string,cards:readonly ProjectCard[]):boolean{
- if(seed.owner!==owner||seed.day!==day||seed.zone!==zone||!validReviewedTaskDate(seed.targetDay,day))return false;
+ if(!owner||!zone||seed.owner!==owner||seed.day!==day||seed.zone!==zone||!validReviewedTaskDate(seed.targetDay,day))return false;
  const matches=cards.filter(card=>card.id===seed.original.id);
- return matches.length===1&&matches[0].kind==='project'&&!matches[0].completed&&JSON.stringify(matches[0])===JSON.stringify(seed.original)&&JSON.stringify(nextReadyLearningStep(matches[0],day))===JSON.stringify(seed.step);
+ if(matches.length!==1||matches[0].kind!=='project'||matches[0].completed||matches[0].archived||JSON.stringify(matches[0])!==JSON.stringify(seed.original))return false;
+ if(seed.selectedStepId!==undefined){
+  const expected=makeSelectedLearningScheduleSeed(matches[0],owner,day,zone,seed.selectedStepId);
+  return !!expected&&expected.targetDay===seed.targetDay&&!!seed.step&&JSON.stringify(expected.step)===JSON.stringify(seed.step);
+ }
+ return JSON.stringify(nextReadyLearningStep(matches[0],day))===JSON.stringify(seed.step);
 }
 export type LearningDayCheck={saved:number;planned:number;outcome:'clear'|'duplicate'};
 export function parseLearningDayCheck(value:unknown,owner:string,today:string,zone:string,day:string,title:string):LearningDayCheck|null{
@@ -61,4 +81,14 @@ export function parseLearningDayCheck(value:unknown,owner:string,today:string,zo
    !Number.isSafeInteger(r.saved)||Number(r.saved)<0||!Number.isSafeInteger(r.planned)||Number(r.planned)<0||
    r.outcome!==(Number(r.saved)+Number(r.planned)>0?'duplicate':'clear'))return null;
  return {saved:Number(r.saved),planned:Number(r.planned),outcome:r.outcome as LearningDayCheck['outcome']};
+}
+
+/** An ephemeral receipt for an explicitly confirmed separate Agenda task.
+ * Never a learning completion; do not use it to mutate project records. */
+export type SelectedLearningTaskReceipt={owner:string;day:string;zone:string;cardId:string;stepId:string;title:string;date:string};
+export function selectedLearningTaskReceipt(seed:LearningScheduleSeed,request:ReviewedTaskCreation):SelectedLearningTaskReceipt|null{
+ const date=request.task.target_day??request.day;
+ if(!seed.selectedStepId||!seed.step||seed.step.id!==seed.selectedStepId||seed.owner!==request.owner||seed.day!==request.day||seed.zone!==request.zone||
+   request.task.kind!=='one_off'||request.task.distinct_title!==true||request.task.title!==seed.step.title||!validReviewedTaskDate(date,seed.day))return null;
+ return {owner:seed.owner,day:seed.day,zone:seed.zone,cardId:seed.original.id,stepId:seed.selectedStepId,title:seed.step.title,date};
 }

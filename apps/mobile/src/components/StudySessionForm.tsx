@@ -9,14 +9,14 @@ import { requestNotificationPermissions } from '../lib/notifications';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export function StudyAction({label, accessibilityLabel, onPress, disabled = false, blueHourReview = false}: {
-  label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; blueHourReview?: boolean;
+export function StudyAction({label, accessibilityLabel, onPress, disabled = false, blueHourReview = false, comfortable=false}: {
+  label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; blueHourReview?: boolean; comfortable?:boolean;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const styles=usePaletteStyles(paletteBase_styles);
 
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} disabled={disabled}
-    style={[styles.action, blueHourReview && review.lightLink, disabled && styles.disabled]}><Text style={[styles.link, blueHourReview && review.actionText]}>{label}</Text></Pressable>;
+    style={[styles.action, blueHourReview && review.lightLink, comfortable&&{minWidth:48,minHeight:48}, disabled && styles.disabled]}><Text style={[styles.link, blueHourReview && review.actionText]}>{label}</Text></Pressable>;
 }
 
 export default function StudySessionForm({session, today, deadline, timeZone, saving, onSave, onCancel}: {

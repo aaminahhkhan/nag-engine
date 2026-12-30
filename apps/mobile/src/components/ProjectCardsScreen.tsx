@@ -1,3 +1,4 @@
+import type {SelectedLearningTaskReceipt} from '@foundation/core';
 import RecallWorksheetScreen from './RecallWorksheetScreen';
 import {recallWorksheetCandidates,verifyRecallWorksheetSeed,type RecallWorksheetSelection,type RecallWorksheetView} from '@foundation/core';
 import StudyReminderNotice from './StudyReminderNotice';
@@ -67,8 +68,8 @@ function Action({ label, visibleLabel, compact=false, comfortable=false, onPress
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, initialCardOverview=false, initialLearningPath=false,initialLearningStepId,initialLearningStepOrigin,returnToFreeAgenda=false, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; initialCardOverview?:boolean; initialLearningPath?:boolean; initialLearningStepId?:string;initialLearningStepOrigin?:'target-review';returnToFreeAgenda?:boolean; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;
+export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, initialCardOverview=false, initialLearningPath=false,initialLearningStepId,initialLearningStepOrigin,returnToFreeAgenda=false, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved,onPlanLearningStep,learningTaskReceipt,onOpenLearningDate,learningPlanActionsReady }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; initialCardOverview?:boolean; initialLearningPath?:boolean; initialLearningStepId?:string;initialLearningStepOrigin?:'target-review'|'agenda-task';returnToFreeAgenda?:boolean; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;onPlanLearningStep?:(card:ProjectCard,stepId:string)=>Promise<{ok:boolean;message?:string}>;learningTaskReceipt?:SelectedLearningTaskReceipt;onOpenLearningDate?:(receipt:SelectedLearningTaskReceipt)=>boolean;learningPlanActionsReady?:boolean;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -827,7 +828,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
-        {card.kind==='project'&&<LearningPathPanel card={card} initialOpen={revealLearningPath===card.id} initialSelectedStepId={selectedCardId===card.id?initialLearningStepId:undefined} initialSelectionOrigin={selectedCardId===card.id?initialLearningStepOrigin:undefined} owner={projects.ownerId} today={today} zone={projects.timeZone} ready={ready} saving={saving}
+        {card.kind==='project'&&<LearningPathPanel card={card} initialOpen={revealLearningPath===card.id} initialSelectedStepId={selectedCardId===card.id?initialLearningStepId:undefined} initialSelectionOrigin={selectedCardId===card.id?initialLearningStepOrigin:undefined} owner={projects.ownerId} today={today} zone={projects.timeZone} ready={ready&&profileReady} saving={saving}
+          onPlanStep={onPlanLearningStep?step=>onPlanLearningStep(card,step.id):undefined} planReceipt={learningTaskReceipt} onOpenPlannedDate={onOpenLearningDate} planActionReady={learningPlanActionsReady}
           onChange={async(change,reviewDay,reviewZone)=>{
             let changed=false,blocker='';
             const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.today===reviewDay&&focusScope.current.zone===reviewZone&&profileDayKey(new Date(),reviewZone)===reviewDay;
