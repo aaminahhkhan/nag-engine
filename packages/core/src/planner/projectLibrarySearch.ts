@@ -1,4 +1,4 @@
-import type {ProjectCard} from './projects';
+import {sortProjectCards,type ProjectCard} from './projects';
 
 export type CardLibraryMatch = {kind:'title'|'next-step'|'chapter'|'learning-step';label:string};
 
@@ -22,4 +22,19 @@ export function projectLibraryMatch(card:ProjectCard,query:string):CardLibraryMa
   if(step)return {kind:'learning-step',label:step.title};
  }
  return null;
+}
+
+export type ProjectLibrarySort='deadline'|'name';
+export const PROJECT_LIBRARY_PAGE_SIZE=8;
+/** Browse-only ordering, never changes a card or the planner's deadline policy. */
+export function sortProjectLibrary(cards:readonly ProjectCard[],sort:ProjectLibrarySort):ProjectCard[]{
+ return sort==='name'?[...cards].sort((a,b)=>a.title.localeCompare(b.title,undefined,{sensitivity:'base'})||a.id.localeCompare(b.id)):sortProjectCards(cards);
+}
+/** Page the complete matching list, not the source document. Shrinking a
+ * result clamps to the last available page, and empty results have no rows. */
+export function projectLibraryPage<T>(rows:readonly T[],requested:number){
+ const pages=Math.max(1,Math.ceil(rows.length/PROJECT_LIBRARY_PAGE_SIZE));
+ const page=Math.max(0,Math.min(pages-1,Number.isSafeInteger(requested)?requested:0));
+ const start=page*PROJECT_LIBRARY_PAGE_SIZE,end=Math.min(rows.length,start+PROJECT_LIBRARY_PAGE_SIZE);
+ return {page,pages,start,end,total:rows.length,rows:rows.slice(start,end)};
 }

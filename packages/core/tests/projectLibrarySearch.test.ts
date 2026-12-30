@@ -17,3 +17,22 @@ describe('private card library label search',()=>{
   expect(projectLibraryMatch({...project,title:'Grid layout'},'grid layout')?.kind).toBe('title');
  });
 });
+
+import {projectLibraryPage,sortProjectLibrary} from '../src';
+describe('large library browsing',()=>{
+ it('sorts the full view without changing source cards or deadline ordering',()=>{
+  const cards=[{...base,id:'z',title:'Zebra',dueDate:'2026-12-23'},{...base,id:'b',title:'ALPHA',dueDate:''},{...base,id:'a',title:'alpha',dueDate:'2026-12-31'}];
+  const before=JSON.stringify(cards);
+  expect(sortProjectLibrary(cards,'deadline').map(c=>c.id)).toEqual(['z','a','b']);
+  expect(sortProjectLibrary(cards,'name').map(c=>c.id)).toEqual(['a','b','z']);
+  expect(JSON.stringify(cards)).toBe(before);
+ });
+ it('never drops a row at page boundaries and clamps after result shrink',()=>{
+  const rows=Array.from({length:25},(_,i)=>i);
+  expect([0,1,2,3].flatMap(i=>projectLibraryPage(rows,i).rows)).toEqual(rows);
+  expect(projectLibraryPage(rows,3)).toMatchObject({start:24,end:25,total:25,page:3,pages:4,rows:[24]});
+  expect(projectLibraryPage(rows.slice(0,10),3)).toMatchObject({start:8,end:10,page:1,pages:2,rows:[8,9]});
+  expect(projectLibraryPage([],99)).toMatchObject({page:0,pages:1,total:0,rows:[]});
+  expect(projectLibraryPage(rows,NaN).page).toBe(0);
+ });
+});

@@ -13,7 +13,7 @@ import ProjectArchivePanel from './ProjectArchivePanel';
 import {ProjectDraftContext} from './ProjectDraftGuard';
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, validProjectCheckInChange, verifyChatCardReviewSeed, verifyChatCardProgressSeed, verifyChatCardFileSeed, type ChatCardFileSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput, applyProjectProgressChange,validProjectProgressDate,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, validProjectCheckInChange, verifyChatCardReviewSeed, verifyChatCardProgressSeed, verifyChatCardFileSeed, type ChatCardFileSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectLibrarySort, type ProjectInput, applyProjectProgressChange,validProjectProgressDate,verifyChatArchiveSeed,type ChatArchiveSeed } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { theme } from '../theme/theme';
@@ -399,7 +399,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const calendarVisible=calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const libraryOpen=!missedSeedPending&&!calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const detailOpen=ready&&!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&shownCards.length===1;
-  const [libraryFilter,setLibraryFilter]=useState<ProjectLibraryFilter>('all'),[libraryQuery,setLibraryQuery]=useState('');
+  const [libraryFilter,setLibraryFilter]=useState<ProjectLibraryFilter>('all'),[libraryQuery,setLibraryQuery]=useState(''),[librarySort,setLibrarySort]=useState<ProjectLibrarySort>('deadline'),[libraryPage,setLibraryPage]=useState(0);
+  useLayoutEffect(()=>{setLibraryPage(0);},[libraryFilter,libraryQuery,librarySort]);
   // Card rows can change height when the authenticated profile calendar
   // first arrives (e.g. Calendar unavailable -> 40 days left). Keep direct
   // row selection disabled through that transition and the layout frame.
@@ -411,9 +412,45 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     const frame=requestAnimationFrame(()=>setLibrarySettled(true));
     return()=>cancelAnimationFrame(frame);
   },[libraryOpen,ready,libraryHydrating,profileReady,today,projects.timeZone]);
-  const libraryInteractive=libraryOpen&&ready&&!libraryHydrating&&librarySettled&&!saving;
+  const [libraryPeerChanged,setLibraryPeerChanged]=useState(false);
+  const libraryPeerChangedRef=useRef(false),libraryReloadLock=useRef<readonly ProjectCard[]|null>(null);
+  const libraryLiveCards=useRef<readonly ProjectCard[]>(projects.allCards);libraryLiveCards.current=projects.allCards;
+  const libraryPeerSnapshot=useRef<readonly ProjectCard[]|null>(null),libraryPeerEpoch=useRef(0);
+  const [libraryReloadPending,setLibraryReloadPending]=useState(false);
+  useEffect(()=>{
+    if(Platform.OS!=='web'||typeof window==='undefined')return;
+    const key='@lifequest/project-cards/v1/'+projects.ownerId;
+    const changed=(event:StorageEvent)=>{if(event.key===key||event.key===null){libraryPeerEpoch.current++;libraryPeerSnapshot.current=libraryLiveCards.current;libraryPeerChangedRef.current=true;setLibraryPeerChanged(true);}};
+    window.addEventListener('storage',changed);return()=>window.removeEventListener('storage',changed);
+  },[projects.ownerId]);
+  useEffect(()=>{
+    if(libraryReloadLock.current&&(!ready||projects.allCards!==libraryReloadLock.current)){
+      libraryReloadLock.current=null;setLibraryReloadPending(false);
+    }
+  },[ready,projects.allCards]);
+  // An ordinary editor may already have reloaded the exact document after a
+  // refused save. Unblock the library only after verifying that fresh read,
+  // never because another tab merely sent a change notification.
+  useEffect(()=>{
+    if(!libraryOpen||!ready||saving||!libraryPeerChanged||projects.allCards===libraryPeerSnapshot.current)return;
+    const epoch=libraryPeerEpoch.current;let active=true;
+    void projects.verifyCurrent(projects.cards).then(ok=>{
+      if(active&&ok&&epoch===libraryPeerEpoch.current){libraryPeerChangedRef.current=false;setLibraryPeerChanged(false);}
+    });
+    return()=>{active=false;};
+  },[libraryOpen,ready,saving,libraryPeerChanged,projects.allCards,projects.cards,projects.verifyCurrent]);
+  const libraryReady=libraryOpen&&ready&&!libraryHydrating&&librarySettled&&!saving&&!libraryReloadPending;
+  const libraryInteractive=libraryReady&&!libraryPeerChanged;
+  const reloadLibrary=()=>{if(!libraryReady||libraryReloadLock.current)return;libraryReloadLock.current=projects.allCards;setLibraryReloadPending(true);libraryPeerChangedRef.current=false;setLibraryPeerChanged(false);retryLoad();};
+
 
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null),libraryOffset=useRef(0),restoringOffset=useRef<number|null>(null);
+  const libraryTop=useRef(0);
+  const changeLibraryPage=useCallback((page:number,move:boolean)=>{
+    setLibraryPage(page);
+    if(move){libraryOffset.current=libraryTop.current;scroll.current?.scrollTo({y:libraryTop.current,animated:false});}
+  },[]);
+
   useLayoutEffect(()=>{if(deadlineReview)scroll.current?.scrollTo({y:0,animated:false});},[deadlineReview]);
   const viewKey=calendarVisible?'calendar':libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:archiveReview?'archive-review:'+archiveReview.original.id:archivedCard?'archived:'+archivedCard.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
   useLayoutEffect(()=>{
@@ -499,7 +536,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </>}
       </>}
       {ready&&libraryOpen&&!!archiveNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{archiveNotice}</Text>}
-      {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={!libraryInteractive} preparing={libraryHydrating||!librarySettled} onOpen={(id,match)=>{if(!libraryInteractive)return;const selected=cards.find(card=>card.id===id),chapter=match?.kind==='chapter',step=match?.kind==='learning-step';setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(libraryFilter==='followups'?'overview':selected?.focusSession?'practice':selected&&(chapter||step)?'plan':'overview');setRevealSyllabus(chapter?id:null);setRevealLearningPath(step?id:null);setRevealRevision(null);}}/>}
+      {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} sort={librarySort} page={libraryPage} onSort={setLibrarySort} onPage={changeLibraryPage} onLayout={event=>{libraryTop.current=event.nativeEvent.layout.y;}} reloadDisabled={!libraryReady} onReload={reloadLibrary} peerChanged={libraryPeerChanged} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={!libraryInteractive} preparing={libraryHydrating||!librarySettled||libraryReloadPending} onOpen={(id,match)=>{if(!libraryInteractive||libraryPeerChangedRef.current||libraryReloadLock.current)return;const selected=cards.find(card=>card.id===id),chapter=match?.kind==='chapter',step=match?.kind==='learning-step';setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(libraryFilter==='followups'?'overview':selected?.focusSession?'practice':selected&&(chapter||step)?'plan':'overview');setRevealSyllabus(chapter?id:null);setRevealLearningPath(step?id:null);setRevealRevision(null);}}/>}
       {archiveReview&&<ProjectArchivePanel key={archiveReview.original.id+'-'+archiveReview.action} card={archiveReview.original} mode={archiveReview.action} ready={ready&&profileReady} stale={archiveStale} saving={saving} onAction={()=>void confirmArchive()} onCancel={()=>{setArchiveReview(null);setValidation('');}}/>}
       {!archiveReview&&ready&&archivedCard&&<ProjectArchivePanel key={archivedCard.id} card={archivedCard} mode="view" ready={ready&&profileReady} saving={saving} onAction={()=>openArchiveReview(archivedCard,'restore')} onCancel={()=>{openLibrary();setCalendarOpen(false);setLibraryFilter('archived');}}/>}
       {!!roadmapNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{roadmapNotice}</Text>}

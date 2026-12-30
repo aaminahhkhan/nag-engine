@@ -1460,7 +1460,11 @@ def multi_day_study(review_free_study=False):
     ui.capture("chat-roadmap-restored")
     # The ordinary card library can now find a saved step by its own label,
     # rather than requiring the owner to remember the project title.
-    button("Show all cards",scroll=True);fill_exact("Search cards","Arrays")
+    button("Show all cards",scroll=True)
+    button("Sort by name",scroll=True);assert ui.find("Sort by name",checkable=True).get("checked")=="true"
+    ui.capture("native-project-library-name-order")
+    button("Sort by deadline",scroll=True);assert ui.find("Sort by deadline",checkable=True).get("checked")=="true"
+    fill_exact("Search cards","Arrays")
     ui.scroll_find("1 matching card in this group")
     ui.capture("native-roadmap-library-search");button("Open card: Cedar roadmap",scroll=True)
     ui.scroll_find("Hide learning path");ui.scroll_find("Ready now (1)");ui.scroll_find("Arrays")
