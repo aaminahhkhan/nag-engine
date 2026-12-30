@@ -1512,6 +1512,15 @@ def multi_day_study(review_free_study=False):
     ui.scroll_find("Your saved roadmap targets:",exact=False);ui.scroll_find(arrays_target_label,exact=False);ui.scroll_find(lists_target_label,exact=False)
     ui.capture("native-learning-targets-recap");button("Home");ui.find("0 Coins")
     print("PASS: installed Chat learning roadmap exact target dates, cancel/review/explicit chain, cold restore and read-only target recap, no new reward.",flush=True)
+    if review_free_study:
+        button("Chat with X",scroll=True)
+        fill_chat_command("Show my learning path for Cedar roadmap");button("Send message")
+        ui.scroll_find("Saved learning paths");ui.scroll_find("0 / 2 checked · 1 ready · 1 waiting")
+        ui.capture("native-named-learning-choice")
+        button("Open learning path: Cedar roadmap · No deadline",scroll=True)
+        ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)");ui.capture("native-named-learning-path")
+        button("Chat");ui.find("Message X");button("Home");ui.find("0 Coins")
+        print("PASS: installed named learning path opens the exact ordinary path; return to Chat without changes.",flush=True)
     # Explicit Chat learning status uses the same saved prerequisite graph.
     # Restore it before the subsequent exact next-learning-task journey.
     if review_free_study:

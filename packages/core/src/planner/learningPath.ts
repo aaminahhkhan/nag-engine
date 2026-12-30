@@ -108,7 +108,7 @@ export function learningChatIntent(message:string):'next'|'progress'|'draft'|'ta
  return null;
 }
 export function learningForChat(cards:readonly ProjectCard[]){
- return cards.filter(c=>c.kind==='project'&&!c.completed&&c.learningPath?.length&&validLearningPath(c.learningPath))
+ return cards.filter(c=>c.kind==='project'&&!c.completed&&!c.archived&&c.learningPath?.length&&validLearningPath(c.learningPath))
    .sort((a,b)=>(a.dueDate||'9999').localeCompare(b.dueDate||'9999')||a.title.localeCompare(b.title)||a.id.localeCompare(b.id))
    .map(card=>({card,...learningPathSummary(card.learningPath!)}));
 }

@@ -67,8 +67,8 @@ function Action({ label, visibleLabel, compact=false, comfortable=false, onPress
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, initialCardOverview=false, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; initialCardOverview?:boolean; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;
+export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, initialCardOverview=false, initialLearningPath=false, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; initialCardOverview?:boolean; initialLearningPath?:boolean; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -96,7 +96,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [archiveReview,setArchiveReview]=useState<(ChatArchiveSeed&{fromChat?:boolean})|null>(()=>initialArchiveValid&&initialArchiveSeed?{...initialArchiveSeed,fromChat:true}:null);
   const archivedCard=focusCard?projects.allCards.find(c=>c.id===focusCard&&c.archived):undefined;
   const [recordReviewActive,setRecordReviewActive]=useState(false);
-  const [detailSection,setDetailSection]=useState<CardSection>(initialArchiveSeed||initialCardOverview?'overview':cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
+  const [detailSection,setDetailSection]=useState<CardSection>(initialArchiveSeed||initialCardOverview?'overview':initialLearningPath?'plan':cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
   const [practiceNotice,setPracticeNotice]=useState('');
   useLayoutEffect(()=>setPracticeNotice(''),[focusCard]);
   const shownCards=focusCard?cards.filter(card=>card.id===focusCard):[];
@@ -139,7 +139,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const dueCard=dueCardId?recallCards.find(card=>card.id===dueCardId):undefined;
   const hasRecall=recallCards.length>0;
 
-  const [revealLearningPath,setRevealLearningPath]=useState<string|null>(null);
+  const [revealLearningPath,setRevealLearningPath]=useState<string|null>(initialLearningPath?selectedCardId??null:null);
   const [revealSyllabus,setRevealSyllabus]=useState<string|null>(null);
   const [chatDeadline,setChatDeadline]=useState<ChatCardEditSeed|undefined>(()=>initialForm?initialEditSeed:undefined);
   const [editing, setEditing] = useState<CardEditing | null>(()=>

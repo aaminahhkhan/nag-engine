@@ -9,6 +9,7 @@ import {parseProtectedDateRequest,protectedDateChoices,type ProtectedDateSeed,ty
 import {parseChatStudyStatus,makeStudyStatusReview,verifyStudyStatusReview,type StudyStatusReview,type StudyStatusChoice} from '@foundation/core';
 import ChatStudyStatusReview from './ChatStudyStatusReview';
 import ChatLearningStatusReview from './ChatLearningStatusReview';
+import {parseLearningRead,learningReadMatches,learningPathSummary} from '@foundation/core';
 import ChatChapterUpdateReview from './ChatChapterUpdateReview';
 import {parseChatChapterUpdate,makeChapterUpdateReview,verifyChapterUpdateReview,chapterUpdateLabel,chapterUpdateUnchanged,type ChapterUpdateReview,type ChapterUpdateChoice} from '@foundation/core';
 import {parseChatLearningStatus,makeLearningStatusReview,verifyLearningStatusReview,learningStatusBlocker,type LearningStatusReview,type LearningStatusChoice} from '@foundation/core';
@@ -156,7 +157,7 @@ type ChatProps = {
   onCaptureLearningStatus?:(review:LearningStatusReview,choice:LearningStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean}|{error:string}>;
   onCaptureStudyStatus?:(review:StudyStatusReview,choice:StudyStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean;minutes:number}|{error:string}>;
   onCaptureProgressBatch?:(review:ProgressBatchReview,guard:()=>boolean)=>Promise<{count:number}|{error:string}>;
-  onCards: (cardId?:string,returnToCheckin?:boolean,overview?:boolean) => void;
+  onCards: (cardId?:string,returnToCheckin?:boolean,overview?:boolean,learningPath?:boolean) => void;
   onCardDeadline?:(seed:ChatCardReviewSeed)=>void;
   onCardArchive?:(seed:ChatArchiveSeed,reply:(seed:ChatArchiveSeed)=>void)=>boolean;
   onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
@@ -383,6 +384,13 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const relativeWorkloadScope=useRef<{owner:string;day:string;zone:string;cards:ProjectCard[];history?:ProjectCard[]}|null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
+  const [learningRead,setLearningRead]=useState<{owner:string;day:string;zone:string;snapshot:string;cards:ProjectCard[]}|null>(null);
+  const [learningReadOpening,setLearningReadOpening]=useState(false);
+  const learningReadSaving=useRef(projectsSaving);learningReadSaving.current=projectsSaving;
+  const learningReadLock=useRef(false);
+  useEffect(()=>{setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;},[ownerId,active]);
+  const learningReadCurrent=!!learningRead&&learningRead.owner===ownerId&&learningRead.day===today&&learningRead.zone===timeZone&&projectsReady&&!projectsSaving&&JSON.stringify(projects)===learningRead.snapshot&&profileDayKey(now,timeZone)===today;
+
   const [studyStatus,setStudyStatus]=useState<({kind:'study';draft:StudyStatusReview}|{kind:'learning';draft:LearningStatusReview}|{kind:'chapter';draft:ChapterUpdateReview})&{selected:number|null}|null>(null);
   const [studyStatusError,setStudyStatusError]=useState('');
   const liveStudyStatus=studyStatus?.draft.owner===ownerId?studyStatus:null;
@@ -1335,7 +1343,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);closeArchiveContext();setTaskLookup(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
     if(isLocalConversationCommand(trimmed)){
       // A reserved explicit mode; do not let its text travel through the
@@ -1985,6 +1993,26 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       setDeadlineChoices({owner:ownerId,day:today,zone:timeZone,intent:{kind:'learning-task',request},cards:matches,selected:null});
       say('Which saved project should I use? Pick one for '+formatProjectDate(request.targetDay)+'. Nothing was added.');return;
     }
+    const namedLearning=parseLearningRead(trimmed);
+    if(namedLearning){
+      setShowCardsLink(false);
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(namedLearning==='clarify'){say('Give me the exact saved project name, like “Show my learning path for Kotlin course”. Nothing changed.');return;}
+      if(learningDraftLive.current.blocked||!active||!ownerId||!projectsReady||projectsSaving||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t check the saved learning path right now. Nothing changed.');return;}
+      const snapshot=projects,serial=briefSerial.current,scope=briefScope;
+      void onVerifyCards(snapshot).then(ok=>{
+        if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+        const live=learningDraftLive.current;
+        if(!ok||!live.active||!live.projectsReady||learningReadSaving.current||live.blocked||JSON.stringify(live.projects)!==JSON.stringify(snapshot)||profileDayKey(new Date(),timeZone)!==today){say('The saved learning path changed. Reload Cards and ask again.');return;}
+        const matches=learningReadMatches(snapshot,namedLearning,today);
+        if(matches===null){say('I couldn’t distinguish or verify those saved paths. Open Cards and choose the exact project.');setShowCardsLink(true);return;}
+        if(!matches.length){say('No active project has that exact name. Check your saved Cards.');setShowCardsLink(true);return;}
+        setLearningRead({owner:ownerId,day:today,zone:timeZone,snapshot:JSON.stringify(snapshot),cards:matches});
+        say(matches.length===1?'Here’s the saved learning path. Open it to see what’s checked, ready or waiting.':'I found more than one saved project with that name. Choose by deadline.');
+      }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved learning path. Nothing changed.');});
+      return;
+    }
     const learning=learningChatIntent(trimmed);
     if(learning){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -2033,16 +2061,23 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify your saved learning path. Nothing was added.');});
         return;
       }
-      if(!projectsReady){say('I can’t open your saved learning paths right now.');return;}
-      const courses=learningForChat(projects);
+      if(!projectsReady||projectsSaving||!ownerId||!onVerifyCards||learningDraftLive.current.blocked||profileDayKey(new Date(),timeZone)!==today){say('I can’t open your saved learning paths right now.');return;}
+      const snapshot=projects,serial=briefSerial.current,scope=briefScope;
+      void onVerifyCards(snapshot).then(ok=>{
+      if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+      const live=learningDraftLive.current;
+      if(!ok||!live.active||!live.projectsReady||learningReadSaving.current||live.blocked||JSON.stringify(live.projects)!==JSON.stringify(snapshot)||profileDayKey(new Date(),timeZone)!==today){say('Your saved learning paths changed. Reload Cards and ask again.');return;}
+      const courses=learningForChat(snapshot);
+      if(courses.some(c=>c.card.learningPath?.some(s=>s.completedOn&&s.completedOn>today))){say('The saved learning dates need review. Open Cards before checking progress.');setShowCardsLink(true);return;}
       if(!courses.length){say('No active learning path is saved yet. Start one on a project card; you choose the steps.');setShowCardsLink(true);return;}
-      if(learning==='progress')say(courses.slice(0,4).map(c=>c.card.title+': '+c.complete.length+' of '+c.total+' checked, '+c.ready.length+' ready, '+c.blocked.length+' waiting.').join(' '));
+      if(learning==='progress')say(courses.slice(0,4).map(c=>c.card.title+': '+c.complete.length+' of '+c.total+' checked, '+c.ready.length+' ready, '+c.blocked.length+' waiting.').join(' ')+(courses.length>4?' '+(courses.length-4)+' more saved paths; open Cards or ask for a named project.':''));
       else {
         const next=courses.find(c=>c.ready.length);
         if(next){const s=next.ready[0];say('Next on '+next.card.title+': '+s.title+' ('+learningKindLabels[s.kind]+(s.minutes===null?', no time estimate':', about '+s.minutes+' min')+(s.targetDate?', '+learningTargetLabel(s,next.card,today):'')+'). This is the first ready step in your saved path. Nothing moved.');}
         else say(courses.every(c=>c.blocked.length===0)?'All saved learning steps are checked. Add a new step when you want to continue.':'Your remaining learning steps have prerequisites. Open the path to see what is waiting.');
       }
-      setShowCardsLink(true);return;
+      setShowCardsLink(true);
+      }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved learning paths.');});return;
     }
     const personal=captureProtectedTime(trimmed,today,timeZone);
     if(personal){
@@ -2908,6 +2943,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
       {label:'Catch up on study',keywords:["missed overdue revision"],action:()=>quickSubmit('Help me catch up on study')},
       ...(onCaptureChapterUpdate?[{label:'Update a chapter',keywords:["confidence syllabus method completed"],disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Set chapter confidence: ','Try Needs practice, Getting there or Confident, then | Chapter name | Exam name | Subject. You can also set chapter status or method. Use clear to remove confidence or method.')}]:[]),
+      ...(onVerifyCards?[{label:'Open a learning path',keywords:['learning path progress course skill roadmap'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('Show my learning path for ','Enter the exact saved project name.')}]:[]),
       ...(onCaptureLearningStatus?[{label:'Record a learning step',keywords:["skill lesson practice milestone progress"],disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Mark learning step: ','Enter the exact saved learning step. Add | Project name if needed, or use Undo learning step: followed by its name.')}]:[]),
       ...(onCaptureStudyStatus?[{label:'Record a study check',keywords:["mark done studied undo"],disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Mark study session: ','Enter the exact saved topic. Add | Exam name | yesterday if needed. To undo a check recorded today, use Undo study session: followed by the topic.')}]:[]),
       ...(onFocusEarn?[{label:'Focus & earn',keywords:["timer XP Coins reward"],action:()=>quickSubmit('Open focus & earn')}]:[]),
@@ -3337,6 +3373,24 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             style={({pressed})=>[styles.link,pressed&&buttonArt.pressed,(openingDueRecall||busy||saving)&&{opacity:.5}]} onPress={()=>void openDueRecall()}>
             <Text style={styles.linkText}>{openingDueRecall?'Checking saved cards…':isRecallWeekSeed(revisionTarget)?'Open recall week':isMissedRecallSeed(revisionTarget)?'Open missed recall review':'Review '+revisionTarget.original.title}</Text>
           </Pressable>}
+        {learningRead&&<View style={styles.draft} testID="chat-learning-read">
+          <Text accessibilityRole="header" style={styles.localConversationTitle}>Saved learning paths</Text>
+          {!learningReadCurrent?<Text style={styles.error} accessibilityLiveRegion="polite">The saved path or calendar changed. Ask again before opening.</Text>:learningRead.cards.map(card=>{const summary=learningPathSummary(card.learningPath??[]);return <View key={card.id} style={styles.learningReadCard}>
+            <Text style={styles.localConversationTitle}>{card.title}</Text><Text style={styles.draftInfo}>{card.dueDate?'Deadline · '+formatProjectDate(card.dueDate):'No deadline'}</Text><Text style={styles.learningReadCount}>{summary.total?summary.complete.length+' / '+summary.total+' checked · '+summary.ready.length+' ready · '+summary.blocked.length+' waiting':'No learning steps saved yet'}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={'Open learning path: '+card.title+' · '+(card.dueDate?formatProjectDate(card.dueDate):'No deadline')} disabled={learningReadOpening||busy||saving}
+              style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed,(learningReadOpening||busy||saving)&&{opacity:.5}]}
+              onPress={async()=>{if(!learningReadCurrent||learningReadLock.current||!onVerifyCards)return;learningReadLock.current=true;setLearningReadOpening(true);
+                const serial=++briefSerial.current,scope=briefScope;
+                try{const ok=await onVerifyCards(projects);if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+                 const live=learningDraftLive.current;
+                 if(!ok||!live.active||!live.projectsReady||learningReadSaving.current||live.blocked||JSON.stringify(live.projects)!==learningRead.snapshot||profileDayKey(new Date(),timeZone)!==today){setLearningRead(null);say('The saved path changed. Reload Cards and ask again.');return;}
+                 setLearningRead(null);onCards(card.id,true,false,true);
+                }catch{if(serial===briefSerial.current&&scope===latestBriefScope.current){setLearningRead(null);say('I couldn’t verify that saved path.');}}
+                finally{if(serial===briefSerial.current){learningReadLock.current=false;setLearningReadOpening(false);}}
+              }}><Text style={styles.primaryText}>{learningReadOpening?'Checking saved path…':'Open learning path'}</Text></Pressable>
+          </View>;})}
+          <Pressable accessibilityRole="button" disabled={learningReadOpening} style={[styles.link,styles.freeChoiceLeave]} onPress={()=>setLearningRead(null)}><Text style={styles.freeChoiceLeaveLabel}>Close learning paths</Text></Pressable>
+        </View>}
         {showCardsLink && !workload && !mixed && !liveProgress && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
@@ -3596,6 +3650,8 @@ const styles = StyleSheet.create({
   sendDisabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},
   sendDisabledText:{color:semantic.muted.ink},
   draftInfo:{color:blue.secondary,fontSize:14,lineHeight:21},
+  learningReadCard:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:8,padding:8,gap:5},
+  learningReadCount:{color:semantic.care.ink,fontWeight:'700',fontSize:13,lineHeight:19},
   error: { color: theme.colors.errorText },
 });
 

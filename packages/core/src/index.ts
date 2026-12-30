@@ -313,3 +313,5 @@ export * from './planner/namedCardNotes';
 export {chapterSubjectKey} from './planner/chapterIdentity';
 
 export * from './planner/chatRoutineCalendar';
+
+export * from './planner/chatLearningRead';
