@@ -211,7 +211,12 @@ const styles=StyleSheet.create({
  recordFilter:{flexDirection:'row',gap:6},recordChoice:{...buttons.tile,minHeight:44,flex:1,alignItems:'center',justifyContent:'center',padding:6},recordActive:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:semantic.care.ink},recordLabel:{...buttons.label,fontSize:13,textAlign:'center'},recordActiveLabel:{fontSize:13,fontWeight:'800',textAlign:'center',color:semantic.care.ink},
  reflections:{marginTop:6,marginBottom:8,gap:6},reflectionAction:{minHeight:44,flexDirection:'row',alignItems:'center',gap:8,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:9,paddingHorizontal:8},reflectionLink:{flexShrink:1,color:semantic.care.ink,fontWeight:'800',fontSize:13},reflectionEntry:{backgroundColor:'#f7f2e7',borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:10,gap:4},reflectionTitle:{fontSize:14,fontWeight:'800',color:semantic.care.ink},reflectionNote:{fontSize:14,lineHeight:21,color:blue.ink},
  dayLink:{color:semantic.paperLink,fontSize:13,fontWeight:'800',lineHeight:19},
- root:{flex:1,backgroundColor:blue.night},stage:{flex:1,minHeight:0,position:'relative'},panel:{position:'absolute',top:0,right:0,bottom:0,left:0},hiddenPanel:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{})},
+ root:{flex:1,backgroundColor:blue.night},stage:{flex:1,minHeight:0,position:'relative'},panel:{position:'absolute',top:0,right:0,bottom:0,left:0},
+ // Match the native Promises panel isolation. Android ScrollView can retain
+ // its outer hit surface when transparent; remove the inactive sibling from
+ // native layout/hit-testing while preserving mounted React state. Web keeps
+ // its independent scroll geometry with visibility:hidden.
+ hiddenPanel:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{display:'none' as const})},
  sectionTabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:8,borderBottomWidth:1,borderColor:blue.tileBorder},sectionTab:{...buttons.tile,minHeight:44,flex:1,minWidth:0,justifyContent:'center',alignItems:'center',padding:4},tabLabel:{...buttons.label,fontSize:12,textAlign:'center'},selectedTabLabel:{...buttons.selectedLabel,fontSize:12,textAlign:'center'},
  coinTab:{backgroundColor:semantic.prayer.surface,borderColor:semantic.prayer.border,borderBottomColor:semantic.prayer.ink},coinTabLabel:{color:semantic.prayer.ink},
  rangeDock:{paddingHorizontal:12,paddingTop:8,paddingBottom:6,gap:5},rangeCaption:{color:blue.cream,fontSize:12,lineHeight:17},content:{padding:12,paddingBottom:26,gap:10},

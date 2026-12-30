@@ -27,10 +27,20 @@ fs.mkdirSync(out,{recursive:true});
   await page.screenshot({path:out+'/progress-'+width+'.png'});
   const calendar=page.getByTestId('progress-calendar'),tile=calendar.getByTestId('progress-calendar-date-'+older),chosen=page.getByTestId('progress-calendar-selection');
   const oldLabel=new Date(older+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-  const beforePage=reads.length;await b('Earlier activity dates').tap();await tile.waitFor();
+  const measureArrow=async name=>{const arrow=b(name);await arrow.scrollIntoViewIfNeeded();const box=await arrow.boundingBox();assert(box&&box.width>=47&&box.height>=47&&box.x>=0&&box.x+box.width<=width,name+' is a complete 48dp target');assert(await arrow.evaluate(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit===el||el.contains(hit);}),name+' is physically hittable above the inactive panel');};
+  const overview=page.getByTestId('progress-panel-overview'),dayPanel=page.getByTestId('progress-panel-days');
+  assert(await overview.isVisible());assert.equal(await dayPanel.isVisible(),false);assert.equal(await dayPanel.getAttribute('aria-hidden'),'true');
+  const beforePage=reads.length;await measureArrow('Earlier activity dates');await b('Earlier activity dates').tap();await tile.waitFor();
+  await measureArrow('Later activity dates');
   assert.equal(await tile.getAttribute('aria-label'),oldLabel+': 1 checked, 0 left open, 0 skipped; No study minutes logged');
   await tile.tap();assert.equal(await tile.getAttribute('aria-checked'),'true');await chosen.getByText('1 checked, 0 left open, 0 skipped',{exact:true}).waitFor();assert.equal(reads.length,beforePage);
   await chosen.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/prior-calendar-date-'+width+'.png'});
+  // Switching visible panels must not leave a hidden layer over the active
+  // pager, reset selection, or reload the verified snapshot.
+  await tab('Day by day').tap();assert.equal(await overview.isVisible(),false);assert(await dayPanel.isVisible());assert.equal(await overview.getAttribute('aria-hidden'),'true');
+  await tab('Overview').tap();await tile.waitFor();assert.equal(await tile.getAttribute('aria-checked'),'true');assert.equal(reads.length,beforePage);
+  await measureArrow('Later activity dates');await b('Later activity dates').tap();await calendar.getByTestId('progress-calendar-date-'+today).waitFor();
+  await measureArrow('Earlier activity dates');await b('Earlier activity dates').tap();await tile.tap();assert.equal(await tile.getAttribute('aria-checked'),'true');assert.equal(reads.length,beforePage);
   // Refresh the actual same 14-day snapshot. A still-valid selected date
   // must remain on its original previous page, including a cold response.
   const refreshed=page.waitForResponse(r=>r.url().endsWith('/rpc/progress_history_snapshot')&&r.ok());await b('Refresh').tap();await refreshed;await tile.waitFor();

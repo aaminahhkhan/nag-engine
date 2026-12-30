@@ -4588,7 +4588,23 @@ def focused_first_plan():
     latest_range=activity_range(calendar_today-timedelta(days=6),calendar_today)
     older_range=activity_range(calendar_today-timedelta(days=13),calendar_today-timedelta(days=7))
     activity_date=(calendar_today-timedelta(days=12)).strftime("%-d %b %Y")
-    select_previous_activity_date(latest_range,older_range,activity_date+": 1 checked, 0 left open, 0 skipped; No study minutes logged")
+    # Capture the actual, exposed newest page before the physical tap. The
+    # 86f08ede failure ended on this page despite two enabled-arrow attempts.
+    ui.scroll_find(latest_range)
+    ui.capture("native-progress-latest-before-arrow")
+    (ui.OUTPUT / "native-progress-latest-before-arrow.xml").write_bytes(ET.tostring(ui.ui_tree()))
+    exact_activity_label=activity_date+": 1 checked, 0 left open, 0 skipped; No study minutes logged"
+    select_previous_activity_date(latest_range,older_range,exact_activity_label)
+    ui.capture("native-progress-prior-page-selected")
+    (ui.OUTPUT / "native-progress-prior-page-selected.xml").write_bytes(ET.tostring(ui.ui_tree()))
+    # The inactive native scrollable panel must not intercept the active
+    # calendar when explicitly returning to Overview. Preserve the selected
+    # prior date and period; no new user data is written.
+    button("Day by day");ui.scroll_find("All calendar dates")
+    button("Overview");ui.scroll_find(older_range)
+    assert ui.find(exact_activity_label,checkable=True).get("checked")=="true"
+    assert ui.find("14 days",checkable=True).get("checked")=="true"
+    ui.capture("native-progress-prior-page-tab-return")
     ui.scroll_find("1 checked, 0 left open, 0 skipped");ui.capture("native-progress-activity-calendar")
     button("Open saved records for "+activity_date,scroll=True);ui.scroll_find("Birch archived history")
     button("← Journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
