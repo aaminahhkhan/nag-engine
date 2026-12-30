@@ -1,3 +1,5 @@
+import NamedStudyCreditScreen from './NamedStudyCreditScreen';
+import {studyCreditRead,type NamedStudyCreditRequest} from '@foundation/core';
 import type {SelectedLearningTaskReceipt} from '@foundation/core';
 import RecallWorksheetScreen from './RecallWorksheetScreen';
 import {recallWorksheetCandidates,verifyRecallWorksheetSeed,type RecallWorksheetSelection,type RecallWorksheetView} from '@foundation/core';
@@ -45,6 +47,7 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import DeadlineMoveLoadPanel from './DeadlineMoveLoadPanel';
 import {deadlineMoveLoad,type DeadlineMoveLoad} from '@foundation/core';
 
+type StudyRecordReview={owner:string;day:string;zone:string;view:string;original:ProjectCard;active:ProjectCard[];library:ProjectCard[];request:NamedStudyCreditRequest;origin:'records'|'archive'};
 type CardSection='overview'|'plan'|'practice'|'records';
 type OrdinaryCardReview={owner:string;day:string;zone:string;original:ProjectCard|null};
 type CardEditing={id:string|null;form:ProjectInput;ordinary?:OrdinaryCardReview;onlyCheckIn?:true};
@@ -498,6 +501,30 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     if(review.fromChat)onArchiveSaved?.(review);
   };
   const [archiveNotice,setArchiveNotice]=useState('');
+  const [studyRecord,setStudyRecord]=useState<StudyRecordReview|null>(null);
+  const [openingStudy,setOpeningStudy]=useState(false),studyOpening=useRef(false),studyMounted=useRef(false);
+  const studyScope=useRef({owner:projects.ownerId,day:today,zone:projects.timeZone,view:viewKey,focusCard,profileReady,ready,saving,active:cards,library:projects.allCards,verify:projects.verifyCurrent});
+  studyScope.current={owner:projects.ownerId,day:today,zone:projects.timeZone,view:viewKey,focusCard,profileReady,ready,saving,active:cards,library:projects.allCards,verify:projects.verifyCurrent};
+  useEffect(()=>{studyMounted.current=true;return()=>{studyMounted.current=false;};},[]);
+  const studyCurrent=(review:StudyRecordReview)=>{
+    const live=studyScope.current;
+    return studyMounted.current&&live.profileReady&&live.ready&&!live.saving&&live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&profileDayKey(new Date(),review.zone)===review.day&&live.view===review.view&&live.focusCard===review.original.id&&live.active===review.active&&live.library===review.library&&live.library.filter(c=>c.id===review.original.id).length===1&&live.library.some(c=>c===review.original);
+  };
+  const verifyStudyRecord=async(review:StudyRecordReview)=>studyCurrent(review)&&await studyScope.current.verify(review.active).catch(()=>false)&&studyCurrent(review);
+  const openStudyRecord=(card:ProjectCard,origin:StudyRecordReview['origin'])=>askLeave('read saved study time',()=>{
+    if(studyOpening.current||!ready||!profileReady||saving||!projects.ownerId)return;
+    const range=studyCreditRead('Study time this week',today);
+    if(!range||range.kind!=='range')return;
+    const review:StudyRecordReview={owner:projects.ownerId,day:today,zone:projects.timeZone,view:viewKey,original:card,active:cards,library:projects.allCards,request:{kind:'named',title:card.title,cardKind:card.kind,range},origin};
+    studyOpening.current=true;setOpeningStudy(true);setValidation('');
+    void verifyStudyRecord(review).then(ok=>{
+      if(!studyMounted.current||studyScope.current.view!==review.view||studyScope.current.owner!==review.owner)return;
+      if(ok){Keyboard.dismiss();setStudyRecord(review);}
+      else setValidation('Saved study records could not be verified. Reload Cards before opening them again.');
+    }).finally(()=>{studyOpening.current=false;if(studyMounted.current)setOpeningStudy(false);});
+  });
+  if(studyRecord)return <NamedStudyCreditScreen key={studyRecord.original.id} owner={studyRecord.owner} day={studyRecord.day} request={studyRecord.request} candidates={[studyRecord.original]} origin={studyRecord.origin} stale={!studyCurrent(studyRecord)} onVerify={()=>verifyStudyRecord(studyRecord)} onClose={()=>setStudyRecord(null)}/>;
+
   if(worksheet){
     const verify=async()=>{
       // Android's folder chooser may temporarily hold the ordinary profile
@@ -574,7 +601,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       {ready&&libraryOpen&&!!archiveNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{archiveNotice}</Text>}
       {ready&&libraryOpen&&<ProjectCardLibrary cards={projects.allCards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} sort={librarySort} page={libraryPage} onSort={setLibrarySort} onPage={changeLibraryPage} onLayout={event=>{libraryTop.current=event.nativeEvent.layout.y;}} reloadDisabled={!libraryReady} onReload={reloadLibrary} peerChanged={libraryPeerChanged} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={!libraryInteractive} preparing={libraryHydrating||!librarySettled||libraryReloadPending} onOpen={(id,match)=>{if(!libraryInteractive||libraryPeerChangedRef.current||libraryReloadLock.current)return;const selected=cards.find(card=>card.id===id),chapter=match?.kind==='chapter',step=match?.kind==='learning-step';setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(libraryFilter==='followups'?'overview':selected?.focusSession?'practice':selected&&(chapter||step)?'plan':'overview');setRevealSyllabus(chapter?id:null);setRevealLearningPath(step?id:null);setRevealRevision(null);}}/>}
       {archiveReview&&<ProjectArchivePanel key={archiveReview.original.id+'-'+archiveReview.action} card={archiveReview.original} mode={archiveReview.action} ready={ready&&profileReady} stale={archiveStale} saving={saving} onAction={()=>void confirmArchive()} onCancel={()=>{setArchiveReview(null);setValidation('');}}/>}
-      {!archiveReview&&ready&&archivedCard&&<ProjectArchivePanel key={archivedCard.id} card={archivedCard} mode="view" ready={ready&&profileReady} saving={saving} onAction={()=>openArchiveReview(archivedCard,'restore')} onCancel={()=>{openLibrary();setCalendarOpen(false);setLibraryFilter('archived');}}/>}
+      {!archiveReview&&ready&&archivedCard&&<ProjectArchivePanel key={archivedCard.id} card={archivedCard} mode="view" ready={ready&&profileReady} saving={saving} onAction={()=>openArchiveReview(archivedCard,'restore')} onStudyRecord={()=>openStudyRecord(archivedCard,'archive')} studyRecordDisabled={openingStudy||!profileReady} onCancel={()=>{openLibrary();setCalendarOpen(false);setLibraryFilter('archived');}}/>}
       {!!roadmapNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{roadmapNotice}</Text>}
       {!!revisionNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{revisionNotice}</Text>}
       {revisionEditor&&<View style={styles.card}>
@@ -873,6 +900,9 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </>}
         {detailSection==='records'&&<>
         {!recordReviewActive&&<>
+        <View style={styles.studyRecordEntry}><View style={styles.detailHeadingCopy}><Text style={styles.heading}>Study record</Text><Text style={styles.copy}>Checked time, separate focus and saved dates.</Text></View>
+          <Action label="Open study record" visibleLabel="View record" comfortable secondary disabled={openingStudy||saving||!ready||!profileReady} onPress={()=>openStudyRecord(card,'records')}/>
+        </View>
         <ProjectEvidence key={card.id} saved={card.fileEvidence} title={card.title} zone={projects.timeZone} disabled={saving}
           scope={JSON.stringify([projects.ownerId,today,projects.timeZone,card.id,card.title,card.fileEvidence??null])}
           onChange={async(fileEvidence,prior,scope)=>{
@@ -925,6 +955,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
 }
 
 const styles = StyleSheet.create({
+  studyRecordEntry:{flexDirection:'row',alignItems:'center',gap:8,padding:10,borderWidth:1,borderColor:semantic.plan.border,borderRadius:10,backgroundColor:semantic.plan.surface},
   root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
   content:{padding:14,gap:12},
   hidden:{display:'none'},

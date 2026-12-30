@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {studyCreditRead,studyCreditRecap,studyCreditReply,namedStudyCreditRead,namedStudyCreditCandidates,namedStudyCreditDetail,type NamedStudyCreditRequest,type ProjectCard,type StudySession,type StudyCreditRead} from '../src';
+import {studyCreditRead,studyCreditRecap,studyCreditReply,namedStudyCreditRead,namedStudyCreditCandidates,namedStudyCreditDetail,namedStudyChapterBreakdown,type NamedStudyCreditRequest,type ProjectCard,type StudySession,type StudyCreditRead} from '../src';
 const today='2026-12-23';
 const session=(id:string,day:string,minutes:number,complete=false,completedOn?:string):StudySession=>({id,day,minutes,complete,completedOn,topic:id});
 const card=(id:string,sessions:StudySession[],fields:Partial<ProjectCard>={}):ProjectCard=>({id,title:id,kind:'exam',dueDate:'2027-01-30',nextStep:'',progress:[],studyPlan:{targetMinutes:120,sessions},...fields});
@@ -79,5 +79,32 @@ describe('exact named-card study time over an explicit period',()=>{
   expect(namedStudyCreditDetail(card('legacy',[session('older',today,20,true)],{title:'Networks'}),req,today)).toMatchObject({credited:20,legacy:20,days:[{date:today,legacy:20,credited:20}]});
   expect(namedStudyCreditDetail({...c,studyPlan:{targetMinutes:1,sessions:[c.studyPlan!.sessions[0],c.studyPlan!.sessions[0]]}},req,today)).toBeNull();
   expect(namedStudyCreditDetail(card('empty',[],{title:'Networks'}),req,today)).toMatchObject({credited:0,focus:0,days:[],noRecordDates:7});
+ });
+});
+
+describe('exact chapter study record',()=>{
+ const req=namedStudyCreditRead('Study time for Cedar this week',today) as NamedStudyCreditRequest;
+ const chapter=(id:string,subject:string)=>({id,subject,title:'Coverage',estimatedMinutes:40,difficulty:'medium' as const,status:'learning' as const});
+ it('uses stable chapter links, separates unlinked/missing, late check and pending, and excludes timer overlap',()=>{
+  const c=card('Cedar',[
+   {...session('late','2026-12-08',30,true,today),chapterId:'net'},
+   {...session('done',today,15,true,today),chapterId:'test'},
+   {...session('plan','2026-12-24',20),chapterId:'net'},
+   {...session('unknown','2026-12-22',10),chapterId:'gone'},
+   session('unlinked','2026-12-22',5,true),
+   {...session('off-week','2026-12-15',50,true),chapterId:'net'}
+  ],{chapters:[chapter('test','Testing'),chapter('net','Networks')],progress:[{id:'timer',date:today,note:'Separate focus',focusLog:{minutes:15,finishedAtMs:1,finishedZone:'UTC'}}]});
+  const before=JSON.stringify(c);
+  const rows=namedStudyChapterBreakdown(c,req,today)!;
+  expect(rows).toEqual([
+    {key:'chapter:net',chapterId:'net',label:'Networks · Coverage',credited:30,planned:20,unchecked:0},
+    {key:'chapter:test',chapterId:'test',label:'Testing · Coverage',credited:15,planned:0,unchecked:0},
+    {key:'missing',label:'Chapter link unavailable',credited:0,planned:0,unchecked:10},
+    {key:'unlinked',label:'Not linked to a chapter',credited:5,planned:0,unchecked:0}]);
+  expect(JSON.stringify(c)).toBe(before);
+  expect(namedStudyCreditDetail(c,req,today)).toMatchObject({credited:50,focus:15,unchecked:10,planned:20});
+  expect(namedStudyChapterBreakdown({...c,archived:{day:today,zone:'UTC'}},req,today)?.reduce((sum,row)=>sum+row.planned+row.unchecked,0)).toBe(0);
+  expect(namedStudyChapterBreakdown({...c,chapters:[chapter('net','Networks'),chapter('net','Other')]},req,today)?.find(r=>r.key==='missing')).toMatchObject({credited:45,planned:20,unchecked:10});
+  expect(namedStudyChapterBreakdown({...c,title:'Different'},req,today)).toBeNull();
  });
 });

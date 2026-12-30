@@ -1487,6 +1487,16 @@ def multi_day_study(review_free_study=False,study_only=False):
         button("Home");ui.find("0 Coins");button("Agenda");button("Study");checked("Studied: Cedar direct focus",True)
         button("← Home");ui.find("0 Coins")
         print("PASS: installed natural study recall reads the actual check separately from timer and leaves reward/study unchanged.",flush=True)
+        # The ordinary card Records route must expose the same exact record
+        # without requiring a conversational command or a second store.
+        button("Cards");button("Open card: Cedar study week",scroll=True);ui.study_card_section("Records")
+        button("Open study record",scroll=True);ui.find("Study record");ui.scroll_find("Cedar study week")
+        button("Today",scroll=True);ui.scroll_find("CHECKED AS STUDIED");ui.scroll_find("1 min")
+        ui.scroll_find("Saved focus timers");ui.scroll_find("1 min checked");ui.capture("native-direct-card-study-record")
+        button("Back to Records");ui.find("Card records");button("Open study record",scroll=True)
+        button("Last week",scroll=True);ui.scroll_find("0 min");button("Back to Records")
+        button("Home");ui.find("0 Coins")
+        print("PASS: installed direct card study record, reviewed period switch, exact return and unchanged wallet.",flush=True)
 
     if review_free_study:
         # A real authored 3-minute block, real elapsed emulator minutes,

@@ -6,8 +6,8 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {theme} from '../theme/theme';
 
-type Props={card:ProjectCard;mode:'view'|'archive'|'restore';saving:boolean;ready:boolean;stale?:boolean;onAction:()=>void;onCancel:()=>void};
-export default function ProjectArchivePanel({card,mode,saving,ready,stale,onAction,onCancel}:Props){
+type Props={card:ProjectCard;mode:'view'|'archive'|'restore';saving:boolean;ready:boolean;stale?:boolean;onAction:()=>void;onCancel:()=>void;onStudyRecord?:()=>void;studyRecordDisabled?:boolean};
+export default function ProjectArchivePanel({card,mode,saving,ready,stale,onAction,onCancel,onStudyRecord,studyRecordDisabled}:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),summary=projectArchiveSummary(card);
  const [showNotes,setShowNotes]=useState(false),[limit,setLimit]=useState(8);
  const reviewing=mode!=='view',restoring=mode==='restore';
@@ -37,6 +37,7 @@ export default function ProjectArchivePanel({card,mode,saving,ready,stale,onActi
     <View style={styles.grid}>{usedRecords.map(([label,count])=><View style={styles.record} key={label}><Text style={styles.count}>{count}</Text><Text style={styles.copy}>{label}</Text></View>)}</View>
     {!usedRecords.length&&!summary.hasFile&&<Text style={styles.copy}>No progress or study records yet. The saved card is retained.</Text>}
     {summary.hasFile&&<Text style={styles.copy}>Saved file clue retained.</Text>}
+    {onStudyRecord&&button('Open study record',onStudyRecord,false,!ready||!!studyRecordDisabled)}
     {!!notes.length&&button(showNotes?'Hide saved notes':'Read saved notes',()=>setShowNotes(v=>!v))}
     {showNotes&&notes.slice(0,limit).map(n=><View key={n.id} style={styles.note}><Text style={styles.copy}>{formatProjectDate(n.date)}</Text><Text style={styles.body}>{n.note}</Text></View>)}
     {showNotes&&notes.length>limit&&button('Show more notes',()=>setLimit(n=>n+8))}

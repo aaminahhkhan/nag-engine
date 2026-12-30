@@ -113,6 +113,26 @@ export function namedStudyCreditDetail(card:ProjectCard,request:NamedStudyCredit
  return {credited:totals.credited,focus:totals.focus,unchecked:totals.unchecked,planned:totals.planned,legacy:days.reduce((sum,row)=>sum+row.legacy,0),days,noRecordDates:Math.round((end-start)/86400000)+1-days.length};
 }
 
+/** Exact saved session-to-chapter links, not topic-name matching. Focus
+ * timers remain card-level evidence: a timer may describe a checked block. */
+export function namedStudyChapterBreakdown(card:ProjectCard,request:NamedStudyCreditRequest,today:string){
+ const detail=namedStudyCreditDetail(card,request,today);if(!detail)return null;
+ const chapters=new Map<string,NonNullable<ProjectCard['chapters']>[number]|null>();
+ for(const chapter of card.chapters??[])chapters.set(chapter.id,chapters.has(chapter.id)?null:chapter);
+ const rows=new Map<string,{key:string;chapterId?:string;label:string;credited:number;planned:number;unchecked:number}>();
+ for(const session of card.studyPlan?.sessions??[]){
+  const date=session.complete?(session.completedOn??session.day):session.day;
+  if(date<request.range.start||date>request.range.end||session.complete&&date>today||!session.complete&&(card.archived||card.completed))continue;
+  const chapter=session.chapterId?chapters.get(session.chapterId):null;
+  const key=chapter?'chapter:'+chapter.id:session.chapterId?'missing':'unlinked';
+  const row=rows.get(key)??{key,...(chapter?{chapterId:chapter.id}:{}),label:chapter?chapter.subject+' · '+chapter.title:session.chapterId?'Chapter link unavailable':'Not linked to a chapter',credited:0,planned:0,unchecked:0};
+  row[session.complete?'credited':date<today?'unchecked':'planned']+=session.minutes;rows.set(key,row);
+ }
+ const result=[...rows.values()].sort((a,b)=>Number(!a.chapterId)-Number(!b.chapterId)||a.label.localeCompare(b.label)||a.key.localeCompare(b.key));
+ if((['credited','planned','unchecked'] as const).some(key=>result.reduce((sum,row)=>sum+row[key],0)!==detail[key]))return null;
+ return result;
+}
+
 export function studyCreditReply(request:Extract<StudyCreditRead,{kind:'range'}>,recap:NonNullable<ReturnType<typeof studyCreditRecap>>,today:string):string{
  const end=request.end>today?today:request.end;
  const dates=formatProjectDate(request.start)+(request.start===end?'':' – '+formatProjectDate(end));
