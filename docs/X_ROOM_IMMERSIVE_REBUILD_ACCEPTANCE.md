@@ -66,6 +66,7 @@ The recent core helpers and RoomActivities were scaffolding, **not a finished UX
 - X fetches/places teacup or snack on room desk/table, sits with user, naturally responds; don't treat this as a generic multi-choice text form.
 - Gift is presented physically by X or discovered in a room location, claimed under existing backend daily-gift rules (never a wished-for item).
 - Collected keepsakes visible physically on shelf/drawer, can be inspected. No substitute list of labels for actual objects.
+- X’s recycle bin is a physical prop beside the desk. A discarded draft is available only after the same account has opened the corresponding saved room note. Inspection is read-only, leaves folded notes private, and returns to the same prop. Check empty, folded, opened, cold reload and separate accounts.
 
 ### H. Room furniture, ambient world and transitions
 - Cupboard physically opens and has visible contents. Window curtains actually change on room artwork; lamp visibly lights local area; watered plant visually responds. Existing recently added `RoomLivingPanel` alone is a settings-style menu: improve by making in-scene props the main controls.

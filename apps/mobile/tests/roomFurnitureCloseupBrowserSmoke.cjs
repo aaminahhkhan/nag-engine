@@ -278,11 +278,92 @@ async function checkNoteReadingInLandscape(browser) {
   }
 }
 
+async function checkRecycleBin(browser,width,height) {
+  const context = await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
+  const page = await context.newPage();
+  const opener=page.getByRole('button',{name:'Inspect X’s recycle bin',exact:true});
+  const panel=page.getByRole('dialog',{name:'Recycle bin',exact:true});
+  const empty=panel.getByText(/The basket is empty/);
+  const scrap=panel.getByRole('button',{name:'Crossed-out draft',exact:true});
+  const quote=panel.getByText(/I didn’t notice you were gone/);
+  const back=page.getByRole('button',{name:'Back to room',exact:true});
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const key='@lifequest/room-notebook/v1/offline-room-preview';
+  const bytes=()=>page.evaluate(key=>localStorage.getItem(key),key);
+
+  async function enter(){
+    await opener.waitFor();
+    const tap=await opener.evaluate(node=>{
+      const hit=node.getBoundingClientRect();
+      const art=node.ownerDocument.querySelector('[data-testid="room-recycle-bin-art"]').getBoundingClientRect();
+      const x=art.x+art.width/2,y=art.y+art.height/2;
+      return {x,y,width:hit.width,height:hit.height,matched:node.contains(document.elementFromPoint(x,y))};
+    });
+    assert.ok(tap.width>=44 && tap.height>=44 && tap.matched,'Painted basket is inside a distinct 44×44 touch target');
+    await page.touchscreen.tap(tap.x,tap.y);
+    await panel.waitFor();
+    assert.equal(await page.getByRole('button',{name:'Drawer',exact:true}).count(),0,'Background room controls stay outside the close-up');
+  }
+  try {
+    await page.goto(url);
+    await enter();
+    await empty.waitFor();
+    assert.equal(await bytes(),null);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-recycle-bin-opener');
+    await button('Pick up the folded note').tap();
+    await button('Return unread').tap();
+    await enter();
+    await empty.waitFor();
+    assert.equal(await scrap.count(),0,'A folded note does not expose its discarded draft');
+    assert.equal(JSON.parse(await bytes()).pages[0].read,false);
+    await back.tap();
+    await button('Drawer').tap();
+    await button('Inspect note in the drawer: When the room gets quiet').tap();
+    await button('Open folded note').tap();
+    await page.getByText(/I pretend not to notice when you come back/).waitFor();
+    await back.tap();
+    const opened=await bytes();
+    assert.equal(JSON.parse(opened).pages[0].read,true);
+    await enter();
+    await scrap.waitFor();
+    assert.equal(await quote.count(),0,'Draft text appears only on explicit inspection');
+    await scrap.tap();
+    await quote.waitFor();
+    assert.equal(await scrap.getAttribute('aria-expanded'),'true');
+    assert.equal(await bytes(),opened,'Reading a scrap makes no notebook writes');
+    await scrap.tap();
+    await quote.waitFor({state:'hidden'});
+    assert.equal(await scrap.getAttribute('aria-expanded'),'false');
+    await scrap.tap();
+    await quote.waitFor();
+    if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-recycle-bin.png`)});
+    await page.reload();
+    await enter();
+    await scrap.tap();
+    await quote.waitFor();
+    assert.equal(await bytes(),opened);
+    if(width===390){
+      const other = new URL(url);
+      other.searchParams.set('fixture','room-photos-other');
+      await page.goto(other.href);
+      await enter();
+      await empty.waitFor();
+      assert.equal(await scrap.count(),0,'The second owner cannot see the first owner’s scraps');
+      assert.equal(await bytes(),opened);
+    }
+    console.log(`PASS: ${width}×${height} physical basket, folded note privacy, exact scrap, reload and keyboard return`);
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true});
   try{
     await checkNoteReadingInLandscape(browser);
     for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) {
+      await checkRecycleBin(browser,width,height);
       await checkEarlierNotes(browser,width,height);
       await checkFurniture(browser,width,height);
     }
