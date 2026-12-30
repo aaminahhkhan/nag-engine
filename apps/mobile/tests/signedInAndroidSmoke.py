@@ -2010,6 +2010,18 @@ def project_chat_capture():
     ui.study_card_section("Records");ui.scroll_find("Reviewed the report outline.");ui.capture("native-project-restored")
     button("Home");ui.find("0 Coins")
     print("PASS: installed explicit local reference save/removal, archive/cold restore and original progress preserved, no external open or reward.",flush=True)
+    # The explicit Chat reference reuses the same local Records writer.
+    button("Chat with X",scroll=True)
+    fill_chat_command("Save reference for project Cedar QA | QA chat guide | https://course.example.invalid/chat-guide");button("Send message")
+    ui.find("Save reference");ui.scroll_find("New reference")
+    assert ui.editable_input("Reference name").get("text")=="QA chat guide"
+    assert ui.editable_input("Reference HTTPS address").get("text")=="https://course.example.invalid/chat-guide"
+    button("Review reference",scroll=True);ui.scroll_find("https://course.example.invalid/chat-guide");ui.capture("native-chat-reference-review")
+    button("Confirm reference",scroll=True);ui.scroll_find("Saved on that card, on this device. Nothing was opened or marked done.")
+    fill_chat_command("Show reference links for project Cedar QA");button("Send message")
+    ui.find("Reference links");ui.scroll_find("QA chat guide");ui.scroll_find("https://course.example.invalid/chat-guide");ui.capture("native-chat-reference-read")
+    button("Close reference review");ui.find("Message X");button("Home");ui.find("0 Coins")
+    print("PASS: installed Chat reference exact reviewed save and private read, no external open or reward.",flush=True)
     # X must use the exact same private archive/restore editor. Nothing in
     # the natural-language request itself marks or moves a saved plan.
     button("Chat with X",scroll=True);fill("Message X","Archive project Cedar QA",clear=True);button("Send message")

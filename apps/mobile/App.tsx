@@ -8,7 +8,7 @@ import MemoryManagementReview from './src/components/MemoryManagementReview';
 import {type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
 import ProtectedDateReview from './src/components/ProtectedDateReview';
 import {applyStudyStatusReview,applyLearningStatusReview,applyChapterUpdateReview} from '@foundation/core';
-import {applyProgressBatchReview} from '@foundation/core';
+import {applyProgressBatchReview,applyCardReferenceCapture} from '@foundation/core';
 import StudyRecallScreen from './src/components/StudyRecallScreen';
 import {verifyStudyRecallSeed,type StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
@@ -894,6 +894,17 @@ function SignedInShell({
               outcome={count:result.count};return result.cards;
             },current);
             return ok?outcome:{error:'Could not confirm the save. Check Cards before trying again.'};
+          }} onCaptureReference={async(review,guard)=>{
+            const origin=currentPlan.current;
+            const current=()=>{const live=currentPlan.current;return guard()&&live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&live.cards===origin.cards&&profileDayKey(new Date(),review.zone)===review.day;};
+            if(!projects.ready||projects.saving||!current()||!await projects.verifyCurrent(origin.cards)||!current())return {ok:false,error:'Saved cards changed. Reload Cards before trying again.'};
+            let changed=false,blocker='';
+            const ok=await projects.write(before=>{
+              const result=applyCardReferenceCapture(review,review.owner,review.day,review.zone,before);
+              if('error'in result){blocker=result.error;return before;}
+              changed=true;return result.cards;
+            },current);
+            return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the save. Check Cards before trying again.':undefined)};
           }} onCaptureCards={async (items,guard,strictNewBatch)=>{
             let result: ReviewedCardResult|null = {added:0,dated:0,skipped:0};
             const ok = await projects.write(before=>{

@@ -5,6 +5,8 @@ import {learningTargetReviewRows,type LearningTargetReviewRow,type LearningTarge
 import {prayerHistoryIntent} from '@foundation/core';
 import NamedCardNotesScreen from './NamedCardNotesScreen';
 import NamedStudyCreditScreen from './NamedStudyCreditScreen';
+import ChatCardReferenceScreen from './ChatCardReferenceScreen';
+import {parseCardReferenceIntent,isPrivateCardReferenceText,cardReferenceCandidates,type CardReferenceIntent,type CardReferenceCaptureReview} from '@foundation/core';
 import {namedStudyCreditRead,namedStudyCreditCandidates,type NamedStudyCreditRequest} from '@foundation/core';
 import {parseNamedCardNotes,namedNotesCandidates,type CardNotesReadRequest} from '@foundation/core';
 import {chatQuietPauseIntent,type QuietPauseMinutes} from '@foundation/core';
@@ -165,6 +167,7 @@ type ChatProps = {
   onCaptureLearningStatus?:(review:LearningStatusReview,choice:LearningStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean}|{error:string}>;
   onCaptureStudyStatus?:(review:StudyStatusReview,choice:StudyStatusChoice,guard:()=>boolean)=>Promise<{complete:boolean;minutes:number}|{error:string}>;
   onCaptureProgressBatch?:(review:ProgressBatchReview,guard:()=>boolean)=>Promise<{count:number}|{error:string}>;
+  onCaptureReference?:(review:CardReferenceCaptureReview,guard:()=>boolean)=>Promise<{ok:boolean;error?:string}>;
   onCards: (cardId?:string,returnToCheckin?:boolean,overview?:boolean,learningPath?:boolean,learningStepId?:string,learningStepOrigin?:'target-review') => void;
   onCardDeadline?:(seed:ChatCardReviewSeed)=>void;
   onCardArchive?:(seed:ChatArchiveSeed,reply:(seed:ChatArchiveSeed)=>void)=>boolean;
@@ -174,7 +177,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -201,7 +204,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const listeningActive=!!listeningScope&&active&&listeningScope.owner===ownerId&&listeningScope.day===today&&listeningScope.zone===timeZone&&profileDayKey(new Date(),timeZone)===today;
   useEffect(()=>{if(listeningScope&&!listeningActive)setListeningScope(null);},[listeningScope,listeningActive]);
 
-  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateCardReferenceText(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   // Only verified, owner-scoped metadata leaves the already-mounted history
@@ -629,6 +632,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const namedStudyCurrent=(context:NamedStudyContext)=>namedNotesCurrent(context)&&!archiveLive.current.agendaLoading&&!archiveLive.current.offlineAgenda;
   const verifyNamedStudy=async(context:NamedStudyContext)=>!!onVerifyCards&&namedStudyLive.current===context&&namedStudyCurrent(context)&&await onVerifyCards(context.activeCards).catch(()=>false)&&namedStudyLive.current===context&&namedStudyCurrent(context);
   useEffect(()=>{setNamedStudy(null);},[ownerId,today,timeZone,active]);
+  type ReferenceContext={owner:string;day:string;zone:string;request:Exclude<CardReferenceIntent,{kind:'clarify'}>;activeCards:ProjectCard[];library:ProjectCard[];rows:ProjectCard[];referenceId:string};
+  const [referenceContext,setReferenceContext]=useState<ReferenceContext|null>(null);
+  const referenceLive=useRef(referenceContext);referenceLive.current=referenceContext;
+  // A source write sets projectsSaving itself. Keep the exact snapshot/owner
+  // guard usable during that commit; the initial read and explicit selection
+  // separately reject an already-busy store.
+  const referenceCurrent=(context:ReferenceContext)=>{const live=archiveLive.current;return live.active&&live.projectsReady&&!live.busy&&!live.agendaLoading&&!live.offlineAgenda&&live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&live.projects===context.activeCards&&live.historyProjects===context.library&&profileDayKey(new Date(),context.zone)===context.day;};
+  const verifyReference=async(context:ReferenceContext)=>!!onVerifyCards&&referenceLive.current===context&&referenceCurrent(context)&&!archiveLive.current.projectsSaving&&await onVerifyCards(context.activeCards).catch(()=>false)&&referenceLive.current===context&&referenceCurrent(context);
+  useEffect(()=>{setReferenceContext(null);},[ownerId,today,timeZone,active]);
   type TargetReviewContext={owner:string;day:string;zone:string;cards:ProjectCard[];rows:LearningTargetReviewRow[];filter:LearningTargetFilter};
   const [targetReview,setTargetReview]=useState<TargetReviewContext|null>(null);
   const targetReviewLive=useRef(targetReview);targetReviewLive.current=targetReview;
@@ -1414,7 +1426,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
     const privateListenDraft=listeningInlineDraft(trimmed);
     if(listeningRequest(trimmed)||privateListenDraft!==null){
-      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||namedNotes||namedStudy||targetReview||protectedRead||taskLookup){
+      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||namedNotes||namedStudy||referenceContext||targetReview||protectedRead||taskLookup){
         if(privateListenDraft&&detectChatSupport(privateListenDraft)==='urgent')say('I’m glad you told me. If you might hurt yourself, call local emergency services now or ask someone you trust to stay with you. I can’t contact anyone for you. Your review stays unchanged.');else say('Close your current review first. We can take a private pause after that. Nothing changed.');return;
       }
       if(privateListenDraft&&privateListenDraft.length>LISTENING_MAX_TEXT){say('Open Just listen first, then send a shorter piece at a time. Nothing was sent.');return;}
@@ -1445,8 +1457,29 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
+    const cardReferenceIntent=parseCardReferenceIntent(trimmed);
+    if(cardReferenceIntent){
+      // Reserved private command: never echo the title, label or address into
+      // retained conversation history or forward it to a model.
+      setMessages(previous=>[...previous,{from:'you',text:cardReferenceIntent.kind==='read'?'Find saved card reference links':'Review a private card reference'}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(cardReferenceIntent.kind==='clarify'){say(cardReferenceIntent.action==='read'?'Try “Show reference links for project Portfolio”. I’ll check that exact card.':'Try “Save reference for project Portfolio | Course guide | https://example.invalid/guide”. You’ll review it before anything is saved.');return;}
+      if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!historyProjects||!onVerifyCards||(cardReferenceIntent.kind==='capture'&&!onCaptureReference)||profileDayKey(new Date(),timeZone)!==today){say('I can’t check your saved cards right now. Reload Cards and ask again.');return;}
+      const rows=cardReferenceCandidates(historyProjects,cardReferenceIntent);
+      if(!rows){say('I couldn’t verify the saved reference list. Reload Cards before asking again.');return;}
+      composerRef.current?.blur();Keyboard.dismiss();
+      const context:ReferenceContext={owner:ownerId,day:today,zone:timeZone,request:cardReferenceIntent,activeCards:projects,library:historyProjects,rows,referenceId:Crypto.randomUUID()};
+      const serial=++briefSerial.current;
+      void onVerifyCards(projects).then(ok=>{
+        if(briefSerial.current!==serial||!archiveLive.current.active||archiveLive.current.ownerId!==context.owner)return;
+        if(!ok||!referenceCurrent(context)){say('Your saved cards or calendar changed. Reload Cards first.');return;}
+        say(cardReferenceIntent.kind==='capture'?'Let’s keep it with the right card. Check the name and link before saving.':'Here are the links saved with that card. I haven’t opened any of them.');
+        setReferenceContext(context);
+      }).catch(()=>{if(briefSerial.current===serial&&archiveLive.current.active&&archiveLive.current.ownerId===context.owner)say('I couldn’t check the saved references. Try again.');});
+      return;
+    }
     if(isLocalConversationCommand(trimmed)){
       // A reserved explicit mode; do not let its text travel through the
       // planner, memory, history or normal intent parsers.
@@ -1460,7 +1493,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!topic){say('Try “Talk with local AI: [your message]”. Nothing was sent.');return;}
       if(!socialReady){say('Finish or close your current review first. Nothing was sent.');return;}
       if(!aiConfig){say('Local AI is off or not configured. We can still talk with rules. Nothing was sent.');return;}
-      if(parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
+      if(isPrivateCardReferenceText(topic)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
         say('Keep that request in the private planner or memory review instead. Nothing was sent.');return;
       }
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
@@ -3153,6 +3186,8 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
       {label:'Review study minutes',hint:'See checked study and separately recorded focus time for an exact period.',keywords:['study progress history minutes time week'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('How much did I study ','Try today, yesterday, this week or the last 14 days.')},
       {label:'Study time for a card',hint:'Read one exact exam or project over a chosen date period.',keywords:['named exam project study minutes card period'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('How much did I study for ','Enter the exact card name and a period, e.g. Networks this week.')},
+      {label:'Save a reference link',hint:'Attach a resource to one saved exam or project.',keywords:['reference link url resource evidence document'],disabled:!onCaptureReference||!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Save reference for project ','Enter the exact card | reference name | HTTPS address. You’ll review it before saving.')},
+      {label:'Find saved reference links',hint:'Open a private list of resources saved with one card.',keywords:['reference links resources saved url card'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Show reference links for ','Enter the exact saved exam or project name.')},
       {label:'Catch up on study',keywords:["missed overdue revision"],action:()=>quickSubmit('Help me catch up on study')},
       ...(onCaptureChapterUpdate?[{label:'Update a chapter',keywords:["confidence syllabus method completed"],disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Set chapter confidence: ','Try Needs practice, Getting there or Confident, then | Chapter name | Exam name | Subject. You can also set chapter status or method. Use clear to remove confidence or method.')}]:[]),
       ...(onVerifyCards?[{label:'Review roadmap targets',hint:'See every open dated project step.',keywords:['milestones roadmap target dates goals'],disabled:!projectsReady||projectsSaving||busy,action:()=>quickSubmit('Show my project milestones')},{label:'Open a learning path',keywords:['learning path progress course skill roadmap'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('Show my learning path for ','Enter the exact saved project name.')}]:[]),
@@ -3290,9 +3325,10 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   if(listeningActive)return <XListeningScreen key={JSON.stringify([ownerId,today,timeZone])} initialDraft={listeningScope?.initialDraft??''} onClose={()=>{setListeningScope(null);startFollowing(true);}}/>;
   const namedNotesFocused=!!namedNotes&&active;
   const namedStudyFocused=!!namedStudy&&active;
+  const referenceFocused=!!referenceContext&&active;
   const targetReviewFocused=!!targetReview&&active;
   const protectedReadFocused=!!protectedRead&&active;
-  const threadHidden=!!dailyReview||workloadFocused||namedNotesFocused||namedStudyFocused||targetReviewFocused||protectedReadFocused;
+  const threadHidden=!!dailyReview||workloadFocused||namedNotesFocused||namedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
   return (
     <View style={styles.root} testID="x-chat-screen">
       <View style={[styles.chatSurface,threadHidden&&styles.threadHidden]} pointerEvents={threadHidden?'none':'auto'} accessibilityElementsHidden={threadHidden} importantForAccessibility={threadHidden?'no-hide-descendants':'auto'} aria-hidden={threadHidden}>
@@ -3761,6 +3797,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {namedStudy&&namedStudyFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <NamedStudyCreditScreen key={JSON.stringify([namedStudy.owner,namedStudy.day,namedStudy.request])} owner={namedStudy.owner} request={namedStudy.request} candidates={namedStudy.rows} day={namedStudy.day} stale={!namedStudyCurrent(namedStudy)}
           onVerify={()=>verifyNamedStudy(namedStudy)} onClose={()=>{++briefSerial.current;setNamedStudy(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
+      </View>}
+      {referenceContext&&referenceFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
+        <ChatCardReferenceScreen key={referenceContext.referenceId} owner={referenceContext.owner} day={referenceContext.day} zone={referenceContext.zone} request={referenceContext.request} candidates={referenceContext.rows} referenceId={referenceContext.referenceId} stale={!referenceCurrent(referenceContext)}
+          onVerify={()=>verifyReference(referenceContext)} onSave={(review,guard)=>onCaptureReference?.(review,()=>guard()&&referenceLive.current===referenceContext&&referenceCurrent(referenceContext))??Promise.resolve({ok:false})}
+          onSaved={()=>{if(referenceLive.current!==referenceContext||!archiveLive.current.active||archiveLive.current.ownerId!==referenceContext.owner)return;++briefSerial.current;setReferenceContext(null);say('Saved on that card, on this device. Nothing was opened or marked done.');startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}
+          onClose={()=>{++briefSerial.current;setReferenceContext(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
       </View>}
       {targetReview&&targetReviewFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <LearningTargetReviewScreen key={JSON.stringify([targetReview.owner,targetReview.day,targetReview.zone])} rows={targetReview.rows} day={targetReview.day} initialFilter={targetReview.filter} stale={!targetReviewCurrent(targetReview)} onVerify={()=>verifyTargetReview(targetReview)}
