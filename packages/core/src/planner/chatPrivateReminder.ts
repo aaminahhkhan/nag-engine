@@ -1,8 +1,10 @@
 import {normalizeChatClock,resolveChatTaskDay} from './chatTimeWords';
 import {validProjectDate} from './projects';
-import type {MedicationStore} from './medication';
+import type {MedicationRecord,MedicationStore} from './medication';
+import type {ProgressWindow} from './progressHistory';
 export type PrivateReminderPrefill={name:string;times:string[];days?:number[];startDate:string;endDate:string|null};
-export type ChatPrivateReminderIntent={kind:'open'|'add'|'clarify'}|{kind:'draft';prefill:PrivateReminderPrefill};
+export type MedicationHistoryFilter={kind:'all'}|{kind:'period';days:ProgressWindow;end:string}|{kind:'date';date:string};
+export type ChatPrivateReminderIntent={kind:'open'|'add'|'clarify'|'clarify_history'}|{kind:'draft';prefill:PrivateReminderPrefill}|{kind:'history';filter:MedicationHistoryFilter};
 export type ChatPrivateReminderSeed={owner:string;day:string;zone:string;store:MedicationStore;intent:ChatPrivateReminderIntent};
 /** Prefix-first by design: a recognized private request is excluded from the
  * optional unsent chat-history draft as soon as the marker is typed. Never use
@@ -10,14 +12,45 @@ export type ChatPrivateReminderSeed={owner:string;day:string;zone:string;store:M
 const marker='(?:private|medication|medicine|supplement)\\s+reminders?';
 const prefix=new RegExp('^\\s*(?:please\\s+)?'+marker+'\\b','i');
 const access=new RegExp('^\\s*(?:please\\s+)?(?:open|show|view|add|create|draft|set up)\\s+(?:(?:my|a|the)\\s+)?'+marker+'\\b','i');
+const historyPrefix=/^\s*(?:please\s+)?(?:(?:open|show|view|review)\s+(?:me\s+)?(?:(?:my|the)\s+)?)?(?:private\s+reminders?|medication(?:\s+reminders?)?|medicine(?:\s+reminders?)?|supplement(?:\s+reminders?)?)\s+(?:correction\s+)?history\b/i;
 const natural=/^\s*(?:please\s+)?remind me (?:to take|about)\s+(?:my\s+)?(?:medicine|medication|supplement|pill|tablet)s?\b/i;
-export function isPrivateReminderText(text:string):boolean{return prefix.test(text)||access.test(text)||natural.test(text);}
+export function isPrivateReminderText(text:string):boolean{return prefix.test(text)||access.test(text)||natural.test(text)||historyPrefix.test(text);}
 export function privateReminderHistoryDraft(text:string):string{return isPrivateReminderText(text)?'':text;}
+/** Filter by the original scheduled date, never the correction timestamp or
+ * the current profile zone. Preserve every correction and legacy entry. */
+export function medicationHistoryRange(filter:MedicationHistoryFilter):{start:string;end:string}|null{
+ if(!filter||filter.kind==='all')return null;
+ if(filter.kind==='date')return validProjectDate(filter.date)?{start:filter.date,end:filter.date}:null;
+ if(filter.kind!=='period'||![7,14,30].includes(filter.days)||!validProjectDate(filter.end))return null;
+ const start=new Date(Date.parse(filter.end+'T00:00:00Z')+(1-filter.days)*86400000).toISOString().slice(0,10);
+ return validProjectDate(start)?{start,end:filter.end}:null;
+}
+export function medicationHistoryRecords(records:readonly MedicationRecord[],filter:MedicationHistoryFilter):MedicationRecord[]{
+ const range=medicationHistoryRange(filter);
+ if(filter.kind!=='all'&&!range)return [];
+ return [...records].reverse().filter(record=>!range||(record.scheduledDate>=range.start&&record.scheduledDate<=range.end));
+}
+/** Explicit history commands are private, read-only navigation. A malformed
+ * range must not fall through to a new reminder/medication editor. */
+function parseReminderHistory(text:string,today:string):ChatPrivateReminderIntent|null{
+ const match=historyPrefix.exec(text);if(!match)return null;
+ const invalid={kind:'clarify_history'} as const;
+ if(!validProjectDate(today)||/[;\r\n]/.test(text))return invalid;
+ const tail=text.slice(match[0].length).trim().toLowerCase();
+ if(!tail)return {kind:'history',filter:{kind:'all'}};
+ const period=/^(?:for )?(?:the )?(?:last|past) (7|14|30) days$/.exec(tail);
+ if(period){const filter:MedicationHistoryFilter={kind:'period',days:Number(period[1]) as ProgressWindow,end:today};return medicationHistoryRange(filter)?{kind:'history',filter}:invalid;}
+ const date=/^(?:on |for )?(today|yesterday|\d{4}-\d{2}-\d{2})$/.exec(tail);
+ if(!date)return invalid;
+ const value=date[1]==='today'?today:date[1]==='yesterday'?new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10):date[1];
+ return value&&validProjectDate(value)?{kind:'history',filter:{kind:'date',date:value}}:invalid;
+}
 /** Explicit schedules only: no dose, instructions, source, drug detection, or
  * medical timing inference. An ambiguous request opens a blank private form. */
 export function parseChatPrivateReminder(message:string,today:string):ChatPrivateReminderIntent|null{
  if(!isPrivateReminderText(message))return null;
  const text=message.trim().replace(/[.!?]$/,'');
+ const history=parseReminderHistory(text,today);if(history)return history;
  if(new RegExp('^(?:please\\s+)?(?:open|show|view)\\s+(?:(?:my|the)\\s+)?'+marker+'$','i').test(text)||new RegExp('^'+marker+'$','i').test(text))return {kind:'open'};
  if(new RegExp('^(?:please\\s+)?(?:add|create|draft|set up)\\s+(?:(?:my|a|the)\\s+)?'+marker+'$','i').test(text))return {kind:'add'};
  if(natural.test(text))return {kind:'add'};

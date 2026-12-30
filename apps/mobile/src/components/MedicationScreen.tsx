@@ -5,7 +5,7 @@ import * as Crypto from 'expo-crypto';
 import {
   createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTargetAt,medicationReminderStatus,setMedicationReminderActive,
   medicationDateForReminder,medicationDateInZone,medicationZone,reviewMedicationSchedule,medicationOccursOn,medicationRepeatLabel,firstMedicationDate,appendMedicationReminder,validLifeQuestTimezone,replaceMedicationReminder,
-  validateMedicationInput,profileDayKey,type ChatPrivateReminderSeed,type MedicationInput,type MedicationOutcome,type MedicationReminder,type MedicationStore,
+  validateMedicationInput,profileDayKey,medicationHistoryRange,medicationHistoryRecords,type MedicationHistoryFilter,type ProgressWindow,type ChatPrivateReminderSeed,type MedicationInput,type MedicationOutcome,type MedicationReminder,type MedicationStore,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
 import {cancelMedicationSnooze,scheduleMedicationSnooze,requestNotificationPermissions,type MedicationNotificationTarget} from '../lib/notifications';
@@ -44,15 +44,23 @@ function Action({label,displayLabel,onPress,disabled=false,primary=false,danger=
   </Pressable>;
 }
 
-export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,onOpenCare,backLabel='Home',profileReady=true,owner,chatSeed,onChatSaved}:{
+export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,onOpenCare,backLabel='Home',profileReady=true,owner,chatSeed:incomingSeed,onChatSaved}:{
   owner?:string;chatSeed?:ChatPrivateReminderSeed;onChatSaved?:()=>void;
   log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;backLabel?:string;onShowToday?:()=>void;onOpenCare?:()=>void;profileReady?:boolean;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
 
+  const historySeed=incomingSeed?.intent.kind==='history'?incomingSeed:undefined;
+  const chatSeed=historySeed?undefined:incomingSeed;
+  const initialFilter:MedicationHistoryFilter=incomingSeed?.intent.kind==='history'?incomingSeed.intent.filter:{kind:'all'};
   const [editing,setEditing]=useState(!!chatSeed),[showDetails,setShowDetails]=useState(false);
   const [scheduleFilter,setScheduleFilter]=useState<ScheduleFilter>('all');
-  const [section,setSection]=useState<MedicationView>('today'),[historyLimit,setHistoryLimit]=useState(20),[leave,setLeave]=useState(false);
+  const [section,setSection]=useState<MedicationView>(historySeed?'history':'today'),[historyLimit,setHistoryLimit]=useState(20),[leave,setLeave]=useState(false);
+  const [historyFilter,setHistoryFilter]=useState<MedicationHistoryFilter>(initialFilter),[dateEntry,setDateEntry]=useState(false),[historyDate,setHistoryDate]=useState(initialFilter.kind==='date'?initialFilter.date:today),[historyError,setHistoryError]=useState('');
+  const historyRange=medicationHistoryRange(historyFilter);
+  const historyScopeValid=!historySeed||historySeed.owner===owner&&historySeed.day===today&&historySeed.zone===timeZone&&profileDayKey(new Date(),timeZone)===today&&(initialFilter.kind==='all'||!!medicationHistoryRange(initialFilter));
+  const chooseHistoryFilter=(filter:MedicationHistoryFilter)=>{if(JSON.stringify(filter)===JSON.stringify(historyFilter)){setDateEntry(false);setHistoryError('');return;}setHistoryFilter(filter);setHistoryLimit(20);setDateEntry(false);setHistoryError('');};
+  const applyHistoryDate=()=>{const filter:MedicationHistoryFilter={kind:'date',date:historyDate.trim()};if(!medicationHistoryRange(filter)){setHistoryError('Enter a valid date as YYYY-MM-DD.');return;}chooseHistoryFilter(filter);};
   const [form,setForm]=useState<MedicationInput>(()=>({...blank(today),...(chatSeed?.intent.kind==='draft'?chatSeed.intent.prefill:{})}));
   const [formZone,setFormZone]=useState(chatSeed?.zone??timeZone);
   const [replacement,setReplacement]=useState<{source:MedicationReminder;store:MedicationStore;owner:string;day:string;zone:string}|null>(null);
@@ -89,7 +97,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const review=useMemo(()=>log.ready&&profileReady?reviewMedicationSchedule(log.store,timeZone,now):null,[log.store,log.ready,profileReady,timeZone,now]);
   const chooseSection=(value:MedicationView)=>{setSection(value);setActionNotice('');scroll.current?.scrollTo({y:0,animated:false});};
   const showToday=()=>{setHistoryTarget(undefined);chooseSection('today');onShowToday?.();};
-  const visibleRecords=useMemo(()=>[...log.store.records].reverse().filter(record=>!selected||(record.reminderId===selected.reminderId&&record.scheduledDate===selected.scheduledDate&&record.scheduledTime===selected.scheduledTime)),[log.store.records,selected?.reminderId,selected?.scheduledDate,selected?.scheduledTime]);
+  const visibleRecords=useMemo(()=>selected?[...log.store.records].reverse().filter(record=>record.reminderId===selected.reminderId&&record.scheduledDate===selected.scheduledDate&&record.scheduledTime===selected.scheduledTime):medicationHistoryRecords(log.store.records,historyFilter),[log.store.records,selected?.reminderId,selected?.scheduledDate,selected?.scheduledTime,historyFilter]);
 
   const changeReminder=async(id:string,enabled:boolean)=>{
     const ok=await log.write(store=>{
@@ -195,6 +203,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const cancelEdit=()=>{setReplacement(null);setReplacementPreview(null);setEditing(false);setForm(blank(today));setValidation('');if(chatSeed)onHome();};
   const formBusy=reviewSaving||log.saving;
   const back=()=>{if(formBusy)return;if(focused){setLeave(true);return;}onHome();};
+  if(!historyScopeValid)return <View style={styles.root}><BlueHourHeader title="Medication & supplements" back={{label:backLabel,onPress:onHome}}/><View style={styles.leave}><Text accessibilityRole="alert" style={styles.error}>The account or profile calendar changed. Return to Chat and open a fresh private history.</Text><Action label="Return to Chat" onPress={onHome}/></View></View>;
   return <View style={styles.root}>
     <BlueHourHeader title={focused?(replacement?'Replace reminder':'Review reminder'):'Medication & supplements'} back={{label:backLabel,onPress:back,disabled:formBusy||leave}}
       action={focused||!!selected?undefined:{label:'Add reminder',visibleLabel:'Add',onPress:()=>{setReplacement(null);setReplacementPreview(null);setEditing(true);setShowDetails(false);setForm(blank(medicationDateInZone(new Date(),timeZone)??today));setFormZone(timeZone);setValidation('');},disabled:!log.ready||!profileReady||formBusy||!!selected||!!chatSeed||leave}}/>
@@ -333,12 +342,26 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       </View>}
       {(historyView||!!selected)&&log.ready&&profileReady&&<View style={styles.card} testID="medication-history">
         <Text accessibilityRole="header" style={styles.heading}>Correction history</Text>
-        {!visibleRecords.length&&<Text style={styles.copy}>No recorded outcomes {selected?'for this exact slot':'yet'}.</Text>}
+        {!selected&&<View style={styles.historyFilter} testID="medication-history-filter">
+          <Text style={styles.historyFilterTitle}>Original scheduled dates</Text>
+          <View style={styles.historyPeriods} accessibilityRole="radiogroup" accessibilityLabel="Recorded date ranges">
+            {([{kind:'all'},{kind:'period',days:7,end:today},{kind:'period',days:14,end:today},{kind:'period',days:30,end:today}] as MedicationHistoryFilter[]).map(filter=>{
+              const label=filter.kind==='period'?filter.days+' days':'All dates',active=filter.kind==='all'?historyFilter.kind==='all':historyFilter.kind==='period'&&historyFilter.days===(filter as {days:ProgressWindow}).days&&historyFilter.end===today;
+              return <Pressable key={label} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{checked:active,disabled:formBusy}} aria-checked={active} disabled={formBusy} onPress={()=>chooseHistoryFilter(filter)} style={[styles.historyPeriod,active&&styles.historyPeriodActive]}><Text style={active?styles.historyPeriodActiveText:styles.historyPeriodText}>{filter.kind==='all'?'All':label}</Text></Pressable>;
+            })}
+          </View>
+          <View style={styles.historyRangeLine}><Text style={styles.historyRangeText}>{historyRange?historyRange.start===historyRange.end?historyRange.start:historyRange.start+' – '+historyRange.end:'All saved dates'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose original scheduled date" accessibilityState={{expanded:dateEntry,disabled:formBusy}} disabled={formBusy} onPress={()=>{setHistoryDate(historyFilter.kind==='date'?historyFilter.date:today);setDateEntry(v=>!v);setHistoryError('');}} style={styles.historyDateAction}><Text style={styles.historyDateLink}>{dateEntry?'Close date':'Choose date'}</Text></Pressable></View>
+          {dateEntry&&<View style={styles.historyDateEntry}><Text style={styles.label}>Original scheduled date</Text><TextInput accessibilityLabel="Original scheduled date" value={historyDate} onChangeText={v=>{setHistoryDate(v);setHistoryError('');}} placeholder="YYYY-MM-DD" maxLength={10} autoCapitalize="none" editable={!formBusy} style={styles.input}/>{!!historyError&&<Text accessibilityRole="alert" style={styles.error}>{historyError}</Text>}<Action label="Show this date" primary disabled={formBusy} onPress={applyHistoryDate}/></View>}
+          <Text style={styles.cardMeta}>Periods end on the profile date when selected. Each entry keeps its original schedule date and timezone.</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.historyCount}>{visibleRecords.length} recorded {visibleRecords.length===1?'entry':'entries'} · includes corrections</Text>
+        </View>}
+        {!visibleRecords.length&&<Text style={styles.copy}>No recorded outcomes {selected?'for this exact slot':historyFilter.kind==='all'?'yet':'for these dates'}.</Text>}
         {visibleRecords.slice(0,historyLimit).map(record=>{
           const reminder=log.store.reminders.find(item=>item.id===record.reminderId);
           return <View key={record.id} style={styles.history}>
-            <Text style={styles.copy}>{reminder?nameFor(reminder):'Saved item'} · {outcomeLabel(record.outcome)}{record.correctionOf?' · correction':''}</Text>
-            <Text style={styles.cardMeta}>{record.scheduledDate}{record.scheduledTime?' · '+record.scheduledTime:' · legacy entry'} · {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:reminder?medicationZone(reminder,timeZone):timeZone}).format(new Date(record.recordedAt))}</Text>
+            <View style={[styles.historyOutcome,toneSurface(recordTone(record.outcome))]}><Text style={[styles.historyOutcomeText,{color:recordTone(record.outcome).ink}]}>{reminder?nameFor(reminder):'Saved item'} · {outcomeLabel(record.outcome)}{record.correctionOf?' · correction':''}</Text></View>
+            <Text style={styles.cardMeta}>Scheduled {record.scheduledDate}{record.scheduledTime?' · '+record.scheduledTime:' · legacy entry'}</Text>
+            <Text style={styles.cardMeta}>Recorded {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:reminder?medicationZone(reminder,timeZone):timeZone}).format(new Date(record.recordedAt))}{reminder?' · '+medicationZone(reminder,timeZone):''}</Text>
             {!selected&&profileReady&&record.scheduledTime&&latestMedicationOutcome(log.store,record.reminderId,record.scheduledDate,record.scheduledTime)?.id===record.id&&resolveMedicationTargetAt(log.store,{reminderId:record.reminderId,scheduledDate:record.scheduledDate,scheduledTime:record.scheduledTime},now,timeZone)&&
               <Action label={'Review '+(reminder?nameFor(reminder):'saved item')+' on '+record.scheduledDate+' at '+record.scheduledTime}
                displayLabel="Review entry" disabled={log.saving} onPress={()=>{setActionNotice('');setHistoryTarget({reminderId:record.reminderId,scheduledDate:record.scheduledDate,scheduledTime:record.scheduledTime!});}}/>}
@@ -355,6 +378,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   </View>;
 }
 const styles=StyleSheet.create({
+  historyFilter:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:9,gap:7},historyFilterTitle:{color:semantic.plan.ink,fontSize:14,fontWeight:'800'},historyPeriods:{flexDirection:'row',flexWrap:'wrap',gap:5},historyPeriod:{flexGrow:1,flexBasis:'22%',minWidth:44,minHeight:44,paddingHorizontal:4,justifyContent:'center',alignItems:'center',backgroundColor:blue.paper,borderColor:semantic.plan.border,borderWidth:1,borderRadius:7},historyPeriodActive:{backgroundColor:semantic.plan.ink,borderColor:semantic.plan.ink},historyPeriodText:{fontSize:12,fontWeight:'800',color:semantic.plan.ink},historyPeriodActiveText:{fontSize:12,fontWeight:'800',color:blue.paper},historyRangeLine:{flexDirection:'row',gap:5,alignItems:'center',justifyContent:'space-between'},historyRangeText:{fontSize:12,fontWeight:'700',color:semantic.plan.ink,flex:1},historyDateAction:{minHeight:44,minWidth:44,justifyContent:'center',paddingHorizontal:4},historyDateLink:{color:semantic.plan.ink,fontSize:12,fontWeight:'800',textDecorationLine:'underline'},historyDateEntry:{gap:6},historyCount:{color:semantic.plan.ink,fontSize:13,fontWeight:'800'},historyOutcome:{borderRadius:7,borderWidth:1,padding:6},historyOutcomeText:{fontSize:14,lineHeight:19,fontWeight:'800'},
   repeatModes:{flexDirection:'row',gap:6},repeatMode:{...buttons.tile,flex:1,minWidth:0,minHeight:44,alignItems:'center',justifyContent:'center',padding:6},repeatDays:{flexDirection:'row',flexWrap:'wrap',gap:6},repeatDay:{flexBasis:'22%',flexGrow:1,maxWidth:'24%',minHeight:44,minWidth:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:7,backgroundColor:blue.paper,alignItems:'center',justifyContent:'center'},repeatChosen:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},repeatText:{color:blue.cream,fontWeight:'700',fontSize:13},repeatDayText:{color:blue.ink,fontWeight:'700',fontSize:13},repeatChosenText:{color:semantic.care.ink,fontWeight:'800',fontSize:13},
   root:{flex:1,minHeight:0,backgroundColor:blue.night},todayIntro:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8},introText:{flex:1,minWidth:0,gap:3},careHeading:{fontSize:18,fontWeight:'800',color:semantic.care.ink},careCopy:{fontSize:12,lineHeight:17,color:semantic.care.ink},careIntro:{gap:8,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:10,padding:9},lightHeading:{fontSize:18,fontWeight:'800',color:blue.cream},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:12,gap:10},focusedContent:{paddingBottom:16},formGroup:{gap:10},footer:{padding:12,gap:8,borderTopWidth:1,borderTopColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:8},footerPrimary:{flex:1.3},footerSecondary:{flex:1},footerError:{fontSize:13,lineHeight:18,color:'#ffe1c1'},disclosure:{minHeight:44,justifyContent:'center',borderTopWidth:1,borderTopColor:blue.paperBorder},disclosureLabel:{color:blue.ink,fontWeight:'700',fontSize:13},
   summary:{flexDirection:'row',flexWrap:'wrap',gap:7},summaryCell:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',borderRadius:6,padding:6,gap:5,borderWidth:1},summarySaved:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},summaryEmpty:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},summarySavedCount:{fontSize:17,fontWeight:'900',color:semantic.plan.ink},summaryEmptyCount:{fontSize:17,fontWeight:'900',color:semantic.muted.ink},summarySavedLabel:{flex:1,fontSize:11,fontWeight:'700',color:semantic.plan.ink},summaryEmptyLabel:{flex:1,fontSize:11,fontWeight:'700',color:semantic.muted.ink},summaryNote:{width:'100%',fontSize:11,lineHeight:15,color:semantic.care.ink},relatedCare:{alignSelf:'stretch'},statusStrip:{borderWidth:1,borderRadius:6,paddingHorizontal:8,paddingVertical:6},alertStatus:{backgroundColor:semantic.plan.surface,borderRadius:6,padding:7,borderWidth:1,borderColor:semantic.plan.border},alertCopy:{fontSize:12,lineHeight:17,color:semantic.plan.ink},

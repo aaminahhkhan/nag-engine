@@ -66,8 +66,8 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    const search=tray.getByRole('textbox',{name:'Search X actions',exact:true}),results=tray.getByTestId('chat-action-results');
    assert((await search.boundingBox()).height>=44);
    const beforeMessages=await page.getByTestId('chat-message-you').count();
-   await search.fill('medicine');await results.waitFor();await results.getByText('2 matches',{exact:true}).waitFor();
-   await results.getByRole('button',{name:'Private reminders',exact:true}).waitFor();await results.getByRole('button',{name:'Add private reminder',exact:true}).waitFor();
+   await search.fill('medicine');await results.waitFor();await results.getByText('3 matches',{exact:true}).waitFor();
+   await results.getByRole('button',{name:'Private reminders',exact:true}).waitFor();await results.getByRole('button',{name:'Add private reminder',exact:true}).waitFor();await results.getByRole('button',{name:'Private reminder history',exact:true}).waitFor();
    assert.equal(await results.getByRole('button',{name:'Draft a task',exact:true}).count(),0);
    assert.equal(await input.inputValue(),'Unsent idea');assert.equal(await thread.isVisible(),false);
    await search.press('Enter');assert.equal(await page.getByTestId('chat-message-you').count(),beforeMessages);assert.deepEqual(writes,[]);

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {isPrivateReminderText,privateReminderHistoryDraft,parseChatPrivateReminder} from '../src';
+import {isPrivateReminderText,privateReminderHistoryDraft,parseChatPrivateReminder,medicationHistoryRange,medicationHistoryRecords,type MedicationRecord} from '../src';
 const today='2026-12-24';
 describe('private reminder chat handoff',()=>{
  it('redacts explicit prefix-first private input before the optional history draft',()=>{
@@ -20,5 +20,31 @@ describe('private reminder chat handoff',()=>{
   expect(parseChatPrivateReminder('Medication reminder: “Fictional B” tomorrow at 18:30',today)).toEqual({kind:'draft',prefill:{name:'Fictional B',times:['18:30'],startDate:'2026-12-25',endDate:'2026-12-25'}});
   expect(parseChatPrivateReminder('Private reminder: Sample daily at noon starting 2027-01-01',today)).toEqual({kind:'draft',prefill:{name:'Sample',times:['12:00'],startDate:'2027-01-01',endDate:null}});
   for(const text of ['Private reminder: A at 7 pm','Private reminder: A daily at 7','Private reminder: A daily at 7 pm and 19:00','Private reminder: A on 2026-12-20 at 7 pm','Private reminder: A daily at 7 pm; add task','Private reminder: A every Monday at 7 pm'])expect(parseChatPrivateReminder(text,today),text).toEqual({kind:'clarify'});
+ });
+});
+
+describe('private recorded date history',()=>{
+ it('opens only exact dates or bounded profile-date periods, redacts aliases and malformed requests',()=>{
+  expect(parseChatPrivateReminder('Show private reminder history for the last 14 days',today)).toEqual({kind:'history',filter:{kind:'period',days:14,end:today}});
+  expect(parseChatPrivateReminder('Review medication history on 2026-11-20',today)).toEqual({kind:'history',filter:{kind:'date',date:'2026-11-20'}});
+  expect(parseChatPrivateReminder('Show my supplement correction history yesterday',today)).toEqual({kind:'history',filter:{kind:'date',date:'2026-12-23'}});
+  expect(parseChatPrivateReminder('Show private reminder history',today)).toEqual({kind:'history',filter:{kind:'all'}});
+  for(const text of ['Private reminder history for 90 days','Show medication history on 2026-02-30','Show medicine history for last 7 days; new reminder','Show supplement history for last month']){
+   expect(privateReminderHistoryDraft(text)).toBe('');expect(parseChatPrivateReminder(text,today)).toEqual({kind:'clarify_history'});
+  }
+ });
+ it('keeps the complete original correction chain, not dates shifted by logging time',()=>{
+  const rows:MedicationRecord[]=[
+   {id:'a',reminderId:'1',scheduledDate:'2026-12-10',scheduledTime:'08:00',outcome:'not_sure',recordedAt:'2026-12-10T18:00:00Z',correctionOf:null},
+   {id:'b',reminderId:'2',scheduledDate:'2026-12-24',scheduledTime:'08:00',outcome:'taken',recordedAt:'2026-12-23T20:00:00Z',correctionOf:null},
+   {id:'c',reminderId:'1',scheduledDate:'2026-12-10',scheduledTime:'08:00',outcome:'skipped',recordedAt:'2026-12-24T12:00:00Z',correctionOf:'a'},
+   {id:'d',reminderId:'1',scheduledDate:'2026-12-11',scheduledTime:null,outcome:'not_sure',recordedAt:'2026-12-11T12:00:00Z',correctionOf:null},
+  ];
+  expect(medicationHistoryRange({kind:'period',days:14,end:today})).toEqual({start:'2026-12-11',end:today});
+  expect(medicationHistoryRecords(rows,{kind:'date',date:'2026-12-10'}).map(r=>r.id)).toEqual(['c','a']);
+  expect(medicationHistoryRecords(rows,{kind:'period',days:14,end:today}).map(r=>r.id)).toEqual(['d','b']);
+  expect(medicationHistoryRecords(rows,{kind:'all'}).map(r=>r.id)).toEqual(['d','c','b','a']);
+  expect(medicationHistoryRecords(rows,{kind:'date',date:'2026-02-30'})).toEqual([]);
+  expect(rows.map(r=>r.id)).toEqual(['a','b','c','d']);
  });
 });

@@ -1010,7 +1010,7 @@ def quick_chat_tools():
     fill("Search X actions","medicine",clear=True,dismiss=False,verify_focus=True)
     assert ui.editable_input("Search X actions").get("text")=="medicine"
     ui.adb("shell","input","keyevent","KEYCODE_ENTER")
-    ui.scroll_find("2 matches");ui.scroll_find("Private reminders");ui.scroll_find("Add private reminder")
+    ui.scroll_find("3 matches");ui.scroll_find("Private reminders");ui.scroll_find("Private reminder history");ui.scroll_find("Add private reminder")
     ui.capture("native-X-action-search-medicine")
     fill("Search X actions","draft a task",clear=True,dismiss=False,verify_focus=True)
     assert ui.editable_input("Search X actions").get("text")=="draft a task"
@@ -4040,6 +4040,28 @@ def private_reminder_chat():
     wait_medication_alarms([(original_alarm,False),(replacement_alarm,True),
         (replacement_alarm+timedelta(days=1),False),(replacement_alarm+timedelta(days=7),True),
         (independent_alarm,True)],"after-weekday")
+    # Create a fictional current-day reminder and two explicit outcomes. The
+    # history review must preserve the original scheduled date and correction,
+    # with no assumption from an empty date or model-generated instructions.
+    button("Chat");ui.find("Message X")
+    fill_care_command("Private reminder: Synthetic history label today at 12:01 am");button("Send message")
+    ui.scroll_find("Private review from X.",exact=False)
+    history_day=ui.editable_input("Medication start date").get("text")
+    fill("Dose as written","sample value",clear=True);fill("Dose unit","sample unit",clear=True)
+    fill("Medication instruction source","Fictional history label",clear=True)
+    button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
+    fill_care_command("Open private reminders");button("Send message")
+    button("Not sure: Synthetic history label at 00:01",scroll=True);ui.scroll_find("00:01 · Not sure")
+    button("Skipped: Synthetic history label at 00:01",scroll=True);ui.scroll_find("00:01 · Skipped · corrected")
+    button("Chat");ui.find("Message X")
+    fill_care_command("Show private reminder history on "+history_day);button("Send message")
+    ui.scroll_find("2 recorded entries · includes corrections")
+    ui.scroll_find("Synthetic history label · Skipped · correction")
+    ui.scroll_find("Synthetic history label · Not sure")
+    ui.capture("native-private-history-exact-date")
+    button("Choose original scheduled date",scroll=True);fill("Original scheduled date",(datetime.fromisoformat(history_day)-timedelta(days=1)).date().isoformat(),clear=True,verify_focus=True)
+    button("Show this date",scroll=True);ui.scroll_find("No recorded outcomes for these dates.")
+    button("All dates",scroll=True);ui.scroll_find("2 recorded entries · includes corrections")
     button("Today’s reminders");button("Water & sleep log",scroll=True);ui.find("Daily care")
     ui.scroll_find("0 mL");button("Record water",scroll=True)
     assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Water time").get("text","")),"Actual water clock was not prefilled"
