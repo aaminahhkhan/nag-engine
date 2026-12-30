@@ -256,6 +256,9 @@ add_task(ACCOUNTS[EXISTING], "River private task", now().date().isoformat())
 
 def agenda_account():
     a=account(AGENDA_USER,"Agenda Birch")
+    if os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
+        a["state"].update(level=2,xp_total=125,coins=20,trust=19,streak_current=2,streak_best=3,title_level_reached=5,equipped_title="steady_steps",equipped_character="violet_traveler")
+        a["player_ledger"]=[{"id":str(uuid.uuid4()),"user_id":a["user"]["id"],"delta":20,"reason":"x_daily_gift","created_at":(now()-timedelta(days=1)).isoformat()}]
     day=(now().date()+timedelta(days=1)).isoformat()
     add_task(a,"Birch read chapter",day,important=True,duration=30)
     add_task(a,"Birch write notes",day,duration=30)
@@ -1027,6 +1030,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(a["profile"])
                 if endpoint == "user_state":
                     return self.respond(a["state"])
+                if endpoint == "config" and os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
+                    return self.respond(get_filtered([{"key":"level_xp_base","value":50},{"key":"task_earning_model","value":"focus"},{"key":"focus_rewards_enabled","value":True}],q))
+                if endpoint == "coin_ledger" and os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
+                    if q.get("user_id")!=["eq."+owner]:return self.reject("Different wallet owner",403)
+                    return self.respond(a.get("player_ledger",[]))
+
                 if endpoint == "tasks":
                     if "user_id" in q and q["user_id"] != ["eq."+owner]:
                         return self.reject("Different fixture task owner",403)

@@ -422,6 +422,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
 
 def reviewed_agenda_schedule():
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");ui.find("0 Coins")
+    button("Open player profile");ui.find("Your journey");ui.scroll_find("Level 1");ui.scroll_find("0 Coins");ui.capture("native-player-profile");button("Home");ui.find("Agenda Birch")
     button("Agenda");button("Plan several tasks",scroll=True);ui.find("Plan several tasks")
     button("Next day",scroll=True);ui.scroll_find("Tomorrow",exact=False)
     # b2be258's Agenda and 1f458b7's installed domain artifacts both

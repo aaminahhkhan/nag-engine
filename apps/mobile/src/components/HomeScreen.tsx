@@ -76,6 +76,7 @@ type HomeScreenProps = {
   onOpenHelp: () => void;
   onOpenMedication: () => void;
   onOpenProgress:()=>void;
+  onOpenPlayer?:()=>void;
   onOpenFocusEarn?:()=>void;
   onOpenGift: () => void;
   onOpenShop: () => void;
@@ -159,7 +160,7 @@ export default function HomeScreen({
   onOpenChat,
   onOpenCards,
   onOpenHelp,
-  onOpenMedication,onOpenProgress,onOpenFocusEarn,
+  onOpenMedication,onOpenProgress,onOpenPlayer,onOpenFocusEarn,
   onOpenGift,
   onOpenShop,
   onOpenRoom,
@@ -274,7 +275,8 @@ export default function HomeScreen({
           <View style={styles.identityBlock}>
             <Pressable
               accessibilityHint={SHOW_DEV_TOOLS ? 'Long press to open developer screen' : undefined}
-              accessibilityRole="button"
+              accessibilityRole="button" accessibilityLabel="Open player profile"
+              onPress={onOpenPlayer??onOpenProgress}
               onLongPress={SHOW_DEV_TOOLS ? onOpenDev : undefined}
               style={styles.levelBadge}
             >
@@ -561,7 +563,7 @@ const styles = StyleSheet.create({
     borderColor:blue.tileBorder,borderWidth:1,borderRadius: theme.radii.md,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xs,
-    minWidth: 52,
+    minWidth: 52,minHeight:44,
     alignItems: 'center',
     justifyContent: 'center',
   },

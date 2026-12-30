@@ -20,12 +20,12 @@ type JournalView='overview'|'days'|'coins';
 const sections:readonly {id:JournalView;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
 export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,onCheckinHistory,initialDay,initialWindow,initialView,backLabel='Home'}:{
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
- onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onRecovery:(day?:string,window?:ProgressWindow,view?:'overview'|'days')=>void;initialDay?:string;initialWindow?:ProgressWindow;initialView?:'overview'|'days';backLabel?:string;
+ onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onRecovery:(day?:string,window?:ProgressWindow,view?:'overview'|'days')=>void;initialDay?:string;initialWindow?:ProgressWindow;initialView?:JournalView;backLabel?:string;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [navigation,setNavigation]=useState<{owner:string;section:JournalView;returnSection:Exclude<JournalView,'coins'>}>({owner,section:initialView??(initialDay?'days':'overview'),returnSection:initialView??(initialDay?'days':'overview')});
+ const [navigation,setNavigation]=useState<{owner:string;section:JournalView;returnSection:Exclude<JournalView,'coins'>}>({owner,section:initialView??(initialDay?'days':'overview'),returnSection:initialView==='coins'?'overview':initialView??(initialDay?'days':'overview')});
  const section=navigation.owner===owner?navigation.section:'overview';
  const returnSection=navigation.owner===owner?navigation.returnSection:'overview';
  // A different signed-in account must never inherit the previous account's

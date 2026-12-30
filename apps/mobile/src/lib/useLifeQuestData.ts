@@ -1,3 +1,4 @@
+import {parseProgressionRules,type ProgressionRules} from '@foundation/core';
 import {parseRoutineStopReceipt,type ReviewedRoutineStop,type RoutineStopOutcome} from '@foundation/core';
 import {parseReviewedPromiseReceipt,type ReviewedPromiseRequest,type ReviewedPromiseReceipt} from '@foundation/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -239,6 +240,7 @@ type RhythmProtection={rows:ProtectedTime[];ready:boolean;verifyCurrent:(rows:Pr
 export function useLifeQuestData(session: Session, currentScreen: string, nagsSuspended=false,rhythmProtection?:RhythmProtection,taskPhoneAlert:boolean|null=true,inAppPaused=false) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [userState, setUserState] = useState<UserStateData | null>(null);
+  const [progressionRules,setProgressionRules]=useState<ProgressionRules|null>(null);
   const [occurrences, setOccurrences] = useState<HomeTaskItem[]>([]);
   const [routines,setRoutines] = useState<EditableTask[]>([]);
   const [upcomingOccurrences, setUpcomingOccurrences] = useState<HomeTaskItem[]>([]);
@@ -691,10 +693,10 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         setProfile(nextProfile);
 
         // Sync DevClock offset from public.config (applied ONLY when dev_tools_enabled is true)
-        const { data: clockCfg } = await supabase
+        const { data: clockCfg,error:clockCfgError } = await supabase
           .from('config')
           .select('key, value')
-          .in('key', ['dev_tools_enabled', 'dev_clock_offset_minutes']);
+          .in('key', ['dev_tools_enabled', 'dev_clock_offset_minutes','level_xp_base','task_earning_model','focus_rewards_enabled']);
         let devToolsEnabled = false;
         let rawOffset = 0;
         for (const row of clockCfg ?? []) {
@@ -935,6 +937,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         if (!isCurrent()) return;
         let nextState: UserStateData | null = null;
         if (stateError) {
+          setProgressionRules(null);
           setError(stateError.message);
         } else {
           nextState = stateRow as UserStateData;
@@ -944,6 +947,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           controllerRef.current.hydrateFromServer({now:stateNow,cooldownUntil:nextState.cooldown_until??null});
           setNowTick(stateNow);
           setUserState(nextState);
+          setProgressionRules(clockCfgError?null:parseProgressionRules(clockCfg));
         }
 
         // Hydrate M8a rule_history directly from nag_shown events in public.events (single source of truth)
@@ -2560,7 +2564,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   return {
     profile,
     displayName,
-    userState,
+    userState,progressionRules,
     occurrences,
     prayerOccurrences,
     prayerDayLocked: isPrayerEarlyLocked,

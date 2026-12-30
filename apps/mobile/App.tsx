@@ -77,6 +77,7 @@ import {useLocalAISettings} from './src/lib/useLocalAISettings';
 import XNagStrip from './src/components/XNagStrip';
 import HomeScreen from './src/components/HomeScreen';
 import ProgressJournalScreen from './src/components/ProgressJournalScreen';
+import PlayerProfileScreen from './src/components/PlayerProfileScreen';
 import MedicationScreen from './src/components/MedicationScreen';
 import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
@@ -130,7 +131,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'agenda-batch' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'player' | 'agenda-batch' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -155,6 +156,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/privacy-memory') return 'privacy-memory';
   if (hash === '#/protected') return 'protected';
   if (hash === '#/progress') return 'progress';
+  if (hash === '#/player') return 'player';
   if (hash === '#/help') return 'help';
   if (hash === '#/starter') return 'starter';
   if (hash === '#/starter-protected') return 'starter-protected';
@@ -238,8 +240,8 @@ function SignedInShell({
     setAgendaBatchSeed(windows?{owner:session.user.id,day:data.todayDate,zone:data.timezone,windows}:undefined);setRoute('agenda-batch');
   };
   useEffect(()=>{if(route!=='agenda-batch'){setAgendaBatchSeed(undefined);setAgendaBatchSingle(undefined);setAgendaBatchMixed(false);setAgendaBatchAvailability(false);setAgendaBatchWeeklyConflicts(false);}if(route!=='agenda')setMixedStudyReturn(undefined);},[route]);
-  const [focusBack,setFocusBack]=useState<'home'|'chat'|RewardsPage>('home');
-  const openFocus=(back:'home'|'chat'|RewardsPage)=>{setFocusBack(back);setRoute('focus-earn');};
+  const [focusBack,setFocusBack]=useState<'home'|'chat'|'player'|RewardsPage>('home');
+  const openFocus=(back:'home'|'chat'|'player'|RewardsPage)=>{setFocusBack(back);setRoute('focus-earn');};
   const [dailyReviewRequest,setDailyReviewRequest]=useState<{owner:string;day:string;zone:string;id:string;mode:'morning'|'history'}|null>(null);
   useEffect(()=>{if(route!=='chat')setDailyReviewRequest(null);},[route]);
   const [roomSulkEndsAt, setRoomSulkEndsAt] = useState(0);
@@ -262,6 +264,8 @@ function SignedInShell({
   const [progressReturnDay,setProgressReturnDay]=useState<string|undefined>();
   const [progressReturnRange,setProgressReturnRange]=useState<{owner:string;day:string;zone:string;window:ProgressWindow;view:'overview'|'days'}>();
   useEffect(()=>{if(route!=='progress'&&route!=='agenda')setProgressReturnRange(undefined);},[route]);
+  const [progressPlayerEntry,setProgressPlayerEntry]=useState<'overview'|'coins'|null>(null);
+  useEffect(()=>{if(route!=='progress'&&route!=='agenda')setProgressPlayerEntry(null);},[route]);
   const [progressChatSeed,setProgressChatSeed]=useState<{owner:string;day:string;zone:string;window:ProgressWindow}>();
   useEffect(()=>{if(route!=='progress'&&route!=='agenda')setProgressChatSeed(undefined);},[route]);
   useEffect(()=>{if(route!=='agenda')setRecoveryOrigin(null);},[route]);
@@ -337,7 +341,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
+  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='protected'||route==='care'||route==='progress'||route==='player'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const deviceAlerts=useDeviceAlertPreferences(session.user.id);
   const quietPause=useInAppQuietPause(session.user.id);
@@ -896,7 +900,7 @@ function SignedInShell({
         <StudyFocusScreen key={session.user.id} projects={projects} today={data.todayDate} seed={studyFocusSeed} registerLeave={registerStudyFocusLeave} onBack={()=>{setReturnToTimeline(false);setReturnToStudy(true);setRoute('agenda');}} onOpenCard={cardId=>{setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(true);setRoute('cards');}}/>
       ) : route==='focus-earn' ? (
         <FocusRewardScreen key={session.user.id} owner={session.user.id} coins={data.userState?.coins} level={data.userState?.level}
-          backLabel={focusBack==='home'?'Home':focusBack==='chat'?'Chat':focusBack==='shop'?'Shop':focusBack==='gift'?'Gift':focusBack==='achievements'?'Achievements':'Room'}
+          backLabel={focusBack==='home'?'Home':focusBack==='chat'?'Chat':focusBack==='player'?'Player':focusBack==='shop'?'Shop':focusBack==='gift'?'Gift':focusBack==='achievements'?'Achievements':'Room'}
           onBack={()=>setRoute(focusBack)} onWalletChanged={()=>void data.refreshData({silent:true})}/>
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
         <RewardsScreen page={route} achievementEntry={route==='achievements'&&returnToProofPromise?{section:'memories'}:undefined} registerAchievementLeave={registerAchievementLeave} playerState={data.userState} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
@@ -921,14 +925,16 @@ function SignedInShell({
           if(page==='promises'){setPromiseFromChat(false);setPromiseChatDraft(undefined);}
           setRoute(page);
         }} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
+      ) : route==='player'? (
+        <PlayerProfileScreen key={session.user.id} name={data.displayName} state={data.userState} rules={data.progressionRules} ready={!!data.profile?.onboarded_at&&!data.loading&&!data.calendarChanging} refreshing={data.loading||data.busy} onBack={()=>setRoute('home')} onRefresh={()=>void data.refreshData()} onFocus={()=>openFocus('player')} onJournal={view=>{setProgressChatSeed(undefined);setProgressReturnDay(undefined);setProgressReturnRange(undefined);setProgressPlayerEntry(view);setRoute('progress');}}/>
       ) : route === 'progress' ? (
         progressChatSeed&&(progressChatSeed.owner!==session.user.id||progressChatSeed.day!==data.todayDate||progressChatSeed.zone!==data.timezone)?
           <View style={{flex:1,padding:24,gap:16}}><Text style={{color:blue.cream}}>Your profile calendar changed. Open progress again for the current dates.</Text><Pressable accessibilityRole="button" accessibilityLabel="Back to Chat" style={{minHeight:44,justifyContent:'center'}} onPress={()=>setRoute('chat')}><Text style={{color:blue.cream}}>Back to Chat</Text></Pressable></View>:
         <ProgressJournalScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
           profileReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} userState={data.userState} cards={projects.allCards} studyReady={projects.ready&&!projects.error}
-          onHome={()=>setRoute(progressChatSeed?'chat':'home')} backLabel={progressChatSeed?'Chat':'Home'} onCards={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
+          onHome={()=>setRoute(progressChatSeed?'chat':progressPlayerEntry?'player':'home')} backLabel={progressChatSeed?'Chat':progressPlayerEntry?'Player':'Home'} onCards={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onCheckinHistory={()=>{if(!data.profile?.onboarded_at||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;setDailyReviewRequest({owner:session.user.id,day:data.todayDate,zone:data.timezone,id:Crypto.randomUUID(),mode:'history'});setRoute('chat');}}
-          initialDay={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnDay:undefined} initialWindow={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnRange.window:progressChatSeed?.window} initialView={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnRange.view:undefined} onRecovery={(day,window,view)=>{if(window)setProgressReturnRange({owner:session.user.id,day:data.todayDate,zone:data.timezone,window,view:view??'days'});if(progressChatSeed&&window)setProgressChatSeed({...progressChatSeed,window});setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(day);setInitialRecoveryOverview(undefined);setInitialRecovery(true);setRecoveryOrigin('progress');setRoute('agenda');}}/>
+          initialDay={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnDay:undefined} initialWindow={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnRange.window:progressChatSeed?.window} initialView={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnRange.view:progressPlayerEntry??undefined} onRecovery={(day,window,view)=>{if(window)setProgressReturnRange({owner:session.user.id,day:data.todayDate,zone:data.timezone,window,view:view??'days'});if(progressChatSeed&&window)setProgressChatSeed({...progressChatSeed,window});setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(day);setInitialRecoveryOverview(undefined);setInitialRecovery(true);setRecoveryOrigin('progress');setRoute('agenda');}}/>
       ) : route === 'cards' ? (
         <ProjectCardsScreen key={session.user.id} projects={projects} today={data.todayDate} libraryHydrating={data.loading||data.calendarChanging} profileReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} initialFolderReview={folderReviewRequested} selectedCardId={timelineCardId} initialCardOverview={cardOverviewRequested} initialDeadlineSeed={cardDeadlineSeed} initialArchiveSeed={cardArchiveSeed} onArchiveSaved={seed=>{const reply=archiveChatReply.current;archiveChatReply.current=null;reply?.(seed);}} initialRoadmapSeed={learningRoadmapSeed} initialRevisionSeed={revisionBatchSeed} initialDueRecallSeed={dueRecallSeed} returnToTimeline={returnToTimeline} returnToLater={!!laterCardReturn} returnToCheckin={checkinCardReturn} onHome={() => {setCheckinCardReturn(false);setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);if(laterCardReturn){setLaterAgendaSeed(laterCardReturn);setRoute('agenda-later');}else setRoute(checkinCardReturn||cardDeadlineSeed||learningRoadmapSeed||revisionBatchSeed||dueRecallSeed?'chat':'home');}} onAgenda={() => {setCheckinCardReturn(false);setTimelineCardId(undefined);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);if(laterCardReturn){setLaterAgendaSeed(laterCardReturn);setRoute('agenda-later');}else{if(relatedAgendaReturn){setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(relatedAgendaReturn==='Coming up');}setRoute('agenda');}}} />
       ) : route==='agenda-batch' ? (
@@ -1097,7 +1103,8 @@ function SignedInShell({
           onOpenCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onOpenHelp={() => setRoute('help')}
           onOpenMedication={() => {setMedicationFromAgenda(false);setRoute('medications');}}
-          onOpenProgress={() => setRoute('progress')}
+          onOpenProgress={() => {setProgressPlayerEntry(null);setRoute('progress');}}
+          onOpenPlayer={()=>setRoute('player')}
           onOpenFocusEarn={()=>openFocus('home')}
           onOpenGift={() => setRoute('gift')}
           onOpenShop={() => setRoute('shop')}

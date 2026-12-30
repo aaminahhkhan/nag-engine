@@ -296,3 +296,5 @@ export * from "./planner/taskFileImport";
 export * from './promises/promiseArchive';
 
 export * from "./planner/routineHistory";
+
+export * from './game/levelProgress';
