@@ -271,8 +271,18 @@ async function checkPaperStarJar(browser, width, height) {
     assert.equal(await focused(jarButton), true);
     await page.reload();
     await openJar(page);
+    const inspectJar = button('Inspect paper star jar');
+    const jarTarget = await inspectJar.boundingBox();
+    assert(jarTarget && jarTarget.width >= 44 && jarTarget.height >= 44, 'The painted jar has a phone-sized touch target');
+    await page.touchscreen.tap(jarTarget.x + jarTarget.width / 2, jarTarget.y + jarTarget.height / 2);
+    const backToShelf = button('Back to shelf');
+    await backToShelf.waitFor();
+    assert.equal(await focused(backToShelf), true, 'Opening the physical jar moves focus to its return action');
     await page.getByText('2 stars kept', { exact: true }).waitFor();
     await page.getByText('You already folded one together today.', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await focused(inspectJar), true, 'Leaving the inspection restores focus to the painted jar');
+    assert.deepEqual(JSON.parse(await read()), savedStars, 'Inspecting the jar never changes the saved stars');
     assert.equal(await button('Fold a paper star with X').count(), 0);
 
     await peer.goto(new URL('?fixture=room-photos-other', url).href);

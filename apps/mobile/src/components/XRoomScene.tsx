@@ -512,7 +512,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
 
   const closeUp = detail === 'drawer' || detail === 'shelf' ? detail : null;
   const closeUpLabel = closeUp === 'drawer' ? 'The drawer' : 'Keepsake shelf';
-  const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen || !!drawerPacket : !!keepsakeId;
+  const jarSelected = ownsJar && keepsakeId === 'star_jar';
+  const inCloseUpDetail = closeUp === 'drawer' ? !!drawerEntry || photoAlbumOpen || !!drawerPacket
+    : keepsakeId === 'star_jar' ? jarSelected : !!keepsakeId;
   const closeFurniture = useCallback(() => {
     setDrawerReturnFocus('back');setDetail(null);
     setDrawerPage(null);
@@ -574,7 +576,30 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       width:`${parseFloat(anchor.width)*zoom.scale}%`,
       height:`${parseFloat(anchor.height)*zoom.scale}%`,
     } : {position:'absolute',...anchor};
-    return <PaperStarJarArt kept={jar.memory.kept} position={position}/>;
+    return <>
+      <PaperStarJarArt kept={jar.memory.kept} position={position}/>
+      {closeView && !inCloseUpDetail && <Pressable testID="room-keepsake-star_jar"
+        accessibilityRole="button" accessibilityLabel="Inspect paper star jar"
+        style={[styles.shelfJarTarget,{
+          // Keep the center of the painted jar touchable and clear of the brass star.
+          left:`${zoom.left+(parseFloat(anchor.left)+parseFloat(anchor.width)/2)*zoom.scale+2}%`,
+          top:`${zoom.top+(parseFloat(anchor.top)+parseFloat(anchor.height)/2)*zoom.scale}%`,
+        }]}
+        onPress={()=>{noteRoomInteraction();setKeepsakeId('star_jar');}}/>}
+    </>;
+  }
+
+  function jarCard() {
+    return <View style={styles.objectCard}>
+      <Text style={styles.objectTitle}>Paper star jar</Text>
+      <Text style={styles.objectPaperText}>{jar.error ? 'Could not read your saved stars. Reopen the room to try again.'
+        : !jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
+        ? 'Empty for now. Fold one with X and keep it here.'
+        : jar.memory.kept.length===1 ? '1 star kept' : `${jar.memory.kept.length} stars kept`}</Text>
+      {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}
+      {jar.ready && !invitation && <Text style={styles.objectPaperText}>You already folded one together today.</Text>}
+      {jarSelected && control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
+    </View>;
   }
 
   function point(label: string, location: ViewStyle, onPress: () => void, detail?:string) {
@@ -997,16 +1022,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
             <Text style={styles.objectTitle}>{activityKeepsake.title}</Text>
             <Text style={styles.objectPaperText}>{activityKeepsake.note}</Text>
             {control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
-          </View> : <>
-            {ownsJar && <View style={styles.objectCard}>
-              <Text style={styles.objectTitle}>Paper star jar</Text>
-              <Text style={styles.objectPaperText}>{jar.error ? 'Could not read your saved stars. Reopen the room to try again.'
-                : !jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
-                ? 'Empty for now. Fold one with X and keep it here.'
-                : jar.memory.kept.length===1 ? '1 star kept' : `${jar.memory.kept.length} stars kept`}</Text>
-              {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}
-              {jar.ready && !invitation && <Text style={styles.objectPaperText}>You already folded one together today.</Text>}
-            </View>}
+          </View> : jarSelected ? jarCard() : <>
+            {ownsJar && jarCard()}
             {activityKeepsakes.map(item=><Pressable key={item.id} testID={'room-keepsake-'+item.id} accessibilityRole="button"
               accessibilityLabel={'View '+item.title} onPress={()=>setKeepsakeId(item.id)} style={[styles.objectCard,styles.keepsakeRow]}>
               <View style={styles.keepsakeArt}><RoomKeepsakeArt id={item.id}/></View>
@@ -1177,6 +1194,7 @@ const styles=StyleSheet.create({
   keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},
   keepsakeArt:{width:33,height:33},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},
+  shelfJarTarget:{position:'absolute',width:44,height:44,marginLeft:-22,marginTop:-22},
   jarHotspot:{position:'absolute',left:'72.5%',top:'26.5%',width:'11%',height:'9%',minWidth:44,minHeight:44,zIndex:6},
   jarLabel:{...buttonArt.label,position:'absolute',top:-14,alignSelf:'center',backgroundColor:'#202e37',paddingHorizontal:4,paddingVertical:2,borderRadius:3,fontSize:11},
   objectTitle:{color:'#36291f',fontWeight:'800',fontSize:15},
