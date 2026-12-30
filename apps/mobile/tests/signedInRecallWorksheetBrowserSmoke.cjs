@@ -21,6 +21,32 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-recall-worksheet',clock=new D
   await author('Q: '+first+' | A: Check existing behavior; Q: '+second+' | A: Inner join | B: Left join | C: Cross join | Correct: B | Why: Preserves left rows','Regression');await b('Chat').tap();await f('Message X').waitFor();
   await author('Q: '+other+' | A: Unrelated design answer','Design');await b('Chat').tap();await b('Home').tap();await b('Cards').tap();await openProjectCard(page,title,{section:'Practice'});await b('Open revision practice').tap();await b('Revision chapter Regression').tap();await t('2 due · 2 total').waitFor();
   const initial=await read(),data=JSON.parse(initial).find(c=>c.title===title);assert.equal(data.revisionQuestions.length,3);
+  step='actual compact question actions';
+  const row=page.getByTestId('revision-library-row').filter({hasText:first});await row.waitFor();
+  await row.scrollIntoViewIfNeeded();await page.clock.runFor(100);
+  const rowGeometry=async()=>Promise.all(['Practice only: ','Edit question: ','Remove question: '].map(async prefix=>{
+    const control=row.getByRole('button',{name:prefix+first,exact:true});
+    return control.evaluate(el=>{
+      const text=el.querySelector('div');if(!text)throw Error('Missing visible label');
+      const range=document.createRange();range.selectNodeContents(text);
+      const lines=[...new Set([...range.getClientRects()].filter(rect=>rect.width>0&&rect.height>0).map(rect=>Math.round(rect.top)))];
+      const box=el.getBoundingClientRect();
+      return {label:text.textContent,width:box.width,height:box.height,lines:lines.length,y:box.y,x:box.x,background:getComputedStyle(el).backgroundColor,color:getComputedStyle(text).color};
+    });
+  }));
+  const geometry=await rowGeometry();await page.screenshot({path:out+'/library-actions-'+w+'.png'});console.log('Recall action geometry '+w,JSON.stringify(geometry));
+  if(process.env.LIFEQUEST_RECALL_ACTION_BASELINE==='1'){assert.equal(await read(),initial);return;}
+  assert(geometry.every(r=>r.width>=44&&r.height>=44&&r.lines===1),JSON.stringify(geometry));
+  assert(geometry.every((r,i)=>!i||Math.abs(r.y-geometry[0].y)<1&&r.x>=geometry[i-1].x+geometry[i-1].width),JSON.stringify(geometry));
+  assert.notEqual(geometry[0].background,geometry[1].background,'Practice is the primary action, not another identically styled tool');
+  assert(geometry[0].width>=74&&geometry[2].width>=70,'reserve word widths even on the compact viewport');
+  const contrast=(fg,bg)=>{const l=s=>s.match(/\d+/g).slice(0,3).map(n=>Number(n)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);return (Math.max(l(fg),l(bg))+.05)/(Math.min(l(fg),l(bg))+.05);};
+  for(const action of geometry)assert(contrast(action.color,action.background)>=4.5,JSON.stringify(action));
+
+  // All controls retain the exact existing routes. Cancel removal and edit
+  // without saving, then return to the same actual filtered library.
+  await b('Remove question: '+first).tap();await t('Remove this recall card?').waitFor();await b('Keep question').tap();assert.equal(await read(),initial);
+  await b('Edit question: '+first).tap();await heading('Edit recall card').waitFor();await b('Cancel question edit').tap();await row.waitFor();assert.equal(await read(),initial);
   step='question-only private review and real download';
   await b('Save practice sheet').tap();await sheet.waitFor();await t('2 of 2 selected').waitFor();assert.equal(await sheet.getByText(other,{exact:true}).count(),0);assert.equal(await sheet.getByText('Check existing behavior',{exact:true}).count(),0);assert.equal(await sheet.getByRole('checkbox',{name:'Include answer key',exact:true}).getAttribute('aria-checked'),'false');
   await page.screenshot({path:out+'/selection-'+w+'.png'});await b('Review practice sheet').tap();await review.waitFor();await t('2 selected questions · questions only').waitFor();assert.equal(await sheet.getByText(/ANSWER KEY/).count(),0);await page.screenshot({path:out+'/questions-'+w+'.png'});

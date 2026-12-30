@@ -8,6 +8,12 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-named-revision';assert(Number
  const b=n=>page.getByRole('button',{name:n,exact:true}),f=n=>page.getByRole('textbox',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true}),heading=n=>page.getByRole('heading',{name:n,exact:true});
  const send=async text=>{await f('Message X').waitFor();await f('Message X').fill(text);await b('Send message').tap();};
  const goChat=async()=>{await b('Chat with X').tap();await f('Message X').waitFor();};
+ // Cold account entry must wait for real verified planner readiness, not
+ // guess from a name/Coins being visible. The Weekly workload action is
+ // gated by the actual calendar, cards and private-plan readiness. Trial
+ // checks its enabled hit target without sending a request or writing state.
+ const waitForPlanner=async()=>{await b('Quick actions').tap();await f('Search X actions').fill('weekly workload');await b('Weekly workload').click({trial:true});await b('Close quick actions').tap();};
+
  await page.clock.install({time:clock});await ctx.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===new URL(site).origin)return route.continue();if(u.origin!==fixture){external.push(u.origin);return route.abort();}if(u.pathname.includes('/rpc/')&&/complete_occurrence|uncomplete_occurrence|save_reviewed|purchase|award|claim|create_chat_task/.test(u.pathname))writes.push(u.pathname);return route.continue();});
  page.on('pageerror',e=>errors.push(e.message));
  try{
@@ -55,14 +61,14 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-named-revision';assert(Number
     await b('Save revision time').tap();await page.getByText(/Saved study or protected-time records changed|saved exam, chapter or recall questions changed|schedule changed/i).first().waitFor();assert.equal((await card()).studyPlan?.sessions?.length??0,0);
     await b('← Home').tap();await page.reload();await t('Agenda Birch').waitFor();await goChat();
     // Wait for the private planner/account data after the cold reload.
-    await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await b('Plan chapter revision').click({trial:true});await b('Close quick actions').tap();
+    await waitForPlanner();
     await send(command);await checkSource(35);await b('Review study times').tap();await preview.waitFor();await preview.getByRole('checkbox',{name:'Choose Networking: Subnetting at 15:00',exact:true}).waitFor();finalMinutes=35;
   }
   step='confirm and navigate exact linked study block';
   const beforeSave=await card();await b('Save revision time').tap();await t('Study times saved. No reminders were enabled.').waitFor();const study=page.getByTestId('agenda-study-section');await study.getByRole('checkbox',{name:'Studied: Networking: Subnetting',exact:true}).waitFor();const saved=await card(),session=saved.studyPlan.sessions[0];assert.equal(saved.studyPlan.sessions.length,1);assert.equal(session.chapterId,saved.chapters.find(c=>c.title==='Subnetting').id);assert.equal(session.day,target);assert.equal(session.plannedTime,'15:00');assert.equal(session.minutes,finalMinutes);assert.equal(session.studyMethod,'recall');assert.equal(session.complete,false);assert.equal(session.reminderTime,null);assert.deepEqual(saved.revisionQuestions,beforeSave.revisionQuestions);assert.deepEqual(saved.progress,beforeSave.progress);assert.deepEqual(saved.chapters,beforeSave.chapters);assert.equal(await page.evaluate(k=>localStorage.getItem(k),protectedKey),protectedBytes);
   await study.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/revision-saved-'+w+'.png',animations:'disabled'});
   await homeChat();await send(command);await page.getByText(/already has a saved study block on that date/).waitFor();assert.equal((await card()).studyPlan.sessions.length,1);
-  step='cold reopen via exact saved Agenda date';await b('Home').tap();await page.reload();await t('Agenda Birch').waitFor();await t('0 Coins').waitFor();await goChat();await send('Show my plan tomorrow');
+  step='cold reopen via exact saved Agenda date';await b('Home').tap();await page.reload();await t('Agenda Birch').waitFor();await t('0 Coins').waitFor();await goChat();await waitForPlanner();await send('Show my plan tomorrow');
   // A precise timeline query opens the chosen date; it must include the
   // saved linked chapter and the original protected-time records.
   const dayPanel=page.getByTestId('dated-life-overview');await dayPanel.waitFor();await dayPanel.getByText('15:00 · Networking: Subnetting',{exact:true}).waitFor();await dayPanel.getByText('14:00 · Class',{exact:true}).waitFor();await dayPanel.getByText('14:30 · Rest',{exact:true}).waitFor();await b('Open Agenda timeline').tap();const timeline=page.getByTestId('agenda-timeline');await timeline.waitFor();await timeline.getByRole('button',{name:/Open Networking: Subnetting/}).tap();await page.getByTestId('agenda-study-section').getByRole('checkbox',{name:'Studied: Networking: Subnetting',exact:true}).waitFor();assert.deepEqual(await card(),saved);
@@ -72,7 +78,7 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-named-revision';assert(Number
     const home=page.getByRole('button',{name:'← Chat',exact:true});
     if(await home.isVisible()){await home.tap();await b('Home').tap();}else await b('← Home').tap();
     await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();await f('Email').fill('returning@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Returning River').waitFor();await goChat();
-    await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await b('Plan chapter revision').click({trial:true});await b('Close quick actions').tap();
+    await waitForPlanner();
     await send(command);await page.getByText(/couldn’t find that exact active exam/).waitFor();assert.equal(await planner.count(),0);
   }
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);

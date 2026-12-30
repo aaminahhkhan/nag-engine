@@ -354,9 +354,9 @@ export default function RevisionPractice({ questions, chapters, progress, today,
                 {selection?<Pressable accessibilityRole="checkbox" aria-checked={selectedIds.has(question.id)} accessibilityLabel={'Select question: '+question.prompt} accessibilityState={{checked:selectedIds.has(question.id),disabled:saving||selection.length>=500&&!selectedIds.has(question.id)}} disabled={saving||selection.length>=500&&!selectedIds.has(question.id)} onPress={()=>toggleQuestion(question)} style={[styles.selectionChoice,selectedIds.has(question.id)&&styles.selectionChecked]}><Text style={styles.selectionChoiceText}>{selectedIds.has(question.id)?'✓ Selected':'□ Select question'}</Text></Pressable>:removeId===question.id?<View style={styles.removalReview}><Text style={styles.removalTitle}>Remove this recall card?</Text><Text style={styles.removalText}>{removeOriginal?.prompt}</Text><Text style={styles.removalText}>It won't appear in future practice. Past results stay in progress history.</Text>{(removalStale||!!error)&&<Text accessibilityLiveRegion="polite" style={styles.editorError}>{removalStale?staleReviewText:error}</Text>}
                   <View style={styles.actions}><RecallAction grow danger label="Confirm remove question" disabled={saving||removalStale} onPress={()=>{if(!removeOriginal||removalStale)return;void onChange({kind:'remove',original:removeOriginal}).then(result=>{if(result.ok){setRemoveOriginal(null);setError('');}else setError(result.error??'Could not verify the removal. Reload the cards.');});}}/>
                     <RecallAction grow label="Keep question" disabled={saving} onPress={()=>{setRemoveOriginal(null);setError('');}}/></View></View>:
-                  <View style={styles.actions}><RecallAction grow label={'Practice only: '+question.prompt} displayLabel="Practise" disabled={saving} onPress={()=>{setRemoveOriginal(null);start([question]);}}/>
-                    {!restricted&&<><RecallAction grow label={'Edit question: '+question.prompt} displayLabel="Edit" disabled={saving} onPress={()=>{setError('');setOriginal(question);setEditorChaptersOpen(false);setEditor(question);}}/>
-                    <RecallAction grow label={'Remove question: '+question.prompt} displayLabel="Remove" disabled={saving} onPress={()=>{setError('');setRemoveOriginal(question);}}/></>}</View>}
+                  <View style={styles.libraryActions}><RecallAction rowMinWidth={74} primary label={'Practice only: '+question.prompt} displayLabel="Practise" disabled={saving} onPress={()=>{setRemoveOriginal(null);start([question]);}}/>
+                    {!restricted&&<><RecallAction rowMinWidth={44} label={'Edit question: '+question.prompt} displayLabel="Edit" disabled={saving} onPress={()=>{setError('');setOriginal(question);setEditorChaptersOpen(false);setEditor(question);}}/>
+                    <RecallAction rowMinWidth={70} label={'Remove question: '+question.prompt} displayLabel="Remove" disabled={saving} onPress={()=>{setError('');setRemoveOriginal(question);}}/></>}</View>}
               </View>;})}
               {shown.length<scoped.length&&<RecallAction label={'Show more questions ('+Math.min(12,scoped.length-shown.length)+')'} disabled={saving} onPress={()=>setLimit(n=>n+12)}/>}
             </View>
@@ -368,9 +368,9 @@ export default function RevisionPractice({ questions, chapters, progress, today,
   </View>;
 }
 
-function RecallAction({label,displayLabel,primary=false,danger=false,grow=false,selected=false,expanded,disabled=false,onPress}:{label:string;displayLabel?:string;primary?:boolean;danger?:boolean;grow?:boolean;selected?:boolean;expanded?:boolean;disabled?:boolean;onPress:()=>void}){
+function RecallAction({label,displayLabel,primary=false,danger=false,grow=false,rowMinWidth,selected=false,expanded,disabled=false,onPress}:{label:string;displayLabel?:string;primary?:boolean;danger?:boolean;grow?:boolean;rowMinWidth?:number;selected?:boolean;expanded?:boolean;disabled?:boolean;onPress:()=>void}){
  const styles=usePaletteStyles(paletteBase_styles);
- return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,...(selected?{selected:true}:{}),...(expanded!==undefined?{expanded}:{})}} disabled={disabled} onPress={onPress} style={({pressed})=>[styles.recallAction,primary&&styles.recallPrimary,danger&&styles.recallDanger,selected&&styles.recallSelected,grow&&styles.actionGrow,disabled&&styles.recallDisabled,pressed&&styles.recallPressed]}><Text style={[styles.recallLabel,primary&&styles.recallPrimaryLabel,danger&&styles.recallDangerLabel,selected&&styles.recallSelectedLabel]}>{displayLabel??label}</Text></Pressable>;
+ return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,...(selected?{selected:true}:{}),...(expanded!==undefined?{expanded}:{})}} disabled={disabled} onPress={onPress} style={({pressed})=>[styles.recallAction,primary&&styles.recallPrimary,danger&&styles.recallDanger,selected&&styles.recallSelected,grow&&styles.actionGrow,rowMinWidth!==undefined&&[styles.libraryAction,{minWidth:rowMinWidth}],rowMinWidth!==undefined&&primary&&styles.libraryPractice,disabled&&styles.recallDisabled,pressed&&styles.recallPressed]}><Text style={[styles.recallLabel,primary&&styles.recallPrimaryLabel,danger&&styles.recallDangerLabel,selected&&styles.recallSelectedLabel,rowMinWidth!==undefined&&primary&&styles.libraryPracticeLabel]}>{displayLabel??label}</Text></Pressable>;
 }
 
 function Explanation({text}:{text:string}){
@@ -403,6 +403,12 @@ const styles = StyleSheet.create({
   explanation:{backgroundColor:semantic.plan.surface,borderRadius:8,padding:10,gap:4,borderWidth:1,borderColor:blue.paperBorder},
   explanationInput:{minHeight:76,textAlignVertical:'top'},
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  // Reserve real label widths instead of three equal 30% bases. The row
+  // can wrap at larger accessibility fonts, never squeeze a word to fit.
+  libraryActions:{flexDirection:'row',flexWrap:'wrap',gap:4},
+  libraryAction:{flexGrow:1,flexShrink:0,flexBasis:'auto',paddingHorizontal:6},
+  libraryPractice:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink},
+  libraryPracticeLabel:{color:semantic.plan.ink,fontWeight:'800'},
   question: { borderTopWidth: 1, borderTopColor: blue.paperBorder, paddingTop: 6,gap:6 },
   choice:{...art.tile,minHeight:48,justifyContent:'center',paddingHorizontal:8,paddingVertical:6},
   chosen:{...art.primary},

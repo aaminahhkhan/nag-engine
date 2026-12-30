@@ -2085,6 +2085,139 @@ def document_node(labels,timeout=25,scroll=False):
         time.sleep(.2)
     raise AssertionError("System folder picker did not expose "+str(labels))
 
+
+# These are isolated emulator fixtures, not arbitrary user paths. API 36 may
+# reopen the folder chooser at the physical directory used by a previous text
+# picker. Its disabled ancestor breadcrumbs are not directory rows or buttons.
+FIXTURE_FOLDER_NAMES={"LifeQuestFolderQA","LifeQuestTextQA","LifeQuestRecallSheetQA","LifeQuestPlanCopyQA"}
+
+
+def folder_picker_breadcrumbs(tree):
+    """Read the real folder chooser's current visible path; never tap a crumb."""
+    nodes=list(tree.iter("node"))
+    if document_overflow_open(tree) or document_picker_footer(tree) is None:return None
+    if any(n.get("package") and not n.get("package","").lower().endswith("documentsui") for n in nodes):
+        return None
+    roots=[n for n in nodes if n.get("package","").lower().endswith("documentsui")
+        and n.get("resource-id","").endswith(":id/horizontal_breadcrumb") and ui.visible_bounds(n)]
+    if len(roots)!=1:return None
+    crumbs=[n for n in roots[0].iter("node") if n.get("package","").lower().endswith("documentsui")
+        and n.get("resource-id","").endswith(":id/breadcrumb_text") and n.get("text","").strip()
+        and ui.visible_bounds(n)]
+    if not crumbs or crumbs[-1].get("enabled")!="true" or any(n.get("enabled")!="false" for n in crumbs[:-1]):
+        return None
+    path=tuple(n.get("text").strip() for n in crumbs)
+    if len(set(path))!=len(path):return None
+    # The actual nested API36 screenshot corroborates the last (enabled)
+    # crumb with the directory header. Reject mismatched/ambiguous headers.
+    headers=[n.get("text","").strip() for n in nodes if n.get("package","").lower().endswith("documentsui")
+        and n.get("resource-id","").endswith(":id/header_title") and n.get("text","").strip()]
+    toolbar_titles=[n.get("text","").strip() for t in nodes
+        if t.get("package","").lower().endswith("documentsui") and t.get("resource-id","").endswith(":id/toolbar")
+        for n in t.iter("node") if n.get("class")=="android.widget.TextView"
+        and n.get("package","").lower().endswith("documentsui") and ui.visible_bounds(n)
+        and n.get("enabled")=="true" and n.get("text","").strip()]
+    if len(path)>1 and (headers and headers!=["Files in "+path[-1]] or
+        not headers and toolbar_titles!=[path[-1]]):return None
+    return path
+
+
+def fixture_download_path(path):
+    """Only a visible physical Download path and known QA descendants."""
+    if not path or path.count("Download")!=1:return False
+    tail=path[path.index("Download")+1:]
+    return not tail or tail[0] in FIXTURE_FOLDER_NAMES and all(part=="nested" for part in tail[1:])
+
+
+def navigate_fixture_download(path):
+    """Back only from a verified nested chooser; verify each exact parent.
+
+    The real 18239875945 hierarchy has disabled Download and root crumbs in
+    LifeQuestTextQA, with no drawer button. Back moves one directory upward;
+    it must never be repeated after the app or a different path is visible.
+    """
+    if not fixture_download_path(path):raise AssertionError("Unverified physical fixture folder path")
+    for _ in range(6):
+        if path[-1]=="Download":return
+        # Refresh immediately before the navigation, not from an old dump.
+        if folder_picker_breadcrumbs(ui.ui_tree())!=path:
+            raise AssertionError("DocumentsUI path changed before parent navigation")
+        ui.capture("native-fixture-folder-parent-"+path[path.index("Download")+1]+"-"+str(len(path)))
+        ui.adb("shell","input","keyevent","KEYCODE_BACK")
+        expected=path[:-1];deadline=time.monotonic()+15
+        while time.monotonic()<deadline:
+            tree=ui.ui_tree()
+            packages={n.get("package","") for n in tree.iter("node")}
+            if not any(p.lower().endswith("documentsui") for p in packages):
+                raise AssertionError("Parent navigation left the real folder chooser")
+            current=folder_picker_breadcrumbs(tree)
+            if current==expected:
+                path=current
+                break
+            # A long folder name may hide the leftmost physical-storage
+            # crumb. After Back it can become visible again. Permit exactly
+            # that one newly visible root, verified from the actual emulator.
+            if current and expected and expected[0]=="Download" and current[1:]==expected:
+                model=ui.adb("shell","getprop","ro.product.model").decode(errors="replace").strip()
+                if model and len(model)<100 and current[0] in {model,"Internal storage"}:
+                    path=current
+                    break
+            if current is not None and current!=path:
+                raise AssertionError("DocumentsUI did not reach the exact expected parent")
+            time.sleep(.25)
+        else:raise AssertionError("DocumentsUI did not expose the exact parent after Back")
+    raise AssertionError("Fixture folder nesting exceeded bounded navigation")
+
+
+def wait_for_folder_picker_tree():
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        tree=ui.ui_tree()
+        if document_picker_footer(tree) is not None and not document_overflow_open(tree):return tree
+        time.sleep(.25)
+    raise AssertionError("Real Android folder chooser did not expose its folder action")
+
+
+def open_fixture_folder(name):
+    """Open one exact physical fixture folder through Android's real chooser."""
+    if name not in FIXTURE_FOLDER_NAMES:raise AssertionError("Unexpected isolated fixture folder")
+    path=folder_picker_breadcrumbs(wait_for_folder_picker_tree())
+    if fixture_download_path(path):
+        navigate_fixture_download(path)
+    else:
+        # No verified nested path: use the actual physical directory row or
+        # root drawer. Never tap a disabled ancestor/toolbar by coordinates.
+        try:
+            downloads=document_node(["Download"],timeout=8,scroll=True)
+        except AssertionError:
+            model=ui.adb("shell","getprop","ro.product.model").decode(errors="replace").strip()
+            assert model and len(model)<100,"Could not identify test emulator storage root"
+            ui.touch(document_node(["Show roots","Open navigation drawer"],timeout=15))
+            ui.touch(document_node([model,"Internal storage"],timeout=20))
+            path=folder_picker_breadcrumbs(wait_for_folder_picker_tree())
+            if fixture_download_path(path):
+                navigate_fixture_download(path)
+                downloads=None
+            else:
+                downloads=document_node(["Download"],timeout=30,scroll=True)
+        if downloads is not None:ui.touch(downloads)
+    qa_folder=document_node([name],timeout=45,scroll=True)
+    ui.capture("native-fixture-folder-visible-"+name)
+    ui.touch(qa_folder)
+    # Authorize only the folder whose actual visible current path agrees
+    # with the selected row, never a previous/current or virtual folder.
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        tree=ui.ui_tree()
+        actual=folder_picker_breadcrumbs(tree)
+        if actual and actual[-2:]==("Download",name):
+            ui.capture("native-fixture-folder-confirm-"+name)
+            return
+        if not any(n.get("package","").lower().endswith("documentsui") for n in tree.iter("node")):
+            raise AssertionError("Exact fixture folder chooser unexpectedly closed")
+        time.sleep(.25)
+    raise AssertionError("DocumentsUI did not confirm the exact physical fixture folder "+name)
+
 def native_folder_evidence():
     # Only synthetic emulator files. The actual DocumentsUI activity is used,
     # not injected metadata, app state, broad storage permission or a fake picker.
@@ -2105,26 +2238,10 @@ def native_folder_evidence():
         if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
         time.sleep(.2)
     else:raise AssertionError("Native folder action did not open Android DocumentsUI")
-    ui.adb("shell","input","keyevent","KEYCODE_BACK")
+    cancel_open_document("Folder selection cancelled. Nothing was changed.")
     ui.find("Folder selection cancelled. Nothing was changed.")
     button("Choose a folder")
-    try:
-        qa_folder=document_node(["LifeQuestFolderQA"],timeout=5,scroll=True)
-    except AssertionError:
-        # API 36 can reopen at the internal-storage root with no navigation
-        # drawer button at all. The actual root grid already has Download.
-        # Do not toggle layouts: the ae52fc0 artifact showed the overflow
-        # menu, not the list, after the optional toggle intercepted navigation.
-        try:
-            downloads=document_node(["Download","Downloads"],timeout=60,scroll=True)
-        except AssertionError:
-            ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
-            downloads=document_node(["Downloads","Download"],timeout=15)
-        ui.capture("native-folder-root-visible-download")
-        ui.touch(downloads)
-        qa_folder=document_node(["LifeQuestFolderQA"],timeout=60,scroll=True)
-    ui.capture("native-folder-visible-fixture")
-    ui.touch(qa_folder)
+    open_fixture_folder("LifeQuestFolderQA")
     ui.touch(document_node(["Use this folder"]))
     ui.touch(document_node(["Allow"]))
     ui.find("Review before saving")
@@ -2325,6 +2442,20 @@ def native_recall_file_import():
     ui.study_card_section("Practice");button("Open revision practice",scroll=True)
     ui.scroll_find("Native subnet draft?");ui.scroll_find("Native join quiz?");absent("Native discarded card?");absent(source.name)
     ui.capture("native-mixed-recall-cold")
+    # Actual cramped API36 artifact split Practise/Remove over two lines.
+    # Keep all exact controls intact and require their generous visible
+    # widths on the short 320dp stock emulator; capture the real row.
+    library_actions=["Practice only: Native subnet draft?","Edit question: Native subnet draft?","Remove question: Native subnet draft?"]
+    for label in library_actions:ui.scroll_find(label)
+    snapshot=ui.ui_tree()
+    controls=[ui.matching_node(snapshot,label,exact=True,checkable=False) for label in library_actions]
+    assert all(c is not None for c in controls),"Recall row actions are not all visible"
+    rects=[ui.visible_bounds(c) for c in controls]
+    assert all(r and r[3]-r[1]>=44 for r in rects),rects
+    assert rects[0][2]-rects[0][0]>=70 and rects[1][2]-rects[1][0]>=44 and rects[2][2]-rects[2][0]>=66,rects
+    assert max(r[1] for r in rects)-min(r[1] for r in rects)<=2 and all(rects[i][2]<=rects[i+1][0] for i in range(2)),rects
+    ui.capture("native-recall-compact-actions")
+
     # Actual private worksheet uses the current authored library filter and
     # explicit answer-key consent; real native cancellation and selected
     # folder save must preserve the existing recall library and source.
@@ -2343,15 +2474,7 @@ def native_recall_file_import():
     ui.capture("native-recall-sheet-reviewed")
     sheet_folder="/sdcard/Download/LifeQuestRecallSheetQA";ui.adb("shell","mkdir","-p",sheet_folder)
     button("Save private text file",scroll=True)
-    try:
-        directory=document_node(["LifeQuestRecallSheetQA"],timeout=5,scroll=True)
-    except AssertionError:
-        try:downloads=document_node(["Download","Downloads"],timeout=45,scroll=True)
-        except AssertionError:
-            ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
-            downloads=document_node(["Downloads","Download"],timeout=15)
-        ui.touch(downloads);directory=document_node(["LifeQuestRecallSheetQA"],timeout=45,scroll=True)
-    ui.touch(directory);ui.touch(document_node(["Use this folder"]));ui.touch(document_node(["Allow"]))
+    open_fixture_folder("LifeQuestRecallSheetQA");ui.touch(document_node(["Use this folder"]));ui.touch(document_node(["Allow"]))
     ui.scroll_find("Practice sheet saved in the chosen folder.");ui.capture("native-recall-sheet-saved")
     files=ui.adb("shell","ls",sheet_folder).decode().splitlines()
     assert len(files)==1 and re.fullmatch(r"lifequest-recall-\d{4}-\d{2}-\d{2}\.txt",files[0]),files
@@ -3726,16 +3849,7 @@ def native_deadline_review():
     folder="/sdcard/Download/LifeQuestPlanCopyQA"
     ui.adb("shell","mkdir","-p",folder)
     button("Confirm save text file",scroll=True)
-    try:
-        directory=document_node(["LifeQuestPlanCopyQA"],timeout=5,scroll=True)
-    except AssertionError:
-        try:
-            downloads=document_node(["Download","Downloads"],timeout=45,scroll=True)
-        except AssertionError:
-            ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
-            downloads=document_node(["Downloads","Download"],timeout=15)
-        ui.touch(downloads);directory=document_node(["LifeQuestPlanCopyQA"],timeout=45,scroll=True)
-    ui.touch(directory);ui.touch(document_node(["Use this folder"]));ui.touch(document_node(["Allow"]))
+    open_fixture_folder("LifeQuestPlanCopyQA");ui.touch(document_node(["Use this folder"]));ui.touch(document_node(["Allow"]))
     ui.scroll_find("Plan saved in the chosen folder.");ui.capture("native-week-plan-copy-saved")
     files=ui.adb("shell","ls",folder).decode().splitlines()
     assert len(files)==1 and re.fullmatch(r"lifequest-plan-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.txt",files[0]),files

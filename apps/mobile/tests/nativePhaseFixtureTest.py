@@ -246,6 +246,93 @@ class NativePhaseFixture(unittest.TestCase):
         ET.SubElement(ET.SubElement(directory,'node',ambiguous),'node',label)
         self.assertIsNone(smoke.document_picker_target(root,["Download"],directory_only=True))
 
+    @staticmethod
+    def folder_path_tree(*parts,header=True,footer=True):
+        # Minimized exact API36 18239875945 geometry: ancestors are disabled
+        # text, the current crumb enabled, and the actual footer pinned.
+        pk="com.google.android.documentsui"
+        tree=ET.Element("hierarchy")
+        root=ET.SubElement(tree,"node",{"package":pk})
+        bar=ET.SubElement(root,"node",{"package":pk,"resource-id":pk+":id/horizontal_breadcrumb","bounds":"[0,72][320,120]"})
+        for i,label in enumerate(parts):
+            parent=ET.SubElement(bar,"node",{"package":pk,"enabled":"true","clickable":"false"})
+            ET.SubElement(parent,"node",{"package":pk,"resource-id":pk+":id/breadcrumb_text","text":label,
+                "enabled":"true" if i==len(parts)-1 else "false","clickable":"false","bounds":f"[{i*80},72][{(i+1)*80},120]"})
+        if header:
+            ET.SubElement(root,"node",{"package":pk,"resource-id":pk+":id/header_title","text":"Files in "+parts[-1]})
+        else:
+            toolbar=ET.SubElement(root,"node",{"package":pk,"resource-id":pk+":id/toolbar"})
+            ET.SubElement(toolbar,"node",{"package":pk,"class":"android.widget.TextView","enabled":"true","bounds":"[16,34][168,62]","text":parts[-1]})
+        ET.SubElement(root,"node",{"package":pk,"resource-id":pk+":id/dir_list","bounds":"[0,24][320,640]","scrollable":"true"})
+        if footer:
+            ET.SubElement(root,"node",{"package":pk,"text":"USE THIS FOLDER","bounds":"[14,568][306,616]","clickable":"true","enabled":"true"})
+        return tree
+
+    def test_observed_disabled_download_crumb_is_parent_evidence_not_a_click_target(self):
+        path=("sdk_gphone64_x86_64","Download","LifeQuestTextQA")
+        tree=self.folder_path_tree(*path)
+        self.assertEqual(smoke.folder_picker_breadcrumbs(tree),path)
+        self.assertTrue(smoke.fixture_download_path(path))
+        self.assertIsNone(smoke.document_picker_target(tree,["Download"],directory_only=True))
+        self.assertIsNone(smoke.document_picker_target(tree,["Download"]))
+        self.assertFalse(smoke.fixture_download_path(("Other storage","Download","unrelated")))
+        self.assertIsNone(smoke.folder_picker_breadcrumbs(self.folder_path_tree(*path,footer=False)))
+        self.assertEqual(smoke.folder_picker_breadcrumbs(self.folder_path_tree("sdk","Download","LifeQuestRecallSheetQA",header=False)),("sdk","Download","LifeQuestRecallSheetQA"))
+        broken=self.folder_path_tree(*path)
+        next(n for n in broken.iter("node") if n.get("resource-id","").endswith("header_title")).set("text","Files in unrelated")
+        self.assertIsNone(smoke.folder_picker_breadcrumbs(broken))
+
+    def test_verified_parent_navigation_uses_one_back_per_observed_level(self):
+        path=("sdk_gphone64_x86_64","Download","LifeQuestTextQA","nested")
+        trees=[self.folder_path_tree(*path),self.folder_path_tree(*path[:-1]),self.folder_path_tree(*path[:-1]),self.folder_path_tree(*path[:-2])]
+        with patch.object(smoke.ui,"ui_tree",side_effect=trees),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.ui,"capture"),patch.object(smoke.time,"sleep"):
+            smoke.navigate_fixture_download(path)
+            self.assertEqual([call.args for call in adb.call_args_list],[("shell","input","keyevent","KEYCODE_BACK")]*2)
+        with patch.object(smoke.ui,"adb") as adb:
+            smoke.navigate_fixture_download(path[:2]);adb.assert_not_called()
+
+    def test_clipped_storage_root_can_reappear_only_with_exact_emulator_identity(self):
+        path=("Download","LifeQuestRecallSheetQA")
+        actual=self.folder_path_tree("sdk_gphone64_x86_64","Download")
+        with patch.object(smoke.ui,"ui_tree",side_effect=[self.folder_path_tree(*path),actual]),patch.object(smoke.ui,"adb",side_effect=[b"",b"sdk_gphone64_x86_64\n"]) as adb,patch.object(smoke.ui,"capture"),patch.object(smoke.time,"sleep"):
+            smoke.navigate_fixture_download(path)
+            self.assertEqual([call.args for call in adb.call_args_list],[("shell","input","keyevent","KEYCODE_BACK"),("shell","getprop","ro.product.model")])
+        with patch.object(smoke.ui,"ui_tree",side_effect=[self.folder_path_tree(*path),actual]),patch.object(smoke.ui,"adb",side_effect=[b"",b"unrelated\n"]) as adb,patch.object(smoke.ui,"capture"):
+            with self.assertRaisesRegex(AssertionError,"exact expected parent"):smoke.navigate_fixture_download(path)
+            self.assertEqual(adb.call_count,2)
+
+    def test_parent_navigation_refuses_app_or_mismatched_breadcrumb_without_second_back(self):
+        path=("sdk_gphone64_x86_64","Download","LifeQuestTextQA")
+        nonpicker=ET.fromstring('<hierarchy><node package="com.aaminahhkhan.lifequest.authqa"/></hierarchy>')
+        for after,error in [(nonpicker,"left the real folder chooser"),(self.folder_path_tree("sdk_gphone64_x86_64","Other"),"exact expected parent")]:
+            with self.subTest(error=error),patch.object(smoke.ui,"ui_tree",side_effect=[self.folder_path_tree(*path),after]),patch.object(smoke.ui,"adb") as adb,patch.object(smoke.ui,"capture"),patch.object(smoke.time,"sleep"):
+                with self.assertRaisesRegex(AssertionError,error):smoke.navigate_fixture_download(path)
+                adb.assert_called_once_with("shell","input","keyevent","KEYCODE_BACK")
+
+    def test_exact_worksheet_folder_selection_is_verified_before_permission(self):
+        nested=self.folder_path_tree("sdk","Download","LifeQuestTextQA")
+        selected=self.folder_path_tree("sdk","Download","LifeQuestRecallSheetQA",header=False)
+        row=object()
+        with patch.object(smoke,"wait_for_folder_picker_tree",return_value=nested),patch.object(smoke,"navigate_fixture_download") as back,patch.object(smoke,"document_node",return_value=row) as lookup,patch.object(smoke.ui,"touch") as touch,patch.object(smoke.ui,"ui_tree",return_value=selected),patch.object(smoke.ui,"capture"):
+            smoke.open_fixture_folder("LifeQuestRecallSheetQA")
+            back.assert_called_once_with(("sdk","Download","LifeQuestTextQA"))
+            lookup.assert_called_once_with(["LifeQuestRecallSheetQA"],timeout=45,scroll=True)
+            touch.assert_called_once_with(row)
+        # Returning to the app instead of the exact folder cannot grant it.
+        with patch.object(smoke,"wait_for_folder_picker_tree",return_value=nested),patch.object(smoke,"navigate_fixture_download"),patch.object(smoke,"document_node",return_value=row),patch.object(smoke.ui,"touch") as touch,patch.object(smoke.ui,"ui_tree",return_value=ET.fromstring('<hierarchy><node package="app"/></hierarchy>')),patch.object(smoke.ui,"capture"):
+            with self.assertRaisesRegex(AssertionError,"unexpectedly closed"):smoke.open_fixture_folder("LifeQuestRecallSheetQA")
+            touch.assert_called_once_with(row)
+
+    def test_fixture_folder_root_fallback_chooses_physical_storage_not_virtual_downloads(self):
+        root=self.folder_path_tree("sdk_gphone64_x86_64")
+        selected=self.folder_path_tree("sdk_gphone64_x86_64","Download","LifeQuestPlanCopyQA")
+        drawer,physical,download,row=object(),object(),object(),object()
+        with patch.object(smoke,"wait_for_folder_picker_tree",side_effect=[root,root]),patch.object(smoke,"document_node",side_effect=[AssertionError("root row missing"),drawer,physical,download,row]) as lookup,patch.object(smoke.ui,"adb",return_value=b"sdk_gphone64_x86_64\n") as adb,patch.object(smoke.ui,"touch") as touch,patch.object(smoke.ui,"ui_tree",return_value=selected),patch.object(smoke.ui,"capture"):
+            smoke.open_fixture_folder("LifeQuestPlanCopyQA")
+            self.assertEqual([c.args[0] for c in lookup.call_args_list],[["Download"],["Show roots","Open navigation drawer"],["sdk_gphone64_x86_64","Internal storage"],["Download"],["LifeQuestPlanCopyQA"]])
+            self.assertEqual([c.args[0] for c in touch.call_args_list],[drawer,physical,download,row])
+            adb.assert_called_once_with("shell","getprop","ro.product.model")
+
     def test_compressed_tree_is_fresh_and_rejects_non_picker(self):
         directory=b'<hierarchy><node package="com.google.android.documentsui" resource-id="com.google.android.documentsui:id/dir_list" bounds="[0,24][320,640]"/></hierarchy>'
         with patch.object(smoke.ui,'adb',side_effect=[b'',b'UI hierarchy dumped',directory]) as adb:
