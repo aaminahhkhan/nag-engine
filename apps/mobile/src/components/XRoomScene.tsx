@@ -225,6 +225,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const drawerEntry = roomNotePages.find(page => page.id === drawerPage);
   const drawerRead = notebook.pages.some(page => page.id === drawerPage && page.read);
   const topDrawerNote = notebook.pages.at(-1);
+  const earlierDrawerNotes = notebook.pages.slice(0,-1).reverse();
   const topDrawerTitle = roomNotePages.find(page => page.id === topDrawerNote?.id)?.title;
   useEffect(() => {
     const session = {saving:false};
@@ -745,7 +746,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       } else if (drawerPacket !== previous.drawerPacket) {
         target = find('room-gift-packet-back') ?? find('room-drawer-photo-packet');
       } else if (drawerPage !== previous.drawerPage) {
-        target = drawerPage ? find('room-open-folded-note') ?? find('room-drawer-return') : find('room-drawer-note-opener');
+        target = drawerPage ? find('room-open-folded-note') ?? find('room-drawer-return')
+          : find('room-drawer-history-'+previous.drawerPage) ?? find('room-drawer-note-opener');
       } else if (drawerPage && drawerRead && !previous.drawerRead) {
         target = find('room-drawer-return');
       } else if (shelfInspection !== previous.shelfInspection) {
@@ -1020,7 +1022,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
           else setPhotoAlbumOpen(true);
         }}
         onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setDrawerReturnFocus('envelope');setLettersOpen(true);}}/>}
-      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !!drawerPacket || !hasRoomPhotos) &&
+      {(closeUp==='shelf' || !notebook.pages.length || !!earlierDrawerNotes.length || !!notebookError || !!drawerEntry || photoAlbumOpen || !!drawerPacket || !hasRoomPhotos) &&
       <View pointerEvents="box-none" style={isDrawerOverview ? drawerOverviewBounds : StyleSheet.absoluteFill}>
       <ScrollView style={[styles.zoomDetails, isDrawerOverview && styles.drawerOverviewDetails]} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
@@ -1079,6 +1081,18 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
           </View> : <>
             {!!notebookError && <Text style={styles.objectText} accessibilityLiveRegion="polite">{notebookError}</Text>}
             {!notebook.pages.length&&!notebookError&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
+            {!!earlierDrawerNotes.length && <Text accessibilityRole="header" style={styles.objectText}>Earlier notes</Text>}
+            {earlierDrawerNotes.map(saved=>{
+              const page=roomNotePages.find(item=>item.id===saved.id);
+              if(!page)return null;
+              const status=saved.read?'Opened':'Folded';
+              return <Pressable key={page.id} testID={'room-drawer-history-'+page.id} accessibilityRole="button"
+                accessibilityLabel={`Inspect earlier note: ${page.title}, ${status.toLowerCase()}`}
+                onPress={()=>setDrawerPage(page.id)} style={[styles.objectCard,styles.drawerHistoryRow]}>
+                <Text style={styles.drawerHistoryTitle}>{page.title}</Text>
+                <Text style={styles.drawerHistoryStatus}>{status}</Text>
+              </Pressable>;
+            })}
             {!photos.album.earned.length&&<View style={styles.objectCard}>
               <Text style={styles.objectTitle}>X’s photo album</Text>
               <Text style={styles.objectPaperText}>Photos are earned through level and trust, never bought.</Text>
@@ -1203,6 +1217,9 @@ const styles=StyleSheet.create({
   drawerOverviewDetails:{maxHeight:'100%'},
   zoomContent:{padding:12,gap:8},
   giftPacketContents:{gap:10},
+  drawerHistoryRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
+  drawerHistoryTitle:{flex:1,color:'#36291f',fontWeight:'800',fontSize:15},
+  drawerHistoryStatus:{color:'#4d392c',fontSize:12},
   keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},
   keepsakeArt:{width:33,height:33},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},

@@ -178,9 +178,67 @@ async function checkFurniture(browser, width, height) {
     await context.close();
   }
 }
+async function checkEarlierNotes(browser, width, height) {
+  const context = await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
+  const key = '@lifequest/room-notebook/v1/offline-room-preview';
+  const saved = {lastEncounter:'2026-12-25',pages:[
+    {id:'quiet-room',read:false},
+    {id:'kept-place',read:true},
+    {id:'rain',read:false},
+  ]};
+  await context.addInitScript(({key,saved})=>{
+    if(localStorage.getItem(key)===null) localStorage.setItem(key,JSON.stringify(saved));
+  },{key,saved});
+  const page = await context.newPage();
+  const button = name => page.getByRole('button',{name,exact:true});
+  const read = () => page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+  const folded = button('Inspect earlier note: When the room gets quiet, folded');
+  const opened = button('Inspect earlier note: A place kept, opened');
+  const newest = button('Inspect note in the drawer: On a rainy day');
+  try {
+    await page.goto(url);
+    await button('Drawer').tap();
+    await folded.waitFor({timeout:5000});
+    assert.equal(await newest.count(),1,'The newest note still has a physical drawer target');
+    assert.equal(await page.getByText(/I left a bookmark right here/).count(),0,'The overview shows titles without revealing note text');
+    assert.deepEqual(await read(),saved);
+    const row = await opened.boundingBox();
+    assert.ok(row && row.width>=44 && row.height>=44,'The saved note row has a 44×44 touch target');
+    if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-drawer-earlier-notes.png`)});
+    await opened.tap();
+    await page.getByText(/I left a bookmark right here/).waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-drawer-history-kept-place');
+    assert.deepEqual(await read(),saved,'Viewing a previously opened note leaves its saved bytes alone');
+    await folded.focus();
+    await page.keyboard.press('Enter');
+    await button('Open folded note').waitFor();
+    assert.equal(await page.getByText(/I pretend not to notice when you come back/).count(),0);
+    assert.deepEqual(await read(),saved,'Inspecting a folded note does not open it');
+    await button('Open folded note').tap();
+    await page.getByText(/I pretend not to notice when you come back/).waitFor();
+    await button('Back to drawer').tap();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-drawer-history-quiet-room');
+    const updated={...saved,pages:saved.pages.map(note=>note.id==='quiet-room'?{...note,read:true}:note)};
+    assert.deepEqual(await read(),updated,'Only the exact explicitly opened note is changed');
+    await page.reload();
+    await button('Drawer').tap();
+    await button('Inspect earlier note: When the room gets quiet, opened').waitFor();
+    await newest.tap();
+    await button('Open folded note').waitFor();
+    assert.deepEqual(await read(),updated,'The latest physical note remains folded after reload');
+    console.log(`PASS: ${width}×${height} exact earlier notes, folded privacy, focus return and reload`);
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true});
   try{
-    for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) await checkFurniture(browser,width,height);
+    for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) {
+      await checkEarlierNotes(browser,width,height);
+      await checkFurniture(browser,width,height);
+    }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
