@@ -3311,6 +3311,7 @@ def native_free_learning_path():
     button("Require each selected step in order",scroll=True);ui.scroll_find("Requires Arrays")
     button("Save selected learning steps",scroll=True);ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
     button("Chat");fill_chat_command("What can I do in 25 minutes");button("Send message")
+    assert_result_keyboard_closed()
     ui.scroll_find("READY LEARNING STEP");ui.scroll_find("Arrays · 10 min")
     ui.capture("native-spare-learning-x");button("Open saved learning step",scroll=True)
     ui.scroll_find("FROM YOUR FREE-TIME REVIEW");ui.scroll_find("Arrays")
@@ -4063,11 +4064,18 @@ def planning_review_phase(existing=False):
     ui.scroll_find("Saved 2 progress notes on your cards.",exact=False)
     if not existing:
         fill_chat_command("Show my card notes today");button("Send message")
-        assert_result_keyboard_closed()
-        ui.scroll_find("You recorded 2 card notes today.",exact=False)
-        ui.scroll_find("Cedar review exam: Revised chapter",exact=False)
-        ui.scroll_find("Cedar mixed report: Drafted outline",exact=False)
+        ui.find("Progress notes");ui.find("2 saved notes")
+        ui.scroll_find("Cedar review exam");ui.scroll_find("Revised chapter")
+        ui.scroll_find("Cedar mixed report");ui.scroll_find("Drafted outline")
+        display=ui.adb("shell","wm","size").decode(errors="replace")
+        sizes=re.findall(r"size:\s*(\d+)x(\d+)",display)
+        assert sizes,"Cannot verify progress-note viewport"
+        close_bounds=ui.visible_bounds(ui.find("Back to Chat"))
+        assert close_bounds and close_bounds[3]>=int(sizes[-1][1])*.85, "Progress notes must dismiss the keyboard and expose the footer"
+        assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None
         ui.capture("native-progress-recap")
+        button("Projects",scroll=True);ui.find("1 saved note");ui.scroll_find("Drafted outline")
+        button("Back to Chat");ui.find("Message X")
         fill_chat_command("Show progress notes for exam Cedar review exam today");button("Send message")
         ui.find("Card notes");ui.find("Cedar review exam")
         ui.find("1 saved note");ui.scroll_find("Revised chapter")

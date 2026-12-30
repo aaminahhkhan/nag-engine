@@ -29,6 +29,8 @@ describe('named card note review',()=>{
   const week={...query,window:'week_to_date' as const};
   expect(namedCardNotes(exam,today,week,'dated')?.notes.map(x=>x.id)).toEqual(['1','2']);
   expect(namedCardNotes(exam,today,{...query,window:'month'},'dated')?.notes.map(x=>x.id)).toEqual(['1','2','3','4']);
+  expect(parseNamedCardNotes('Show progress notes for exam Networks in the last 14 days')?.window).toBe('fortnight');
+  expect(namedCardNotes(exam,today,{...query,window:'fortnight'},'dated')?.notes.map(x=>x.id)).toEqual(['1','2','3']);
   const many={...exam,progress:Array.from({length:17},(_,i)=>({id:String(i),date:today,note:'Full '+i+' '.repeat(2)+'x'.repeat(360)}))};
   expect(namedCardNotes(many,today,query,'dated')?.notes).toEqual(many.progress);
   expect(namedCardNotes({...exam,progress:[exam.progress[0],exam.progress[0]]},today,query,'dated')).toBeNull();

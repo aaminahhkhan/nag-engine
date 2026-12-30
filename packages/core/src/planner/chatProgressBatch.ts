@@ -57,40 +57,46 @@ export function applyProgressBatchReview(review:ProgressBatchReview,owner:string
  return {cards:cards.map(card=>next.get(card.id)??card),count:selected.length};
 }
 
-export type CardNotesWindow='today'|'yesterday'|'week'|'week_to_date';
+export type CardNotesWindow='today'|'yesterday'|'week'|'week_to_date'|'fortnight'|'month';
 export function parseCardNotesRecap(message:string):CardNotesWindow|null{
  const text=message.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'');
- const match=/^(?:show(?: me)?|what did i (?:log|record)|what progress did i (?:log|record)) (?:my )?(?:card progress|card notes|progress notes on my cards|on my cards) (?:for )?(today|yesterday|this week|in the last 7 days|in the past seven days)$/i.exec(text);
+ const match=/^(?:please )?(?:show(?: me)?|review|list|what did i (?:log|record)|what progress did i (?:log|record)) (?:my )?(?:all )?(?:card progress|card notes|progress notes on my cards|on my cards) (?:for )?(today|yesterday|this week|(?:in |over )?the (?:last|past) (?:7|seven|14|fourteen|30|thirty) days)$/i.exec(text);
  if(!match)return null;
- const value=match[1].toLowerCase();return value==='today'?'today':value==='yesterday'?'yesterday':value==='this week'?'week_to_date':'week';
+ const value=match[1].toLowerCase();return value==='today'?'today':value==='yesterday'?'yesterday':value==='this week'?'week_to_date':/30|thirty/.test(value)?'month':/14|fourteen/.test(value)?'fortnight':'week';
 }
-export function cardNotesRange(today:string,window:CardNotesWindow|'month'):{start:string;end:string}|null{
+export function cardNotesRange(today:string,window:CardNotesWindow):{start:string;end:string}|null{
  if(!validProjectDate(today))return null;
  const date=(offset:number)=>{const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
  const mondayOffset=-((new Date(today+'T00:00:00Z').getUTCDay()+6)%7);
- const start=date(window==='month'?-29:window==='week'?-6:window==='week_to_date'?mondayOffset:window==='yesterday'?-1:0),end=window==='yesterday'?start:today;
+ const start=date(window==='month'?-29:window==='fortnight'?-13:window==='week'?-6:window==='week_to_date'?mondayOffset:window==='yesterday'?-1:0),end=window==='yesterday'?start:today;
  return validProjectDate(start)&&validProjectDate(end)?{start,end}:null;
 }
-/** Only owner-authored card notes. Recorded focus/recall and task completion
- * are separate measures, never inferred from prose in this recap. */
+/** The same date projection is used for a named card and the complete
+ * cross-card view. Never infer work from note prose or expose focus/recall. */
+export function cardNotesForPeriod(card:ProjectCard,day:string,window:CardNotesWindow,basis:'dated'|'recorded'){
+ const range=cardNotesRange(day,window);
+ if(!range||!Array.isArray(card.progress)||new Set(card.progress.map(note=>note.id)).size!==card.progress.length)return null;
+ return card.progress.filter(isManualProjectNote).filter(row=>{
+  const date=basis==='recorded'?(row.recordedOn??row.date):row.date;
+  return date>=range.start&&date<=range.end&&(row.recordedOn??row.date)<=day;
+ }).sort((a,b)=>{
+  const date=(row:typeof a)=>basis==='recorded'?(row.recordedOn??row.date):row.date;
+  return date(b).localeCompare(date(a));
+ });
+}
+export type CardNotesRow={cardId:string;noteId:string;title:string;kind:ProjectCard['kind'];day:string;recordedOn?:string;note:string;archived:boolean;completed:boolean;dueDate:string};
+/** Every matched note is represented once. Equal days preserve the original
+ * saved ordering; the display pages rows without truncating their text. */
 export function recapCardNotes(cards:readonly ProjectCard[],today:string,window:CardNotesWindow,basis:'dated'|'recorded'='dated'){
- if(!validProjectDate(today))return null;
  const range=cardNotesRange(today,window);if(!range)return null;
- const {start,end}=range;
  if(new Set(cards.map(card=>card.id)).size!==cards.length)return null;
- let count=0,backfilled=0;
- const notes:{title:string;kind:ProjectCard['kind'];day:string;recordedOn?:string;note:string;archived:boolean}[]=[];
- for(const card of cards)for(const entry of card.progress){
-  if(!isManualProjectNote(entry))continue;
-  const day=basis==='recorded'?(entry.recordedOn??entry.date):entry.date;
-  if(day<start||day>end)continue;
-  count++;if(entry.recordedOn)backfilled++;
-  // Keep at most four entries while counting all exact matches; equal days
-  // preserve original card/record order instead of inventing clock times.
-  const next={title:card.title,kind:card.kind,day:entry.date,note:entry.note,archived:!!card.archived,...(entry.recordedOn?{recordedOn:entry.recordedOn}:{})};
-  const at=notes.findIndex(row=>day>(basis==='recorded'?(row.recordedOn??row.day):row.day));
-  if(at>=0)notes.splice(at,0,next);else if(notes.length<4)notes.push(next);
-  if(notes.length>4)notes.pop();
+ const notes:CardNotesRow[]=[];
+ for(const card of cards){
+  const entries=cardNotesForPeriod(card,today,window,basis);
+  if(!entries)return null;
+  for(const entry of entries)notes.push({cardId:card.id,noteId:entry.id,title:card.title,kind:card.kind,day:entry.date,note:entry.note,archived:!!card.archived,completed:!!card.completed,dueDate:card.dueDate,...(entry.recordedOn?{recordedOn:entry.recordedOn}:{})});
  }
- return {count,notes,start,end,backfilled};
+ const date=(row:CardNotesRow)=>basis==='recorded'?(row.recordedOn??row.day):row.day;
+ notes.sort((a,b)=>date(b).localeCompare(date(a)));
+ return {...range,count:notes.length,notes,backfilled:notes.filter(row=>!!row.recordedOn).length};
 }

@@ -52,6 +52,24 @@ describe('explicit progress across several saved cards',()=>{
   expect(recapCardNotes(notes,day,'today','recorded')).toMatchObject({count:2,backfilled:1});
   expect(recapCardNotes(notes,day,'today')).toMatchObject({count:1,backfilled:0});
  });
+ it('reads the full period across distinct saved cards without truncating notes',()=>{
+  const long='Long saved detail '.repeat(20);
+  const rows=Array.from({length:7},(_,i)=>({id:String(i),date:'2026-12-12',note:i===6?long:'note '+i}));
+  const archived={...a,id:'archived',archived:{day:'2026-12-22',zone},progress:[{id:'0',date:'2026-12-12',note:'Archived original'}]};
+  const project={...b,completed:true,progress:[{id:'old',date:'2026-12-02',note:'Older milestone'},{id:'later',date:'2026-12-22',recordedOn:'2026-12-24',note:'Not yet entered'}]};
+  const list=[{...a,progress:rows},archived,project];
+  expect(parseCardNotesRecap('Review all card notes in the last 30 days')).toBe('month');
+  expect(parseCardNotesRecap('What did I record on my cards in the past fourteen days?')).toBe('fortnight');
+  expect(parseCardNotesRecap('Show card notes in the last 31 days')).toBeNull();
+  const period=recapCardNotes(list,day,'fortnight')!;
+  expect(period).toMatchObject({count:8,start:'2026-12-10',end:day});
+  expect(period.notes[6]).toMatchObject({cardId:'a',noteId:'6',note:long});
+  expect(period.notes[7]).toMatchObject({cardId:'archived',noteId:'0',archived:true,note:'Archived original'});
+  const month=recapCardNotes(list,day,'month')!;
+  expect(month.count).toBe(9);expect(month.notes[8]).toMatchObject({cardId:'b',completed:true,note:'Older milestone'});
+  expect(recapCardNotes([a,a],day,'today')).toBeNull();
+  expect(recapCardNotes([{...a,progress:[rows[0],rows[0]]}],day,'month')).toBeNull();
+ });
  it('rejects stale second card, duplicate note, wrong owner/day/zone with no partial writes',()=>{
   const result=draft();if(!('review'in result))throw Error(result.error);
   const original=JSON.stringify(cards);

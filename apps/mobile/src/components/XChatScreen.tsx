@@ -1,6 +1,6 @@
 import {prayerHistoryIntent} from '@foundation/core';
 import NamedCardNotesScreen from './NamedCardNotesScreen';
-import {parseNamedCardNotes,namedNotesCandidates,type NamedNotesRequest} from '@foundation/core';
+import {parseNamedCardNotes,namedNotesCandidates,type CardNotesReadRequest} from '@foundation/core';
 import {chatQuietPauseIntent,type QuietPauseMinutes} from '@foundation/core';
 import {taskSpotlightIntent,taskSpotlightRows,taskSpotlightScopeCurrent,type TaskSpotlightSeed} from '@foundation/core';
 import TaskSpotlightPanel from './TaskSpotlightPanel';
@@ -258,6 +258,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(studyOfferRef.current!==offer||serial!==moveSerial.current)return;
     keepStudyOffer(null);setRestOfferUntil(null);setRestOfferEnds(null);
     if(!ok||!offerIsCurrent(offer)){say('That gap or '+(offer.kind==='learning'?'learning step':'study block')+' changed. Ask me again before starting. Nothing changed.');return;}
+    if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
     if(offer.kind==='learning')onCards(offer.choice.cardId,true,false,true,offer.choice.step.id);
     else onFocusStudy?.(offer.seed);
   };
@@ -609,7 +610,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       else say(context.rows.length?'More than one saved card has that name. Pick the one you mean; I won’t select for you.':'I couldn’t find a card with that exact name in the required state. Nothing changed.');
     }finally{if(serial===archiveSerial.current){archiveLock.current=false;setArchiveChecking(false);}}
   }
-  type NamedNotesContext={owner:string;day:string;zone:string;request:NamedNotesRequest;activeCards:ProjectCard[];library:ProjectCard[];rows:ProjectCard[]};
+  type NamedNotesContext={owner:string;day:string;zone:string;request:CardNotesReadRequest;activeCards:ProjectCard[];library:ProjectCard[];rows:ProjectCard[]};
   const [namedNotes,setNamedNotes]=useState<NamedNotesContext|null>(null);
   const namedNotesLive=useRef(namedNotes);namedNotesLive.current=namedNotes;
   const namedNotesCurrent=(context:NamedNotesContext)=>{const live=archiveLive.current;return live.active&&live.projectsReady&&!live.projectsSaving&&!live.busy&&live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&live.projects===context.activeCards&&live.historyProjects===context.library&&profileDayKey(new Date(),context.zone)===context.day;};
@@ -1237,12 +1238,17 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
     else if (choice.kind === 'task') sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
     else if(choice.kind==='study'){
+      // The actionable result owns the viewport, not the input keyboard.
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();startFollowing(true);}
       const card=projects.find(c=>c.id===choice.cardId),seed=card&&makeStudyFocusSeed(ownerId,today,timeZone,card,choice.session);
       const rest=choice.reservedRestMinutes??0;
       say((rest?'After '+rest+' minutes to rest, ':'')+'“'+(choice.session.topic||choice.exam)+'” fits ('+choice.session.minutes+' min). '+(choice.nearDeadline?'That exam is close. ':'')+'It’s a saved study block, not a new appointment. Nothing moved.');
       if(seed&&onFocusStudy&&onVerifyStudyOffer)keepStudyOffer({kind:'study',seed,until,restEnds:current.getTime()+rest*60000,choice});
     }
     else if(choice.kind==='learning'){
+      // Native 10109528 captured the IME over the Open button; old UIA
+      // bounds let a tap hit Gboard. Release input before showing the offer.
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();startFollowing(true);}
       const rest=choice.reservedRestMinutes??0;
       say((rest?'After '+rest+' minutes to rest, ':'')+'“'+choice.step.title+'” fits ('+choice.step.minutes+' min). It’s a ready step in '+choice.project+'. Nothing is scheduled or checked.');
       if(onVerifyStudyOffer)keepStudyOffer({kind:'learning',owner:ownerId,day:today,zone:timeZone,until,restEnds:current.getTime()+rest*60000,choice});
@@ -1520,26 +1526,20 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     }
     const notesWindow=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseCardNotesRecap(trimmed):null;
     if(notesWindow){
-      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices){say('Finish your current review first. Nothing changed.');return;}
-      if(!projectsReady||projectsSaving||busy||!historyProjects||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t check your saved card notes right now. Open Cards when they are ready.');return;}
-      // A requested results recap is for reading; on Android the real IME
-      // covered its lower portion and intercepted attempted scroll gestures.
-      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
-      const savedCards=projects,library=historyProjects,serial=++briefSerial.current,day=today,zone=timeZone,owner=ownerId;
-      void onVerifyCards(savedCards).then(ok=>{
-        const live=archiveLive.current;
-        if(briefSerial.current!==serial||!live.active||live.ownerId!==owner||live.today!==day||live.timeZone!==zone)return;
-        if(!ok||live.projects!==savedCards||live.historyProjects!==library||profileDayKey(new Date(),zone)!==day){say('The saved notes changed or couldn’t be checked. Open Cards to refresh them.');return;}
-        const byEntryDay=/^what (?:did i|progress did i) (?:log|record)\b/i.test(trimmed);
-        const recap=recapCardNotes(library,day,notesWindow,byEntryDay?'recorded':'dated');
-        if(!recap){say('I couldn’t verify those saved notes.');return;}
-        const when=notesWindow==='today'?'today':notesWindow==='yesterday'?'yesterday':notesWindow==='week_to_date'?'this week so far':'in the past seven days';
-        if(!recap.count){say('You haven’t logged any card notes '+when+'. That doesn’t mean you did nothing.');return;}
-        const lines=recap.notes.map(row=>row.title+(row.archived?' (archived)':'')+(row.recordedOn?' (dated '+formatProjectDate(row.day)+', entered '+formatProjectDate(row.recordedOn)+')':'')+': '+(row.note.length>120?row.note.slice(0,117)+'…':row.note));
-        say((recap.backfilled&&!byEntryDay?'You have ':'You recorded ')+recap.count+' card note'+(recap.count===1?'':'s')+(recap.backfilled&&!byEntryDay?' dated':'')+' '+when+'.\n\n'+lines.join('\n')+(recap.count>lines.length?'\nMore in Cards.':'')+'\n\nThese are your notes, not measured study time.');
-        setShowCardsLink(true);
-      }).catch(()=>{if(briefSerial.current===serial&&archiveLive.current.active)say('I couldn’t check your saved notes right now.');});
+      setMessages(previous=>[...previous,{from:'you',text:'Review saved card notes'}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!active||!projectsReady||projectsSaving||busy||!historyProjects||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t check your saved card notes right now. Open Cards when they are ready.');return;}
+      composerRef.current?.blur();Keyboard.dismiss();
+      const basis=/^(?:please )?what (?:did i|progress did i) (?:log|record)\b/i.test(trimmed)?'recorded':'dated';
+      const context:NamedNotesContext={owner:ownerId,day:today,zone:timeZone,request:{kind:'all',window:notesWindow,basis},activeCards:projects,library:historyProjects,rows:historyProjects};
+      const serial=++briefSerial.current;
+      void onVerifyCards(projects).then(ok=>{
+        if(briefSerial.current!==serial||!archiveLive.current.active)return;
+        if(!ok||!namedNotesCurrent(context)){say('Your saved cards or profile changed. Reload Cards before asking again.');return;}
+        if(!recapCardNotes(context.library,context.day,notesWindow,basis)){say('I couldn’t verify all of the saved notes. Open Cards to refresh them.');return;}
+        say('Here are your saved notes, separate from checkmarks and study time.');
+        setShowCardsLink(true);setNamedNotes(context);
+      }).catch(()=>{if(briefSerial.current===serial&&archiveLive.current.active)say('I couldn’t check your saved notes. Try again.');});
       return;
     }
     const chapterUpdateRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseChatChapterUpdate(trimmed):null;
@@ -3098,8 +3098,8 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {label:'Find a saved deadline',hint:'See a named exam or project date and calendar days remaining.',keywords:['countdown days until date deadline exam project'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('How many days until my ','Enter the exact saved name with exam or project, for example “How many days until my Networks exam?”')},
       ...(onCardDeadline?[{label:'Change exam date',hint:'Review a saved exam’s new deadline.',keywords:["deadline reschedule move"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{label:'Log card progress',keywords:["note milestone report progress"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{label:'Review a text file',hint:'Choose a local text or Word file and review one note.',keywords:["evidence proof document file word docx"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Review a text file for project ','Try “Review a text file for project Portfolio”. Choose a text or Word file yourself, then review the excerpt before saving.')},{label:'Plan a saved next step',keywords:["schedule next action project"],disabled:!timedDraftReady()||!projectsReady,action:()=>fillComposer('Plan my next step for project ','Try “Plan my next step for project Portfolio tomorrow for 25 minutes”. Nothing is added until you review it.')}, {label:'Change next step',keywords:["update project goal"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{label:'Change project date',hint:'Review a saved project’s new deadline.',keywords:["deadline reschedule move"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),
       {label:'Draft a project',keywords:["add project goal portfolio"],disabled:!projectsReady||busy,action:()=>fillComposer('Add project: ','Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. The date and next step are optional.')},
-      {label:'Review notes for a named card',hint:'Read a particular exam or project over a saved date period.',keywords:['project exam progress notes history individual report'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('Show progress notes for project ','Enter the exact card name and today, yesterday, this week or the last 30 days. For an exam, change project to exam.')},
-      {label:'Today’s card notes',keywords:["progress notes history"],disabled:!projectsReady||busy,action:()=>quickSubmit('Show my card notes today')},
+      {label:'Review notes for a named card',hint:'Read a particular exam or project over a saved date period.',keywords:['project exam progress notes history individual report'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('Show progress notes for project ','Enter the exact card name and today, yesterday, this week or the last 7, 14 or 30 days. For an exam, change project to exam.')},
+      {label:'Today’s card notes',hint:'Read every saved note across your exams and projects.',keywords:["progress notes history"],disabled:!projectsReady||busy,action:()=>quickSubmit('Show my card notes today')},{label:'Review card notes by period',hint:'Read private notes for a chosen period, without putting them in chat.',keywords:['weekly monthly progress report notes'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('Show my card notes ','Try today, yesterday, this week or the last 7, 14 or 30 days.')},
       ...(onCaptureProgressBatch?[{label:'Log progress across cards',keywords:["batch project exam notes"],disabled:!projectsReady||busy||offlineAgenda||!!liveProgress,action:()=>fillComposer('Log progress: ','Try “Log progress: exam Networks: Revised Chapter 2; project Portfolio: Finished outline”. Review each note before saving.')}]:[]),
       {label:'Draft several cards',keywords:["multiple project exam goals"],disabled:!projectsReady||busy,action:()=>fillComposer('Add cards: ','Try “Add cards: exam: Networks due tomorrow; project: Portfolio due Friday”. Separate cards with semicolons.')},
       {label:'Show my projects',keywords:["project goals list"],action:()=>quickSubmit('Show my projects')},

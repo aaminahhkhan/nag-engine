@@ -1,12 +1,12 @@
 import {type ProjectCard} from './projects';
-import {isManualProjectNote} from './projectProgress';
-import {cardNotesRange,type CardNotesWindow} from './chatProgressBatch';
+import {cardNotesRange,cardNotesForPeriod,type CardNotesWindow} from './chatProgressBatch';
 
 export type NamedNotesBasis='dated'|'recorded';
-export type NamedNotesWindow=CardNotesWindow|'month';
+export type NamedNotesWindow=CardNotesWindow;
 export type NamedNotesRequest={kind:ProjectCard['kind'];title:string;window:NamedNotesWindow;basis:NamedNotesBasis};
+export type CardNotesReadRequest=NamedNotesRequest|{kind:'all';window:NamedNotesWindow;basis:NamedNotesBasis};
 const normalized=(s:string)=>s.trim().replace(/\s+/gu,' ').normalize('NFC').toLocaleLowerCase('en');
-const period='(today|yesterday|this week|(?:in |over )?the (?:last|past) (?:7|seven|30|thirty) days)';
+const period='(today|yesterday|this week|(?:in |over )?the (?:last|past) (?:7|seven|14|fourteen|30|thirty) days)';
 const pattern=new RegExp('^(?:please )?(?:(show(?: me)?|review|list) (?:my )?(?:saved )?(?:progress(?: notes)?|notes) (?:for|on) (?:my )?|(what (?:progress )?did i (?:log|record)) (?:for|on) (?:my )?)(exam|project)\\s+(.+?)\\s+(?:for )?'+period+'$','i');
 /** A deliberately bounded read request, distinct from "log progress", generic
  * conversation and unlabelled claims of work. Never guess the card kind. */
@@ -17,7 +17,7 @@ export function parseNamedCardNotes(message:string):NamedNotesRequest|null{
  const title=match[4].trim().replace(/^["“']|["”']$/g,'').trim();
  if(!title||title.length>120)return null;
  const value=match[5].toLowerCase();
- const window:NamedNotesWindow=value==='today'?'today':value==='yesterday'?'yesterday':value==='this week'?'week_to_date':/30|thirty/.test(value)?'month':'week';
+ const window:NamedNotesWindow=value==='today'?'today':value==='yesterday'?'yesterday':value==='this week'?'week_to_date':/30|thirty/.test(value)?'month':/14|fourteen/.test(value)?'fortnight':'week';
  return {kind:match[3].toLowerCase() as ProjectCard['kind'],title,window,basis:match[2]?'recorded':'dated'};
 }
 export function namedNotesCandidates(cards:readonly ProjectCard[],request:NamedNotesRequest):ProjectCard[]|null{
@@ -30,12 +30,7 @@ export const namedNotesRange=cardNotesRange;
 export function namedCardNotes(card:ProjectCard,day:string,request:NamedNotesRequest,basis:NamedNotesBasis){
  const range=namedNotesRange(day,request.window);
  if(!range||card.kind!==request.kind||normalized(card.title)!==normalized(request.title)||new Set(card.progress.map(note=>note.id)).size!==card.progress.length)return null;
- const notes=card.progress.filter(isManualProjectNote).filter(row=>{
-  const date=basis==='recorded'?(row.recordedOn??row.date):row.date;
-  return date>=range.start&&date<=range.end&&(row.recordedOn??row.date)<=day;
- }).sort((a,b)=>{
-  const date=(row:typeof a)=>basis==='recorded'?(row.recordedOn??row.date):row.date;
-  return date(b).localeCompare(date(a));
- });
+ const notes=cardNotesForPeriod(card,day,request.window,basis);
+ if(!notes)return null;
  return {...range,notes};
 }
