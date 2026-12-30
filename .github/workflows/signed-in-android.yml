@@ -89,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [account, chat-tools, learning, domain, domain-outcomes, evidence, engagement, care, reactions, reminders, planning-review, folder-peer]
+        phase: [account, chat-tools, learning, learning-recall, chapter-revision, domain, domain-outcomes, evidence, engagement, care, personal-history, reactions, reminders, planning-review, folder-peer]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -117,12 +117,20 @@ jobs:
         # on 52213516228; separate those independent end-to-end paths.
         # The care plus live timed reactions exceeded the step limit in
         # 52285917634; independent reaction owners now have their own phase.
+        # 1bb6f255 care completed its first three independent scenarios and
+        # timed out during history/first plan. Keep the private care journey
+        # separate from the full memory, achievement and history/first-plan
+        # journey; both use the same exact APK and must pass.
         # c7c16c7 account reached the final chat-history opt-out at the 35-minute
         # step limit. Chat tools now runs independently with real signup.
         # Require every phase in parallel. The exact 2177d1b learning
         # run reached the last named-chapter revision PASS at the 35-minute
         # deadline before the final cold logout. Allow that same complete
-        # dependent journey 10 more minutes; no skipped scenarios/assertions.
+        # dependent journey 10 more minutes. 1bb6f255 subsequently exhausted
+        # that limit after the actual missed-recall PASS. The independent
+        # roadmap + recall, then separate revision exam + River spare-time
+        # journey now use two fresh emulators with the same exact APK.
+        # No skipped scenarios/assertions; aggregate requires every phase.
         timeout-minutes: ${{ matrix.phase == 'learning' && 45 || 35 }}
         uses: reactivecircus/android-emulator-runner@v2
         with:

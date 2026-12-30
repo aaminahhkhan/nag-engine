@@ -1,4 +1,4 @@
-import {formatProjectDate,sortProjectCards,validProjectDate,projectDeadlineReviewCards,importantProjectCards,type ProjectDeadlineReview,type ProjectCard} from './projects';
+import {formatProjectDate,sortProjectCards,validProjectDate,projectDeadlineReviewCards,importantProjectCards,projectDeadlineState,type ProjectDeadlineState,type ProjectDeadlineReview,type ProjectCard} from './projects';
 import {learningPathSummary,datedLearningTargets,learningChatIntent} from './learningPath';
 import {nextStudyForChat,studySessionClock,studyClockNeedsReview} from './studyWeek';
 import {datedOverviewIntent} from './weeklyOverview';
@@ -6,8 +6,35 @@ import {validReviewedTaskDate} from './reviewedTaskCreation';
 import {validLifeQuestTimezone} from './onboarding';
 
 export type ProjectBriefDate={day:string;scope:'study'|'deadlines'|'both'};
-export type ProjectBriefRequest={kind:'all'|'exam'|'project';title?:string;completed?:boolean;date?:ProjectBriefDate;range?:ProjectBriefRange;deadlineReview?:ProjectDeadlineReview;important?:true;relatedTasks?:true};
+export type ProjectBriefRequest={kind:'all'|'exam'|'project';title?:string;completed?:boolean;date?:ProjectBriefDate;range?:ProjectBriefRange;deadlineReview?:ProjectDeadlineReview;important?:true;relatedTasks?:true;deadlineOnly?:true;literalTitle?:string};
 const normalized=(text:string)=>text.trim().replace(/\s+/g,' ').toLowerCase();
+
+export type NamedDeadlineBriefIntent={kind:'review';request:ProjectBriefRequest}|{kind:'clarify'};
+/** Explicit, natural named-date reads. A type marker is mandatory, so an
+ * arbitrary event or person is not confused with a saved exam/project.
+ * A spoken suffix may be part of the literal card title; exact alternative
+ * matches are presented together, never silently preferred. */
+export function namedDeadlineBriefIntent(text:string):NamedDeadlineBriefIntent|null{
+ const message=text.trim().replace(/[.!?]+$/,'');
+ const prefix=/^(?:please )?(?:when is |when(?:'s|’s) |how many days (?:are left )?(?:until|before) |what is (?:the )?deadline for |what(?:'s|’s) (?:the )?deadline for |(?:show|view) (?:me )?(?:the )?deadline for )(?:my |the )?/i.exec(message);
+ if(!prefix)return null;
+ const value=message.slice(prefix[0].length).trim().replace(/\s+due$/i,'');
+ if(/^(?:exam|project|card)(?: deadline)?$/i.test(value))return {kind:'clarify'};
+ const first=/^(exam|project|card)(?::\s*|\s+)(.+)$/i.exec(value);
+ const last=/^(.+?)\s+(exam|project|card)(?: deadline)?$/i.exec(value);
+ const token=first?.[1]??last?.[2];
+ if(!token)return /^(?:exam|project|card)(?: deadline)?$/i.test(value)?{kind:'clarify'}:null;
+ if(/[;\r\n]/.test(text))return {kind:'clarify'};
+ const raw=(first?.[2]??last?.[1]??'').trim();
+ const quoted=/^(?:"([^"]+)"|“([^”]+)”)$/.exec(raw);
+ const title=(quoted?.[1]??quoted?.[2]??raw).trim();
+ if(!title||title.length>100||/[“”"]/.test(title)||/^(?:exam|project|card)$/i.test(title)||
+   (!quoted&&/\b(?:and then|plus|also|or)\b/i.test(title)))return {kind:'clarify'};
+ const kind=token.toLowerCase()==='card'?'all':token.toLowerCase() as 'exam'|'project';
+ const literalTitle=first||quoted?title:value.replace(/\s+deadline$/i,'').trim();
+ return {kind:'review',request:{kind,title,deadlineOnly:true,...(literalTitle!==title?{literalTitle}:{})}};
+}
+
 /** Explicit read-only wording. Named cards require an exact saved name;
  * arbitrary advice, tasks, date edits and learning-path actions are not commands here. */
 export function projectBriefIntent(text:string):ProjectBriefRequest|null{
@@ -78,9 +105,20 @@ function dateItems(card:ProjectCard,query:ProjectBriefDate,timeZone:string):Proj
  return {deadline,study};
 }
 
-export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string;recordedOn?:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems;taskLinkCount?:number};
+export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string;recordedOn?:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems;taskLinkCount?:number;deadlineState?:ProjectDeadlineState};
 export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRequest,today:string,timeZone:string):ProjectBriefRow[]{
  if(!validProjectDate(today)||request.date&&!validReviewedTaskDate(request.date.day,today))return [];
+ if(request.deadlineOnly){
+  if(!request.title||!validLifeQuestTimezone(timeZone))return [];
+  const names=new Set([normalized(request.title),...(request.literalTitle?[normalized(request.literalTitle)]:[])]);
+  const counts=new Map<string,number>();for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
+  const matches=sortProjectCards(cards.filter(card=>!card.archived&&counts.get(card.id)===1&&
+   (card.kind==='exam'||card.kind==='project')&&(request.kind==='all'||card.kind===request.kind)&&names.has(normalized(card.title))));
+  return matches.map(card=>({id:card.id,title:card.title,kind:card.kind,complete:!!card.completed,
+   dueLabel:!card.dueDate?'No deadline saved':validProjectDate(card.dueDate)?formatProjectDate(card.dueDate):'Date needs review',
+   deadlineState:projectDeadlineState(card,today),nextStep:matches.length>1&&!card.completed?card.nextStep||null:null,
+   progressCount:0,recentProgress:null,study:null,learning:null}));
+ }
  const source=request.deadlineReview?projectDeadlineReviewCards(cards,today,request.deadlineReview):request.important?importantProjectCards(cards):cards;
  return sortProjectCards(source.filter(c=>!c.archived&&(request.kind==='all'||c.kind===request.kind)&&
    (request.title!==undefined?normalized(c.title)===normalized(request.title):!!c.completed===!!request.completed)&&
@@ -103,6 +141,21 @@ export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRe
   return {id:card.id,title:card.title,kind:card.kind,complete:!!card.completed,dueLabel,nextStep:card.completed?null:card.nextStep||null,
    progressCount:card.progress.length,recentProgress,study,learning,...(request.relatedTasks||card.taskLinks?.length?{taskLinkCount:card.taskLinks?.length??0}:{}),...(request.date?{dateItems:dateItems(card,request.date,timeZone)}:{})};
  });
+}
+
+
+/** The spoken line uses only the same verified rows as the focused panel.
+ * Ambiguous names never produce a guessed date or countdown. */
+export function namedDeadlineReply(rows:readonly ProjectBriefRow[]):string{
+ if(!rows.length)return 'I couldn’t find a card with that exact saved name.';
+ if(rows.length>1)return 'I found more than one matching card. Pick the one you mean.';
+ const row=rows[0],state=row.deadlineState;
+ if(state?.kind==='upcoming')return 'You have '+state.days+' calendar '+(state.days===1?'day':'days')+' until your saved date, '+row.dueLabel+'.';
+ if(state?.kind==='today')return 'Your saved date is today, '+row.dueLabel+'.';
+ if(state?.kind==='past')return 'Your saved date was '+row.dueLabel+' ('+Math.abs(state.days)+' '+(state.days===-1?'day':'days')+' ago). I won’t assume you missed it.';
+ if(state?.kind==='completed')return 'You’ve marked that card complete. Its saved date is '+row.dueLabel+'.';
+ if(state?.kind==='none')return 'There isn’t a deadline saved on that card yet.';
+ return 'That saved date needs review before I can count the days.';
 }
 
 export type ProjectHorizonPeriod='next30'|'thisMonth'|'nextMonth';

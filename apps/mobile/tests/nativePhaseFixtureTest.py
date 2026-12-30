@@ -395,23 +395,26 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_all_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","chat_tools_phase","learning_phase","evidence_phase","native_durable_folder_peer","engagement_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","reactions_phase","planner_reminders_phase"]),
+            ("all",["setup_native","account_phase","chat_tools_phase","learning_phase","evidence_phase","native_durable_folder_peer","engagement_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","personal_history_phase","reactions_phase","planner_reminders_phase"]),
             ("account",["setup_native","account_phase"]),
             ("chat-tools",["setup_native","chat_tools_phase"]),
             ("learning",["setup_native","learning_phase"]),
+            ("learning-recall",["setup_native","learning_recall_phase"]),
+            ("chapter-revision",["setup_native","chapter_revision_phase"]),
             ("domain",["setup_native","domain_phase"]),
             ("domain-outcomes",["setup_native","domain_outcomes_phase"]),
             ("evidence",["setup_native","evidence_phase"]),
             ("folder-peer",["setup_native","native_durable_folder_peer"]),
             ("engagement",["setup_native","engagement_phase"]),
             ("care",["setup_native","care_phase"]),
+            ("personal-history",["setup_native","personal_history_phase"]),
             ("reactions",["setup_native","reactions_phase"]),
             ("reminders",["setup_native","planner_reminders_phase"]),
             ("planning-review",["setup_native","planning_review_phase"]),
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"chat_tools_phase",calls.chat_tools_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"native_durable_folder_peer",calls.native_durable_folder_peer),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"chat_tools_phase",calls.chat_tools_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"learning_recall_phase",calls.learning_recall_phase),patch.object(smoke,"chapter_revision_phase",calls.chapter_revision_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"native_durable_folder_peer",calls.native_durable_folder_peer),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"personal_history_phase",calls.personal_history_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
                     if phase in ("all","chat-tools"):
@@ -442,7 +445,7 @@ class NativePhaseFixture(unittest.TestCase):
         match=re.search(r"^\s+phase: \[([^\]]+)\]$",workflow,re.M)
         self.assertIsNotNone(match)
         phases=[name.strip() for name in match.group(1).split(",")]
-        self.assertEqual(phases,["account","chat-tools","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review","folder-peer"])
+        self.assertEqual(phases,["account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-outcomes","evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"])
         self.assertIn("fail-fast: false",workflow)
         self.assertIn("needs: [android-build, android-phase]",workflow)
         self.assertIn("needs['android-phase'].result",workflow)
@@ -474,13 +477,22 @@ class NativePhaseFixture(unittest.TestCase):
                     free_learning.assert_not_called()
                 else:
                     fresh.assert_called_once_with()
-                    free_learning.assert_called_once_with()
+                    free_learning.assert_not_called()
                     credentials.assert_not_called()
                 delay.assert_called_once_with()
-                study.assert_called_once_with(review_free_study=not existing)
+                study.assert_called_once_with(review_free_study=not existing,study_only=not existing)
                 logout.assert_called_once_with()
                 ui.launch_clean_qa.assert_called_once_with()
                 ui.find.assert_any_call("Sign in")
+
+    def test_independent_learning_partitions_keep_real_signup_order_and_cold_logout(self):
+        for fn,expected in [(smoke.learning_recall_phase,["fresh_cedar","learning_roadmap_recall","sign_out","launch","find","capture"]),(smoke.chapter_revision_phase,["fresh_cedar","named_chapter_revision","sign_out","native_free_learning_path","launch","find","capture"])]:
+            with self.subTest(phase=fn.__name__):
+                calls=Mock()
+                with patch.object(smoke,"fresh_cedar",calls.fresh_cedar),patch.object(smoke,"learning_roadmap_recall",calls.learning_roadmap_recall),patch.object(smoke,"named_chapter_revision",calls.named_chapter_revision),patch.object(smoke,"sign_out",calls.sign_out),patch.object(smoke,"native_free_learning_path",calls.native_free_learning_path),patch.object(smoke.ui,"launch_clean_qa",calls.launch),patch.object(smoke.ui,"find",calls.find),patch.object(smoke.ui,"capture",calls.capture):
+                    fn()
+                    self.assertEqual([call[0] for call in calls.mock_calls],expected)
+                    calls.find.assert_called_once_with("Sign in")
 
     def test_all_named_domain_and_account_scenarios_are_in_partition(self):
         tree=ast.parse(Path(smoke.__file__).read_text())
@@ -490,8 +502,9 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertEqual(top_level_calls("domain_phase")[:-1],["reviewed_agenda_schedule"])
         self.assertEqual(top_level_calls("domain_outcomes_phase")[:-1],[
             "historical_repeating_promise","named_promise_progress","prayer_break","focus_earning","passive_nag_claim","rhythm_checkin"])
-        self.assertEqual(top_level_calls("care_phase")[:-1],[
-            "private_reminder_chat","focused_memory","focused_achievements","focused_first_plan"])
+        self.assertEqual(top_level_calls("care_phase")[:-1],["private_reminder_chat"])
+        self.assertEqual(top_level_calls("personal_history_phase")[:-1],["focused_memory","focused_achievements","focused_first_plan"])
+        self.assertEqual(top_level_calls("care_phase")[:-1]+top_level_calls("personal_history_phase")[:-1],["private_reminder_chat","focused_memory","focused_achievements","focused_first_plan"])
         self.assertEqual(top_level_calls("reactions_phase")[:-1],[
             "focused_timed_completion_checkin","focused_quick_completion_checkin","focused_calm_return_checkin"])
         calls=top_level_calls("account_phase")

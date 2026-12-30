@@ -6,6 +6,17 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
+function deadlineDistance(row:ProjectBriefRow):string{
+ const state=row.deadlineState;
+ if(!state)return 'Date needs review';
+ if(state.kind==='upcoming')return state.days+' '+(state.days===1?'day':'days')+' away';
+ if(state.kind==='today')return 'Due today';
+ if(state.kind==='past')return Math.abs(state.days)+' '+(state.days===-1?'day':'days')+' ago';
+ if(state.kind==='completed')return 'Marked complete';
+ if(state.kind==='none')return 'No countdown';
+ return 'Date needs review';
+}
+
 export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{request:ProjectBriefRequest;rows:ProjectBriefRow[];stale:boolean;onOpen:(id:string)=>void;onClose:()=>void}){
  const [limit,setLimit]=useState(6),[expanded,setExpanded]=useState<string|null>(null);
  const s=usePaletteStyles(paletteBase_styles),art=usePaletteStyles(paletteBase_buttons);
@@ -13,16 +24,20 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{r
  const date=request.date;
  const deadlineReview=request.deadlineReview;
  const reviewHeading=deadlineReview==='past'?'Past saved deadlines':deadlineReview==='today'?'Deadlines today':deadlineReview==='soon'?'Deadlines within 7 days':deadlineReview==='undated'?'Cards without a valid date':'Dates to review';
- const heading=request.relatedTasks?'Related Agenda tasks':request.important?(request.kind==='exam'?'Important exams':request.kind==='project'?'Important projects':'Important cards'):deadlineReview?reviewHeading:date?'Saved '+(date.scope==='both'?'study and deadlines':date.scope==='deadlines'?'deadlines':'study')+' · '+formatProjectDate(date.day):request.title?'Saved card matches':request.completed?'Completed cards':request.kind==='exam'?'Your exams':request.kind==='project'?'Your projects':'Your saved deadlines and cards';
+ const heading=request.deadlineOnly?'Saved deadline':request.relatedTasks?'Related Agenda tasks':request.important?(request.kind==='exam'?'Important exams':request.kind==='project'?'Important projects':'Important cards'):deadlineReview?reviewHeading:date?'Saved '+(date.scope==='both'?'study and deadlines':date.scope==='deadlines'?'deadlines':'study')+' · '+formatProjectDate(date.day):request.title?'Saved card matches':request.completed?'Completed cards':request.kind==='exam'?'Your exams':request.kind==='project'?'Your projects':'Your saved deadlines and cards';
  return <View testID="chat-project-brief" style={s.panel}>
-  {request.important?<View style={s.reviewHero}><Text style={s.reviewKicker}>X · YOUR PRIORITIES</Text><Text accessibilityRole="header" style={s.reviewHeading}>{heading}</Text><Text style={s.reviewCopy}>Only active cards you marked important. Earlier deadlines stay first; nothing is moved.</Text></View>:deadlineReview?<View style={s.reviewHero}><Text style={s.reviewKicker}>X · DATE REVIEW</Text><Text accessibilityRole="header" style={s.reviewHeading}>{heading}</Text><Text style={s.reviewCopy}>{request.kind==='exam'?'Your active exams.':request.kind==='project'?'Your active projects.':'Your active saved cards.'} A past date doesn’t mean you didn’t finish. Cards can stay undated.</Text></View>:date?<View style={s.dateHero}><Text style={s.dateKicker}>X · CARD CALENDAR</Text><Text accessibilityRole="header" style={s.dateHeading}>{heading}</Text><Text style={s.dateCopy}>Only your saved card dates. This is not your full schedule. Nothing is added, moved or marked.</Text></View>:<><Text accessibilityRole="header" style={s.heading}>{heading}</Text><Text style={s.copy}>{request.relatedTasks?'Saved task references only. Open the card for current Agenda status.':'Only your saved cards. Nothing is added, moved or marked.'}</Text></>}
+  {request.deadlineOnly?<View style={s.dateHero}><Text style={s.dateKicker}>X · YOUR SAVED DATE</Text><Text accessibilityRole="header" style={s.dateHeading}>{heading}</Text><Text style={s.dateCopy}>Calendar days in your profile timezone. A saved date is not proof that work is unfinished.</Text></View>:request.important?<View style={s.reviewHero}><Text style={s.reviewKicker}>X · YOUR PRIORITIES</Text><Text accessibilityRole="header" style={s.reviewHeading}>{heading}</Text><Text style={s.reviewCopy}>Only active cards you marked important. Earlier deadlines stay first; nothing is moved.</Text></View>:deadlineReview?<View style={s.reviewHero}><Text style={s.reviewKicker}>X · DATE REVIEW</Text><Text accessibilityRole="header" style={s.reviewHeading}>{heading}</Text><Text style={s.reviewCopy}>{request.kind==='exam'?'Your active exams.':request.kind==='project'?'Your active projects.':'Your active saved cards.'} A past date doesn’t mean you didn’t finish. Cards can stay undated.</Text></View>:date?<View style={s.dateHero}><Text style={s.dateKicker}>X · CARD CALENDAR</Text><Text accessibilityRole="header" style={s.dateHeading}>{heading}</Text><Text style={s.dateCopy}>Only your saved card dates. This is not your full schedule. Nothing is added, moved or marked.</Text></View>:<><Text accessibilityRole="header" style={s.heading}>{heading}</Text><Text style={s.copy}>{request.relatedTasks?'Saved task references only. Open the card for current Agenda status.':'Only your saved cards. Nothing is added, moved or marked.'}</Text></>}
   {stale?<Text accessibilityLiveRegion="polite" style={s.copy}>Your saved cards or profile changed. Ask again when they are ready.</Text>:<>
-   <Text style={s.copy}>{rows.length} {rows.length===1?'card':'cards'}{request.title&&rows.length>1?' · Same name; choose the right card.':''}</Text>
+   <Text style={s.copy}>{rows.length} {rows.length===1?'card':'cards'}{request.title&&rows.length>1?(request.deadlineOnly?' · Matching names; choose the right card.':' · Same name; choose the right card.'):''}</Text>
    {!rows.length&&<Text style={s.copy}>{date?(date.scope==='study'?'No saved study sessions on this date.':date.scope==='deadlines'?'No saved deadlines on this date.':'No matching saved study sessions or deadlines on this date.'):request.title?'No card matches that exact saved name.':request.important?'No active cards marked important.':'No cards match this view yet.'}</Text>}
    {rows.slice(0,limit).map((row,index)=><View key={row.id} style={s.card}>
     <Text style={s.name}>{row.title}</Text>
     <Text style={s.meta}>{row.kind==='exam'?'Exam':'Project'} · {row.complete?'Marked complete':'Open'}</Text>
-    {request.relatedTasks?<View style={s.related}><Text style={s.relatedTitle}>{row.taskLinkCount??0} related Agenda {(row.taskLinkCount??0)===1?'task':'tasks'}</Text><Text style={s.relatedCopy}>Status has not been checked here.</Text></View>:date&&row.dateItems?<View style={s.dateItems}>
+    {request.deadlineOnly?<View style={[s.namedDeadline,row.deadlineState?.kind==='today'||row.deadlineState?.kind==='past'?s.namedDeadlinePast:row.complete?s.namedDeadlineComplete:row.deadlineState?.kind!=='upcoming'?s.namedDeadlineUnknown:null]}>
+      <Text style={[s.namedDeadlineValue,row.deadlineState?.kind==='today'||row.deadlineState?.kind==='past'?s.namedDeadlinePastInk:row.complete?s.namedDeadlineCompleteInk:row.deadlineState?.kind!=='upcoming'?s.namedDeadlineUnknownInk:null]}>{deadlineDistance(row)}</Text>
+      <Text style={s.copy}>{row.dueLabel}</Text>
+      {rows.length>1&&!!row.nextStep&&<Text style={s.copy}>Next step: {row.nextStep}</Text>}
+    </View>:request.relatedTasks?<View style={s.related}><Text style={s.relatedTitle}>{row.taskLinkCount??0} related Agenda {(row.taskLinkCount??0)===1?'task':'tasks'}</Text><Text style={s.relatedCopy}>Status has not been checked here.</Text></View>:date&&row.dateItems?<View style={s.dateItems}>
       {row.dateItems.deadline&&<View style={s.deadlineRow}><Text style={s.deadlineLabel}>{row.kind==='exam'?'Exam deadline':'Project deadline'}</Text><Text style={s.deadlineCopy}>{formatProjectDate(date.day)}</Text></View>}
       {row.dateItems.study.slice(0,expanded===row.id?row.dateItems.study.length:8).map(session=><View key={session.id} style={[s.studyRow,session.complete&&s.studyDone]}>
         <Text style={session.complete?s.doneLabel:s.studyLabel}>{session.topic}</Text>
@@ -40,7 +55,7 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{r
     </Pressable>
     {expanded===row.id&&<Text style={s.copy}>{row.recentProgress?'Most recent: '+row.recentProgress.date+(row.recentProgress.recordedOn?' (entered '+row.recentProgress.recordedOn+')':'')+' · '+row.recentProgress.note:'No dated progress recorded yet.'}</Text>}
     </>}
-    {action('Open '+row.title+' · card '+(index+1),()=>onOpen(row.id))}
+    {request.deadlineOnly?<Pressable accessibilityRole="button" accessibilityLabel={'Open '+row.title+' · card '+(index+1)} onPress={()=>onOpen(row.id)} style={({pressed})=>[s.deadlineOpen,pressed&&art.pressed]}><Text style={art.label}>Open card</Text></Pressable>:action('Open '+row.title+' · card '+(index+1),()=>onOpen(row.id))}
    </View>)}
    {rows.length>limit&&action('Show more cards',()=>setLimit(v=>v+6))}
   </>}
@@ -48,6 +63,10 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{r
  </View>;
 }
 const styles=StyleSheet.create({
+ namedDeadline:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:8,padding:10,gap:4},
+ namedDeadlinePast:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},namedDeadlineComplete:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},namedDeadlineUnknown:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},
+ namedDeadlineValue:{color:semantic.plan.ink,fontSize:23,lineHeight:29,fontWeight:'800'},namedDeadlinePastInk:{color:semantic.pending.ink},namedDeadlineCompleteInk:{color:semantic.care.ink},namedDeadlineUnknownInk:{color:semantic.muted.ink},
+ deadlineOpen:{...buttons.primary,minHeight:46,padding:8,justifyContent:'center',alignItems:'center'},
  related:{padding:9,gap:4,borderRadius:7,backgroundColor:semantic.care.surface,borderWidth:1,borderColor:semantic.care.border},relatedTitle:{color:semantic.care.ink,fontWeight:'800',fontSize:14},relatedCopy:{color:semantic.care.ink,fontSize:12,lineHeight:18},
  reviewHero:{padding:10,gap:4,borderRadius:8,borderWidth:1,borderColor:semantic.pending.border,backgroundColor:semantic.pending.surface},reviewKicker:{color:semantic.pending.ink,fontSize:11,fontWeight:'800',letterSpacing:1},reviewHeading:{color:semantic.pending.ink,fontSize:17,fontWeight:'800'},reviewCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:19},reviewDate:{color:semantic.pending.ink,fontSize:13,lineHeight:19,fontWeight:'700'},
  dateHero:{padding:10,gap:4,borderRadius:8,borderWidth:1,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},

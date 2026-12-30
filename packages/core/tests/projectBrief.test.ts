@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {projectBriefIntent,datedProjectBriefIntent,projectBrief,projectHorizonIntent,projectHorizon,type ProjectCard} from '../src';
+import {projectBriefIntent,namedDeadlineBriefIntent,namedDeadlineReply,datedProjectBriefIntent,projectBrief,projectHorizonIntent,projectHorizon,type ProjectCard} from '../src';
 const today='2026-12-24';
 const base:ProjectCard={id:'a',title:'FYP',kind:'project',dueDate:'2027-01-02',nextStep:'Test the demo',progress:[{id:'p',date:'2026-12-22',note:'Saved baseline'}]};
 const exam:ProjectCard={id:'b',title:'FYP',kind:'exam',dueDate:'2026-12-23',nextStep:'Revise chapters',progress:[],chapters:[{id:'c',subject:'SE',title:'Testing',estimatedMinutes:20,difficulty:'easy',status:'reviewed'}],studyPlan:{targetMinutes:60,sessions:[{id:'s',day:'2026-12-23',topic:'Testing',minutes:20,complete:true},{id:'up',day:'2026-12-25',topic:'Next',minutes:25,complete:false,plannedTime:'09:00'}]}};
@@ -158,6 +158,52 @@ describe('explicit saved priorities in X chat',()=>{
   const before=JSON.stringify(cards);
   expect(projectBrief(cards,{kind:'all',important:true},today,'UTC').map(r=>r.id)).toEqual(['a','undated']);
   expect(projectBrief(cards,{kind:'exam',important:true},today,'UTC')).toEqual([]);
+  expect(JSON.stringify(cards)).toBe(before);
+ });
+});
+
+describe('natural, exact named deadline dates and countdowns',()=>{
+ it('recognizes explicit prefix and suffix name reads, without a generic event or task mutation',()=>{
+  expect(namedDeadlineBriefIntent('How many days until my FYP exam?')).toEqual({kind:'review',request:{kind:'exam',title:'FYP',literalTitle:'FYP exam',deadlineOnly:true}});
+  expect(namedDeadlineBriefIntent('When is my project FYP due?')).toEqual({kind:'review',request:{kind:'project',title:'FYP',deadlineOnly:true}});
+  expect(namedDeadlineBriefIntent('What’s the deadline for my exam “Software quality”?')).toEqual({kind:'review',request:{kind:'exam',title:'Software quality',deadlineOnly:true}});
+  expect(namedDeadlineBriefIntent('How many days are left before my FYP project?')).toEqual({kind:'review',request:{kind:'project',title:'FYP',literalTitle:'FYP project',deadlineOnly:true}});
+  expect(namedDeadlineBriefIntent('When is my exam?')).toEqual({kind:'clarify'});
+  expect(namedDeadlineBriefIntent('When is my exam deadline?')).toEqual({kind:'clarify'});
+  expect(namedDeadlineBriefIntent('When is my FYP exam; and then test?')).toBeNull();
+  expect(namedDeadlineBriefIntent('When is my exam FYP; change the date')).toEqual({kind:'clarify'});
+  expect(namedDeadlineBriefIntent('When is my exam FYP or Kotlin?')).toEqual({kind:'clarify'});
+  for(const text of ['When is Ramadan?', 'Move my FYP exam to tomorrow','Add project FYP','How many days until tomorrow?', 'When is my task Check results?','Show my project deadlines next month'])expect(namedDeadlineBriefIntent(text),text).toBeNull();
+ });
+ it('keeps true dates, unknown/invalid, today, completed, past, ambiguity and duplicate IDs distinct',()=>{
+  const read=namedDeadlineBriefIntent('How many days until my FYP exam?');
+  if(read?.kind!=='review')throw Error('missing request');
+  const cards:ProjectCard[]=[
+    base,exam,{...exam,id:'literal',title:'FYP exam',dueDate:'2027-01-29'},
+    {...exam,id:'today',dueDate:today},{...exam,id:'missing',dueDate:''},{...exam,id:'invalid',dueDate:'2026-02-30'},
+    {...exam,id:'done',dueDate:'2027-01-01',completed:true},{...exam,id:'archived',archived:{day:today,zone:'Asia/Karachi'}},
+    {...exam,id:'same'}, {...exam,id:'same',dueDate:'2027-01-01'}, {...exam,id:'fuzzy',title:'FYP II'}
+  ];
+  const before=JSON.stringify(cards),rows=projectBrief(cards,read.request,today,'Asia/Karachi');
+  expect(rows.map(c=>c.id).sort()).toEqual(['b','done','invalid','literal','missing','today']);
+  const byId=Object.fromEntries(rows.map(row=>[row.id,row]));
+  expect(byId.literal).toMatchObject({dueLabel:'29 Jan 2027',deadlineState:{kind:'upcoming',days:36},recentProgress:null,study:null,learning:null});
+  expect(byId.b).toMatchObject({dueLabel:'23 Dec 2026',deadlineState:{kind:'past',days:-1},nextStep:'Revise chapters'});
+  expect(byId.today.deadlineState).toEqual({kind:'today',days:0});
+  expect(byId.missing).toMatchObject({dueLabel:'No deadline saved',deadlineState:{kind:'none'}});
+  expect(byId.invalid).toMatchObject({dueLabel:'Date needs review',deadlineState:{kind:'review'}});
+  expect(byId.done).toMatchObject({dueLabel:'1 Jan 2027',deadlineState:{kind:'completed'},nextStep:null});
+  expect(projectBrief(cards,read.request,today,'invalid')).toEqual([]);
+  const single=projectBrief([cards[2]],read.request,today,'Asia/Karachi');
+  expect(single[0].nextStep).toBeNull();
+  expect(namedDeadlineReply(single)).toBe('You have 36 calendar days until your saved date, 29 Jan 2027.');
+  expect(namedDeadlineReply(rows)).toBe('I found more than one matching card. Pick the one you mean.');
+  expect(namedDeadlineReply([byId.b])).toBe('Your saved date was 23 Dec 2026 (1 day ago). I won’t assume you missed it.');
+  expect(namedDeadlineReply([byId.today])).toBe('Your saved date is today, 24 Dec 2026.');
+  expect(namedDeadlineReply([byId.missing])).toBe('There isn’t a deadline saved on that card yet.');
+  expect(namedDeadlineReply([byId.done])).toBe('You’ve marked that card complete. Its saved date is 1 Jan 2027.');
+  expect(namedDeadlineReply([])).toBe('I couldn’t find a card with that exact saved name.');
+  expect(projectBrief([{...exam,dueDate:'2027-03-15'}],read.request,'2027-03-13','America/New_York')[0].deadlineState).toEqual({kind:'upcoming',days:2});
   expect(JSON.stringify(cards)).toBe(before);
  });
 });

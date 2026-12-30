@@ -1213,7 +1213,7 @@ def quick_chat_tools():
     print("PASS: installed local chat opt-in, cold-restored saved text and unsent draft, explicit delete and opt-out; direct privacy controls without live conversation.",flush=True)
 
 
-def multi_day_study(review_free_study=False):
+def multi_day_study(review_free_study=False,study_only=False):
     # Genuine installed local card/session authoring followed by one exact
     # synthetic remote snapshot of two days; no fixture-injected local plan.
     current=datetime.now(timezone.utc).date()
@@ -1467,6 +1467,15 @@ def multi_day_study(review_free_study=False):
         button("← Home");ui.find("0 Coins")
         print("PASS: installed interrupted focus keeps one real active minute, original study block remains unchecked, no reward.",flush=True)
 
+    if not study_only:
+        learning_roadmap_recall(review_free_study=review_free_study,current=current)
+        named_chapter_revision()
+
+
+def learning_roadmap_recall(review_free_study=True,current=None):
+    # This roadmap creates its project and all its practice records through
+    # the real screens. It does not need an already-authored study card.
+    current=current if current is not None else datetime.now(timezone.utc).date()
     # The normal signed-in route must prefill the existing project roadmap,
     # not just a fixture panel. No step is checked or written before review.
     button("Agenda");button("Study");button("Open project cards",scroll=True)
@@ -1659,6 +1668,10 @@ def multi_day_study(review_free_study=False):
     button("Back to missed review",scroll=True);ui.scroll_find("No matching missed results to revisit.")
     button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed saved missed recall, cold return, X queue, exact selected practice and updated evidence; no reward.",flush=True)
+
+
+
+def named_chapter_revision():
     # Author a separate exam with real chapter-linked recall; revision
     # reservation uses the same quiet planner, not the recall grading flow.
     deadline=(datetime.now(timezone.utc).date()+timedelta(days=4)).isoformat()
@@ -3235,14 +3248,40 @@ def learning_phase(existing=False):
     else:
         fresh_cedar()
     delayed_study_entry()
-    multi_day_study(review_free_study=not existing)
+    # Standalone study keeps the actual authored exam and focus journey.
+    # Local all mode still performs the full original ordered chain on
+    # its already-created user, without an extra signup or test shortcut.
+    multi_day_study(review_free_study=not existing,study_only=not existing)
     sign_out()
-    if not existing:
-        native_free_learning_path()
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("learning-signed-out-after-restart")
-    print("PASS: learning phase, authored study/exam, exact focus, roadmap and recall reviews, logout",flush=True)
+    print("PASS: learning phase, authored study/exam and exact focus, logout",flush=True)
+
+
+def learning_recall_phase():
+    # On 1bb6f255 the original enlarged learning phase reached the 45-minute
+    # limit after actual missed-recall success. The project and recall cards
+    # form one independent end-to-end chain, authored on a fresh owner.
+    fresh_cedar()
+    learning_roadmap_recall()
+    sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
+    ui.capture("learning-recall-signed-out-after-restart")
+    print("PASS: learning recall phase, exact project roadmap, prerequisite, task, recall and cold logout",flush=True)
+
+
+def chapter_revision_phase():
+    # The last linked revision exam is independently authored and verified.
+    # Keep the separate actual River spare-time recommendation after it,
+    # including its original sign-out / cold check.
+    fresh_cedar()
+    named_chapter_revision()
+    sign_out()
+    native_free_learning_path()
+    ui.launch_clean_qa();ui.find("Sign in")
+    ui.capture("chapter-revision-signed-out-after-restart")
+    print("PASS: chapter revision phase, exact syllabus and recall, spare-time learning, logout",flush=True)
 
 
 def focused_gift_keepsakes():
@@ -3823,6 +3862,20 @@ def native_deadline_review():
     button("Open Cedar date review · card 1",scroll=True);ui.scroll_find("1 day past deadline")
     button("Home");ui.find("0 Coins")
     button("Chat with X",scroll=True)
+    # A natural suffix question uses the same real saved card, not a model
+    # guess or a task reschedule. Check the actual date and return to Chat.
+    fill_chat_command("How many days until my Cedar date review exam?");button("Send message")
+    assert_result_keyboard_closed();ui.scroll_find("Saved deadline")
+    prior_date=now-timedelta(days=1)
+    current_date=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    past_days=(current_date-prior_date).days
+    ui.scroll_find(str(past_days)+(" day ago" if past_days==1 else " days ago"))
+    ui.scroll_find(prior_date.strftime("%-d %b %Y"));ui.capture("native-named-deadline-countdown")
+    button("Open Cedar date review · card 1",scroll=True);ui.scroll_find("Cedar date review")
+    button("Chat");ui.find("Message X")
+    fill_chat_command("When is my Cedar open ended project?");button("Send message")
+    assert_result_keyboard_closed();ui.scroll_find("No deadline saved");ui.scroll_find("No countdown");ui.capture("native-named-deadline-undated")
+    button("Close card overview",scroll=True)
     fill_chat_command("What is due today?");button("Send message");ui.scroll_find("Still open today")
     assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None, "Daily work view must release the composer"
     ui.scroll_find("Fixed time is not unfinished work.",exact=False)
@@ -4661,14 +4714,22 @@ def domain_outcomes_phase():
 
 
 def care_phase():
-    # Independent fresh emulator/loopback owner set. All original private
-    # care, memory, achievements and first-plan checks still run in order;
-    # the prior combined domain reached the 35-minute limit.
+    # 1bb6f255 actually completed private care in about 17 minutes, then
+    # ran out of its 35-minute emulator step during the fourth independent
+    # scenario. Keep the whole private-care journey together, including
+    # its real Android queue, period read and journal reflection.
     private_reminder_chat()
+    print("PASS: care phase, private reminders, daily care and reflection",flush=True)
+
+
+def personal_history_phase():
+    # Each starts with the same real fictional Agenda owner and signs out.
+    # Its archived history is already in the fresh HTTP fixture, not made
+    # by care_phase. In "all" the original four-call order is unchanged.
     focused_memory()
     focused_achievements()
     focused_first_plan()
-    print("PASS: care phase, private care, memory, achievements and first plan",flush=True)
+    print("PASS: personal history phase, memory, achievements and first plan",flush=True)
 
 
 def reactions_phase():
@@ -5022,7 +5083,7 @@ def planner_reminders_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","chat-tools","learning","domain","domain-outcomes","evidence","engagement","care","reactions","reminders","planning-review","folder-peer"):
+    if phase not in ("all","account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-outcomes","evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -5031,6 +5092,11 @@ def run():
         chat_tools_phase(existing=phase=="all")
     if phase in ("all","learning"):
         learning_phase(existing=phase=="all")
+    # Local all mode already executes these two chains in multi_day_study.
+    if phase=="learning-recall":
+        learning_recall_phase()
+    if phase=="chapter-revision":
+        chapter_revision_phase()
     if phase in ("all","evidence"):
         evidence_phase(existing=phase=="all")
     if phase in ("all","folder-peer"):
@@ -5045,6 +5111,8 @@ def run():
         domain_outcomes_phase()
     if phase in ("all","care"):
         care_phase()
+    if phase in ("all","personal-history"):
+        personal_history_phase()
     if phase in ("all","reactions"):
         reactions_phase()
     if phase in ("all","reminders"):

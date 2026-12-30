@@ -193,7 +193,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     }catch{if(still())setRecoveryNotice('Could not confirm original removal. Reload before trying again.');}
     finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
-  const button=(label:string,onPress:()=>void,primary=false,disabled=false,visibleLabel=label,secondary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.primary:secondary?styles.secondaryButton:art.tile,(disabled||saving)&&styles.disabled]}><Text style={secondary?styles.secondaryLabel:art.label}>{visibleLabel}</Text></Pressable>;
+  const button=(label:string,onPress:()=>void,primary=false,disabled=false,visibleLabel=label,secondary=false,largeTarget=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.primary:secondary?styles.secondaryButton:art.tile,largeTarget&&styles.cueTarget,(disabled||saving)&&styles.disabled]}><Text style={secondary?styles.secondaryLabel:art.label}>{visibleLabel}</Text></Pressable>;
   const title=mode==='history'?'Your check-in history':mode==='morning'?'Morning check-in':'Evening wrap-up';
   const close=()=>{if(saving||lock.current)return;if(leave){setLeave(false);return;}if(dirty&&mode!=='history')setLeave(true);else onClose();};
   useEffect(()=>{if(Platform.OS==='web'||!active)return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{close();return true;});return()=>sub.remove();},[active,dirty,saving,leave,mode,onClose]);
@@ -253,8 +253,8 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
             <Text style={styles.examTitle}>{cue.cue.title} is {cue.cue.days===1?'tomorrow':'in '+cue.cue.days+' days'}.</Text>
             <Text style={styles.workNote}>{formatProjectDate(cue.cue.day)} · {cue.cue.beforeExam?cue.cue.beforeExam+' unchecked study block'+(cue.cue.beforeExam===1?'':'s')+' saved before the exam.':'No upcoming study blocks are saved before the exam.'} Take a look only if you want to. Nothing new is scheduled.</Text>
             <View style={styles.actions}>
-              {button('Review saved exam plan',()=>void reviewCard(),false,examOpening,'Review exam plan',true)}
-              <Pressable accessibilityRole="button" accessibilityLabel="Skip card check-in today" disabled={examOpening||saving} onPress={()=>void pacing.dismiss()} style={[styles.disclosure,(examOpening||saving)&&styles.disabled]}><Text style={styles.paperLink}>Not today</Text></Pressable>
+              {button('Review saved exam plan',()=>void reviewCard(),false,examOpening,'Review exam plan',true,true)}
+              <Pressable accessibilityRole="button" accessibilityLabel="Skip card check-in today" disabled={examOpening||saving} onPress={()=>void pacing.dismiss()} style={[styles.disclosure,styles.cueTarget,(examOpening||saving)&&styles.disabled]}><Text style={styles.paperLink}>Not today</Text></Pressable>
             </View>
           </View>:(cue?.type==='card-date'||cue?.type==='card-check-in')?<View style={styles.cardCue} testID="daily-card-cue">
             <Text style={styles.cardCueKicker}>{cue.type==='card-check-in'?'YOUR CHOSEN CHECK-IN':'X NOTICED'} · {cue.kind==='exam'?'EXAM':'PROJECT'}</Text>
@@ -262,8 +262,8 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
             <Text style={styles.workNote}>{formatProjectDate(cue.day)}{cue.type==='card-check-in'?' · You chose to check in today. No deadline or completed work is assumed.':cue.days<0?' · The saved date has passed. I don’t know whether you finished.':' · That’s the date you saved. Want to take a look?'}</Text>
             {!!cue.nextStep&&<Text style={styles.workNote}>Your saved next step: {cue.nextStep}</Text>}
             <View style={styles.actions}>
-              {button('Review this saved card',()=>void reviewCard(),false,examOpening,'Open card',true)}
-              <Pressable accessibilityRole="button" accessibilityLabel="Skip card check-in today" disabled={examOpening||saving} onPress={()=>void pacing.dismiss()} style={[styles.disclosure,(examOpening||saving)&&styles.disabled]}><Text style={styles.paperLink}>Not today</Text></Pressable>
+              {button('Review this saved card',()=>void reviewCard(),false,examOpening,'Open card',true,true)}
+              <Pressable accessibilityRole="button" accessibilityLabel="Skip card check-in today" disabled={examOpening||saving} onPress={()=>void pacing.dismiss()} style={[styles.disclosure,styles.cueTarget,(examOpening||saving)&&styles.disabled]}><Text style={styles.paperLink}>Not today</Text></Pressable>
             </View>
             {cue.type==='card-check-in'&&cue.otherCheckIns.length>0&&<>
               <Pressable accessibilityRole="button" accessibilityLabel="Other chosen check-ins" accessibilityState={{expanded:otherCheckInOpen,disabled:examOpening||saving}} aria-expanded={otherCheckInOpen} disabled={examOpening||saving} onPress={()=>setOtherCheckInOpen(v=>!v)} style={[styles.disclosure,(examOpening||saving)&&styles.disabled]}>
@@ -272,7 +272,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
               {otherCheckInOpen&&cue.otherCheckIns.map(row=><View key={row.id} style={styles.historyFilter}>
                 <Text style={styles.workTitle}>{row.title} · {row.kind==='exam'?'Exam':'Project'}</Text>
                 {!!row.nextStep&&<Text style={styles.workNote}>Next: {row.nextStep}</Text>}
-                {button('Review check-in: '+row.title+' ('+row.kind+')',()=>void reviewCard(row.id),false,examOpening,'Open card',true)}
+                {button('Review check-in: '+row.title+' ('+row.kind+')',()=>void reviewCard(row.id),false,examOpening,'Open card',true,true)}
               </View>)}
               <Text style={styles.workNote}>Not today hides all card check-in prompts for today on this device.</Text>
             </>}
@@ -394,7 +394,7 @@ const styles=StyleSheet.create({
  historyFilter:{padding:10,gap:6,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},
  historyDateRow:{flexDirection:'row',alignItems:'center',gap:6},historyDate:{flex:1,minWidth:0,minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,paddingHorizontal:9,backgroundColor:'#fffaf0',color:blue.ink,fontSize:14},
  historyCard:{padding:10,gap:7,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},historyHeader:{padding:8,gap:3,borderRadius:7,borderWidth:1},historyTitle:{fontSize:15,fontWeight:'800'},historyMeta:{fontSize:12,lineHeight:17},historyNote:{backgroundColor:meaning.muted.surface,borderRadius:6,padding:7},historyActions:{flexDirection:'row',flexWrap:'wrap',gap:7},secondaryButton:{...art.tile,backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border,borderBottomColor:meaning.plan.ink},secondaryLabel:{color:meaning.plan.ink,fontWeight:'800',fontSize:13,textAlign:'center'},
- actions:{flexDirection:'row',flexWrap:'wrap',gap:6},stats:{flexDirection:'row',gap:4},
+ cueTarget:{minHeight:48,minWidth:48},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},stats:{flexDirection:'row',gap:4},
  stat:{flex:1,alignItems:'center',paddingVertical:8,borderWidth:1,borderRadius:8},
  number:{color:blue.gold,fontWeight:'800',fontSize:23},
  button:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},

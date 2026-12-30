@@ -64,7 +64,7 @@ import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,isM
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
-import {projectBrief,projectBriefIntent,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
+import {projectBrief,projectBriefIntent,namedDeadlineBriefIntent,namedDeadlineReply,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,weeklyOverlapIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
@@ -592,7 +592,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
   const briefSnapshot=useMemo(()=>JSON.stringify(projects),[projects]);
   const latestBriefSnapshot=useRef(briefSnapshot);latestBriefSnapshot.current=briefSnapshot;
-  const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
+  const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||!!briefContext.request.deadlineOnly&&projectsSaving||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
   const horizonRows=useMemo(()=>briefContext?.request.range&&!briefStale?projectHorizon(projects,{kind:briefContext.request.kind,range:briefContext.request.range},today,timeZone):null,[briefContext,briefStale,projects,today,timeZone]);
   const briefRows=useMemo(()=>briefContext&&!briefStale&&!briefContext.request.range?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
   type CardReviewIntent={kind:'check-in';request:ChatCardCheckInRequest}|{kind:'file';request:ChatCardFileRequest}|{kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest}|{kind:'learning-task';request:LearningScheduleRequest}|{kind:'card-next-task';request:CardNextTaskRequest};
@@ -1018,8 +1018,8 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(!briefContext||briefStale||!onVerifyCards||!(briefContext.request.range?horizonRows?.days.some(group=>group.entries.some(entry=>entry.cardId===id&&(!type||entry.type===type))):briefRows.some(row=>row.id===id)))return;
     const serial=++briefSerial.current,scope=briefScope,verified=briefContext.verifiedSnapshot;
     void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
-      if(ok&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id,type==='check-in'||!!briefContext.request.relatedTasks,type==='check-in'||!!briefContext.request.relatedTasks);}
-      else {if(briefContext.request.deadlineReview||briefContext.request.important||briefContext.request.relatedTasks){setBriefContext(null);setShowCardsLink(true);}say('The saved cards changed. Reload Cards before choosing a card.');}
+      if(ok&&(!briefContext.request.deadlineOnly||archiveLive.current.projectsReady&&!archiveLive.current.projectsSaving&&!archiveLive.current.busy)&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id,type==='check-in'||!!briefContext.request.relatedTasks||!!briefContext.request.deadlineOnly,type==='check-in'||!!briefContext.request.relatedTasks||!!briefContext.request.deadlineOnly);}
+      else {if(briefContext.request.deadlineReview||briefContext.request.important||briefContext.request.relatedTasks||briefContext.request.deadlineOnly){setBriefContext(null);setShowCardsLink(true);}say('The saved cards changed. Reload Cards before choosing a card.');}
     }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});
   };
   const say = (text: string, recall?:MemoryEntry[],topicRecall=false) => setMessages((previous) => [...previous, {from:'x',text,recall,topicRecall}]);
@@ -1948,19 +1948,27 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       say(datedBrief.kind==='clarify'?'Tell me the exact date for your saved study or deadlines. Nothing changed.':datedBrief.day<today?'That date has passed. Open Cards for saved history.':'That date is beyond the next 365 days I can show here. Open Cards for your saved plans.');return;
     }
-    const brief:ProjectBriefRequest|null=deadlineReviewBrief??horizonBrief??(datedBrief?.kind==='review'?datedBrief.request:projectBriefIntent(trimmed));
+    const namedDeadline=deadlineReviewBrief||horizonBrief||datedBrief?null:namedDeadlineBriefIntent(trimmed);
+    if(namedDeadline?.kind==='clarify'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);say('Which saved exam or project do you mean? Try “How many days until my Networks exam?” Nothing changed.');return;
+    }
+    const brief:ProjectBriefRequest|null=deadlineReviewBrief??horizonBrief??(datedBrief?.kind==='review'?datedBrief.request:namedDeadline?.kind==='review'?namedDeadline.request:projectBriefIntent(trimmed));
     if(brief){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
         say('Finish or close the current review first. Nothing changed.');return;
       }
-      if(!projectsReady||busy||!ownerId||!validProjectDate(today)||!onVerifyCards){say('I can’t verify your saved cards right now. Open Cards or try again when they load.');return;}
+      if(!projectsReady||busy||!ownerId||!validProjectDate(today)||!onVerifyCards||brief.deadlineOnly&&(projectsSaving||profileDayKey(new Date(),timeZone)!==today)){say('I can’t verify your saved cards right now. Open Cards or try again when they load.');return;}
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
-      const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date||brief.range||brief.deadlineReview||brief.important||brief.relatedTasks?briefSnapshot:undefined;
+      const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date||brief.range||brief.deadlineReview||brief.important||brief.relatedTasks||brief.deadlineOnly?briefSnapshot:undefined;
       void onVerifyCards(projects).then(ok=>{
         if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
-        if(!ok||verifiedSnapshot!==undefined&&(latestBriefSnapshot.current!==verifiedSnapshot||profileDayKey(new Date(Date.now()),timeZone)!==today)){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
+        if(!ok||brief.deadlineOnly&&(!archiveLive.current.projectsReady||archiveLive.current.projectsSaving||archiveLive.current.busy)||verifiedSnapshot!==undefined&&(latestBriefSnapshot.current!==verifiedSnapshot||profileDayKey(new Date(Date.now()),timeZone)!==today)){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
         setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief,verifiedSnapshot});
+        if(brief.deadlineOnly){
+          const matches=projectBrief(projects,brief,today,timeZone);
+          say(namedDeadlineReply(matches));return;
+        }
         say(brief.relatedTasks?'These are the links saved on your card. Open it to check actual Agenda status. I won’t assume the work is finished.':brief.important?'These are the cards you marked important. I won’t move anything or assume the other cards don’t matter.':brief.deadlineReview?'Here are the dates you’ve saved. If a deadline has passed, I won’t assume you didn’t finish.':brief.range?'Here are the saved card dates for that period. This is not your full schedule, so I won’t assume you are free.':brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
       }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved cards. Try again.');});
       return;
@@ -2957,6 +2965,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       ...(onStudySlots?[{label:'Plan quiet study time',keywords:["schedule exam preparation"],action:()=>quickSubmit('Plan quiet study time')},{label:'Study delayed',keywords:["reschedule missed move study"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!protectedReady||!!taskError,action:()=>quickSubmit('Reschedule my delayed study session')}]:[]),
       ...(onCaptureSyllabus?[{label:'Draft exam chapters',keywords:["syllabus subjects topics"],action:()=>fillComposer('Add chapters: ')}]:[]),
       {label:'Show my exams',keywords:["upcoming due exams deadlines"],action:()=>quickSubmit('What exams do I have?')},
+      {label:'Find a saved deadline',hint:'See a named exam or project date and calendar days remaining.',keywords:['countdown days until date deadline exam project'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('How many days until my ','Enter the exact saved name with exam or project, for example “How many days until my Networks exam?”')},
       ...(onCardDeadline?[{label:'Change exam date',hint:'Review a saved exam’s new deadline.',keywords:["deadline reschedule move"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{label:'Log card progress',keywords:["note milestone report progress"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{label:'Review a text file',hint:'Choose a local file and review one note.',keywords:["evidence proof document file"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Review a text file for project ','Try “Review a text file for project Portfolio”. Choose one file yourself, then review a line before saving.')},{label:'Plan a saved next step',keywords:["schedule next action project"],disabled:!timedDraftReady()||!projectsReady,action:()=>fillComposer('Plan my next step for project ','Try “Plan my next step for project Portfolio tomorrow for 25 minutes”. Nothing is added until you review it.')}, {label:'Change next step',keywords:["update project goal"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{label:'Change project date',hint:'Review a saved project’s new deadline.',keywords:["deadline reschedule move"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),
       {label:'Draft a project',keywords:["add project goal portfolio"],disabled:!projectsReady||busy,action:()=>fillComposer('Add project: ','Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. The date and next step are optional.')},
       {label:'Review notes for a named card',hint:'Read a particular exam or project over a saved date period.',keywords:['project exam progress notes history individual report'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('Show progress notes for project ','Enter the exact card name and today, yesterday, this week or the last 30 days. For an exam, change project to exam.')},
