@@ -880,10 +880,10 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     composerRef.current?.blur();Keyboard.dismiss();
     const node=webFeed();
     const anchor=taskReviewAnchor.current;
-    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
+    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':workload?'[data-testid="chat-workload-review-anchor"]':checkIn?'[data-testid="chat-check-in-anchor"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
     if(node&&typeof document!=='undefined'){
       const focused=document.activeElement as HTMLElement|null;
-      if(focused&&(node.contains(focused)||['Go to task review','Go to task file review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update','Go to syllabus review','Go to card review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
+      if(focused&&(node.contains(focused)||['Go to task review','Go to task file review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update','Go to syllabus review','Go to card review','Go to check-in review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
     }
     const align=()=>{
       if(attempt!==latestScrollAttempt.current||!scrollActive.current||auxiliaryLive.current||taskReviewAnchor.current!==anchor)return;
@@ -2098,6 +2098,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(checkIn){
       const followUp=parseCheckInFollowUp(trimmed,checkIn.stage);
       if(followUp){
+        if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
         setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
         if(followUp.kind==='values'){
           const values={...checkIn.values,...followUp.values};
@@ -2554,6 +2555,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(draft||workload||batchRows||frozenBatch||catchUpOpen||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving){
         say('Finish or close your current review first. Your saved plan is unchanged.');return;
       }
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();revealNewTaskReview.current=true;}
       const values:CheckInValues={travel:intent.stage==='home'?'0':'',rest:restPreference?String(restPreference):'',window:'',...intent.estimates};
       setCheckIn({stage:intent.stage,place:intent.place, at:Date.now(),instance:++checkInSerial.current,values,previewNonce:0});
       const authored=intent.estimates;
@@ -3270,7 +3272,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             <Text style={styles.freeChoiceLeaveLabel}>Leave it open</Text>
           </Pressable>
         </View>}
-        {checkIn && <DayCheckIn key={checkIn.instance} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
+        {checkIn && <View key={checkIn.instance} testID="chat-check-in-anchor" ref={!batchRows&&!liveTaskFile&&!liveProgress&&!liveStudyStatus&&!mixed&&!syllabus.review&&!workload?taskReviewAnchor:undefined} collapsable={false}
+          onLayout={!batchRows&&!liveTaskFile&&!liveProgress&&!liveStudyStatus&&!mixed&&!syllabus.review&&!workload?event=>{
+            taskReviewY.current=event.nativeEvent.layout.y;
+            if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+          }:undefined}><DayCheckIn stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
           protectedChanged={checkIn.released}
           departureReview={checkIn.stage==='leaving'&&onEarlyDeparture?<EarlyDepartureReview key={checkIn.instance} owner={ownerId} day={today} zone={timeZone} at={checkIn.at} place={checkIn.place} rows={protectedTimes} ready={protectedReady&&!busy&&!agendaLoading&&!taskError} active={active} onSave={onEarlyDeparture} onSaved={title=>{setCheckIn(current=>current?.instance===checkIn.instance?{...current,released:true}:current);say('Saved your early finish for “'+title+'” for this date only. Future days stay the same. Let’s leave time for getting home and resting.');}}/>:undefined}
           onValues={patch=>setCheckIn(current=>current?{...current,values:{...current.values,...patch}}:null)}
@@ -3284,7 +3290,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
               ids: new Set(previous.day === today ? [...previous.ids, id] : [id]),
             });
             setCheckIn(null); say(text);
-          }} />}
+          }} /></View>}
         {catchUpOpen && <StudyCatchUpReview owner={ownerId} today={today} zone={timeZone} cards={projects} single={catchUpOpen==='single'}
           onClose={() => {setCatchUpOpen(false);say('Kept your original study plan.');}}
           onSave={async (availability,moves,horizon) => {
@@ -3444,7 +3450,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         {/* Keep the feed height fixed when the scroll threshold changes. A
             late scroll event must not move an in-flight review button. */}
-        {!auxiliaryOpen&&(liveTaskFile||batchRows||mixed||liveProgress||liveStudyStatus||workload||syllabus.review)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':liveTaskFile?'Go to task file review':liveProgress?'Go to progress review':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'Go to chapter update':liveStudyStatus.kind==='learning'?'Go to learning check':'Go to study check'):mixed?'Go to mixed plan review':syllabus.review?'Go to syllabus review':'Go to card review'}
+        {!auxiliaryOpen&&(liveTaskFile||batchRows||mixed||liveProgress||liveStudyStatus||workload||syllabus.review||checkIn)?<Pressable accessibilityRole="button" accessibilityLabel={batchRows?'Go to task review':liveTaskFile?'Go to task file review':liveProgress?'Go to progress review':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'Go to chapter update':liveStudyStatus.kind==='learning'?'Go to learning check':'Go to study check'):mixed?'Go to mixed plan review':syllabus.review?'Go to syllabus review':workload?'Go to card review':'Go to check-in review'}
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={goToTaskReview}><Text numberOfLines={1} style={styles.jumpLabel}>Review</Text></Pressable>:
           !auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}

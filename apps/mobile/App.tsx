@@ -1628,7 +1628,8 @@ function AuthenticatedApp() {
                 </Text>
               </Pressable>
 
-              {mode==='sign-in'&&<Pressable accessibilityRole="button" disabled={busy} onPress={openRecovery} style={styles.modeButton}><Text style={styles.modeButtonText}>Forgot password?</Text></Pressable>}
+              <View testID="auth-secondary-actions" style={styles.authSecondaryRow}>
+              {mode==='sign-in'&&<Pressable accessibilityRole="button" disabled={busy} onPress={openRecovery} style={[styles.modeButton,styles.authSecondaryAction]}><Text style={styles.modeButtonText}>Forgot password?</Text></Pressable>}
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
@@ -1636,12 +1637,12 @@ function AuthenticatedApp() {
                   setPasswordVisible(false);setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
                   setMessage('');
                 }}
-                style={styles.modeButton}
+                style={[styles.modeButton,styles.authSecondaryAction]}
               >
                 <Text style={styles.modeButtonText}>
                   {mode === 'sign-in' ? 'Create an account' : 'Already registered? Sign in'}
                 </Text>
-              </Pressable></>}
+              </Pressable></View></>}
             </>}
             {!recovering&&<><Pressable accessibilityRole="button" disabled={busy} onPress={()=>{setPasswordVisible(false);passwordInput.current?.clear();authFields.current.password='';setPassword('');void guest.enterGuest();}} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
             <Text style={styles.guestNote}>Your offline plan stays on this device until you choose to import it. Local checks don’t earn Coins.</Text></>}
@@ -1736,7 +1737,8 @@ const styles = StyleSheet.create({
   disabledText:{color:semantic.muted.ink},
   pressed: { opacity: 0.8 },
   modeButton: { ...buttonArt.tile, backgroundColor:blue.paper,borderColor:blue.paperBorder,borderBottomColor:blue.paperBorder, minHeight:44,alignSelf: 'center', padding:12,marginTop:6,justifyContent:'center' },
-  modeButtonText: { color:blue.ink,fontWeight:'800',
+  authSecondaryRow:{flexDirection:'row',gap:6,marginTop:6},authSecondaryAction:{flex:1,minWidth:0,minHeight:44,alignSelf:'stretch',padding:7,marginTop:0,alignItems:'center'},
+  modeButtonText: { color:blue.ink,fontWeight:'800',textAlign:'center',
     fontSize: theme.typography.size.md,
   },
   guestButton:{...buttonArt.tile,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:10},guestButtonText:{color:semantic.plan.ink,fontWeight:'800',fontSize:theme.typography.size.base},guestNote:{color:theme.colors.textSecondary,fontSize:12,lineHeight:17,textAlign:'center',marginTop:6},

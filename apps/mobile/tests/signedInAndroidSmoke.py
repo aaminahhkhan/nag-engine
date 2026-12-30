@@ -195,6 +195,29 @@ def checked(label, expected):
     raise AssertionError(f"{label} did not have checked={expected}")
 
 
+def checked_scrolled(label, expected):
+    # A compact Agenda legitimately scrolls; completion also reorders the
+    # marked row below open tasks, while the real acknowledgment occupies
+    # its own footer. Match the actual visible checkbox and exact state,
+    # not a clipped hierarchy node or the summary count.
+    desired=str(expected).lower()
+    deadline=time.monotonic()+45
+    attempts=0
+    while time.monotonic()<deadline:
+        tree=ui.ui_tree()
+        node=ui.matching_node(tree,label,exact=False,checkable=True,min_height=28)
+        if node is not None:
+            if node.get("checked")==desired and node.get("enabled")=="true":return node
+            # Keep a visible in-flight row in view. If the confirmed result
+            # reorders that row, the next actual tree will require scrolling.
+            time.sleep(.2)
+            continue
+        if attempts>=12 or not ui.swipe_agenda_list(tree,down=attempts<6):break
+        attempts+=1
+        time.sleep(.15)
+    raise AssertionError(f"Could not bring the actual checkbox {label!r} (checked={expected}) into view")
+
+
 def absent(label):
     assert not ui.matching_node(ui.ui_tree(), label, exact=False, checkable=False), f"Different account's text appeared: {label}"
 
@@ -549,8 +572,11 @@ def reviewed_agenda_schedule():
     fill("Message X",f"Protect time for university today at {active_clock} for 90 minutes",clear=True);button("Send message")
     ui.scroll_find("Review personal time");button("Save window",scroll=True);button("Chat",scroll=True);ui.find("Message X")
     fill_chat_command("I am leaving uni right now. 10 minutes travel and 15 minutes rest and 25 minutes free after rest");button("Send message")
+    # Exact prior native capture had IME over the review, and swipes typed
+    # letters into the composer. The app must restore full height itself.
+    assert_result_keyboard_closed();button("Go to check-in review")
     ui.scroll_find("Leaving a saved window early?");ui.study_tap("Review early finish: University",exact=False)
-    ui.scroll_find("Review early finish");ui.capture("leaving-early-protected-review")
+    ui.scroll_find("Review early finish");ui.scroll_find("Finish at ",exact=False);ui.capture("leaving-early-protected-review")
     button("Keep original time",scroll=True);ui.scroll_find("Leaving a saved window early?")
     ui.study_tap("Review early finish: University",exact=False);button("Confirm early finish",scroll=True)
     ui.scroll_find("Saved your early finish for “University” for this date only.",exact=False);ui.capture("leaving-early-protected-saved")
@@ -3291,7 +3317,7 @@ def focused_timed_completion_checkin():
         button("Agenda")
         other="Scheduled notes" if email==EARLY_USER else "Early notes"
         absent(other)
-        ui.touch(checked(label,False));checked(label,True)
+        ui.touch(checked(label,False));checked_scrolled(label,True)
         before_clock=time.time();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=time.time()
         print(f"Timed fictional device-host delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
         deadline=time.monotonic()+35
@@ -3314,7 +3340,7 @@ def focused_timed_completion_checkin():
         assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
         absent("A little acknowledgment")
         ui.capture("native-timed-restart-"+rule)
-        button("Agenda");ui.touch(checked(label,True));checked(label,False)
+        button("Agenda");ui.touch(checked_scrolled(label,True));checked_scrolled(label,False)
         assert result()["shown"]==state["shown"];ui.find("0 Coins")
         ui.capture("native-timed-undo-"+rule);button("← Home");ui.find("0 Coins");sign_out()
         print(f"PASS: installed {rule}, real mark, separate owner, exact claim and cold duplicate refusal, undo without reward.",flush=True)
@@ -3497,7 +3523,7 @@ def focused_overdue_checkin():
     else:raise AssertionError("Exact installed overdue beat not logged")
     assert state["claims"]==1 and state["shown"][0]["rule_id"]=="B2_tasks_piling_up"
     ui.capture("native-overdue-home");button("Review today",scroll=True)
-    checked("Write notes",False);checked("Morning lecture",False)
+    checked("Write notes",False);checked_scrolled("Morning lecture",False)
     ui.capture("native-overdue-agenda");button("← Home");ui.launch_clean_qa();ui.find("Overdue Rowan")
     deadline=time.monotonic()+30
     while time.monotonic()<deadline:
@@ -4350,7 +4376,7 @@ def named_promise_progress():
     # More than fifty newer ended records must not hide old active promises.
     button("Past promises");ui.scroll_find("Showing 1–10 of 50 loaded promises");ui.capture("native-promise-archive-first")
     button("Older promises");ui.scroll_find("Showing 11–20 of 50 loaded promises");ui.capture("native-promise-archive-next")
-    button("Active promises");ui.scroll_find("Active (4)")
+    button("Active promises");ui.scroll_find("Active · 4");ui.scroll_find("4 / 5 active promises")
     button("Chat",scroll=True);ui.find("Message X");button("Home");ui.find("0 Coins")
     sign_out()
     print("PASS: installed named promise progress reflects exact seven dated kept results, saved corrections and no-record dates; normal history agrees.",flush=True)

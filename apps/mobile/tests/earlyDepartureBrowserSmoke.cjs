@@ -50,6 +50,12 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await send('I might leave tuition early today');await btn('Leaving now').tap();await page.getByRole('heading',{name:'Leaving check-in',exact:true}).waitFor();assert.equal(await panel.count(),0,'Confirming tentative departure retains the reported place');assert.deepEqual(await read(),baseRows);await btn('Cancel check-in').tap();
    await send('I just left tuition. 15 minutes to get home, 5 minutes rest and 60 minutes free after rest');await page.getByRole('heading',{name:'Leaving check-in',exact:true}).waitFor();assert.equal(await panel.count(),0);assert.equal(await field('Travel minutes').inputValue(),'15');assert.equal(await field('Rest minutes').inputValue(),'5');assert.equal(await field('Free minutes after rest').inputValue(),'60');assert.deepEqual(await read(),baseRows);await btn('Cancel check-in').tap();
    await leaving();assert.equal(await panel.getByRole('button',{name:/^Review early finish:/}).count(),1);assert.equal(await panel.getByText('Other account private',{exact:true}).count(),0);
+   // Long chat / native keyboard obstruction has an explicit same-check-in jump.
+   const feed=page.getByTestId('chat-conversation-feed'),checkin=page.getByTestId('chat-check-in-anchor'),jump=btn('Go to check-in review');
+   await field('Message X').focus();await feed.evaluate(node=>node.scrollTop=0);await jump.tap();
+   const head=page.getByRole('heading',{name:'Leaving check-in',exact:true});
+   await page.waitForFunction(()=>{const f=document.querySelector('[data-testid="chat-conversation-feed"]'),a=document.querySelector('[data-testid="chat-check-in-anchor"]');if(!f||!a)return false;const r=f.getBoundingClientRect(),b=a.getBoundingClientRect();return b.top>=r.top-10&&b.top<r.bottom-44&&document.activeElement?.getAttribute('aria-label')!=='Message X';});
+   const box=await head.boundingBox();assert(box&&box.height>0&&await checkin.count()===1);assert.deepEqual(await read(),baseRows);await page.screenshot({path:out+'/check-in-jump-'+w+'.png'});
    await choose();await panel.getByText(/Future days keep their usual times/).waitFor();assert.deepEqual(await read(),baseRows);await btn('Keep original time').tap();assert.deepEqual(await read(),baseRows);
    if(w===320){await estimates();await page.getByText(/University.*conflicts with that plan/).waitFor();assert.deepEqual(await read(),baseRows);await leaving();}
    await choose();await page.screenshot({path:out+'/departure-review-'+w+'.png'});

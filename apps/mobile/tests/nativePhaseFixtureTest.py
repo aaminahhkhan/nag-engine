@@ -111,6 +111,23 @@ class NativePhaseFixture(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,"no exact review"):smoke.confirm_native_mixed_task_receipt(day)
             button.assert_called_once_with("Go to task review")
 
+    def test_scrolled_checkmark_requires_actual_visible_state_after_reorder(self):
+        def tree(bounds,checked):
+            return ET.fromstring(f'<hierarchy><node class="android.view.View" enabled="true" checkable="true" checked="{checked}" content-desc="Early notes 12:49 Effort 1" bounds="{bounds}"/></hierarchy>')
+        clipped=tree("[23,491][247,487]","true")
+        pending=tree("[23,440][247,495]","false")
+        confirmed=tree("[23,440][247,495]","true")
+        with patch.object(smoke.ui,"ui_tree",side_effect=[clipped,pending,confirmed]),patch.object(smoke.ui,"swipe_agenda_list",return_value=True) as swipe,patch.object(smoke.time,"sleep"):
+            result=smoke.checked_scrolled("Early notes",True)
+            self.assertEqual(result.get("checked"),"true")
+            self.assertEqual(result.get("bounds"),"[23,440][247,495]")
+            swipe.assert_called_once_with(clipped,down=True)
+
+    def test_scrolled_checkmark_rejects_clipped_or_missing_row(self):
+        clipped=ET.fromstring('<hierarchy><node checkable="true" checked="true" content-desc="Early notes" bounds="[23,491][247,487]"/></hierarchy>')
+        with patch.object(smoke.ui,"ui_tree",return_value=clipped),patch.object(smoke.ui,"swipe_agenda_list",return_value=False):
+            with self.assertRaisesRegex(AssertionError,"actual checkbox"):smoke.checked_scrolled("Early notes",True)
+
     def test_promise_result_checks_real_unfocused_composer_geometry(self):
         def tree(focused="false",bounds="[12,560][242,604]",pkg=smoke.ui.PACKAGE):
             return ET.fromstring(f'<hierarchy><node class="android.widget.EditText" package="{pkg}" content-desc="Message X" focused="{focused}" bounds="{bounds}"/></hierarchy>')

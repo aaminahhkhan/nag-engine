@@ -56,13 +56,13 @@ function ordinaryCardMatches(review:OrdinaryCardReview,cards:readonly ProjectCar
 }
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
 
-function Action({ label, visibleLabel, compact=false, onPress, primary, disabled, danger=false, secondary=false }: {
-  label: string; visibleLabel?:string; compact?:boolean; onPress: () => void; primary?: boolean; disabled?: boolean; danger?:boolean; secondary?:boolean;
+function Action({ label, visibleLabel, compact=false, comfortable=false, onPress, primary, disabled, danger=false, secondary=false }: {
+  label: string; visibleLabel?:string; compact?:boolean; comfortable?:boolean; onPress: () => void; primary?: boolean; disabled?: boolean; danger?:boolean; secondary?:boolean;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
   return <Pressable accessibilityRole="button" accessibilityLabel={visibleLabel?label:undefined} disabled={disabled} onPress={onPress}
-    style={[styles.action,compact&&styles.libraryTool, primary && styles.primary, secondary&&styles.secondaryAction, danger&&styles.dangerAction, disabled && styles.disabled]}>
+    style={[styles.action,compact&&styles.libraryTool,comfortable&&styles.reviewTouch, primary && styles.primary, secondary&&styles.secondaryAction, danger&&styles.dangerAction, disabled && styles.disabled]}>
     <Text style={[danger?styles.dangerText:primary?styles.primaryText:secondary?styles.secondaryText:styles.actionText,compact&&styles.libraryToolText]}>{visibleLabel??label}</Text>
   </Pressable>;
 }
@@ -688,8 +688,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </View>}
         {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
         {!deadlineReview&&<View style={ordinaryReview?styles.editorFooter:styles.row}>
-          <Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':checkInOnly?(editing.form.checkInOn?'Save check-in date':'Clear check-in date'):nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={() => void saveCard()} />
-          {!ordinaryStale&&<Action label="Cancel" disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />}
+          <Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':checkInOnly?(editing.form.checkInOn?'Save check-in date':'Clear check-in date'):nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary comfortable={checkInOnly} disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={() => void saveCard()} />
+          {!ordinaryStale&&<Action label="Cancel" comfortable={checkInOnly} disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />}
         </View>}
       </View>}
         {progress&&<View style={styles.card} testID={progress.seed&&!progress.fileSource?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.fileSource?'Review note from your file':progress.fileChatSeed?'Review file for saved card':progress.seed?'Review progress note from Chat':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
@@ -959,6 +959,7 @@ const styles = StyleSheet.create({
   editorFooter:{flexDirection:'row',gap:8,flexWrap:'wrap',paddingTop:3},
 
   action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:9 },
+  reviewTouch:{minHeight:48,minWidth:48},
   actionText:{ ...buttonArt.label },
   primary:{ ...buttonArt.primary },
   secondaryAction:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink},secondaryText:{...buttonArt.label,color:semantic.plan.ink},

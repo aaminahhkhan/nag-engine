@@ -29,7 +29,15 @@ fs.mkdirSync(out,{recursive:true});
   const email=()=>page.getByRole('textbox',{name:'Email',exact:true});
   const password=()=>page.getByLabel('Password',{exact:true});
   const credentials=async (address,pass)=>{await email().fill(address);await email().press('Enter');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Password');await password().fill('');await password().pressSequentially(pass,{delay:12});assert(await password().inputValue()===pass,'Actual field retains exact typed password through rerenders')};
-  const signOut=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();assert(await password().inputValue()==='','Previous password must not survive sign-out');assert.equal(await b('Sign in').isEnabled(),false)};
+  let compactChecked=false;
+  const signOut=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();assert(await password().inputValue()==='','Previous password must not survive sign-out');assert.equal(await b('Sign in').isEnabled(),false);
+   if(width===320&&!compactChecked){
+    compactChecked=true;await page.setViewportSize({width:320,height:640});await t('You are signed out.').waitFor();
+    const create=await b('Create an account').boundingBox(),recover=await b('Forgot password?').boundingBox();
+    assert(create&&recover&&create.height>=44&&recover.height>=44&&create.y>=0&&create.y+create.height<=640&&recover.y+recover.height<=640&&recover.x+recover.width<=create.x+1,'Both sign-out alternatives are fully visible and distinct on the compact phone');
+    await page.screenshot({path:out+'/compact-signed-out-320.png'});await page.setViewportSize({width,height:844});
+   }
+  };
   try{
   if(process.env.LIFEQUEST_QA_FIXED_NOW)await page.clock.install({time:new Date(process.env.LIFEQUEST_QA_FIXED_NOW)});await page.goto(site);
   await credentials('returning@example.invalid','abc');
