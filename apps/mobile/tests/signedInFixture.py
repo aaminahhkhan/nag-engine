@@ -98,7 +98,7 @@ def account(email, name=None):
 
 def gift_account():
     a=account(GIFT_USER,"Gift Rowan")
-    a["state"].update(level=5,coins=40,title_level_reached=5)
+    a["state"].update(level=5,coins=40,title_level_reached=10,equipped_companion="mochi")
     # A known seeded fifth-step fictional snapshot. Do not model production
     # ledger behavior or permit a fixture to exercise unrelated purchases.
     a["gift_fixture"]={"day":5,"photo_pieces":1,"note_pages":1,"receipt_day":None}

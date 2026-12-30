@@ -92,6 +92,7 @@ export type ProfileSettingsBaseline=Pick<ProfileData,
 >&{prayersEnabled:boolean};
 
 export type UserStateData = {
+  user_id?: string;
   xp_total: number;
   level: number;
   coins: number;
@@ -930,7 +931,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
         const { data: stateRow, error: stateError } = await supabase
           .from('user_state')
-          .select('xp_total, level, coins, trust, streak_current, streak_best, last_active_date, cooldown_until, shutdowns_today, title_level_reached, equipped_title, equipped_character, equipped_companion, player_look_owned, equipped_theme, player_style_owned, equipped_icon_skin')
+          .select('user_id, xp_total, level, coins, trust, streak_current, streak_best, last_active_date, cooldown_until, shutdowns_today, title_level_reached, equipped_title, equipped_character, equipped_companion, player_look_owned, equipped_theme, player_style_owned, equipped_icon_skin')
           .eq('user_id', session.user.id)
           .single();
 

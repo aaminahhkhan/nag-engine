@@ -2,7 +2,8 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, BackHandler, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
-import { advanceRoomNote, achievementDefs, describeDailyGift, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomQuietActivity, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, describeDailyGift, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomQuietActivity, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type equippedPlayerCompanion, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import RoomStudyCompanion from './RoomStudyCompanion';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomIdleWalk from './RoomIdleWalk';
 import RoomStarMoment from './RoomStarMoment';
@@ -49,6 +50,7 @@ type RestingSpot = 'chair' | 'rug';
 
 type Props = {
   state: RewardsState | null;
+  companion?: ReturnType<typeof equippedPlayerCompanion>;
   error: string;
   busy: boolean;
   onHome: () => void;
@@ -96,7 +98,7 @@ function useRoomForeground() {
   return { visibility, latestVisibility };
 }
 
-export default function XRoomScene({ state, error, busy, onHome, onShop, onDiscoverGift, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust, intensity }: Props) {
+export default function XRoomScene({ state, companion, error, busy, onHome, onShop, onDiscoverGift, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust, intensity }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
   const [drawerReturnFocus,setDrawerReturnFocus]=useState<'back'|'envelope'>('back');
   const panelKind = detail === 'desk' || detail === 'decor' ? detail : null;
@@ -727,6 +729,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     && !teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen;
   const chairActions = useRoomActionsKeyboard(showChairActions && roomToolsOpen && !crossing, setRoomToolsOpen);
   const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || lettersOpen || showPlane || playingHideSeek || activityModalOpen;
+  const companionVisible = open && !crossing && showChairFooter && !detail && !planeActive
+    && !leaving && !momentPlaying && !hasNote && !sulking && !activityModalOpen;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
   const previousSurface = useRef({crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, shelfInspection});
@@ -806,6 +810,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
 
     {open && <>
       {chairSideProps}
+      {companion && <RoomStudyCompanion key={companion.id} id={companion.id} name={companion.name}
+        roomWidth={idleRoomSize.width} roomHeight={idleRoomSize.height} visible={companionVisible}
+        moving={companionVisible && foreground && !reduceMotion && !focusPresent && !roomToolsOpen && !idleWalk}/>}
       {onDiscoverGift && canCross && !duel && !roomToolsOpen && !idleWalk && <Pressable
         accessibilityRole="button" accessibilityLabel="Daily gift on the shelf"
         accessibilityHint="Opens today’s gift for review" disabled={busy}

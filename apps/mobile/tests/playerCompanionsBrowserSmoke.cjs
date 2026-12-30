@@ -25,6 +25,59 @@ async function openDuringIdentityLoad(page, context, releaseState, stateRequeste
  await page.waitForURL(/#\/achievements$/);
 }
 
+async function checkRoomCompanion(page, width, name, verifyMotion) {
+ const room = page.getByRole('button', {name:"X's room", exact:true});
+ const companion = page.getByTestId('room-study-companion');
+ const body = page.getByTestId('room-study-companion-body');
+ const back = page.getByRole('button', {name:'‹ Home', exact:true});
+ await room.tap();
+ await page.getByTestId('room-chair-art').waitFor();
+ await back.waitFor();
+ if (!name) {
+  await companion.waitFor({state:'hidden'});
+  await back.tap();
+  return;
+ }
+ await page.getByRole('img', {name:name+' in X’s room', exact:true}).waitFor();
+ assert.equal(await companion.count(), 1);
+ const before = await companion.boundingBox();
+ assert.ok(before && before.x >= width*.59 && before.x+before.width < width*.74);
+ assert.equal(await companion.evaluate(node => getComputedStyle(node).pointerEvents), 'none');
+ if (verifyMotion) {
+  if (width === 430) {
+   // Sample the real scene past the ordinary movement deadline.
+   await page.waitForTimeout(6300);
+   assert.deepEqual(await companion.boundingBox(), before, 'Reduce motion keeps the companion on its original floor mark');
+  } else {
+   const frame = await page.evaluate(({x,y}) => new Promise(resolve => {
+    const anchor = document.querySelector('[data-testid="room-study-companion"]');
+    const sprite = document.querySelector('[data-testid="room-study-companion-body"]');
+    const start = performance.now();
+    const samples = [];
+    function sample() {
+     const floor = anchor.getBoundingClientRect(), actor = sprite.getBoundingClientRect();
+     if (Math.abs(floor.x-x) > 2) samples.push([floor.x,floor.y,actor.y-floor.y]);
+     if ((floor.x < x-20 && samples.at(-1)[2] === 0) || performance.now()-start > 9000) {
+      return resolve({samples, end:{x:floor.x, y:floor.y}, startY:y});
+     }
+     requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+   }), {x:before.x,y:before.y});
+   assert.ok(frame.samples.length >= 4, 'The companion must cross the floor across multiple frames');
+   assert.ok(frame.end.x < before.x-20 && frame.end.y < frame.startY-3, 'Movement follows the floor perspective');
+   assert.ok(frame.samples.some(row=>row[2] < -1), 'The sprite lifts above its moving floor mark');
+   assert.equal(frame.samples.at(-1)[2], 0, 'The sprite settles back on the floor');
+  }
+  await page.screenshot({path:out+'/companion-in-room-'+name.toLowerCase()+'-'+width+'.png'});
+  await page.getByRole('button',{name:'Drawer',exact:true}).tap();
+  await companion.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Back to room',exact:true}).tap();
+  await body.waitFor();
+ }
+ await back.tap();
+}
+
 (async()=>{const browser=await chromium.launch({headless:true});try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});
  let releaseState,markStateRequested;
@@ -52,8 +105,15 @@ async function openDuringIdentityLoad(page, context, releaseState, stateRequeste
  await b('Home').tap();state={...state,level:10,title_level_reached:10};await b('Refresh').tap();await t('Lv.10').waitFor();await b('Achievements').tap();await styleTab('Companions');await b('Choose companion Mochi').waitFor();await shelf.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/companions-unlocked-'+w+'.png'});
  fail=true;await b('Choose companion Mochi').tap();await t('Couldn’t confirm your companion. Refresh and try again.').waitFor();assert.equal(state.equipped_companion,null);
  wrongOwner=true;await b('Choose companion Mochi').tap();await t('Couldn’t confirm your companion. Refresh and try again.').waitFor();assert.equal(state.equipped_companion,null);
- await b('Choose companion Mochi').tap();await t('Study companion selected. X is still here.').waitFor();assert.equal(state.equipped_companion,'mochi');await b('Home').tap();await page.getByTestId('home-study-companion').waitFor();await page.getByTestId('home-player-character').waitFor();await t('Steady Steps').waitFor();await page.screenshot({path:out+'/companion-home-'+w+'.png'});await b('Progress journal').scrollIntoViewIfNeeded();await b('Progress journal').tap();await page.getByTestId('progress-journal').waitFor();await b('Home').tap();await page.getByTestId('home-study-companion').waitFor();
- await page.reload();await page.getByTestId('home-study-companion').waitFor();state={...state,level:2};await b('Refresh').tap();await t('Lv.2').waitFor();await b('Achievements').tap();await styleTab('Companions');await b('Turn off companion').waitFor();compete=true;await b('Turn off companion').tap();await t('Your companion changed elsewhere. Choose again.').waitFor();assert.equal(state.equipped_companion,'moss');
- await b('Turn off companion').tap();await t('Study companion turned off.').waitFor();assert.equal(state.equipped_companion,null);await b('Home').tap();await page.getByTestId('home-study-companion').waitFor({state:'hidden'});assert.equal(state.coins,4);assert.equal(state.trust,3);assert.equal(state.equipped_title,'steady_steps');assert.equal(state.equipped_character,'violet_traveler');assert.equal(writes.length,5);assert.deepEqual(errors,[]);console.log('Study companions '+w+'px: locked, failure, wrong owner, confirmed selection, Home, reload, stale conflict and disable PASS');
+ await b('Choose companion Mochi').tap();await t('Study companion selected. X is still here.').waitFor();assert.equal(state.equipped_companion,'mochi');await b('Home').tap();await page.getByTestId('home-study-companion').waitFor();await page.getByTestId('home-player-character').waitFor();await t('Steady Steps').waitFor();await page.screenshot({path:out+'/companion-home-'+w+'.png'});await checkRoomCompanion(page,w,'Mochi',true);await b('Progress journal').scrollIntoViewIfNeeded();await b('Progress journal').tap();await page.getByTestId('progress-journal').waitFor();await b('Home').tap();await page.getByTestId('home-study-companion').waitFor();
+ await page.reload();await page.getByTestId('home-study-companion').waitFor();await checkRoomCompanion(page,w,'Mochi',false);state={...state,level:2};await b('Refresh').tap();await t('Lv.2').waitFor();await b('Achievements').tap();await styleTab('Companions');await b('Turn off companion').waitFor();compete=true;await b('Turn off companion').tap();await t('Your companion changed elsewhere. Choose again.').waitFor();assert.equal(state.equipped_companion,'moss');
+ if(w===390){
+  await b('Home').tap();
+  await page.locator('[aria-label="Study companion: Moss"]').waitFor();
+  await checkRoomCompanion(page,w,'Moss',true);
+  await b('Achievements').tap();
+  await styleTab('Companions');
+ }
+ await b('Turn off companion').tap();await t('Study companion turned off.').waitFor();assert.equal(state.equipped_companion,null);await b('Home').tap();await page.getByTestId('home-study-companion').waitFor({state:'hidden'});await checkRoomCompanion(page,w,null,false);assert.equal(state.coins,4);assert.equal(state.trust,3);assert.equal(state.equipped_title,'steady_steps');assert.equal(state.equipped_character,'violet_traveler');assert.equal(writes.length,5);assert.deepEqual(errors,[]);console.log('Study companions '+w+'px: locked, failure, wrong owner, confirmed selection, Home, grounded room movement and quiet mode, reload, stale conflict and disable PASS');
  }finally{releaseState();await ctx.close()}
  }}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -9,7 +9,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState,type ComponentRef } from 'react';
 import { AppState, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { describeDailyGift, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
+import { describeDailyGift, equippedPlayerCompanion, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -151,6 +151,8 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
   );
 
   if (page === 'room') return <XRoomScene state={state} error={error} busy={busy}
+    companion={playerState?.user_id === owner
+      ? equippedPlayerCompanion(playerState.equipped_companion, playerState.title_level_reached) : null}
     onHome={onHome} onShop={highlightJar => {nextJar.current=highlightJar===true;onPage('shop');}} onChat={onChat}
     onDiscoverGift={gift && !gift.claimed && profileReady && !error ? () => {
       setGiftFromRoom(true);
