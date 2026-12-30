@@ -211,7 +211,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const [notebook, setNotebook] = useState<RoomNotebook>(emptyRoomNotebook);
   const notebookSession = useRef<{saving:boolean}|null>(null);
   const [notebookError, setNotebookError] = useState('');
-  const [keepsakeId, setKeepsakeId] = useState<string | null>(null);
+  const [shelfInspection, setShelfInspection] = useState<{id:string; source:'prop'|'list'} | null>(null);
+  const keepsakeId = shelfInspection?.id ?? null;
   const [drawerPage, setDrawerPage] = useState<RoomNoteId | null>(null);
   const storageKey = '@lifequest/room-notebook/v1/' + noteKey.split('/')[0];
   const noteDay = noteKey.split('/')[1];
@@ -504,7 +505,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     setPhotoAlbumOpen(false);
     setDrawerPacket(null);
     setSelectedPhoto(null);
-    setKeepsakeId(null);
+    setShelfInspection(null);
     clear();
     setAside('');
     onDismiss();
@@ -521,7 +522,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     setPhotoAlbumOpen(false);
     setDrawerPacket(null);
     setSelectedPhoto(null);
-    setKeepsakeId(null);
+    setShelfInspection(null);
   }, []);
   const dismissFurnitureLayer = useCallback(() => {
     if (selectedPhoto) setSelectedPhoto(null);
@@ -529,7 +530,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
     else if (drawerPacket==='gift') setDrawerPacket(hasRoomPhotos?'choice':null);
     else if (drawerPacket) setDrawerPacket(null);
     else if (drawerPage) setDrawerPage(null);
-    else if (keepsakeId) setKeepsakeId(null);
+    else if (keepsakeId) setShelfInspection(null);
     else closeFurniture();
   }, [selectedPhoto, photoAlbumOpen, drawerPacket, hasRoomPhotos, drawerPage, keepsakeId, closeFurniture]);
   const lettersFromDrawer = closeUp==='drawer' && lettersOpen;
@@ -567,6 +568,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       style={[styles.control, disabled && styles.disabled]}><Text style={styles.controlText}>{label}</Text></Pressable>;
   }
 
+  function inspectShelfItem(id: string, source: 'prop'|'list' = 'prop') {
+    noteRoomInteraction();
+    setShelfInspection({id, source});
+  }
+
   function shelfJar(closeView = false) {
     const anchor = roomShopDecor.star_jar.position;
     const position: ViewStyle = closeView ? {
@@ -584,7 +590,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
           left:`${zoom.left+(parseFloat(anchor.left)+parseFloat(anchor.width)/2)*zoom.scale}%`,
           top:`${zoom.top+(parseFloat(anchor.top)+parseFloat(anchor.height)/2)*zoom.scale}%`,
         }]}
-        onPress={()=>{noteRoomInteraction();setKeepsakeId('star_jar');}}/>}
+        onPress={()=>inspectShelfItem('star_jar')}/>}
     </>;
   }
 
@@ -597,7 +603,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         : jar.memory.kept.length===1 ? '1 star kept' : `${jar.memory.kept.length} stars kept`}</Text>
       {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}
       {jar.ready && !invitation && <Text style={styles.objectPaperText}>You already folded one together today.</Text>}
-      {jarSelected && control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
+      {jarSelected && control('Back to shelf',()=>setShelfInspection(null),false,undefined,'room-shelf-return')}
     </View>;
   }
 
@@ -625,7 +631,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         <View pointerEvents="none" style={styles.trophyStand}/>
         {closeView && !inCloseUpDetail && <Pressable accessibilityRole="button"
           accessibilityLabel={'Inspect '+item.name} style={styles.trophyTarget}
-          onPress={()=>{noteRoomInteraction();setKeepsakeId(item.id);}}/>}
+          onPress={()=>inspectShelfItem(item.id)}/>}
       </View>;
     });
   }
@@ -716,10 +722,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
   const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || lettersOpen || showPlane || playingHideSeek || activityModalOpen;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
-  const previousSurface = useRef({crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, keepsakeId});
+  const previousSurface = useRef({crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, shelfInspection});
   useLayoutEffect(() => {
     const previous = previousSurface.current;
-    previousSurface.current = {crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, keepsakeId};
+    previousSurface.current = {crossing, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, shelfInspection};
     if (Platform.OS !== 'web') return;
     // Keep the chair painted while crossing art loads, but never let the
     // retained layer receive keyboard focus through aria-hidden.
@@ -741,10 +747,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
         target = drawerPage ? find('room-open-folded-note') ?? find('room-drawer-return') : find('room-drawer-note-opener');
       } else if (drawerPage && drawerRead && !previous.drawerRead) {
         target = find('room-drawer-return');
-      } else if (keepsakeId !== previous.keepsakeId) {
-        target = keepsakeId ? find('room-shelf-return')
-          : find('room-shelf-item-'+previous.keepsakeId)?.querySelector<HTMLElement>('[role="button"]') ??
-            find('room-keepsake-'+previous.keepsakeId);
+      } else if (shelfInspection !== previous.shelfInspection) {
+        if (shelfInspection) target = find('room-shelf-return');
+        else if (previous.shelfInspection) {
+          const {id, source} = previous.shelfInspection;
+          const row = find('room-keepsake-'+id);
+          const prop = find('room-shelf-item-'+id)?.querySelector<HTMLElement>('[role="button"]');
+          target = (source === 'list' ? row ?? prop : prop ?? row) ?? find('room-closeup-back');
+        }
       }
       if (target) { target.focus(); return; }
     }
@@ -757,7 +767,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
           : shelfReturn.current === 'jar' ? '[data-testid="room-star-jar-opener"]' : '[aria-label="Keepsakes"]')
         : null;
     if (next) chair.querySelector<HTMLElement>(next)?.focus({preventScroll:true});
-  }, [crossing, hideWorldControls, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, keepsakeId]);
+  }, [crossing, hideWorldControls, closeUp, drawerPage, drawerRead, photoAlbumOpen, drawerPacket, selectedPhoto, shelfInspection]);
   return <View style={styles.root} onLayout={({nativeEvent: {layout: {width, height}}}) =>
     setIdleRoomSize(previous => previous.width === width && previous.height === height ? previous : {width, height})}>
     <View ref={chairSceneRef} style={StyleSheet.absoluteFill} pointerEvents={crossing?'none':'auto'}
@@ -999,7 +1009,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
       </View>
       {closeUp==='shelf' && roomTrophies(true)}
       {closeUp==='shelf' && ownsJar && shelfJar(true)}
-      {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:setKeepsakeId}/>}
+      {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:inspectShelfItem}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
         onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
         hasPhotos={hasRoomPhotos || hasGiftKeepsakes}
@@ -1015,16 +1025,16 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onDisco
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
             <Text style={styles.objectPaperText}>“{keepsakeLine[keepsake.id]}” — X</Text>
-            {control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
+            {control('Back to shelf',()=>setShelfInspection(null),false,undefined,'room-shelf-return')}
           </View> : activityKeepsake ? <View style={styles.objectCard}>
             <View style={styles.keepsakeArt}><RoomKeepsakeArt id={activityKeepsake.id}/></View>
             <Text style={styles.objectTitle}>{activityKeepsake.title}</Text>
             <Text style={styles.objectPaperText}>{activityKeepsake.note}</Text>
-            {control('Back to shelf',()=>setKeepsakeId(null),false,undefined,'room-shelf-return')}
+            {control('Back to shelf',()=>setShelfInspection(null),false,undefined,'room-shelf-return')}
           </View> : jarSelected ? jarCard() : <>
             {ownsJar && jarCard()}
             {activityKeepsakes.map(item=><Pressable key={item.id} testID={'room-keepsake-'+item.id} accessibilityRole="button"
-              accessibilityLabel={'View '+item.title} onPress={()=>setKeepsakeId(item.id)} style={[styles.objectCard,styles.keepsakeRow]}>
+              accessibilityLabel={'View '+item.title} onPress={()=>inspectShelfItem(item.id,'list')} style={[styles.objectCard,styles.keepsakeRow]}>
               <View style={styles.keepsakeArt}><RoomKeepsakeArt id={item.id}/></View>
               <View style={{flex:1}}><Text style={styles.objectTitle}>{item.title}</Text>
                 <Text style={styles.objectPaperText}>Look closer</Text></View>

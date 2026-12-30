@@ -36,6 +36,26 @@ async function checkShelfSpacing(page) {
   }
 }
 
+async function checkInspectionKeyboard(page) {
+  const button = name => page.getByRole('button', {name, exact:true});
+  const focused = target => target.evaluate(node => node === node.ownerDocument.activeElement);
+  const back = button('Back to shelf');
+  // The same keepsake is reachable from a physical prop and its fallback row.
+  // Returning must restore the exact control that opened it.
+  for (const label of ['View Paper pilot', 'Inspect Paper pilot']) {
+    const opener = button(label);
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await back.waitFor();
+    assert(await focused(back), `Opening from ${label} puts focus on Back to shelf`);
+    assert.equal(await button('View Paper pilot').count(), 0, 'The fallback row is hidden during inspection');
+    assert.equal(await button('Inspect Paper pilot').count(), 0, 'The painted target is hidden during inspection');
+    await page.keyboard.press(label.startsWith('View') ? 'Escape' : 'Enter');
+    await opener.waitFor();
+    assert(await focused(opener), `Returning restores ${label}`);
+  }
+}
+
 async function playInTwoRooms(browser,width,height,reducedMotion) {
   const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion});
   const button=(page,name)=>page.getByRole('button',{name,exact:typeof name==='string'});
@@ -118,6 +138,7 @@ async function playInTwoRooms(browser,width,height,reducedMotion) {
         await page.getByRole('heading',{name:'Keepsake shelf',exact:true}).waitFor();
         await page.screenshot({path:path.join(output,width+'-physical-keepsake-shelf.png')});
         await checkShelfSpacing(page);
+        await checkInspectionKeyboard(page);
         const closeUp = page.getByRole('dialog', {name:'Keepsake shelf', exact:true});
         const jar = await closeUp.getByTestId('room-jar-art').boundingBox();
         await page.touchscreen.tap(jar.x + jar.width/2, jar.y + jar.height/2);
