@@ -1,4 +1,5 @@
 import {describe,it,expect} from 'vitest';
+import {parseChatReportedStudy,isPrivateReportedStudyText} from "../src";
 import {parseChatCardFile,verifyChatCardFileSeed,parseChatCardProgress,verifyChatCardProgressSeed,applyChatCardProgress,hasSameProgressNote,parseChatCardNextStep,verifyChatCardReviewSeed,parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardDeadlineSeed,type ProjectCard,type ChatExamDeadlineSeed} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',owner='owner';
 const make=(id:string,title:string,kind:'exam'|'project'='exam'):ProjectCard=>({id,title,kind,dueDate:'2027-01-29',nextStep:'Practice',progress:[]});
@@ -143,5 +144,29 @@ describe('explicit chat selected text file handoff',()=>{
   const archived={...card,archived:{day,zone}},closed={...card,completed:true};
   expect(verifyChatCardFileSeed({...seed,original:archived},owner,day,zone,[archived])).toBeNull();
   expect(verifyChatCardFileSeed({...seed,original:closed},owner,day,zone,[closed])).toBeNull();
+ });
+});
+
+describe('private retrospective study capture',()=>{
+ it('reads explicit date, exact card kind, whole minutes and literal note',()=>{
+  expect(parseChatReportedStudy('I studied 35 minutes for exam: Networks yesterday — paper notes',day)).toEqual({kind:'review',request:{cardKind:'exam',title:'Networks',literalTitle:'Networks',progressNote:'paper notes',reportedStudy:{minutes:35,date:'2026-12-22'}}});
+  expect(parseChatReportedStudy('Log study time: 1440 min for project "Design: Portfolio" on 2026-12-20 - Draft; notes: revised',day)).toMatchObject({request:{title:'Design: Portfolio',reportedStudy:{minutes:1440,date:'2026-12-20'},progressNote:'Draft; notes: revised'}});
+  expect(parseChatReportedStudy('I revised for 1 minute for exam Networks today - Read',day)).toMatchObject({request:{reportedStudy:{minutes:1,date:day}}});
+ });
+ it('reserves unclear retrospective drafts without guessing or crossing time/intent boundaries',()=>{
+  for(const msg of ['Log study time:', 'I studied 0 minutes for exam Networks yesterday - Read','I studied 1441 minutes for exam Networks today - Read','I studied 1.5 minutes for exam Networks today - Read','I studied 1 hour for exam Networks today - Read','I studied 20 minutes for exam Networks tomorrow - Read','I studied 20 minutes for exam Networks on 2026-02-30 - Read','I studied 20 minutes for exam Networks yesterday','I studied 20 minutes for exam Networks or Maths today - Read','I studied 20 minutes for exam Networks today - '+ 'a'.repeat(401)]){expect(isPrivateReportedStudyText(msg),msg).toBe(true);expect(parseChatReportedStudy(msg,day),msg).toEqual({kind:'clarify'});}
+  for(const msg of ['Study Networks for 20 minutes tomorrow','How much did I study for Networks yesterday?','I studied well today','Log progress for exam Networks: read notes'])expect(parseChatReportedStudy(msg,day),msg).toBeNull();
+ });
+ it('pins the original card, owner and date and refuses plain-note conversion',()=>{
+  const seed={owner,day,zone,original:card,progressNote:'Paper notes',reportedStudy:{minutes:35,date:'2026-12-22'}};
+  expect(verifyChatCardProgressSeed(seed,owner,day,zone,[card])).toEqual(card);
+  expect(applyChatCardProgress(seed,owner,day,zone,[card],'Paper notes','new')).toHaveProperty('error');
+  expect(verifyChatCardProgressSeed(seed,'other',day,zone,[card])).toBeNull();
+  expect(verifyChatCardProgressSeed(seed,owner,'2026-12-24',zone,[card])).toBeNull();
+  expect(verifyChatCardProgressSeed(seed,owner,day,'UTC',[card])).toBeNull();
+  expect(verifyChatCardProgressSeed(seed,owner,day,zone,[{...card,nextStep:'changed'}])).toBeNull();
+  expect(verifyChatCardProgressSeed(seed,owner,day,zone,[card,card])).toBeNull();
+  expect(verifyChatCardProgressSeed({...seed,reportedStudy:{minutes:0,date:day}},owner,day,zone,[card])).toBeNull();
+  expect(verifyChatCardProgressSeed({...seed,reportedStudy:{minutes:35,date:'2026-12-24'}},owner,day,zone,[card])).toBeNull();
  });
 });

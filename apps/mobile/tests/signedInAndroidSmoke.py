@@ -1509,6 +1509,19 @@ def multi_day_study(review_free_study=False,study_only=False):
         ui.capture("native-self-reported-study-readback");button("Back to Records")
         button("Home");ui.find("0 Coins")
         print("PASS: installed direct card study record, reviewed period switch, exact return and unchanged wallet.",flush=True)
+        # Retrospective natural chat opens the same actual editor, not a
+        # separate chat-only receipt or an automatic study check.
+        button("Chat with X",scroll=True)
+        fill_chat_command("I studied 20 minutes for exam Cedar study week today - Native private paper practice");button("Send message")
+        ui.scroll_find("Log study outside the planner");ui.scroll_find("20");ui.scroll_find("Native private paper practice")
+        ui.capture("native-chat-reported-study-review")
+        button("Save self-reported study",scroll=True);ui.scroll_find("20 min self-reported study")
+        button("Chat");fill_chat_command("How much did I study for Cedar study week today?");button("Send message")
+        ui.find("Study record");ui.scroll_find("CHECKED AS STUDIED");ui.scroll_find("1 min")
+        ui.scroll_find("Saved focus timers");ui.scroll_find("Self-reported study");ui.scroll_find("55 min self-reported (separate)")
+        ui.capture("native-chat-reported-study-readback");button("Close study record");button("Home");ui.find("0 Coins")
+        print("PASS: installed X study report, exact ordinary Records save and readback; no additional check, timer or reward.",flush=True)
+
 
     if review_free_study:
         # A real authored 3-minute block, real elapsed emulator minutes,

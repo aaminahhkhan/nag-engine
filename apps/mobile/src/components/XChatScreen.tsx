@@ -71,7 +71,7 @@ import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
 import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,isMissedRecallSeed,missedRecallQueue,makeMissedRecallSeed,verifyRecallNavigationSeed,type RecallNavigationSeed} from '@foundation/core';
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
-import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
+import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,parseChatReportedStudy,isPrivateReportedStudyText,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
 import {projectBrief,projectBriefIntent,namedDeadlineBriefIntent,namedDeadlineReply,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,weeklyOverlapIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
@@ -204,7 +204,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const listeningActive=!!listeningScope&&active&&listeningScope.owner===ownerId&&listeningScope.day===today&&listeningScope.zone===timeZone&&profileDayKey(new Date(),timeZone)===today;
   useEffect(()=>{if(listeningScope&&!listeningActive)setListeningScope(null);},[listeningScope,listeningActive]);
 
-  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateCardReferenceText(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   // Only verified, owner-scoped metadata leaves the already-mounted history
@@ -671,7 +671,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const choiceKind=(intent:CardReviewIntent)=>intent.kind==='deadline'?(intent.request.cardKind==='exam'?'exam':'project-date'):intent.kind;
   const reviewLabel=(kind:'exam'|'project'|'project-date'|'next-step'|'progress'|'file'|'revision'|'learning-task'|'card-next-task'|'check-in')=>kind==='revision'?'recall card':(kind==='project-date'||kind==='learning-task')?'project':kind==='next-step'||kind==='progress'||kind==='file'||kind==='card-next-task'||kind==='check-in'?'card':kind;
   function seedFor(card:ProjectCard,intent:CardReviewIntent,owner:string,day:string,zone:string):ChatCardReviewSeed|ChatLearningRoadmapSeed|ChatRevisionBatchSeed|LearningScheduleSeed|CardNextTaskSeed{
-    return intent.kind==='check-in'?{owner,day,zone,original:card,checkInOn:intent.request.checkInOn}:intent.kind==='card-next-task'?makeCardNextTaskSeed(card,owner,day,zone,intent.request):intent.kind==='learning-task'?makeLearningScheduleSeed(card,owner,day,zone,intent.request.targetDay):intent.kind==='file'?{owner,day,zone,original:card,fileReview:true}:intent.kind==='progress'?{owner,day,zone,original:card,progressNote:intent.request.progressNote}:intent.kind==='next-step'?{owner,day,zone,original:card,nextStep:intent.request.nextStep}:intent.kind==='deadline'?{owner,day,zone,original:card,deadline:intent.request.deadline}:intent.kind==='revision'?{owner,day,zone,original:card,revisionText:intent.request.text}:{owner,day,zone,original:card,text:intent.request.text,...(intent.request.template?{template:intent.request.template}:{})};
+    return intent.kind==='check-in'?{owner,day,zone,original:card,checkInOn:intent.request.checkInOn}:intent.kind==='card-next-task'?makeCardNextTaskSeed(card,owner,day,zone,intent.request):intent.kind==='learning-task'?makeLearningScheduleSeed(card,owner,day,zone,intent.request.targetDay):intent.kind==='file'?{owner,day,zone,original:card,fileReview:true}:intent.kind==='progress'?{owner,day,zone,original:card,progressNote:intent.request.progressNote,...(intent.request.reportedStudy?{reportedStudy:intent.request.reportedStudy}:{})}:intent.kind==='next-step'?{owner,day,zone,original:card,nextStep:intent.request.nextStep}:intent.kind==='deadline'?{owner,day,zone,original:card,deadline:intent.request.deadline}:intent.kind==='revision'?{owner,day,zone,original:card,revisionText:intent.request.text}:{owner,day,zone,original:card,text:intent.request.text,...(intent.request.template?{template:intent.request.template}:{})};
   }
   function verifyCardSeed(seed:ChatCardReviewSeed|ChatLearningRoadmapSeed|ChatRevisionBatchSeed|LearningScheduleSeed|CardNextTaskSeed,owner:string,day:string,zone:string,cards:readonly ProjectCard[]){
     return 'nextTaskTitle'in seed?verifyCardNextTaskSeed(seed,owner,day,zone,cards):'targetDay'in seed?verifyLearningScheduleSeed(seed,owner,day,zone,cards):'fileReview'in seed?verifyChatCardFileSeed(seed,owner,day,zone,cards):'progressNote'in seed?verifyChatCardProgressSeed(seed,owner,day,zone,cards):('deadline'in seed||'nextStep'in seed||'checkInOn'in seed)?verifyChatCardReviewSeed(seed,owner,day,zone,cards):'revisionText'in seed?verifyChatRevisionBatchSeed(seed,owner,day,zone,cards):verifyChatLearningRoadmapSeed(seed,owner,day,zone,cards);
@@ -731,6 +731,10 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         say('I’ve opened the file review for “'+card.title+'”. Choose the local text or Word file yourself, then pick the excerpt to review. I haven’t opened or saved anything.');
         onCardDeadline?.(seed);
       }else if('progressNote'in seed){
+        if(seed.reportedStudy){
+          if(hasSameProgressNote(card,seed.reportedStudy.date,seed.progressNote)){say('A note with that wording is already saved for that date. Review your records first. Nothing changed.');return;}
+          composerRef.current?.blur();Keyboard.dismiss();say('Check the study date, minutes and note before saving. It stays separate from checked study and timers.');onCardDeadline?.(seed);return;
+        }
         if(hasSameProgressNote(card,seed.day,seed.progressNote)){say('That progress note is already saved for today. Nothing changed.');return;}
         say('Here’s your note for “'+card.title+'”. Check it before saving to today’s progress history. It won’t mark anything complete.');
         onCardDeadline?.(seed);
@@ -1459,6 +1463,20 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
+    const reportedIntent=parseChatReportedStudy(trimmed,today);
+    if(reportedIntent){
+      setMessages(previous=>[...previous,{from:'you',text:'Review private self-reported study'}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(reportedIntent.kind==='clarify'){say('Tell me the exact saved card, whole minutes, date and what you studied, like “I studied 35 minutes for exam: Networks yesterday — paper notes”. Nothing was recorded.');return;}
+      if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!onCardDeadline||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your cards or calendar right now. Nothing was recorded.');return;}
+      const request=reportedIntent.request,matches=chatCardDeadlineMatches(projects,request).filter(card=>!card.archived);
+      const intent:CardReviewIntent={kind:'progress',request};
+      if(!matches.length||matches.length>8){say(matches.length?'Too many cards have that name. Choose one in Cards first.':'No active saved card has that exact name. Check Cards first.');setShowCardsLink(true);return;}
+      setShowCardsLink(false);
+      if(matches.length===1){void openCardReview(matches[0],intent);return;}
+      setDeadlineChoices({owner:ownerId,day:today,zone:timeZone,intent,cards:matches,selected:null});
+      say('More than one card has that name. Pick the exact one before reviewing your study log.');return;
+    }
     const cardReferenceIntent=parseCardReferenceIntent(trimmed);
     if(cardReferenceIntent){
       // Reserved private command: never echo the title, label or address into
@@ -1493,7 +1511,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!topic){say('Try “Talk with local AI: [your message]”. Nothing was sent.');return;}
       if(!socialReady){say('Finish or close your current review first. Nothing was sent.');return;}
       if(!aiConfig){say('Local AI is off or not configured. We can still talk with rules. Nothing was sent.');return;}
-      if(isPrivateCardReferenceText(topic)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
+      if(isPrivateCardReferenceText(topic)||isPrivateReportedStudyText(topic)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
         say('Keep that request in the private planner or memory review instead. Nothing was sent.');return;
       }
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
@@ -3185,6 +3203,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     ]},
     {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
       {label:'Review study minutes',hint:'See checked study and separately recorded focus time for an exact period.',keywords:['study progress history minutes time week'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('How much did I study ','Try today, yesterday, this week or the last 14 days.')},
+      ...(onCardDeadline?[{label:'Log study outside the planner',hint:'Review your own study estimate for a saved card.',keywords:['manual study time minutes paper offline self-reported'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Log study time: ','Try “Log study time: 35 minutes for exam: Networks yesterday — paper notes”. Review it before saving.')}]:[]),
       {label:'Study time for a card',hint:'Read one exact exam or project over a chosen date period.',keywords:['named exam project study minutes card period'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('How much did I study for ','Enter the exact card name and a period, e.g. Networks this week.')},
       {label:'Save a reference link',hint:'Attach a resource to one saved exam or project.',keywords:['reference link url resource evidence document'],disabled:!onCaptureReference||!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Save reference for project ','Enter the exact card | reference name | HTTPS address. You’ll review it before saving.')},
       {label:'Find saved reference links',hint:'Open a private list of resources saved with one card.',keywords:['reference links resources saved url card'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Show reference links for ','Enter the exact saved exam or project name.')},
@@ -3679,7 +3698,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           <Text accessibilityLiveRegion="polite" style={styles.draftInfo}>Checking the saved {deadlineOpening==='revision'?'card':reviewLabel(deadlineOpening)}…</Text>
           <Pressable accessibilityRole="button" onPress={()=>{closeDeadlineChoices();say('Closed the '+(reviewLabel(deadlineOpening))+' review. Nothing was saved.');}} style={styles.link}><Text style={styles.linkText}>Close {reviewLabel(deadlineOpening)} review</Text></Pressable>
         </View>}
-        {deadlineChoices&&deadlineChoices.owner===ownerId&&<ChatExamDeadlineChoices cards={deadlineChoices.cards} kind={choiceKind(deadlineChoices.intent)} learningDay={deadlineChoices.intent.kind==='learning-task'?today:undefined} checkInOn={deadlineChoices.intent.kind==='check-in'?deadlineChoices.intent.request.checkInOn:undefined} deadline={deadlineChoices.intent.kind==='deadline'?deadlineChoices.intent.request.deadline:(deadlineChoices.intent.kind==='learning-task'||deadlineChoices.intent.kind==='card-next-task')?deadlineChoices.intent.request.targetDay:undefined} nextStep={deadlineChoices.intent.kind==='next-step'?deadlineChoices.intent.request.nextStep:undefined} progressNote={deadlineChoices.intent.kind==='progress'?deadlineChoices.intent.request.progressNote:undefined}
+        {deadlineChoices&&deadlineChoices.owner===ownerId&&<ChatExamDeadlineChoices cards={deadlineChoices.cards} kind={choiceKind(deadlineChoices.intent)} learningDay={deadlineChoices.intent.kind==='learning-task'?today:undefined} checkInOn={deadlineChoices.intent.kind==='check-in'?deadlineChoices.intent.request.checkInOn:undefined} deadline={deadlineChoices.intent.kind==='deadline'?deadlineChoices.intent.request.deadline:(deadlineChoices.intent.kind==='learning-task'||deadlineChoices.intent.kind==='card-next-task')?deadlineChoices.intent.request.targetDay:undefined} nextStep={deadlineChoices.intent.kind==='next-step'?deadlineChoices.intent.request.nextStep:undefined} progressNote={deadlineChoices.intent.kind==='progress'&&!deadlineChoices.intent.request.reportedStudy?deadlineChoices.intent.request.progressNote:undefined}
           selected={deadlineChoices.selected} disabled={!!deadlineOpening||busy||agendaLoading||offlineAgenda} stale={deadlineStale}
           onSelect={id=>setDeadlineChoices(current=>current?{...current,selected:id}:null)}
           onOpen={()=>{const card=deadlineChoices.cards.find(item=>item.id===deadlineChoices.selected);if(card&&!deadlineStale){

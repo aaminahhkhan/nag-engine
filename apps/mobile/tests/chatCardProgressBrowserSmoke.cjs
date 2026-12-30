@@ -143,6 +143,23 @@ Next discussion: testing scope.`;
   await f('Progress note').fill('Manual follow-up');await b('Save progress').tap();await page.getByText(/Progress note saved for /).waitFor();await page.getByTestId('project-progress-editor').waitFor({state:'detached'});await t('Manual follow-up').waitFor();
   const saved=await stored(),manual=saved.find(c=>c.id==='project').progress[0];
   assert.deepEqual(saved.find(c=>c.id==='project'),{...savedProject,progress:[manual,...savedProject.progress]});assert.equal(manual.note,'Manual follow-up');
+  // Retrospective study uses the same exact-card selector (including
+  // duplicate names) and does not write until its ordinary editor confirms.
+  await chat();
+  await send('I studied 40 minutes for project Notes duplicate yesterday - Private duplicate study');
+  await choice.waitFor();assert.equal(await choice.getByRole('radio').count(),2);
+  assert.equal(await b('Review selected card').isDisabled(),true);
+  await send('yes');await t('Choose or close the card review before starting another one. Nothing changed.').last().waitFor();
+  assert.deepEqual(await stored(),saved);
+  await choice.getByRole('radio',{name:'Project 2: Notes duplicate, 19 Jan 2027',exact:true}).tap();
+  await choice.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/reported-study-choice-'+w+'.png'});
+  await b('Review selected card').tap();
+  const studyEditor=page.getByTestId('project-progress-editor');await studyEditor.waitFor();
+  assert.equal(await f('Self-reported study minutes').inputValue(),'40');
+  assert.equal(await f('Date studied').inputValue(),w===430?'2026-12-23':'2026-12-22');
+  await f('Date studied').fill('2027-03-01');assert.equal(await b('Save self-reported study').isDisabled(),true);
+  await f('Date studied').fill('2026-12-20');assert.equal(await b('Save self-reported study').isEnabled(),true);
+  await b('Cancel study log').tap();assert.deepEqual(await stored(),saved);await goChat();
   if(w===430){
    await chat();await open('Log progress for project Software testing: Another draft');
    const other={...user,id:'00000000-0000-4000-8000-000000000494',email:'other-project@example.invalid'};

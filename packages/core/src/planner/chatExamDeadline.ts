@@ -1,4 +1,4 @@
-import {applyProjectProgressChange,hasMatchingProjectNote,validProjectProgressNote} from './projectProgress';
+import {applyProjectProgressChange,hasMatchingProjectNote,validProjectProgressNote,validReportedStudyMinutes,validProjectProgressDate} from './projectProgress';
 import { CHAT_WEEKDAY_SOURCE, CHAT_DAY_SOURCE, containsUnresolvedChatSchedule, resolveChatTaskDay, normalizeChatNamedDate } from './chatTimeWords';
 import { validProjectDate, validProjectCheckInChange, type ProjectCard, type ProjectInput } from './projects';
 
@@ -132,7 +132,7 @@ export function chatCardCheckInMatches(cards:readonly ProjectCard[],request:Chat
 export type ChatCardCheckInSeed=ExactCardReviewScope&{checkInOn:string};
 export type ChatCardNextStepSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{nextStep:string};
 export type ChatCardEditSeed=ChatCardDeadlineSeed|ChatCardNextStepSeed|ChatCardCheckInSeed;
-export type ChatCardProgressSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{progressNote:string};
+export type ChatCardProgressSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{progressNote:string;reportedStudy?:{minutes:number;date:string}};
 export type ChatCardFileSeed=ExactCardReviewScope & {fileReview:true};
 export type ChatCardReviewSeed=ChatCardEditSeed|ChatCardProgressSeed|ChatCardFileSeed;
 export type ChatCardFileRequest=Pick<ChatCardDeadlineRequest,'title'|'literalTitle'|'cardKind'>;
@@ -169,7 +169,7 @@ export function verifyChatCardReviewSeed(seed:ChatCardEditSeed|undefined,owner:s
 
 // A progress note is authored by the user, not a completed task or a scored study session.
 // Split only at the first colon outside quotes, keeping the rest of the note literal.
-export type ChatCardProgressRequest=Pick<ChatCardDeadlineRequest,'title'|'literalTitle'|'cardKind'>&{progressNote:string};
+export type ChatCardProgressRequest=Pick<ChatCardDeadlineRequest,'title'|'literalTitle'|'cardKind'>&{progressNote:string;reportedStudy?:{minutes:number;date:string}};
 export type ChatCardProgressIntent={kind:'review';request:ChatCardProgressRequest}|{kind:'clarify'};
 export function parseChatCardProgress(message:string):ChatCardProgressIntent|null{
   const text=message.trim();
@@ -194,10 +194,30 @@ export function parseChatCardProgress(message:string):ChatCardProgressIntent|nul
   if(!cardKind||!title||title.length>100||!validChatProgressNote(progressNote))return {kind:'clarify'};
   return {kind:'review',request:{cardKind,title,literalTitle:explicit||quoted?title:name,progressNote}};
 }
+// Only explicit retrospective study reports. No implicit completion, inferred
+// time, or conversion from an ambiguous duration. The ordinary Records editor
+// owns the final editable minutes/date/note and the exact card save.
+const reportedStudyPrefix=/^(?:(?:please )?(?:log|record) (?:my )?study time\b|I (?:studied|revised)\s+(?:for\s+)?\d)/i;
+export const isPrivateReportedStudyText=(message:string)=>reportedStudyPrefix.test(message.trim());
+export function parseChatReportedStudy(message:string,today:string):ChatCardProgressIntent|null{
+ const text=message.trim();
+ if(!isPrivateReportedStudyText(text))return null;
+ const clarify={kind:'clarify' as const};
+ if(!validProjectDate(today)||text.length>700||/[\r\n]/.test(text))return clarify;
+ const match=/^(?:(?:please )?(?:log|record) (?:my )?study time\s*:\s*|I (?:studied|revised)\s+(?:for\s+)?)([0-9]{1,4})\s+(?:min(?:ute)?s?)\s+for\s+(exam|project)(?:\s*:\s*|\s+)(.+?)\s+(today|yesterday|(?:on\s+)?\d{4}-\d{2}-\d{2})\s+(?:—|–|-)\s+(.+)$/i.exec(text);
+ if(!match)return clarify;
+ const minutes=Number(match[1]),raw=match[3].trim(),quoted=/^(?:"([^"\n]+)"|“([^”\n]+)”)$/.exec(raw),title=(quoted?.[1]??quoted?.[2]??raw).trim();
+ const when=match[4].toLowerCase(),date=when==='today'?today:when==='yesterday'?new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10):when.replace(/^on\s+/,'');
+ const note=match[5].trim();
+ if(!validReportedStudyMinutes(minutes)||!validProjectProgressDate(date,today)||!title||title.length>100||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(title)||(!quoted&&(/["“”]/.test(title)||containsUnresolvedChatSchedule(title)||/\b(?:and then|plus|also|or)\b/i.test(title)))||!validProjectProgressNote(note))return clarify;
+ return {kind:'review',request:{cardKind:match[2].toLowerCase() as ProjectInput['kind'],title,literalTitle:title,progressNote:note,reportedStudy:{minutes,date}}};
+}
 export const validChatProgressNote=validProjectProgressNote;
 export function verifyChatCardProgressSeed(seed:ChatCardProgressSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectCard|null{
   if(!seed||!validChatProgressNote(seed.progressNote))return null;
-  return exactActiveCard(seed,owner,today,zone,cards);
+  const card=exactActiveCard(seed,owner,today,zone,cards);
+  if(seed.reportedStudy!==undefined&&(!seed.reportedStudy||!validReportedStudyMinutes(seed.reportedStudy.minutes)||!validProjectProgressDate(seed.reportedStudy.date,today)||card?.archived))return null;
+  return card;
 }
 export function hasSameProgressNote(card:ProjectCard,day:string,note:string):boolean{
  return hasMatchingProjectNote(card,day,note);
@@ -206,7 +226,7 @@ export function hasSameProgressNote(card:ProjectCard,day:string,note:string):boo
  * focus/revision records. Whitespace-equivalent notes on the same date are no-ops. */
 export function applyChatCardProgress(seed:ChatCardProgressSeed,owner:string,today:string,zone:string,cards:readonly ProjectCard[],note:string,id:string):{cards:ProjectCard[]}|{error:string}{
   const card=verifyChatCardProgressSeed(seed,owner,today,zone,cards);
-  if(!card)return {error:'The saved card or profile calendar changed. Open a new review. Nothing was saved.'};
+  if(!card||seed.reportedStudy!==undefined)return {error:'The saved card or profile calendar changed. Open a new review. Nothing was saved.'};
   if(!validChatProgressNote(note))return {error:'Enter a progress note of up to 400 characters.'};
   // Chat still requires the exact reviewed card snapshot before appending.
   if(hasSameProgressNote(card,today,note))return {error:'This progress note is already saved for today.'};
