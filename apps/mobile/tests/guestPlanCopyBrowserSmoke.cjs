@@ -14,7 +14,9 @@ fs.mkdirSync(shots,{recursive:true});
  const write=async(peer,bytes)=>peer.evaluate(raw=>{const id=localStorage.getItem('@lifequest/guest-installation/v1');localStorage.setItem('@lifequest/guest-plan/v1/'+id,raw);},bytes);
  const download=async()=>{const result=page.waitForEvent('download');await b('Save private text file').tap();const d=await result;assert.equal(d.suggestedFilename(),'lifequest-offline-plan-2026-12-24.txt');return fs.readFileSync(await d.path(),'utf8');};
  try{
- await page.goto(url);await b('Plan offline as guest').tap();await h1('Plan here, even offline.').waitFor();await tab('History').tap();assert.equal(await b('Review a private copy').count(),0);await tab('Today').tap();
+ await page.goto(w===430?new URL('?fixture=offline-guest-qa',url).href:url);
+ if(w===430){await b('Plan offline as guest').waitFor();assert.equal(await page.getByRole('heading',{name:'Opening offline guest QA',exact:true}).count(),0);assert.notEqual(await page.evaluate(()=>localStorage.getItem('@lifequest/guest-mode/v1')),'1','normal build must not enable guest QA route');}
+ await b('Plan offline as guest').tap();await h1('Plan here, even offline.').waitFor();await tab('History').tap();assert.equal(await b('Review a private copy').count(),0);await tab('Today').tap();
  await b('New task').tap();await f('Offline task title').fill('Read a chapter');await b('Add offline task').tap();await t('Read a chapter').waitFor();await c('Complete Read a chapter').tap();await t('✓ Read a chapter').waitFor();
  await b('New task').tap();await f('Offline task title').fill('Daily study');await r('Daily routine').tap();await r('Every day').tap();await b('Add offline task').tap();await t('Daily study').waitFor();await c('Complete Daily study').tap();await t('✓ Daily study').waitFor();
  await b('New task').tap();await f('Offline task title').fill('Email notes');await f('Offline task date').fill('2026-12-25');await b('Timing and effort details').tap();await f('Offline task time').fill('18:30');await f('Offline task duration').fill('35');await c('Priority').tap();await b('Add offline task').tap();await t('Email notes').waitFor();

@@ -11,6 +11,8 @@ async function locked<T>(key:string,work:()=>Promise<T>):Promise<T>{
  return Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?navigator.locks.request('lifequest:'+key,work):work();
 }
 export type GuestCopyReview={copy:GuestPlanCopy;installation:string;sourceBytes:string|null;day:string;includeImported:boolean};
+/** Distinguish a transient storage operation from a corrupt or unavailable copy. */
+export class GuestCopyWaitingError extends Error{}
 export function useGuestPlanner(){
  const storeRef=useRef<GuestPlanStore|null>(null),rawRef=useRef<string|null>(null),idRef=useRef<string|null>(null),generation=useRef(0),writeLock=useRef(false),alive=useRef(true),loadedOnce=useRef(false),loadingRef=useRef(false);
  const [ready,setReady]=useState(false),[guestMode,setGuestMode]=useState(false),[store,setStore]=useState<GuestPlanStore|null>(null),[error,setError]=useState<string|null>(null),[damaged,setDamaged]=useState(false),[saving,setSaving]=useState(false),[loading,setLoading]=useState(false),[loadRevision,setLoadRevision]=useState(0),[today,setToday]=useState(localDay);
@@ -75,13 +77,15 @@ export function useGuestPlanner(){
  const beginImport=useCallback((review:GuestImportReview)=>commit(s=>beginGuestImport(s,review)),[commit]);
  const finishImport=useCallback((review:GuestImportReview)=>commit(s=>confirmGuestImport(s,review,new Date().toISOString())),[commit]);
  const resetImport=useCallback((review:GuestImportReview)=>commit(s=>reopenGuestImport(s,review)),[commit]);
- const enterGuest=useCallback(async()=>{try{await AsyncStorage.setItem(MODE_KEY,'1');writeTabMode(true);setGuestMode(true);}catch{setError('Could not open the local planner.');}},[]);
- const leaveGuest=useCallback(async()=>{try{await AsyncStorage.removeItem(MODE_KEY);writeTabMode(false);setGuestMode(false);}catch{setError('Could not leave the local planner.');}},[]);
+ const enterGuest=useCallback(async()=>{try{await AsyncStorage.setItem(MODE_KEY,'1');writeTabMode(true);setGuestMode(true);return true;}catch{setError('Could not open the local planner.');return false;}},[]);
+ const leaveGuest=useCallback(async()=>{try{await AsyncStorage.removeItem(MODE_KEY);writeTabMode(false);setGuestMode(false);return true;}catch{setError('Could not leave the local planner.');return false;}},[]);
  const prepareCopy=useCallback((includeImported:boolean):GuestCopyReview=>{
   const installation=idRef.current,sourceBytes=rawRef.current,day=localDay();
-  if(!guestMode||!ready||damaged||loadingRef.current||writeLock.current||!installation||!storeRef.current)throw Error('Wait for the saved local plan or reload it before reviewing a copy.');
+  if(!guestMode||damaged)throw Error('The local plan is unavailable. Open or reload the offline plan before reviewing a copy.');
+  if(!ready||loadingRef.current||writeLock.current)throw new GuestCopyWaitingError('Wait for the saved local plan before reviewing a copy.');
+  if(!installation||!storeRef.current)throw Error('The saved local plan could not be verified. Reload it before reviewing a copy.');
   return {copy:guestPlanCopy(sourceBytes,installation,day,includeImported),installation,sourceBytes,day,includeImported};
- },[guestMode,ready,damaged]);
+ },[guestMode,ready,damaged,store,loading,saving,loadRevision]);
  const verifyCopy=useCallback(async(review:GuestCopyReview):Promise<boolean>=>{
   const token=generation.current,id=review.installation;
   const same=()=>alive.current&&guestMode&&idRef.current===id&&!writeLock.current&&!loadingRef.current&&generation.current===token&&rawRef.current===review.sourceBytes;

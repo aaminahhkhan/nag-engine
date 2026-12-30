@@ -60,7 +60,7 @@ import PhoneFrame from './src/components/PhoneFrame';
 import CardPreviewHarness from './src/components/CardPreviewHarness';
 import StudyCardsQAHarness from './src/components/StudyCardsQAHarness';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
-import AgendaPreviewHarness from './src/components/AgendaPreviewHarness';
+import AgendaPreviewHarness,{OfflineGuestQAEntry} from './src/components/AgendaPreviewHarness';
 import DayCheckInHarness from './src/components/DayCheckInHarness';
 import { useStudyReminders } from './src/lib/useStudyReminders';
 import { useProjectCards } from './src/lib/useProjectCards';
@@ -1765,6 +1765,7 @@ function AppContent(){
   if (!preview) return <AuthenticatedApp/>;
   const fixture = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fixture') : null;
   if (fixture === 'agenda') return <AgendaPreviewHarness/>;
+  if (fixture === 'offline-guest-qa') return <PhoneFrame><OfflineGuestQAEntry onBack={()=>{window.location.search='?fixture=agenda-ui-review';}}/></PhoneFrame>;
   if (fixture === 'planner-reminder-review') return <AgendaPreviewHarness blueHourReview plannerReminderQA/>;
   if (fixture === 'agenda-ui-review') return <AgendaPreviewHarness blueHourReview/>;
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;

@@ -6,24 +6,37 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {canSaveArchive,saveReviewedLocalFile} from '../lib/archiveFile';
-import type {GuestCopyReview,GuestPlannerState} from '../lib/useGuestPlanner';
+import {GuestCopyWaitingError,type GuestCopyReview,type GuestPlannerState} from '../lib/useGuestPlanner';
 
 export default function GuestPlanCopyScreen({guest,onBack}:{guest:GuestPlannerState;onBack:()=>void}){
  const [review,setReview]=useState<GuestCopyReview|null>(null),[include,setInclude]=useState(false),[problem,setProblem]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[page,setPage]=useState(0);
  const [revision,setRevision]=useState(guest.loadRevision);
- const mounted=useRef(true),saving=useRef(false),scroll=useRef<ComponentRef<typeof ScrollView>>(null);
+ const mounted=useRef(true),saving=useRef(false),initialPrepared=useRef(false),scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  const current=useRef({guest,review});current.current={guest,review};
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;}},[]);
- const prepare=(selected:boolean)=>{
-  if(saving.current)return;
-  setInclude(selected);setProblem('');setNotice('');setReview(null);setPage(0);
-  try{setReview(guest.prepareCopy(selected));setRevision(guest.loadRevision);}
-  catch(e){setProblem(e instanceof Error?e.message:'Could not read this local plan.');}
+ const prepare=(selected:boolean,initial=false)=>{
+  if(saving.current||guest.loading||guest.saving)return;
+  try{
+   const next=guest.prepareCopy(selected);
+   initialPrepared.current=true;
+   setInclude(selected);setProblem('');setNotice('');setReview(next);setPage(0);setRevision(guest.loadRevision);
+  }catch(e){
+   if(initial&&e instanceof GuestCopyWaitingError)return;
+   initialPrepared.current=true;
+   setInclude(selected);setNotice('');setReview(null);setPage(0);
+   setProblem(e instanceof Error?e.message:'Could not read this local plan.');
+  }
  };
- useEffect(()=>{prepare(false);},[]);
+ // The first requested review can wait for an in-flight local load/write.
+ // After the first snapshot (or permanent refusal), never silently replace
+ // reviewed bytes on a subsequent refresh or peer change.
+ useEffect(()=>{
+  if(!initialPrepared.current&&guest.ready&&guest.guestMode&&!guest.damaged&&!guest.loading&&!guest.saving)prepare(false,true);
+ },[guest.ready,guest.guestMode,guest.damaged,guest.loading,guest.saving,guest.loadRevision,guest.prepareCopy]);
  const goBack=()=>{if(!saving.current)onBack();};
  useEffect(()=>{if(Platform.OS==='web')return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{goBack();return true;});return()=>sub.remove();});
- const stale=guest.loading||guest.damaged||guest.saving||revision!==guest.loadRevision;
+ const waiting=!initialPrepared.current&&guest.guestMode&&!guest.damaged;
+ const stale=!guest.ready||!guest.guestMode||guest.loading||guest.damaged||guest.saving||revision!==guest.loadRevision;
  const lines=review?.copy.text.trimEnd().split('\n')??[],pages=Math.max(1,Math.ceil(lines.length/18));
  const hasItems=!!review&&(review.copy.localCount+review.copy.importedCount>0);
  const save=async()=>{
@@ -45,11 +58,12 @@ export default function GuestPlanCopyScreen({guest,onBack}:{guest:GuestPlannerSt
   <BlueHourHeader title="Private copy" back={{label:'Back to offline plan',visibleLabel:'← Plan',onPress:goBack,disabled:busy}}/>
   <ScrollView ref={scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
    <View style={s.intro}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={s.grow}><Text accessibilityRole="header" style={s.title}>Keep your offline plan</Text><Text style={s.copy}>Save a readable text file. No account or upload required.</Text></View></View>
-   {(guest.importArchive.length>0||include)&&<Pressable accessibilityRole="checkbox" accessibilityLabel="Include imported originals" accessibilityState={{checked:include,disabled:busy||guest.loading}} aria-checked={include} disabled={busy||guest.loading} onPress={()=>prepare(!include)} style={[s.option,include&&s.selected]}><Text style={s.check}>{include?'✓':'□'}</Text><View style={s.grow}><Text style={s.optionTitle}>Include imported originals</Text><Text style={s.copy}>{guest.importArchive.length} local archived {guest.importArchive.length===1?'task':'tasks'} · no account data</Text></View></Pressable>}
-   {stale?<View style={s.warning}><Text accessibilityRole="alert" style={s.copy}>The local plan changed or is unavailable. Review the current saved copy.</Text>{button('Review current local plan',()=>prepare(include),busy||guest.loading||guest.damaged)}</View>:null}
-   {!!problem&&<View style={s.warning}><Text accessibilityRole="alert" style={s.copy}>{problem}</Text>{!stale&&button('Review current local plan',()=>prepare(include),busy||guest.loading||guest.damaged)}</View>}
+   {(guest.importArchive.length>0||include)&&<Pressable accessibilityRole="checkbox" accessibilityLabel="Include imported originals" accessibilityState={{checked:include,disabled:busy||waiting||stale}} aria-checked={include} disabled={busy||waiting||stale} onPress={()=>prepare(!include)} style={[s.option,include&&s.selected]}><Text style={s.check}>{include?'✓':'□'}</Text><View style={s.grow}><Text style={s.optionTitle}>Include imported originals</Text><Text style={s.copy}>{guest.importArchive.length} local archived {guest.importArchive.length===1?'task':'tasks'} · no account data</Text></View></Pressable>}
+   {waiting&&<View style={s.paper}><Text accessibilityLiveRegion="polite" style={s.copy}>Preparing the saved local plan…</Text></View>}
+   {stale&&!waiting?<View style={s.warning}><Text accessibilityRole="alert" style={s.copy}>The local plan changed or is unavailable. Review the current saved copy.</Text>{button('Review current local plan',()=>prepare(include),busy||!guest.ready||!guest.guestMode||guest.loading||guest.saving||guest.damaged)}</View>:null}
+   {!!problem&&<View style={s.warning}><Text accessibilityRole="alert" style={s.copy}>{problem}</Text>{!stale&&button('Review current local plan',()=>prepare(include),busy||!guest.ready||!guest.guestMode||guest.loading||guest.saving||guest.damaged)}</View>}
    {!!notice&&<Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
-   {!!review&&!stale&&<View style={s.paper}>
+   {!!review&&!stale&&!waiting&&<View style={s.paper}>
     <Text style={s.kicker}>EXACT TEXT REVIEW · PAGE {page+1}/{pages}</Text>
     <Text accessibilityRole="header" style={s.title}>{review.copy.localCount} local · {review.copy.importedCount} imported</Text>
     <Text style={s.copy}>{review.copy.datedChecks} dated local {review.copy.datedChecks===1?'check':'checks'} · {review.copy.pendingCount} awaiting import confirmation</Text>
@@ -58,7 +72,7 @@ export default function GuestPlanCopyScreen({guest,onBack}:{guest:GuestPlannerSt
    </View>}
    <Text style={s.caption}>Your tasks and checkmarks stay unchanged. This is a personal record, not a restorable app backup. Text may contain private task names.</Text>
   </ScrollView>
-  <View style={s.dock}>{button(busy?'Saving private copy…':'Save private text file',()=>void save(),busy||stale||!hasItems||!canSaveArchive,true)}<Text style={s.dockNote}>Keep the text file private.</Text>{!canSaveArchive&&<Text style={s.dockNote}>File saving is available on Android and the web in this build.</Text>}</View>
+  <View style={s.dock}>{button(busy?'Saving private copy…':'Save private text file',()=>void save(),busy||waiting||stale||!hasItems||!canSaveArchive,true)}<Text style={s.dockNote}>Keep the text file private.</Text>{!canSaveArchive&&<Text style={s.dockNote}>File saving is available on Android and the web in this build.</Text>}</View>
  </View>;
 }
 const s=StyleSheet.create({

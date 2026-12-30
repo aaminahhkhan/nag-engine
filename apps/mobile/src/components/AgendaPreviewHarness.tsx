@@ -117,7 +117,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
   if(androidReminderQA&&view==='protected-qa')return <PhoneFrame><AndroidProtectedQA plan={protectedPlan} owner={protectedOwner} index={protectedIndex} target={protectedTarget} status={protectedStatus}
     onSwitch={()=>{setProtectedTarget(undefined);setProtectedIndex(v=>1-v);}} onBack={()=>{setProtectedTarget(undefined);setView('reminders');}}/></PhoneFrame>;
-  if(androidReminderQA&&view==='guest-qa')return <PhoneFrame><AndroidGuestQA onBack={()=>setView('reminders')}/></PhoneFrame>;
+  if(androidReminderQA&&view==='guest-qa')return <PhoneFrame><OfflineGuestQAEntry onBack={()=>setView('reminders')}/></PhoneFrame>;
   if(androidReminderQA&&view==='study-qa')return <StudyCardsQAHarness onBack={()=>setView('reminders')}/>;
   if(androidReminderQA&&view==='usage')return <PhoneFrame><AndroidSelectedUsageQA onBack={()=>setView('reminders')}/></PhoneFrame>;
   if(androidReminderQA&&view==='cooldown')return <PhoneFrame><CooldownLockoutOverlay remainingMs={1800000} shutdownsToday={4}
@@ -244,8 +244,31 @@ function AndroidProtectedQA({plan,owner,index,target,status,onSwitch,onBack}:{pl
  </View>;
 }
 
-/** Same real device-local guest storage and component, only accessible in the isolated QA build. */
-function AndroidGuestQA({onBack}:{onBack:()=>void}){
+/** Same real device-local guest entry/mode/storage and component, only
+ * accessible from explicitly selected isolated QA routes. Do not bypass the
+ * active-mode guard in prepareCopy/verifyCopy. */
+export function OfflineGuestQAEntry({onBack}:{onBack:()=>void}){
  const guest=useGuestPlanner();
- return <GuestPlannerScreen guest={guest} onAccount={onBack}/>;
+ const attempted=useRef(false),leaving=useRef(false);
+ const [entering,setEntering]=useState(false);
+ const enter=async()=>{
+  if(entering||leaving.current||!guest.ready||guest.loading)return;
+  attempted.current=true;setEntering(true);
+  try{await guest.enterGuest();}finally{setEntering(false);}
+ };
+ useEffect(()=>{
+  if(guest.ready&&!guest.loading&&!guest.guestMode&&!attempted.current&&!leaving.current)void enter();
+ },[guest.ready,guest.loading,guest.guestMode]);
+ const leave=async()=>{
+  if(leaving.current)return;
+  leaving.current=true;
+  if(await guest.leaveGuest())onBack();else leaving.current=false;
+ };
+ if(guest.guestMode)return <GuestPlannerScreen guest={guest} onAccount={()=>void leave()}/>;
+ return <View style={{flex:1,padding:16,justifyContent:'center',gap:10,backgroundColor:'#272440'}}>
+  <Text accessibilityRole="header" style={{color:'#FFF4DB',fontSize:18,fontWeight:'700'}}>Opening offline guest QA</Text>
+  {!!guest.error&&<Text accessibilityRole="alert" style={{color:'#FFF4DB'}}>{guest.error}</Text>}
+  {attempted.current&&!entering&&<Pressable accessibilityRole="button" accessibilityLabel="Retry offline guest entry" onPress={()=>void enter()} style={{...blueHourButtons.tile,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>Retry</Text></Pressable>}
+  {!entering&&<Pressable accessibilityRole="button" accessibilityLabel="Back to Agenda QA" onPress={onBack} style={{...blueHourButtons.tile,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>Back</Text></Pressable>}
+ </View>;
 }
