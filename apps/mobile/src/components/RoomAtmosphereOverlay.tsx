@@ -25,9 +25,14 @@ function RoomCurtains({open,roomWidth,reduceMotion,shade}:{
 }) {
   const [coverage]=useState(()=>new Animated.Value(open?0:1));
   useEffect(()=>{
+    const target=open?0:1;
+    if(reduceMotion){
+      coverage.setValue(target);
+      return;
+    }
     const animation=Animated.timing(coverage,{
-      toValue:open?0:1,
-      duration:reduceMotion?0:360,
+      toValue:target,
+      duration:360,
       easing:Easing.inOut(Easing.cubic),
       useNativeDriver:false,
       isInteraction:false,
@@ -53,10 +58,33 @@ function RoomCurtains({open,roomWidth,reduceMotion,shade}:{
   </View>;
 }
 
+/** Only the glass carries moving rain. Paint the fabric above these marks. */
+function WindowRain() {
+  const [phase]=useState(()=>new Animated.Value(0));
+  useEffect(()=>{
+    const rain=Animated.loop(Animated.sequence([
+      Animated.timing(phase,{toValue:1,duration:2100,useNativeDriver:true,isInteraction:false}),
+      Animated.timing(phase,{toValue:0,duration:2300,useNativeDriver:true,isInteraction:false}),
+    ]));
+    rain.start();
+    return ()=>rain.stop();
+  },[phase]);
+
+  return <Animated.View testID="room-window-ambient-rain" pointerEvents="none" accessible={false}
+    style={[styles.rain,{
+      opacity:phase.interpolate({inputRange:[0,1],outputRange:[0,.18]}),
+      transform:[{translateY:phase.interpolate({inputRange:[0,1],outputRange:[0,5]})}],
+    }]}>
+    <View style={[styles.rainMark,{left:'17.4%',top:'17.8%',height:'2.3%'}]}/>
+    <View style={[styles.rainMark,{left:'26%',top:'19.6%',height:'2.1%'}]}/>
+    <View style={[styles.rainMark,{left:'27.1%',top:'32.4%',height:'1.8%'}]}/>
+  </Animated.View>;
+}
+
 /** Subtle world effects behind X and furniture. Touches pass through. */
-export default function RoomAtmosphereOverlay({state,side,daylight,wateredToday=false,includeDusk=true,roomWidth,reduceMotion}:{
+export default function RoomAtmosphereOverlay({state,side,daylight,wateredToday=false,includeDusk=true,roomWidth,reduceMotion,animateRain=false}:{
   state:RoomLivingState;daylight:number;wateredToday?:boolean;includeDusk?:boolean;side:'chair'|'cupboard';
-  roomWidth:number;reduceMotion:boolean;
+  roomWidth:number;reduceMotion:boolean;animateRain?:boolean;
 }) {
   return <View style={styles.cover} pointerEvents="none" accessible={false}>
     {includeDusk&&<RoomDusk state={state} daylight={daylight}/>}
@@ -70,6 +98,7 @@ export default function RoomAtmosphereOverlay({state,side,daylight,wateredToday=
         ? <View testID="room-candle-lit" style={styles.candleGlow}/>
         : <View testID="room-candle-unlit" style={styles.darkCandle}/>}
     </>}
+    {side==='chair'&&animateRain&&!reduceMotion&&<WindowRain/>}
     {side==='chair'&&roomWidth>0&&<RoomCurtains open={state.curtainsOpen}
       roomWidth={roomWidth} reduceMotion={reduceMotion} shade={roomDuskOpacity(state,daylight)}/>}
     {side==='chair'&&wateredToday&&<View testID="window-plant-wet-soil" style={styles.wetSoil}>
@@ -90,6 +119,8 @@ const styles=StyleSheet.create({
     borderTopLeftRadius:5,borderBottomRightRadius:4,backgroundColor:'rgba(113,70,38,0.93)'},
   windowLight:{position:'absolute',left:'10%',top:'16%',width:'24%',height:'25%',
     borderTopLeftRadius:12,borderTopRightRadius:12,backgroundColor:'#f4d8a5'},
+  rain:{...StyleSheet.absoluteFill},
+  rainMark:{position:'absolute',width:2,backgroundColor:'#b5d7e9'},
   curtains:{position:'absolute',left:0,right:0,top:'10.9615%',height:'30.1923%'},
   curtainSlot:{position:'absolute',top:0,bottom:0},
   curtainClip:{position:'absolute',top:0,bottom:0,overflow:'hidden'},

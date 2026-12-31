@@ -354,7 +354,6 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
     exitTimer.current = setTimeout(leaveAfterBoundary, roomLineReadingMs(shown.text));
   },[leaveAfterBoundary,leaving,shown]);
   const [reduceMotion, setReduceMotion] = useState(true);
-  const rain = useRef(new Animated.Value(0)).current;
   const step = useRef(new Animated.Value(0)).current;
   const open = state?.room_open === true;
   const daylight = useRoomDaylight(open && foreground);
@@ -416,18 +415,6 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
     const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
     return () => { active = false; sub.remove(); };
   }, []);
-  useEffect(() => {
-    if (reduceMotion || !open) {
-      rain.setValue(0);
-      return;
-    }
-    const mist = Animated.loop(Animated.sequence([
-      Animated.timing(rain, { toValue: 1, duration: 2100, useNativeDriver: true, isInteraction: false }),
-      Animated.timing(rain, { toValue: 0, duration: 2300, useNativeDriver: true, isInteraction: false }),
-    ]));
-    mist.start();
-    return () => mist.stop();
-  }, [open, rain, reduceMotion]);
   const canIdle = (reduceMotion || idleRoomSize.width > 0 && idleRoomSize.height > 0) && foreground && open && !cornerOwnsX && !crossFrom && !detail &&
     !shown && !hasNote && !aside && !activeMoment && !focusPresent && !planeActive &&
     !teaOpen && !duel && !activitiesOpen && !hideSeekOpen && !livingOpen && !lettersOpen && !roomToolsOpen;
@@ -793,16 +780,8 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
       accessibilityElementsHidden={hideWorldControls} importantForAccessibility={hideWorldControls ? 'no-hide-descendants' : 'auto'}
       aria-hidden={hideWorldControls}><Image source={roomPanorama} testID="room-chair-art" resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
       <RoomAtmosphereOverlay side="chair" state={roomLiving.state} daylight={daylight} wateredToday={roomLiving.wateredToday}
-        roomWidth={idleRoomSize.width} reduceMotion={reduceMotion}/>
+        roomWidth={idleRoomSize.width} reduceMotion={reduceMotion} animateRain={open&&foreground&&!crossing}/>
       {plantPour>0&&!reduceMotion&&<PlantWatering pour={plantPour}/>}
-    {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
-      opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
-      transform:[{ translateY: rain.interpolate({inputRange:[0,1], outputRange:[0,7]}) }],
-    }]}>
-      <View style={[styles.rainMark,{left:'22%',top:'19%',height:'8%'}]} />
-      <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
-      <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
-    </Animated.View>}
     {!activeChairPanel && !teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !livingOpen && !windowReplay && !micReplay && !napReplay && !starInteraction && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
@@ -1213,8 +1192,6 @@ const styles=StyleSheet.create({
   timerBadge:{position:'absolute',zIndex:3,top:64,alignSelf:'center',paddingHorizontal:10,minHeight:44,
     justifyContent:'center',backgroundColor:'#28211de8',borderColor:'#927b5a',borderWidth:1,borderRadius:8},
   timerText:{color:'#f0e0ba',fontWeight:'800',fontVariant:['tabular-nums'],fontSize:14},
-  ambience:{position:'absolute',top:0,right:0,bottom:0,left:0},
-  rainMark:{position:'absolute',width:2,backgroundColor:'#b5d7e9'},
   quiet:{color:worldPalette.cream,backgroundColor:'rgba(31,27,21,0.92)',alignSelf:'center',paddingHorizontal:10,paddingVertical:5,borderRadius:4,fontSize:12},
   xSprite:{width:'100%',height:'100%'},
   windowFacing:{transform:[{scaleX:-1}]},

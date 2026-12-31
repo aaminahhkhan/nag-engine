@@ -406,12 +406,13 @@ async function checkDaylight(browser,width,height,reducedMotion) {
     assert.ok(hit&&hit.height>=44&&hit.width>=44,'Window curtains have a 44px hit area');
     await curtainButton.tap();
     await button('Window curtains, Closed').waitFor();
-    await page.waitForFunction(()=>{
+    const waitForShut=()=>page.waitForFunction(()=>{
       const layers=[...document.querySelectorAll('[data-testid^="room-curtain-"]')];
       return layers.length===2&&layers.every(node=>node.getBoundingClientRect().width>30&&
-        Math.abs(node.getBoundingClientRect().width-node.parentElement.getBoundingClientRect().width)<.05&&
+        node.getBoundingClientRect().width===node.parentElement.getBoundingClientRect().width&&
         [...node.querySelectorAll('img')].every(img=>img.complete&&img.naturalWidth>0));
     });
+    await waitForShut();
     const shut=await curtainWidths();
     const frames=await page.evaluate(()=>{
       const samples=window.curtainWidths;
@@ -422,6 +423,11 @@ async function checkDaylight(browser,width,height,reducedMotion) {
     if(reducedMotion==='reduce')assert.equal(intermediate.length,0,'Reduced motion switches the fabric without a sweep');
     else assert.ok(intermediate.length>=3,'Both curtains unfold through multiple visible positions');
     assert.equal(await page.getByTestId('room-window-curtains').evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+    const ambientRain=page.getByTestId('room-window-ambient-rain');
+    if(reducedMotion==='reduce') assert.equal(await ambientRain.count(),0);
+    else assert.equal(await ambientRain.evaluate(rain=>
+      rain.nextElementSibling?.getAttribute('data-testid')),'room-window-curtains',
+      'Raindrops are painted beneath both curtain panels');
     await capture('curtains-closed');
     await opacity('room-window-daylight',.045);
     await button('Wall lamp, Lit').tap();
@@ -431,10 +437,12 @@ async function checkDaylight(browser,width,height,reducedMotion) {
     assert(lastFurnitureWrite&&JSON.parse(lastFurnitureWrite).curtainsOpen===false);
 
     await setVisibility('hidden');
+    await ambientRain.waitFor({state:'detached'});
     await page.clock.setSystemTime(new Date('2026-12-16T18:45:00Z'));
     assert.equal(await windowLight.evaluate(el=>Number(getComputedStyle(el).opacity)),.045,
       'Hidden rooms must not refresh their lighting');
     await setVisibility('visible');
+    if(reducedMotion!=='reduce')await ambientRain.waitFor();
     await opacity('room-window-daylight',.0225);
     await opacity('room-world-dusk',.128);
     await capture('dusk');
@@ -447,10 +455,7 @@ async function checkDaylight(browser,width,height,reducedMotion) {
     await page.reload();
     const closed=button('Window curtains, Closed');
     await closed.waitFor();
-    await page.waitForFunction(()=>{
-      const layers=[...document.querySelectorAll('[data-testid^="room-curtain-"]')];
-      return layers.length===2&&layers.every(layer=>layer.getBoundingClientRect().width>30);
-    });
+    await waitForShut();
     assert.deepEqual(await curtainWidths(),shut,'Reload restores the same closed fabric pose');
     await closed.tap();
     await button('Window curtains, Open').waitFor();
