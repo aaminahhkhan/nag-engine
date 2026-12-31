@@ -8,7 +8,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { visualSemantics as semantic } from '../theme/visualSemantics';
-import { useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -23,6 +23,7 @@ import {
   View,
 } from 'react-native';
 import PhoneAlertStatus from './PhoneAlertStatus';
+import {PROFILE_SETTINGS_CONFLICT,planSettingsConflict,stableSettingsValue,type SettingsConflictSnapshot,type SettingsDraft} from '../lib/profileSettingsConflict';
 import PhoneQueueReview from './PhoneQueueReview';
 import DeviceAlertCategories from './DeviceAlertCategories';
 import type {useDeviceAlertPreferences} from '../lib/useDeviceAlertPreferences';
@@ -61,6 +62,9 @@ type ProfileSettingsModalProps = {
   error: string | null;
   onClose: () => void;
   onSave: (input: ProfileSettingsInput) => Promise<boolean>;
+  onReadCurrentSettings?:(owner:string,zone:string)=>Promise<SettingsConflictSnapshot|null>;
+  onClearError?:()=>void;
+  onAdoptCurrentSettings?:(snapshot:SettingsConflictSnapshot)=>boolean;
   onSignOut: () => void;
   onOpenDev: () => void;
   onOpenPrivacy: () => void;
@@ -83,7 +87,7 @@ export default function ProfileSettingsModal({
   busy,
   error,
   onClose,
-  onSave,
+  onSave,onReadCurrentSettings,onClearError,onAdoptCurrentSettings,
   onSignOut,
   onOpenDev,onOpenPrivacy,onOpenPrayerLocation,onOpenTimezoneReview,visible=true,initialSection='profile',
 }: ProfileSettingsModalProps) {
@@ -110,6 +114,13 @@ export default function ProfileSettingsModal({
     morning_review_time:profile.morning_review_time??null,evening_review_time:profile.evening_review_time??null,
   });
   const [localError, setLocalError] = useState<string | null>(null);
+  const [conflictOpen,setConflictOpen]=useState(false),[conflictSnapshot,setConflictSnapshot]=useState<SettingsConflictSnapshot|null>(null);
+  const [conflictChecking,setConflictChecking]=useState(false),[conflictMessage,setConflictMessage]=useState(''),[rebaseNotice,setRebaseNotice]=useState('');
+  const conflictSerial=useRef(0),conflictLock=useRef(false),mounted=useRef(true),seenConflictFields=useRef(new Set<string>());
+  const scope=useRef({owner,zone:profile.timezone,visible});scope.current={owner,zone:profile.timezone,visible};
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;++conflictSerial.current;conflictLock.current=false;};},[]);
+  const currentDraft:SettingsDraft={displayName,gender,prayers,intensity,nagsEnabled,quietStart,quietEnd,morningTime,eveningTime};
+  const conflictPlan=conflictSnapshot?planSettingsConflict(baseline.current,currentDraft,conflictSnapshot.baseline,seenConflictFields.current):null;
   const [openSection,setOpenSection]=useState<SettingsSection|null>(initialSection);
   const [leaveReview,setLeaveReview]=useState<LeaveSettings|null>(null);
   const [tonePreview,setTonePreview]=useState<{initialTone:XTone;trust:number|null|undefined;gender:GenderOption}|null>(null);
@@ -119,6 +130,7 @@ export default function ProfileSettingsModal({
   const formScroll=useRef(0),beforeLeaveScroll=useRef(0);
   const beforeLeaveFocus=useRef<HTMLElement|null>(null);
   const beforeToneScroll=useRef(0),beforeToneFocus=useRef<HTMLElement|null>(null);
+  const beforeConflictScroll=useRef(0),beforeConflictFocus=useRef<HTMLElement|null>(null);
   const scrollToSection=(id:SettingsSection)=>{
     const y=offsets.current[id];if(y!==undefined)scroll.current?.scrollTo({y:Math.max(0,y-2),animated:false});
   };
@@ -210,8 +222,53 @@ export default function ProfileSettingsModal({
     if(Platform.OS==='web'&&tonePreview&&visible)document.querySelector<HTMLElement>('[aria-label="Back to settings from tone preview"]')?.focus({preventScroll:true});
   },[tonePreview,visible]);
 
+  const checkConflict=async(apply=false)=>{
+    if(!owner||!onReadCurrentSettings||conflictLock.current||busy)return;
+    const id=++conflictSerial.current,expectedOwner=owner,expectedZone=openedZone.current,previous=conflictSnapshot;
+    if(scope.current.zone!==expectedZone){setConflictSnapshot(null);setConflictMessage('Your calendar changed. Close and reopen Settings to review the current values. Nothing was saved.');return;}
+    const current=()=>mounted.current&&conflictSerial.current===id&&scope.current.owner===expectedOwner&&scope.current.zone===expectedZone&&scope.current.visible;
+    conflictLock.current=true;setConflictChecking(true);setConflictMessage('');
+    try{
+      const next=await onReadCurrentSettings(expectedOwner,expectedZone);
+      if(!current()){if(mounted.current&&conflictSerial.current===id){setConflictSnapshot(null);setConflictMessage('Your account or calendar changed. Close and reopen Settings. Nothing was saved.');}return;}
+      if(!next||next.owner!==expectedOwner||next.zone!==expectedZone){setConflictSnapshot(null);setConflictMessage('Could not verify the current saved settings. Check again, or go back to your edits.');return;}
+      const observe=()=>{
+        const plan=planSettingsConflict(baseline.current,currentDraft,next.baseline,seenConflictFields.current);
+        for(const field of plan.conflicted)seenConflictFields.current.add(field);
+      };
+      observe();
+      if(!apply){setConflictSnapshot(next);return;}
+      if(!previous||stableSettingsValue(previous)!==stableSettingsValue(next)){
+        setConflictSnapshot(next);setConflictMessage('Saved settings changed again. Review the refreshed values before continuing.');return;
+      }
+      if(onAdoptCurrentSettings&&!onAdoptCurrentSettings(next)){setConflictSnapshot(null);setConflictMessage('Could not verify the current saved settings. Check again, or go back to your edits.');return;}
+      const planned=planSettingsConflict(baseline.current,currentDraft,next.baseline,seenConflictFields.current).draft;
+      seenConflictFields.current.clear();
+      baseline.current=next.baseline;
+      setDisplayName(planned.displayName);setGender(planned.gender);setPrayers(planned.prayers);setIntensity(planned.intensity);setNagsEnabled(planned.nagsEnabled);
+      setQuietStart(planned.quietStart);setQuietEnd(planned.quietEnd);setMorningTime(planned.morningTime);setEveningTime(planned.eveningTime);
+      setLocalError(null);onClearError?.();setRebaseNotice('Review updated. Your remaining edits have not been saved.');
+      closeConflict();
+    }catch{if(current()){setConflictSnapshot(null);setConflictMessage('Could not verify the current saved settings. Check again, or go back to your edits.');}}
+    finally{if(mounted.current&&conflictSerial.current===id){conflictLock.current=false;setConflictChecking(false);}}
+  };
+  useLayoutEffect(()=>{
+    if(Platform.OS==='web'&&conflictOpen&&visible)document.querySelector<HTMLElement>('[aria-label="Close current settings review"]')?.focus({preventScroll:true});
+  },[conflictOpen,visible]);
+  const openConflict=()=>{
+    if(!owner||!onReadCurrentSettings||busy||conflictLock.current)return;
+    beforeConflictScroll.current=currentWebScroll()?.scrollTop??formScroll.current;
+    beforeConflictFocus.current=Platform.OS==='web'&&typeof document!=='undefined'&&document.activeElement instanceof HTMLElement?document.activeElement:null;
+    if(Platform.OS!=='web')Keyboard.dismiss();
+    setConflictSnapshot(null);setConflictMessage('');setConflictOpen(true);void checkConflict();
+  };
+  const closeConflict=()=>{
+    ++conflictSerial.current;conflictLock.current=false;setConflictChecking(false);setConflictOpen(false);setConflictSnapshot(null);setConflictMessage('');
+    const y=beforeConflictScroll.current;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{const node=currentWebScroll();if(node){node.scrollTop=y;const requested=beforeConflictFocus.current;const target=requested?.isConnected&&requested!==document.body?requested:document.querySelector<HTMLElement>('[data-testid="profile-settings-sheet"] [aria-label="Save changes"], [data-testid="profile-settings-sheet"] [aria-label="Done"]');target?.focus({preventScroll:true});}else scroll.current?.scrollTo({y,animated:false});}));
+  };
   const requestLeave=(target:LeaveSettings)=>{
-    if(submitting.current||busy||tonePreview)return;
+    if(submitting.current||busy||tonePreview||conflictOpen)return;
     if(anyDirty){
       beforeLeaveScroll.current=currentWebScroll()?.scrollTop??formScroll.current;
       beforeLeaveFocus.current=Platform.OS==='web'&&typeof document!=='undefined'&&document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -227,13 +284,15 @@ export default function ProfileSettingsModal({
   };
   const requestClose = () => {
     if(tonePreview){closeTonePreview();return;}
+    if(conflictOpen){closeConflict();return;}
     if(submitting.current||busy)return;
     if(leaveReview){keepEditing();return;}
     requestLeave('close');
   };
 
   const handleSave = async (afterSave?:LeaveSettings) => {
-    if (submitting.current || busy || tonePreview) return;
+    if (submitting.current || busy || tonePreview || conflictOpen) return;
+    setRebaseNotice('');
     setLeaveReview(null);
     setLocalError(null);
     const trimmedStart = quietStart.trim();
@@ -278,20 +337,42 @@ export default function ProfileSettingsModal({
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="profile-settings-sheet">
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>{tonePreview?"X’s tone":"Profile & Settings"}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={tonePreview?"Back to settings from tone preview":"Close settings"} disabled={busy&&!tonePreview}
+            <Text accessibilityRole="header" style={styles.title}>{tonePreview?"X’s tone":conflictOpen?'Review saved settings':"Profile & Settings"}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tonePreview?"Back to settings from tone preview":conflictOpen?'Close current settings review':"Close settings"} disabled={busy&&!tonePreview}
               onPress={requestClose} style={styles.closeBtn}>
-              <Text style={styles.closeText}>{tonePreview?"←":"✕"}</Text>
+              <Text style={styles.closeText}>{tonePreview||conflictOpen?"←":"✕"}</Text>
             </Pressable>
           </View>
 
-          {!tonePreview&&!!(localError || error) && (
+          {!tonePreview&&!conflictOpen&&!!(localError || error) && (
             <View style={styles.errorBox}>
               <Text accessibilityLiveRegion="polite" style={styles.errorText}>{localError || error}</Text>
+              {!localError&&error?.startsWith(PROFILE_SETTINGS_CONFLICT)&&!!owner&&!!onReadCurrentSettings&&<Pressable accessibilityRole="button" disabled={busy} onPress={openConflict} style={styles.linkBtn}><Text style={styles.linkText}>Review current settings</Text></Pressable>}
             </View>
           )}
 
-          {!tonePreview&&<Text accessibilityLiveRegion="polite" style={[styles.dirtyNotice,anyDirty?styles.dirtyOn:styles.dirtyOff]}>{anyDirty?"Unsaved changes · Save changes to apply":"No unsaved profile changes"}</Text>}
+          {!tonePreview&&!conflictOpen&&<Text accessibilityLiveRegion="polite" style={[styles.dirtyNotice,anyDirty?styles.dirtyOn:styles.dirtyOff]}>{anyDirty?"Unsaved changes · Save changes to apply":"No unsaved profile changes"}</Text>}
+          {!tonePreview&&!conflictOpen&&!!rebaseNotice&&<Text accessibilityLiveRegion="polite" style={[styles.dirtyNotice,styles.dirtyOff]}>{rebaseNotice}</Text>}
+          {conflictOpen&&<View testID="settings-conflict-review" style={styles.conflictReview}>
+            <Text style={styles.hint}>Nothing was saved. Use the current values for changed fields; your other edits stay in this sheet until you save.</Text>
+            <ScrollView style={styles.conflictScroll} contentContainerStyle={styles.conflictRows} keyboardShouldPersistTaps="handled">
+              {conflictChecking&&<Text accessibilityLiveRegion="polite" style={styles.hint}>Checking the current account…</Text>}
+              {!!conflictMessage&&<Text accessibilityLiveRegion="polite" style={styles.errorText}>{conflictMessage}</Text>}
+              {!conflictChecking&&!!conflictPlan&&conflictPlan.rows.map(row=>{
+                const tone=row.decision==='keep'?semantic.care:row.decision==='resolved'?semantic.plan:semantic.pending;
+                return <View key={row.label} style={[styles.conflictRow,{backgroundColor:tone.surface,borderColor:tone.border}]}>
+                  <Text style={[styles.groupTitle,{color:tone.ink}]}>{row.label}</Text>
+                  <Text style={[styles.statusCopy,{color:tone.ink}]}>Saved: {row.saved}</Text>
+                  {row.edit!==null&&<Text style={[styles.statusCopy,{color:tone.ink}]}>Your edit: {row.edit}</Text>}
+                  <Text style={[styles.statusTitle,{color:tone.ink}]}>{row.decision==='keep'?'Keep your edit in the draft':row.decision==='resolved'?'Already saved on the account':'Use the current saved value'}</Text>
+                </View>;
+              })}
+              {!conflictChecking&&!!conflictPlan&&!conflictPlan.rows.length&&<Text style={styles.hint}>The current values match. You can return to your sheet.</Text>}
+            </ScrollView>
+            {!!conflictPlan&&<Pressable accessibilityRole="button" disabled={conflictChecking||busy} style={[styles.saveBtn,(conflictChecking||busy)&&styles.pressed]} onPress={()=>void checkConflict(true)}><Text style={styles.saveBtnText}>Use current values and keep other edits</Text></Pressable>}
+            {!conflictPlan&&!conflictChecking&&<Pressable accessibilityRole="button" disabled={busy} style={styles.linkBtn} onPress={()=>void checkConflict()}><Text style={styles.linkText}>Check current settings again</Text></Pressable>}
+            <Pressable accessibilityRole="button" style={styles.linkBtn} onPress={closeConflict}><Text style={styles.linkText}>Back to my edits</Text></Pressable>
+          </View>}
           {tonePreview&&<XTonePreview initialTone={tonePreview.initialTone} trust={tonePreview.trust} gender={tonePreview.gender} busy={busy} onUse={closeTonePreview}/>}
           {leaveReview&&<View testID="settings-unsaved-review" style={styles.leaveReview}>
             <Text accessibilityRole="header" style={styles.groupTitle}>Save your changes first?</Text>
@@ -300,7 +381,7 @@ export default function ProfileSettingsModal({
             <Pressable accessibilityRole="button" disabled={busy} onPress={()=>runLeave(leaveReview)} style={[styles.linkBtn,buttonArt.danger]}><Text style={buttonArt.dangerLabel}>Discard changes and continue</Text></Pressable>
             <Pressable accessibilityRole="button" onPress={keepEditing} style={styles.linkBtn}><Text style={styles.linkText}>Keep editing</Text></Pressable>
           </View>}
-          <ScrollView ref={scroll} testID="settings-form-scroll" onScroll={e=>{if(!leaveReview&&!tonePreview)formScroll.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={80} style={leaveReview||tonePreview?styles.hiddenContent:undefined} accessibilityElementsHidden={!!leaveReview||!!tonePreview} importantForAccessibility={leaveReview||tonePreview?'no-hide-descendants':'auto'} aria-hidden={!!leaveReview||!!tonePreview} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scroll} testID="settings-form-scroll" onScroll={e=>{if(!leaveReview&&!tonePreview&&!conflictOpen)formScroll.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={80} style={leaveReview||tonePreview||conflictOpen?styles.hiddenContent:undefined} accessibilityElementsHidden={!!leaveReview||!!tonePreview||conflictOpen} importantForAccessibility={leaveReview||tonePreview||conflictOpen?'no-hide-descendants':'auto'} aria-hidden={!!leaveReview||!!tonePreview||conflictOpen} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
             {section('profile','Profile','Profile settings','Name and personal preferences',profileDirty,<>
             {/* Display Name */}
             <View style={styles.field}>
@@ -405,9 +486,9 @@ export default function ProfileSettingsModal({
               />
             </View>
 
-            {openSection==='reminders'&&visible&&quietPause&&<InAppQuietPauseControls quiet={quietPause} entry={quietPauseEntry} busy={busy}/>}
-            {openSection==='reminders'&&visible&&<PhoneAlertStatus saved={profile.nags_enabled??true} draft={nagsEnabled} busy={busy}/>}
-            {owner&&openSection==='reminders'&&visible&&<PhoneQueueReview owner={owner} zone={profile.timezone} savedGlobal={profile.nags_enabled??true} selected={deviceAlerts?.preferences??null} quietStart={profile.quiet_hours_start} quietEnd={profile.quiet_hours_end} busy={busy||!!deviceAlerts?.saving}/>}
+            {openSection==='reminders'&&visible&&!conflictOpen&&quietPause&&<InAppQuietPauseControls quiet={quietPause} entry={quietPauseEntry} busy={busy}/>}
+            {openSection==='reminders'&&visible&&!conflictOpen&&<PhoneAlertStatus saved={profile.nags_enabled??true} draft={nagsEnabled} busy={busy}/>}
+            {owner&&openSection==='reminders'&&visible&&!conflictOpen&&<PhoneQueueReview owner={owner} zone={profile.timezone} savedGlobal={profile.nags_enabled??true} selected={deviceAlerts?.preferences??null} quietStart={profile.quiet_hours_start} quietEnd={profile.quiet_hours_end} busy={busy||!!deviceAlerts?.saving}/>}
 
             {/* Intensity */}
             <View style={styles.field}>
@@ -524,7 +605,7 @@ export default function ProfileSettingsModal({
               </Pressable>
             </View>
           </ScrollView>
-          {!leaveReview&&!tonePreview&&<Pressable
+          {!leaveReview&&!tonePreview&&!conflictOpen&&<Pressable
             accessibilityRole="button"
             accessibilityLabel={categorySaving?"Saving category":busy?"Saving changes":cleanDone?"Done":"Save changes"}
             disabled={busy||categorySaving}
@@ -609,6 +690,7 @@ const styles = StyleSheet.create({
   dirtyNotice:{fontSize:12,fontWeight:'700',paddingHorizontal:9,paddingVertical:6,borderRadius:6,borderWidth:1},
   dirtyOn:{color:semantic.pending.ink,backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
   dirtyOff:{color:semantic.done.ink,backgroundColor:semantic.done.surface,borderColor:semantic.done.border},
+  conflictReview:{flex:1,minHeight:0,gap:9},conflictScroll:{flex:1,minHeight:0},conflictRows:{gap:8,paddingBottom:8},conflictRow:{gap:4,padding:10,borderWidth:1,borderRadius:8},
   leaveReview:{flex:1,gap:12,padding:12,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,backgroundColor:blue.paper},
   field: {
     gap: 6,

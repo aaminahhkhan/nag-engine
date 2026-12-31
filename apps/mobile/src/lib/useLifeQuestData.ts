@@ -1907,6 +1907,40 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     return outcome;
   },[refreshData,session.user.id]);
 
+  // A conflict review reads only the current authenticated profile. It
+  // neither changes the editor nor writes account/reminder state.
+  const readCurrentProfileSettings=useCallback(async(owner:string,expectedZone:string):Promise<import('./profileSettingsConflict').SettingsConflictSnapshot|null>=>{
+    if(!supabase||owner!==session.user.id||!refreshOwnerMounted.current)return null;
+    try{
+      const first=await supabase.auth.getSession();
+      if(first.error||first.data.session?.user.id!==owner||!refreshOwnerMounted.current)return null;
+      const {data:row,error}=await supabase.from('profiles').select('user_id,display_name,gender,timezone,prayer_location,intensity,nags_enabled,quiet_hours_start,quiet_hours_end,morning_review_time,evening_review_time').eq('user_id',owner).single();
+      const after=await supabase.auth.getSession();
+      if(error||after.error||after.data.session?.user.id!==owner||!refreshOwnerMounted.current||row?.user_id!==owner||row.timezone!==expectedZone)return null;
+      if((row.display_name!==null&&typeof row.display_name!=='string')||!['female','male','unset'].includes(row.gender)||![1,2,3].includes(row.intensity)||typeof row.nags_enabled!=='boolean'||
+        (row.prayer_location!==null&&(typeof row.prayer_location!=='object'||Array.isArray(row.prayer_location)))||
+        [row.quiet_hours_start,row.quiet_hours_end,row.morning_review_time,row.evening_review_time].some(v=>v!=null&&typeof v!=='string'))return null;
+      const baseline:ProfileSettingsBaseline={display_name:row.display_name,gender:row.gender as GenderOption,prayer_location:row.prayer_location as PrayerLocationConfig,
+        prayersEnabled:row.prayer_location?.enabled!==false,intensity:row.intensity,nags_enabled:row.nags_enabled,
+        quiet_hours_start:row.quiet_hours_start??null,quiet_hours_end:row.quiet_hours_end??null,morning_review_time:row.morning_review_time??null,evening_review_time:row.evening_review_time??null};
+      return {owner,zone:expectedZone,baseline};
+    }catch{return null;}
+  },[session.user.id]);
+
+  // Explicitly use a freshly verified, current account snapshot in the local
+  // canonical profile. This is not a server save or a permission request.
+  const adoptCurrentProfileSettings=useCallback((snapshot:import('./profileSettingsConflict').SettingsConflictSnapshot)=>{
+    if(!refreshOwnerMounted.current||snapshot.owner!==session.user.id||snapshot.zone!==latestRef.current.profile?.timezone)return false;
+    const {prayersEnabled:_,...fields}=snapshot.baseline;
+    const prayerChanged=JSON.stringify(latestRef.current.profile?.prayer_location??null)!==JSON.stringify(fields.prayer_location??null);
+    if(prayerChanged){
+      prayerDataReadyRef.current=false;setPrayerPhoneReadVersion(null);setPrayerOccurrences([]);
+    }
+    setProfile(old=>old&&old.timezone===snapshot.zone?{...old,...fields}:old);
+    if(prayerChanged)void refreshData({silent:true});
+    return true;
+  },[session.user.id,refreshData]);
+
   const updateProfileSettings = useCallback(
     async (input: {
       displayName: string;
@@ -1988,7 +2022,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const {data:updated,error:updateErr}=await checkedUpdate.select('user_id').single();
 
         if (updateErr) {
-          setError(updateErr.code==='PGRST116'?'These settings changed on another device. Close and reopen Settings to review the current values. Nothing was saved.':updateErr.message);
+          setError(updateErr.code==='PGRST116'?'These settings changed on another device. Nothing was saved. Review current settings to keep your unrelated edits, or close and reopen Settings.':updateErr.message);
           return false;
         }
 
@@ -2629,7 +2663,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     checkInVow,
     endPromise,
     completeOnboarding,
-    updateProfileSettings,
+    updateProfileSettings,readCurrentProfileSettings,adoptCurrentProfileSettings,
     applyProfileTimezone,calendarChanging,
     previewPrayerLocation,savePrayerLocation,
     isTaskLocked,

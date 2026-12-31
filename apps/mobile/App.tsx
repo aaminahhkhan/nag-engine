@@ -1505,6 +1505,7 @@ function SignedInShell({
         error={data.error}
         onClose={() => { data.clearError(); setSettingsOpen(false);setSettingsEntry('profile');setQuietPauseEntry(undefined); }}
         onSave={data.updateProfileSettings}
+        onReadCurrentSettings={data.readCurrentProfileSettings} onAdoptCurrentSettings={data.adoptCurrentProfileSettings} onClearError={data.clearError}
         onSignOut={onSignOut}
         onOpenPrivacy={()=>{setSettingsOpen(false);setSettingsEntry('profile');setQuietPauseEntry(undefined);setRoute('privacy');}}
         onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}

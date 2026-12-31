@@ -273,12 +273,21 @@ def profile_settings_peer():
     assert current()["quiet_hours_end"]=="07:00:00"
     fill("Quiet hours end","07:00",clear=True,verify_focus=True)
     ui.scroll_find("9h quiet time · overnight",exact=False)
-    button("Gentle",scroll=True)
+    button("Gentle",scroll=True);button("Clear quiet hours",scroll=True)
     peer_edit({"intensity":2})
     button("Save changes",scroll=True)
     ui.find("These settings changed on another device.",exact=False)
-    assert current()["intensity"]==2
-    ui.capture("settings-stale-field-refused");button("Close settings");button("Discard changes and continue")
+    assert current()["intensity"]==2 and current()["quiet_hours_start"]=="22:00:00" and current()["quiet_hours_end"]=="07:00:00"
+    ui.capture("settings-stale-field-refused")
+    button("Review current settings",scroll=True);ui.find("Review saved settings")
+    ui.scroll_find("Saved: Regular");ui.scroll_find("Your edit: Gentle");ui.scroll_find("Your edit: Off")
+    ui.capture("settings-conflict-reviewed")
+    button("Use current values and keep other edits",scroll=True);ui.find("Profile & Settings")
+    ui.find("Review updated. Your remaining edits have not been saved.")
+    assert current()["intensity"]==2 and current()["quiet_hours_start"]=="22:00:00" and current()["quiet_hours_end"]=="07:00:00"
+    ui.scroll_find("Quiet hours off");button("Save changes",scroll=True);ui.find("Returning River")
+    assert current()["intensity"]==2 and current()["quiet_hours_start"] is None and current()["quiet_hours_end"] is None
+    ui.capture("settings-conflict-kept-unrelated")
     # Isolated installed QA app: exercise the real Android runtime grant,
     # independently of the account's saved reminders-off choice.
     permission="android.permission.POST_NOTIFICATIONS"
