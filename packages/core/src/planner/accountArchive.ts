@@ -34,7 +34,8 @@ export function archiveDeviceKeys(owner:string,group:DeviceGroup,available:reado
   return [...new Set(available.filter(key=>key.startsWith(prefix)&&/^[a-zA-Z0-9-]+$/.test(key.slice(prefix.length))))].sort();
  }
  const permitted=new Set(devicePrefixes[group].map(part=>root+part+'/v1/'+(part==='paper-star-jar'?encodeURIComponent(owner):owner)));
- return [...new Set(available.filter(key=>permitted.has(key)))].sort();
+ const originals=root+'onboarding-recovery/v1/'+owner+'/';
+ return [...new Set(available.filter(key=>permitted.has(key)||group==='device-plans'&&key.startsWith(originals)&&/^[a-f0-9]{64}$/.test(key.slice(originals.length))))].sort();
 }
 
 /** All cloud tables have explicit RLS own-account SELECT and user_id columns.

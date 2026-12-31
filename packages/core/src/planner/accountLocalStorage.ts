@@ -1,3 +1,4 @@
+import {decodeOnboardingDraft} from './onboarding';
 /** Known per-account storage only. An installation may also contain unrelated
  * guest plans, legacy unknown-owner bytes and auth credentials. Never purge
  * those on an account deletion. */
@@ -25,6 +26,7 @@ export function accountOwnerForStorageKey(key:string):string|null{
  // Achievement proof stores each photo in a separate row. Even unreadable
  // or malformed child rows are clearly owned by this exact account prefix.
  if(match[1]==='achievement-proof'&&match[3]!==undefined)return match[2];
+ if(match[1]==='onboarding-recovery'&&/^[a-f0-9]{64}$/.test(match[3]??''))return match[2];
  return null;
 }
 export function accountKeysForDeletion(owner:string,keys:readonly string[]){
@@ -95,9 +97,22 @@ export class AccountLocalStorage {
  async preserveAndRecoverDayReviews(owner:string,expected:string,replacement:string,isCurrent:()=>boolean=()=>true){
   return this.preserveAndRecoverDocument(owner,'day-reviews','day-review-recovery',expected,replacement,isCurrent);
  }
- private async preserveAndRecoverDocument(owner:string,sourceKind:'project-cards'|'day-reviews',backupKind:'project-card-recovery'|'day-review-recovery',expected:string,replacement:string,isCurrent:()=>boolean):Promise<'recovered'|'stale'|'retained-copy-exists'|'unconfirmed'>{
+ /** A damaged, unfinished profile setup may be restarted only after an
+  * explicit review. Each exact original has its own content-addressed
+  * account key; interrupted retries cannot erase a previous original. */
+ async preserveAndRecoverOnboardingDraft(owner:string,digest:string,expected:string,replacement:string,isCurrent:()=>boolean=()=>true){
+  if(!/^[a-f0-9]{64}$/.test(digest))throw Error('Invalid original copy identity.');
+  // Never reset a readable draft through the damage-recovery route.
+  let unreadable=false;
+  try{decodeOnboardingDraft(expected);}catch{unreadable=true;}
+  if(!unreadable)throw Error('The saved setup is readable.');
+  const next=decodeOnboardingDraft(replacement);
+  if(!next||next.step!==0||next.nagsEnabled||next.prayersEnabled!==null||next.quietHoursStart||next.quietHoursEnd)throw Error('Invalid fresh setup.');
+  return this.preserveAndRecoverDocument(owner,'onboarding-draft','onboarding-recovery',expected,replacement,isCurrent,'/'+digest);
+ }
+ private async preserveAndRecoverDocument(owner:string,sourceKind:'project-cards'|'day-reviews'|'onboarding-draft',backupKind:'project-card-recovery'|'day-review-recovery'|'onboarding-recovery',expected:string,replacement:string,isCurrent:()=>boolean,backupSuffix=''):Promise<'recovered'|'stale'|'retained-copy-exists'|'unconfirmed'>{
   if(!ownerPattern.test(owner))throw Error('Invalid account identity.');
-  const source=root+sourceKind+'/v1/'+owner,backup=root+backupKind+'/v1/'+owner;
+  const source=root+sourceKind+'/v1/'+owner,backup=root+backupKind+'/v1/'+owner+backupSuffix;
   if(this.blocked(owner))throw Error('Account records are unavailable or deleted.');
   return this.serial(owner,async()=>{
    const valid=()=>!this.blocked(owner)&&isCurrent();

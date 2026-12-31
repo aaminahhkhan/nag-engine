@@ -14,6 +14,13 @@ describe('account privacy archive',()=>{
   expect(archiveDeviceKeys(a,'device-plans',[own,other,source,own+'/extra'])).toEqual([own,source].sort());
   expect(archiveDeviceKeys(a,'device-health',[own,other,source])).toEqual([]);
  });
+ it('includes exact preserved unfinished setup copies only in selected owner plans',()=>{
+  const base=key('onboarding-recovery',a),hash='a'.repeat(64),next='b'.repeat(64),own=base+'/'+hash,second=base+'/'+next,other=key('onboarding-recovery',b)+'/'+hash;
+  const list=[own,second,other,own+'/nested',base,base+'/invalid',key('onboarding-draft',a)];
+  expect(archiveDeviceKeys(a,'device-plans',list)).toEqual([own,second,key('onboarding-draft',a)].sort());
+  expect(archiveDeviceKeys(b,'device-plans',list)).toEqual([other]);
+  expect(archiveDeviceKeys(a,'device-health',list)).toEqual([]);
+ });
  it('allows only selected exact current-account keys, never auth or similarly named owners',()=>{
   const available=[key('project-cards',a),key('project-cards',b),key('planner-memory',a),
    key('medications',a),key('daily-care',a),key('daily-care',b),key('project-cards',a)+'/extra',

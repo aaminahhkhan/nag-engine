@@ -193,3 +193,58 @@ describe('preserve exact private daily-review journal',()=>{
   expect(values.has(backup)).toBe(false);expect(values.has(source)).toBe(false);
  });
 });
+
+describe('explicit unfinished onboarding recovery',()=>{
+ const source=key('onboarding-draft',A),hash='a'.repeat(64),nextHash='b'.repeat(64);
+ const backup=key('onboarding-recovery',A)+'/'+hash,other=key('onboarding-recovery',B)+'/'+hash;
+ const fresh=JSON.stringify({version:1,step:0,displayName:'',gender:'unset',prayersEnabled:null,timezone:'UTC',nagsEnabled:false,quietHoursStart:'',quietHoursEnd:''});
+ const broken='{"displayName":"سلام"',nextBroken='{"version":';
+ it('preserves exact bytes first and multiple originals without touching another owner',async()=>{
+  const {storage,values,raw}=fixture();values.set(source,broken);values.set(other,'other original');
+  expect(await storage.preserveAndRecoverOnboardingDraft(A,hash,broken,fresh)).toBe('recovered');
+  expect(raw.setItem.mock.calls).toEqual([[backup,broken],[source,fresh]]);
+  values.set(source,nextBroken);
+  expect(await storage.preserveAndRecoverOnboardingDraft(A,nextHash,nextBroken,fresh)).toBe('recovered');
+  expect(values.get(backup)).toBe(broken);expect(values.get(key('onboarding-recovery',A)+'/'+nextHash)).toBe(nextBroken);
+  expect(accountOwnerForStorageKey(backup)).toBe(A);expect(accountOwnerForStorageKey(backup+'/nested')).toBeNull();
+  expect(accountOwnerForStorageKey(key('onboarding-recovery',A)+'/not-a-digest')).toBeNull();
+  await storage.confirmRemoteDeletion(A);expect(values.has(backup)).toBe(false);expect(values.has(source)).toBe(false);expect(values.has(key('onboarding-recovery',A)+'/'+nextHash)).toBe(false);expect(values.get(other)).toBe('other original');
+ });
+ it('refuses readable drafts or a recovery that opts into reminders or prayer',async()=>{
+  const {storage,values,raw}=fixture();values.set(source,fresh);
+  await expect(storage.preserveAndRecoverOnboardingDraft(A,hash,fresh,fresh)).rejects.toThrow('readable');
+  values.set(source,broken);
+  for(const patch of [{nagsEnabled:true},{prayersEnabled:false},{step:1},{quietHoursStart:'22:00'}]){
+   await expect(storage.preserveAndRecoverOnboardingDraft(A,hash,broken,JSON.stringify({...JSON.parse(fresh),...patch}))).rejects.toThrow('Invalid fresh setup');
+  }
+  await expect(storage.preserveAndRecoverOnboardingDraft(A,'../wrong',broken,fresh)).rejects.toThrow('identity');
+  expect(raw.setItem).not.toHaveBeenCalled();
+ });
+ it('never replaces a changed source or different original at the same identity',async()=>{
+  const {storage,values,raw}=fixture();values.set(source,nextBroken);
+  expect(await storage.preserveAndRecoverOnboardingDraft(A,hash,broken,fresh)).toBe('stale');
+  values.set(source,broken);values.set(backup,'different original');
+  expect(await storage.preserveAndRecoverOnboardingDraft(A,hash,broken,fresh)).toBe('retained-copy-exists');
+  expect(raw.setItem).not.toHaveBeenCalled();expect(values.get(source)).toBe(broken);
+ });
+ it('refuses failed backup, retries interruption without a second original, and checks exact readback',async()=>{
+  const {storage,values,raw}=fixture();values.set(source,broken);
+  raw.setItem.mockRejectedValueOnce(Error('disk full'));
+  await expect(storage.preserveAndRecoverOnboardingDraft(A,hash,broken,fresh)).rejects.toThrow('disk full');
+  expect(values.get(source)).toBe(broken);expect(values.has(backup)).toBe(false);
+  raw.setItem.mockImplementationOnce(async(k,v)=>{values.set(k,v)}).mockRejectedValueOnce(Error('replacement failed'));
+  await expect(storage.preserveAndRecoverOnboardingDraft(A,hash,broken,fresh)).rejects.toThrow('replacement failed');
+  expect(values.get(backup)).toBe(broken);expect(values.get(source)).toBe(broken);
+  expect(await storage.preserveAndRecoverOnboardingDraft(A,hash,broken,fresh)).toBe('recovered');
+  expect(values.get(source)).toBe(fresh);expect(values.get(backup)).toBe(broken);
+ });
+ it('refuses an owner scope or deletion during preservation without replacing source',async()=>{
+  const {storage,values,raw}=fixture();values.set(source,broken);values.set(other,'other original');
+  expect(await storage.preserveAndRecoverOnboardingDraft(A,hash,broken,fresh,()=>false)).toBe('stale');
+  let start!:()=>void,release!:()=>void;const began=new Promise<void>(r=>start=r),wait=new Promise<void>(r=>release=r);
+  raw.setItem.mockImplementationOnce(async(k,v)=>{start();await wait;values.set(k,v)});
+  const pending=storage.preserveAndRecoverOnboardingDraft(A,hash,broken,fresh);await began;
+  const deletion=storage.confirmRemoteDeletion(A);release();expect(await pending).toBe('stale');
+  expect((await deletion).failed).toBe(false);expect(values.has(backup)).toBe(false);expect(values.has(source)).toBe(false);expect(values.get(other)).toBe('other original');
+ });
+});

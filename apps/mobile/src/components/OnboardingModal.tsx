@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import {decodeOnboardingDraft,validateOnboardingPreferences,reviewQuietHours,validLifeQuestTimezone,type OnboardingDraft} from '@foundation/core';
+import * as Crypto from 'expo-crypto';
 import type { GenderOption } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
@@ -62,6 +63,7 @@ export default function OnboardingModal({
   const key=draftOwner?'@lifequest/onboarding-draft/v1/'+draftOwner:null;
   const [loaded,setLoaded]=useState(!key),[stale,setStale]=useState(false);
   const [storageError,setStorageError]=useState('');
+  const [damaged,setDamaged]=useState<string|null>(null),[reviewRestart,setReviewRestart]=useState(false),[restarted,setRestarted]=useState(false);
   const [retry,setRetry]=useState(0);
   const [localError,setLocalError]=useState('');
   const [saving,setSaving]=useState(false);
@@ -75,10 +77,13 @@ export default function OnboardingModal({
   const invalidate=()=>{staleRef.current=true;if(alive.current){setStale(true);setStorageError('Setup changed in another window. Your unfinished text is still here; reload the saved setup before continuing.');}};
   useEffect(()=>{
     alive.current=true;const token=++generation.current;readyRef.current=!key;staleRef.current=false;
-    setLoaded(!key);setStorageError('');setStale(false);edited.current=false;
+    setLoaded(!key);setStorageError('');setStale(false);setDamaged(null);setReviewRestart(false);edited.current=false;
     if(key)void AsyncStorage.getItem(key).then(bytes=>{
       if(!alive.current||generation.current!==token)return;
-      const restored=decodeOnboardingDraft(bytes);raw.current=bytes;
+      let restored:OnboardingDraft|null;
+      try{restored=decodeOnboardingDraft(bytes);}
+      catch{if(bytes!==null){setDamaged(bytes);setStorageError('Your unfinished setup could not be read.');return;}throw Error('Could not read setup.');}
+      raw.current=bytes;
       const next=restored??defaults();setDraft(next);setQuietOpen(!!(next.quietHoursStart||next.quietHoursEnd));
       readyRef.current=true;setLoaded(true);
     }).catch(()=>{if(alive.current&&generation.current===token)setStorageError('Could not open saved setup. Your draft was not overwritten.');});
@@ -148,6 +153,25 @@ export default function OnboardingModal({
     }catch{if(alive.current)setSaveFailed(true);}
     finally{submitting.current=false;if(alive.current)setSaving(false);}
   };
+  const restartDamaged=async()=>{
+    if(!key||!draftOwner||damaged===null||!reviewRestart||pending||submitting.current||loaded)return;
+    submitting.current=true;setSaving(true);setStorageError('');
+    const original=damaged,token=generation.current;
+    const current=()=>alive.current&&generation.current===token&&!readyRef.current;
+    try{
+      const digest=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,original);
+      if(!current())return;
+      const replacement=JSON.stringify(defaults());
+      const recover=()=>AsyncStorage.preserveAndRecoverOnboardingDraft(draftOwner,digest,original,replacement,current);
+      const result=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,recover):await recover();
+      if(!current())return;
+      if(result==='recovered'){setRestarted(true);setRetry(n=>n+1);}
+      else if(result==='stale'){setDamaged(null);setReviewRestart(false);setStorageError('Saved setup changed. Retry opening the current draft before recovering anything.');}
+      else if(result==='retained-copy-exists'){setStorageError('Could not safely keep the exact original. Nothing was intentionally replaced. Retry opening setup.');}
+      else{setDamaged(null);setReviewRestart(false);setStorageError('Could not verify the fresh setup. The original is preserved; retry opening setup.');}
+    }catch{if(current())setStorageError('Could not safely keep the original and start again. Nothing was intentionally replaced. Try again.');}
+    finally{submitting.current=false;if(alive.current)setSaving(false);}
+  };
   const reloadSaved=()=>{setLocalError('');setSaveFailed(false);setRetry(n=>n+1);};
   const blocked=pending||!loaded||stale||!!storageError;
   const primaryDisabled=blocked||(step===2||step===3)&&prayerChoice===null;
@@ -164,24 +188,36 @@ export default function OnboardingModal({
               </BlueHourReveal>
               <View><Text style={styles.guideName}>X</Text><Text style={styles.guideCaption}>Your companion</Text></View>
             </View>
-            <View style={styles.stepGroup}>
+            {damaged!==null?<Text style={styles.stepPillText}>Setup recovery</Text>:<View style={styles.stepGroup}>
               <View style={styles.stepPill}><Text style={styles.stepPillText}>Step {step + 1} / 4</Text></View>
               <View accessibilityRole="progressbar" accessibilityLabel="Setup progress" accessibilityValue={{min:0,max:4,now:step+1}} aria-valuemin={0} aria-valuemax={4} aria-valuenow={step+1} style={styles.steps}>
                 {[0,1,2,3].map(i=><View key={i} accessible={false} style={[styles.stepDot,i<=step&&styles.stepDotDone]}/>)}
               </View>
-            </View>
+            </View>}
           </View>
 
           <ScrollView key={step} style={styles.bodyScroll} contentContainerStyle={styles.cardContent} keyboardShouldPersistTaps="handled" testID="onboarding-step-body">
           {!loaded && <View style={styles.body}>
-            <Text style={styles.xLine}>{storageError||'Opening your saved setup…'}</Text>
-            {!!storageError&&<Pressable accessibilityRole="button" onPress={()=>setRetry(n=>n+1)} style={styles.primaryBtn}><Text style={styles.primaryBtnText}>Retry setup</Text></Pressable>}
+            {damaged!==null?<View style={styles.recoveryPanel} testID="onboarding-damaged-review">
+              <Text accessibilityRole="header" style={styles.recoveryTitle}>{reviewRestart?'Keep the original and start again?':'Your unfinished setup could not be read.'}</Text>
+              <Text style={styles.xLine}>{reviewRestart?'Only the unfinished setup starts over. The exact original stays private on this device and can be included in your personal data export after setup. Your existing account records are not changed.':'You can try opening it again, or review a fresh setup without erasing the unreadable original.'}</Text>
+              {reviewRestart&&<Text style={styles.recoveryHint}>You will choose your name, prayer preference, time zone and reminders again. Reminders stay off unless you choose otherwise.</Text>}
+              {!!storageError&&storageError!=='Your unfinished setup could not be read.'&&<Text accessibilityRole="alert" style={styles.errorText}>{storageError}</Text>}
+              {reviewRestart?<><Pressable accessibilityRole="button" accessibilityState={{disabled:pending}} disabled={pending} onPress={()=>void restartDamaged()} style={[styles.primaryBtn,pending&&styles.disabled]}><Text style={styles.primaryBtnText}>{pending?'Keeping original…':'Keep original & start again'}</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={pending} onPress={()=>{setReviewRestart(false);setStorageError('Your unfinished setup could not be read.');}} style={styles.secondaryBtn}><Text style={styles.secondaryBtnText}>Cancel fresh setup</Text></Pressable></>:<>
+              <Pressable accessibilityRole="button" disabled={pending} onPress={()=>setReviewRestart(true)} style={styles.primaryBtn}><Text style={styles.primaryBtnText}>Review a fresh setup</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={pending} onPress={reloadSaved} style={styles.secondaryBtn}><Text style={styles.secondaryBtnText}>Retry setup</Text></Pressable></>}
+            </View>:<>
+              <Text accessibilityRole={storageError?'alert':undefined} style={styles.xLine}>{storageError||'Opening your saved setup…'}</Text>
+              {!!storageError&&<Pressable accessibilityRole="button" disabled={pending} onPress={reloadSaved} style={styles.primaryBtn}><Text style={styles.primaryBtnText}>Retry setup</Text></Pressable>}
+            </>}
           </View>}
           {loaded && !!storageError && <View style={styles.errorBox}><Text accessibilityRole="alert" style={styles.errorText}>{storageError}</Text>
             {stale?<><Text style={styles.hint}>Reload replaces this unfinished text with the latest saved copy. Your completed account choices are safe.</Text><Pressable accessibilityRole="button" onPress={reloadSaved} style={styles.secondaryBtn}><Text style={styles.secondaryBtnText}>Reload saved setup</Text></Pressable></>:<Pressable accessibilityRole="button" onPress={()=>void write(draft).then(ok=>{if(ok)setStorageError('');})} style={styles.secondaryBtn}><Text style={styles.secondaryBtnText}>Retry saving draft</Text></Pressable>}</View>}
 
           {loaded && step === 0 && (
             <View style={styles.body}>
+              {restarted&&<Text style={styles.recoveryHint} accessibilityLiveRegion="polite">Original kept. You can choose your setup again.</Text>}
               <Text style={styles.xLine}>
                 {"I’m X. What should I call you?"}
               </Text>
@@ -387,6 +423,9 @@ const styles = StyleSheet.create({
   body: {
     gap: theme.spacing.md,
   },
+  recoveryPanel:{gap:12,padding:12,borderWidth:1,borderColor:semantic.pending.border,borderRadius:10,backgroundColor:semantic.pending.surface},
+  recoveryTitle:{fontSize:20,lineHeight:26,fontWeight:'800',color:semantic.pending.ink},
+  recoveryHint:{fontSize:13,lineHeight:19,color:semantic.care.ink,backgroundColor:semantic.care.surface,padding:10,borderRadius:8},
   xLine: {
     color: theme.colors.textPrimary,
     fontSize: theme.typography.size.base,
