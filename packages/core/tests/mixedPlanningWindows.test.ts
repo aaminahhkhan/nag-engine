@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {decodeMixedPlanningWindows,makeMixedPlanningWindow,keepMixedPlanningWindow,mixedPlanningWindowStatus,mixedPlanningStudyWindow,MAX_MIXED_PLANNING_WINDOWS,validMixedPlanningWindows,accountKeysForDeletion,archiveDeviceKeys} from '../src';
+import {decodeMixedPlanningWindows,makeMixedPlanningWindow,keepMixedPlanningWindow,keepMixedPlanningWindows,mixedPlanningWindowStatus,mixedPlanningStudyWindow,MAX_MIXED_PLANNING_WINDOWS,validMixedPlanningWindows,accountKeysForDeletion,archiveDeviceKeys} from '../src';
 const owner='00000000-0000-4000-8000-000000000123',other='00000000-0000-4000-8000-000000000124';
 const scope={owner,today:'2026-12-27',zone:'Asia/Karachi',now:new Date('2026-12-27T10:00:00+05:00')};
 const input={owner,day:'2026-12-28',zone:scope.zone,start:'08:00',end:'12:00',rest:15};
@@ -42,4 +42,15 @@ describe('saved mixed planning availability',()=>{
   expect(archiveDeviceKeys(owner,'device-plans',[key,foreign])).toEqual([key]);
   expect(accountKeysForDeletion(owner,[key,foreign])).toEqual([key]);
  });
+});
+
+it('keeps a chosen group all-or-nothing, preserving unrelated records and exact matching IDs',()=>{
+ const later={...record,id:'window-later',day:'2026-12-29',start:'14:00',end:'17:00'};
+ const existing=[record],before=JSON.stringify(existing);
+ expect(keepMixedPlanningWindows(existing,[{...record,id:'retry',first:'tasks'},later],owner)).toEqual([{...record,first:'tasks'},later]);
+ expect(keepMixedPlanningWindows(existing,[later,{...record,id:'invalid',day:'2026-12-30',owner:other}],owner)).toBeNull();
+ expect(keepMixedPlanningWindows(existing,[later,{...later,id:'duplicate'}],owner)).toBeNull();
+ const full=Array.from({length:7},(_,i)=>({...record,id:'window-'+i,start:'0'+(i+1)+':00',end:'09:00'}));
+ expect(keepMixedPlanningWindows(full,[{...full[0],id:'matching',first:'tasks'},later],owner)).toBeNull();
+ expect(full[0].first).toBe('study');expect(JSON.stringify(existing)).toBe(before);
 });

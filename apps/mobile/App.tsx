@@ -16,7 +16,7 @@ import {verifyStudyRecallSeed,type StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
 import {verifyLearningScheduleSeed,verifyCardNextTaskSeed,makeSelectedLearningScheduleSeed,selectedLearningTaskReceipt,type LearningScheduleSeed,type SelectedLearningTaskReceipt,type ProjectCard} from '@foundation/core';
 import {readLearningDay} from './src/lib/readLearningDay';
-import {makeMixedPlanningWindow,keepMixedPlanningWindow,mixedPlanningStudyWindow,mixedPlanningWindowStatus,type MixedPlanningWindow,type MixedDayPriority,type MixedPlanningWindowScope} from '@foundation/core';
+import {makeMixedPlanningWindow,keepMixedPlanningWindows,mixedPlanningStudyWindow,mixedPlanningWindowStatus,type MixedPlanningWindow,type MixedDayPriority,type MixedPlanningWindowScope} from '@foundation/core';
 import {useMixedPlanningWindows} from './src/lib/useMixedPlanningWindows';
 import type {ResumePlanningKind} from './src/components/MixedPlanningWindowsPanel';
 import {resolvePlannerReminder,type PlannerReminderTarget,type TaskReminderTarget} from '@foundation/core';
@@ -702,16 +702,18 @@ function SignedInShell({
   const windowScope:MixedPlanningWindowScope={owner:session.user.id,today:data.todayDate,zone:data.timezone,now:new Date()};
   const windowReady=!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable&&protectedReady&&projects.ready&&!projects.error&&!projects.saving;
   const liveWindows=useRef({scope:windowScope,ready:windowReady,store:savedWindows});liveWindows.current={scope:windowScope,ready:windowReady,store:savedWindows};
-  const keepPlanningWindow=async(seed:SingleDayPlannerSeed,priority:MixedDayPriority)=>{
+  const keepPlanningWindows=async(seeds:readonly SingleDayPlannerSeed[],priority:MixedDayPriority,reviewGuard:()=>boolean=()=>true)=>{
     const origin=liveWindows.current,scope={...origin.scope,now:new Date()};
-    if(!origin.ready||seed.owner!==scope.owner||seed.today!==scope.today||seed.zone!==scope.zone||!origin.store.ready)return false;
-    const record=makeMixedPlanningWindow(seed,priority,Crypto.randomUUID(),scope);
-    if(!record)return false;
-    const next=keepMixedPlanningWindow(origin.store.windows,record,scope.owner);
+    if(!origin.ready||!origin.store.ready||!seeds.length||seeds.some(seed=>seed.owner!==scope.owner||seed.today!==scope.today||seed.zone!==scope.zone)||!reviewGuard())return false;
+    const records=seeds.map(seed=>makeMixedPlanningWindow(seed,priority,Crypto.randomUUID(),scope));
+    if(records.some(record=>!record))return false;
+    const verified=records as MixedPlanningWindow[];
+    const next=keepMixedPlanningWindows(origin.store.windows,verified,scope.owner);
     if(!next)return false;
-    const guard=()=>{const live=liveWindows.current;return live.ready&&live.scope.owner===scope.owner&&live.scope.today===scope.today&&live.scope.zone===scope.zone&&mixedPlanningWindowStatus(record,{...live.scope,now:new Date()})==='available';};
+    const guard=()=>{const live=liveWindows.current;return live.ready&&live.scope.owner===scope.owner&&live.scope.today===scope.today&&live.scope.zone===scope.zone&&verified.every(record=>mixedPlanningWindowStatus(record,{...live.scope,now:new Date()})==='available')&&reviewGuard();};
     return origin.store.write(next,origin.store.windows,guard);
   };
+  const keepPlanningWindow=(seed:SingleDayPlannerSeed,priority:MixedDayPriority)=>keepPlanningWindows([seed],priority);
   const resumePlanningWindow=async(window:MixedPlanningWindow,kind:ResumePlanningKind)=>{
     const before=liveWindows.current;
     const reopenable=(scope:MixedPlanningWindowScope)=>{const status=mixedPlanningWindowStatus(window,scope);return status==='available'||kind==='mixed'&&status==='started';};
@@ -1162,7 +1164,7 @@ function SignedInShell({
         <AgendaBatchPlannerScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone} now={data.now}
           initialOffset={agendaBatchOffset} initialSeed={agendaBatchSeed} initialMixed={agendaBatchMixed} initialAvailability={agendaBatchAvailability} initialWeeklyConflicts={agendaBatchWeeklyConflicts} initialSingle={agendaBatchSingle} defaultRest={restPreference} ready={!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.calendarChanging&&!data.loading&&!data.busy&&projects.ready&&!projects.error&&!projects.saving&&protectedReady}
           blocks={[...activeStudyBlocks(projects.cards,data.now,data.timezone),...protectedBlocks]} cards={projects.cards} privateBlocks={protectedBlocks}
-          mixedWindowReady={savedWindows.ready&&!savedWindows.saving} onKeepMixedWindow={keepPlanningWindow} onStudyReview={(seed,window,returnToTasks)=>{
+          mixedWindowReady={savedWindows.ready&&!savedWindows.saving} onKeepMixedWindow={keepPlanningWindow} onKeepMixedWindows={keepPlanningWindows} onStudyReview={(seed,window,returnToTasks)=>{
             const offset=Array.from({length:7},(_,n)=>studySlotDay(data.todayDate,n)).indexOf(seed.day);
             if(seed.owner!==session.user.id||seed.today!==data.todayDate||seed.zone!==data.timezone||profileDayKey(new Date(),data.timezone)!==data.todayDate||offset<0||data.calendarChanging||data.agendaUnavailable)return;
             setMixedStudyReturn(returnToTasks?seed:undefined);setReturnToTimeline(false);setReturnToStudy(true);

@@ -5,6 +5,7 @@ import {studySlotDay,type StudySlotDayWindow,type StudySlotWindow} from './study
 export type ChatStudyWindowDraft={dateText:string;window:StudySlotWindow};
 const studyCommand=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)\s+/i;
 const agendaCommand=/^(?:please )?(?:plan (?:my )?(?:(?:several|multiple) )?(?:tasks|agenda)|schedule (?:my )?(?:existing )?tasks|find (?:me )?time for my tasks)\s+/i;
+const mixedCommand=/^(?:please )?plan (?:my )?tasks (?:and|\+) study\s+/i;
 const clause=new RegExp('^('+CHAT_DAY_SOURCE+') from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')$','i');
 const agendaClause=new RegExp('^('+CHAT_DAY_SOURCE+'|'+CHAT_WEEKDAY_SOURCE+'|'+CHAT_NAMED_DATE_SOURCE+'|\\d{4}-\\d{2}-\\d{2}) from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')$','i');
 function parseWindowClauses(text:string,command:RegExp,allowBareDate=false):ChatStudyWindowDraft[]|'invalid'|null{
@@ -25,6 +26,7 @@ function parseWindowClauses(text:string,command:RegExp,allowBareDate=false):Chat
  }
  return out;
 }
+export function parseChatMixedAgendaWindows(text:string):ChatStudyWindowDraft[]|'invalid'|null{return parseWindowClauses(text,mixedCommand,true);}
 export function parseChatStudyWindows(text:string):ChatStudyWindowDraft[]|'invalid'|null{return parseWindowClauses(text,studyCommand);}
 export function parseChatAgendaWindows(text:string):ChatStudyWindowDraft[]|'invalid'|null{return parseWindowClauses(text,agendaCommand,true);}
 export function resolveChatStudyWindows(drafts:readonly ChatStudyWindowDraft[],today:string):StudySlotDayWindow[]|null{

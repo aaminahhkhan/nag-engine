@@ -1435,6 +1435,24 @@ def multi_day_study(review_free_study=False,study_only=False):
         absent("Continue planning")
         button("← Home");button("Chat with X",scroll=True);ui.find("Message X")
         print("PASS: installed authored future task/study, cancelled review, cold exact saved-window resume and removal without schedule writes.",flush=True)
+        fill("Message X","Plan tasks and study on "+dates[0]+" from 6 am to 8:30 am and on "+dates[1]+" from 7 am to 9 am",clear=True);button("Send message")
+        for day,start,end in ((dates[0],"06:00","08:30"),(dates[1],"07:00","09:00")):
+            label=datetime.strptime(day,"%Y-%m-%d").strftime("%-d %b %Y")
+            assert ui.editable_input("Window start for "+label).get("text")==start
+            assert ui.editable_input("Window end for "+label).get("text")==end
+            fill("Rest minutes for "+label,"5",clear=True,dismiss=False,verify_focus=True);ui.adb("shell","input","keyevent","KEYCODE_ENTER")
+        button("Review tasks and study by date",scroll=True);ui.scroll_find("Your next 2 chosen days")
+        button("View mixed day "+date_label,scroll=True);ui.scroll_find("Cedar arrays");ui.scroll_find("Cedar mixed review")
+        ui.capture("native-mixed-week-review")
+        button("Keep 2 planning windows");ui.scroll_find("Planning windows kept");button("Open saved windows in Agenda")
+        button("Show saved planning windows",scroll=True)
+        for day,start,end in ((dates[0],"06:00","08:30"),(dates[1],"07:00","09:00")):
+            label=datetime.strptime(day,"%Y-%m-%d").strftime("%-d %b %Y")
+            button("Review saved window for "+label+" "+start+" to "+end,scroll=True)
+            button("Remove saved window",scroll=True);button("Confirm remove window",scroll=True)
+        button("← Home");button("Chat with X",scroll=True);ui.find("Message X")
+        print("PASS: installed authored mixed multi-date review and exact grouped availability keep/removal.",flush=True)
+
     fill("Message X","Plan study on "+dates[0]+" from 6 am to 7:30 am and on "+dates[1]+" from 7:15 am to 8:30 am",clear=True);button("Send message")
     assert ui.editable_input("Free window start for "+dates[0]).get("text")=="06:00"
     assert ui.editable_input("Free window end for "+dates[0]).get("text")=="07:30"

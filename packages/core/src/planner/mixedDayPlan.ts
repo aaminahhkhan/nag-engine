@@ -1,4 +1,4 @@
-import {previewAgendaBatch,type AgendaPlanSnapshot,type AgendaPlanPreview} from './agendaBatchSchedule';
+import {previewAgendaBatch,type AgendaPlanSnapshot,type AgendaPlanPreview,type AgendaDateWindow} from './agendaBatchSchedule';
 import {activeStudyBlocks,type NamedStudyBlock} from './taskMove';
 import {proposeStudySlots,type StudySlot,type StudySlotWindow,type StudySlotSnapshot} from './studySlots';
 import {uniqueWallTimeDate} from '../notifications/studyReminders';
@@ -57,4 +57,29 @@ export function previewMixedDay(snapshot:AgendaPlanSnapshot,cards:readonly Proje
  const eligible=rows.filter(r=>r.kind==='task'||r.kind==='study');
  if(eligible.some(a=>rows.some(b=>a!==b&&Date.parse(a.startAt)<Date.parse(b.endAt)&&Date.parse(b.startAt)<Date.parse(a.endAt))))return {error:'A combined plan could not be verified without an overlap.'};
  return {priority,task,study:study.slots,studyLeft:study.left,studyWindow,rows,fixed:base.fixed};
+}
+
+/** Independent dated mixed previews from a single verified calendar read.
+ * Never move a task or study session to another date, and never present
+ * duplicate proposed identities across dates as separate work. */
+export function previewMixedWeek(snapshots:readonly AgendaPlanSnapshot[],cards:readonly ProjectCard[],privateBlocks:readonly NamedStudyBlock[],now:Date,windows:readonly AgendaDateWindow[],priority:MixedDayPriority):MixedDayPreview[]|{error:string;day?:string}{
+ if(windows.length<2||windows.length>7||windows.length!==snapshots.length)return {error:'Choose two to seven explicit dates.'};
+ const tasks=new Set<string>(),occurrences=new Set<string>(),study=new Set<string>(),result:MixedDayPreview[]=[];
+ for(let i=0;i<windows.length;i++){
+  const w=windows[i],s=snapshots[i],first=snapshots[0];
+  if(s.day!==w.day||i>0&&w.day<=windows[i-1].day||s.owner_id!==first.owner_id||s.zone!==first.zone||s.today!==first.today||s.at!==first.at)return {error:'The selected dates or saved calendar changed.'};
+  const plan=previewMixedDay(s,cards,privateBlocks,now,w,priority);
+  if('error'in plan)return {...plan,day:w.day};
+  for(const row of plan.task.plan.rows){
+   if(tasks.has(row.task_id)||occurrences.has(row.id))return {error:'The same task appeared more than once. Refresh the saved calendar.'};
+   tasks.add(row.task_id);occurrences.add(row.id);
+  }
+  for(const row of plan.study){
+   const key=JSON.stringify([row.cardId,row.sessionId]);
+   if(row.day!==w.day||study.has(key))return {error:'The same study block appeared more than once. Refresh the saved cards.'};
+   study.add(key);
+  }
+  result.push(plan);
+ }
+ return result;
 }

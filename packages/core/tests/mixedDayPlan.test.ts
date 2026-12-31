@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {previewMixedDay,previewAgendaBatch,applyStudySlots,parseAgendaPlanSnapshot,type AgendaPlanSource,type ProjectCard} from '../src';
+import {previewMixedDay,previewMixedWeek,parseChatMixedAgendaWindows,resolveChatStudyWindows,previewAgendaBatch,applyStudySlots,parseAgendaPlanSnapshot,type AgendaPlanSource,type ProjectCard} from '../src';
 const today='2026-12-23',day='2026-12-24',zone='UTC',now=new Date(today+'T11:00:00Z'),owner='00000000-0000-4000-8000-000000000001';
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const at=(t:string)=>day+'T'+t+':00.000Z';
@@ -41,5 +41,33 @@ describe('staged whole-day review',()=>{
   expect(previewMixedDay(snap([row(2)]),cards,[],new Date(day+'T00:00:00Z'),w,'study')).toHaveProperty('error');
   const result=previewMixedDay(snap([]),cards,[],now,{start:'08:00',end:'08:25',rest:10},'tasks');
   expect(result).toMatchObject({studyLeft:1,study:[],rows:[{kind:'rest'}]});
+ });
+});
+
+describe('mixed dates are independent reviews',()=>{
+ const later='2026-12-25';
+ const sources=[snap([row(2)]),parseAgendaPlanSnapshot({owner_id:owner,today,day:later,zone,at:now.toISOString(),rows:[row(3,{day:later})]},owner,today,later,zone)!];
+ const windows=[{...w,day},{day:later,start:'14:00',end:'17:00',rest:20}];
+ const datedCards:ProjectCard[]=[{...cards[0],studyPlan:{targetMinutes:90,sessions:[...cards[0].studyPlan!.sessions,{id:'s2',topic:'Later review',day:later,minutes:45,onAgenda:true,complete:false}]}}];
+ it('reviews distinct task and study dates, priority and rest without mutations',()=>{
+  const before=JSON.stringify([sources,windows,datedCards]);
+  const result=previewMixedWeek(sources,datedCards,[],now,windows,'study');
+  if(!Array.isArray(result))throw Error(result.error);
+  expect(result.map(p=>p.study.map(s=>[s.sessionId,s.day,s.time]))).toEqual([[['s1',day,'08:10']],[['s2',later,'14:20']]]);
+  expect(result.map(p=>p.task.plan.rows.map(r=>r.title))).toEqual([['Task 2'],['Task 3']]);
+  expect(JSON.stringify([sources,windows,datedCards])).toBe(before);
+ });
+ it('refuses mismatched calendar, duplicate tasks, reordered dates and invalid second window as a whole',()=>{
+  for(const changed of [[sources[0],{...sources[1],at:new Date(+now+1000).toISOString()}],[sources[0],{...sources[1],owner_id:id(9)}],[sources[0],{...sources[1],rows:[row(2,{day:later})]}],[sources[1],sources[0]]])expect(previewMixedWeek(changed,datedCards,[],now,windows,'study')).toHaveProperty('error');
+  expect(previewMixedWeek(sources,datedCards,[],now,[windows[0],{...windows[1],rest:300}],'study')).toMatchObject({day:later,error:expect.any(String)});
+ });
+ it('captures distinct authored multi-date mixed planning clauses without treating them as task-only',()=>{
+  const typed=parseChatMixedAgendaWindows('Plan tasks and study tomorrow from 8 am to 10 am and on 2026-12-25 from 2 pm to 5 pm');
+  expect(typed).not.toBeNull();if(!Array.isArray(typed))throw Error(String(typed));
+  expect(resolveChatStudyWindows(typed,today)).toEqual([{day,window:{start:'08:00',end:'10:00'}},{day:later,window:{start:'14:00',end:'17:00'}}]);
+  expect(parseChatMixedAgendaWindows('Plan tasks + study tomorrow from 8 am to 10 am and Friday whenever')).toBe('invalid');
+  expect(parseChatMixedAgendaWindows('Plan tasks tomorrow from 8 am to 10 am and Friday from 2 pm to 5 pm')).toBeNull();
+  const duplicate=parseChatMixedAgendaWindows('Plan tasks and study tomorrow from 8 am to 10 am and on 2026-12-24 from 2 pm to 5 pm');
+  expect(Array.isArray(duplicate)&&resolveChatStudyWindows(duplicate,today)).toBeNull();
  });
 });

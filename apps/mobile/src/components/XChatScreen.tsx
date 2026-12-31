@@ -82,7 +82,7 @@ import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchS
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,parseChatReportedStudy,isPrivateReportedStudyText,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
 import {projectBrief,projectBriefIntent,namedDeadlineBriefIntent,namedDeadlineReply,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
-import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,weeklyOverlapIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
+import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,weeklyOverlapIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,parseChatMixedAgendaWindows,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,parseSavedTaskLookup,type SavedTaskQuery,type SavedTaskRow,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
@@ -2165,6 +2165,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!onAvailability||offlineAgenda||agendaLoading||busy||taskError||!protectedReady||!projectsReady||projectsSaving||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved calendar right now. I won’t guess when you’re free.');return;}
       if(openTimeRequest.purpose==='conflicts'){say('Let’s check the times you actually saved. Some overlaps may be intentional. Choose Review time overlaps; I won’t move anything.');onAvailability(openTimeRequest.offset);return;}
       say('Let’s check the gaps in your saved day. Those aren’t obligations; you can keep the time free.');onAvailability(openTimeRequest.offset,openTimeRequest.window);return;
+    }
+    const mixedDates=parseChatMixedAgendaWindows(trimmed);
+    if(mixedDates){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      const windows=mixedDates==='invalid'?null:resolveChatStudyWindows(mixedDates,today);
+      if(!windows){say('Choose two to seven distinct dates in the next seven days, with clear start and end times for each. Nothing was scheduled.');return;}
+      if(!onAgendaBatch||offlineAgenda||agendaLoading||busy||taskError||!protectedReady||!projectsReady||projectsSaving||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved calendar and study plans right now. Nothing changed.');return;}
+      say('Let’s check tasks and study for those exact dates. Choose your rest and review each day; no times are saved automatically.');onAgendaBatch(0,windows,true);return;
     }
     const wholeDayRequest=parseWholeDayPlanningChat(trimmed,today);
     if(wholeDayRequest){

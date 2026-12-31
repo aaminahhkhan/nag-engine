@@ -5,17 +5,17 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-type ReviewProps={plan:MixedDayPreview;zone:string;selected:string[];onToggle:(id:string)=>void;busy:boolean;ready:boolean;};
+type ReviewProps={plan:MixedDayPreview;zone:string;selected:string[];onToggle:(id:string)=>void;busy:boolean;ready:boolean;readOnly?:boolean;};
 const plural=(n:number,word:string)=>n+' '+word+(n===1?'':'s');
-export default function MixedDayReview({plan,zone,selected,onToggle,busy,ready}:ReviewProps){
+export default function MixedDayReview({plan,zone,selected,onToggle,busy,ready,readOnly=false}:ReviewProps){
  const s=usePaletteStyles(base),taskFirst=plan.priority==='tasks';
  const clock=(t:string)=>new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t));
  const range=(a:string,z:string)=>clock(a)+' – '+clock(z);
  const taskCount=plan.task.plan.rows.length,studyCount=plan.study.length;
  return <View style={s.panel} testID="mixed-day-review">
-  <View style={s.hero}><Text style={s.kicker}>TASKS + STUDY</Text><Text accessibilityRole="header" style={s.heading}>{formatProjectDate(plan.task.plan.day)}</Text><Text style={s.copy}>{plan.task.plan.start} – {plan.task.plan.end} · {zone}</Text><Text style={s.summary}>{taskFirst?'Tasks first':'Study first'} · {plural(taskCount,'task')} · {plural(studyCount,'study block')}</Text><Text style={s.copy}>No new times saved yet. Review and save one type at a time.</Text></View>
+  <View style={s.hero}><Text style={s.kicker}>TASKS + STUDY</Text><Text accessibilityRole="header" style={s.heading}>{formatProjectDate(plan.task.plan.day)}</Text><Text style={s.copy}>{plan.task.plan.start} – {plan.task.plan.end} · {zone}</Text><Text style={s.summary}>{taskFirst?'Tasks first':'Study first'} · {plural(taskCount,'task')} · {plural(studyCount,'study block')}</Text><Text style={s.copy}>{readOnly?"Preview only. Reopen this date to confirm actual times.":"No new times saved yet. Review and save one type at a time."}</Text></View>
   {plan.rows.map(row=>{
-   const selectable=taskFirst&&row.kind==='task',on=selected.includes(row.id);
+   const selectable=!readOnly&&taskFirst&&row.kind==='task',on=selected.includes(row.id);
    const tone=row.kind==='rest'?s.rest:row.kind==='study'?s.study:row.kind==='task'?s.task:s.fixed;
    const ink=row.kind==='rest'?s.restInk:row.kind==='study'?s.studyInk:row.kind==='task'?s.taskInk:s.fixedInk;
    const label=row.kind==='rest'?'REST':row.kind==='fixed'?'SAVED · FIXED':row.kind==='study'?'SUGGESTED STUDY':'SUGGESTED TASK';
@@ -46,5 +46,5 @@ const base=StyleSheet.create({
  tag:{fontSize:11,fontWeight:'800',letterSpacing:.4},time:{color:blue.ink,fontSize:13,fontWeight:'700'},title:{color:blue.ink,fontSize:15,lineHeight:20,fontWeight:'800'},
  summaryBox:{gap:5,padding:9,borderRadius:8,backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderWidth:1},
  action:{minHeight:44,paddingHorizontal:10,paddingVertical:7,justifyContent:'center',alignItems:'center',flexShrink:1},
- actionText:{textAlign:'center'},rest:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},restInk:{color:semantic.care.ink},study:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},studyInk:{color:semantic.plan.ink},task:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},taskInk:{color:semantic.done.ink},taskSelected:{backgroundColor:semantic.done.surface,borderColor:semantic.done.ink},fixed:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},fixedInk:{color:semantic.muted.ink},footer:{backgroundColor:blue.night,borderTopWidth:1,borderTopColor:blue.tileBorder,padding:10,gap:7},tools:{flexDirection:'row',gap:8},half:{flex:1,minWidth:0},disabled:{opacity:.55}
+ actionText:{textAlign:'center'},rest:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},restInk:{color:semantic.care.ink},study:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},studyInk:{color:semantic.plan.ink},task:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},taskInk:{color:semantic.pending.ink},taskSelected:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.ink},fixed:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},fixedInk:{color:semantic.muted.ink},footer:{backgroundColor:blue.night,borderTopWidth:1,borderTopColor:blue.tileBorder,padding:10,gap:7},tools:{flexDirection:'row',gap:8},half:{flex:1,minWidth:0},disabled:{opacity:.55}
 });

@@ -59,6 +59,15 @@ export function keepMixedPlanningWindow(rows:readonly MixedPlanningWindow[],inpu
  if(rows.length>=MAX_MIXED_PLANNING_WINDOWS||rows.some(r=>r.id===input.id))return null;
  return [...rows,input].sort((a,b)=>a.day.localeCompare(b.day)||a.start.localeCompare(b.start)||a.id.localeCompare(b.id));
 }
+/** Compose all selected dates first, so a full store, invalid window or
+ * duplicate input cannot leave a partially kept week. No schedule is stored. */
+export function keepMixedPlanningWindows(rows:readonly MixedPlanningWindow[],inputs:readonly MixedPlanningWindow[],owner:string):MixedPlanningWindow[]|null{
+ if(!validMixedPlanningWindows(rows,owner)||!inputs.length||inputs.length>MAX_MIXED_PLANNING_WINDOWS||
+    new Set(inputs.map(w=>w.day)).size!==inputs.length||new Set(inputs.map(w=>w.id)).size!==inputs.length)return null;
+ let next=[...rows];
+ for(const input of inputs){const kept=keepMixedPlanningWindow(next,input,owner);if(!kept)return null;next=kept;}
+ return next;
+}
 /** Reopen a study preview only, with the original rest and a buffer around
  * actually saved task times. The normal study allocator revalidates sources. */
 export function mixedPlanningStudyWindow(window:MixedPlanningWindow,scope:MixedPlanningWindowScope):StudySlotWindow|null{
