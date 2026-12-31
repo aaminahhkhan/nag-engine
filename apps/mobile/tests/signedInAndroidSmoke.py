@@ -2088,8 +2088,18 @@ def project_chat_capture():
     button("Chat");fill_chat_command("Reopen project Cedar batch project");button("Send message")
     ui.find("Card status");ui.scroll_find("Reopen this card?");button("Confirm reopen card",scroll=True)
     ui.scroll_find("Card reopened. Your original records are retained.");button("Mark complete",scroll=True)
-    button("Cancel card status review");button("Chat");button("Home");ui.find("0 Coins")
-    print("PASS: installed natural card closure and reopen, actual cancel/confirm, original status and unchanged wallet.",flush=True)
+    button("Cancel card status review");button("Chat")
+    # Preserve the original Agenda grammar even when a title ends in a
+    # card-kind word. This is the actual 92905c6 hosted browser regression.
+    fill_chat_command("Mark Future exam done");button("Send message")
+    if ui.matching_node(ui.ui_tree(),"Jump to latest message",exact=True,checkable=False):
+        button("Jump to latest message")
+    ui.scroll_find("I couldn’t find that exact task in today’s Agenda.",exact=False)
+    assert not ui.matching_node(ui.ui_tree(),"Confirm card completion",exact=True,checkable=False)
+    assert not ui.matching_node(ui.ui_tree(),"Confirm completion",exact=True,checkable=False)
+    ui.capture("native-task-name-ending-exam-refused")
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed natural card closure and reopen, actual cancel/confirm, exact Agenda suffix refusal and unchanged wallet.",flush=True)
     # Direct local timer handoff uses a single exact saved card. Opening the
     # draft must not start anything; the explicit start remains unavailable
     # while a real saved commitment or profile-day edge blocks it.

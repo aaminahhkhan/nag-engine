@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {applyProjectCompletionReview,chatCardCompletionMatches,parseChatCardCompletion,isPrivateCardCompletionText,projectCompletionSummary,projectCompletionBlocker,verifyChatCardCompletionSeed,activeStudyBlocks,computeStudyReminderPlan,nextDatedProject,type ProjectCard,type ChatCardCompletionSeed} from '../src';
+import {applyProjectCompletionReview,chatCardCompletionMatches,cardStatusTaskCollision,parseChatCardCompletion,parseChatTaskStatus,isPrivateCardCompletionText,projectCompletionSummary,projectCompletionBlocker,verifyChatCardCompletionSeed,activeStudyBlocks,computeStudyReminderPlan,nextDatedProject,type ProjectCard,type ChatCardCompletionSeed,type HomeTaskItem} from '../src';
 const owner='fictional-owner',day='2026-12-23',zone='Asia/Karachi';
 const exam:ProjectCard={id:'e',kind:'exam',title:'Networks',dueDate:'2027-01-30',nextStep:'Read chapter',checkInOn:'2026-12-24',progress:[{id:'n',date:day,note:'Read privately'}],studyPlan:{targetMinutes:60,sessions:[
  {id:'checked',day,minutes:25,topic:'Checked work',complete:true,completedOn:day,onAgenda:true,plannedTime:'08:00',reminderTime:'08:00'},
@@ -12,10 +12,21 @@ describe('Reviewed whole-card status',()=>{
   expect(parseChatCardCompletion('I finished project Networks')).toEqual({kind:'review',request:{title:'Networks',cardKind:'project',action:'complete'}});
   expect(parseChatCardCompletion('Mark exam: Networks complete')).toEqual({kind:'review',request:{title:'Networks',cardKind:'exam',action:'complete'}});
   expect(parseChatCardCompletion('I finished my Networks exam')).toMatchObject({request:{title:'Networks',cardKind:'exam',action:'complete'}});
+  expect(parseChatCardCompletion('Mark my Networks project done')).toMatchObject({request:{title:'Networks',cardKind:'project',action:'complete'}});
   expect(parseChatCardCompletion('Mark Networks project as done')).toMatchObject({request:{title:'Networks',cardKind:'project',action:'complete'}});
   expect(parseChatCardCompletion('Please reopen card "Networks: Lab"')).toEqual({kind:'review',request:{title:'Networks: Lab',cardKind:'all',action:'reopen'}});
-  for(const msg of ['Mark task Networks complete','I finished reading','Mark learning step: Lists','Mark study session: Recall','Open card Networks','Mark task Networks exam complete','yes'])expect(parseChatCardCompletion(msg)).toBeNull();
+  expect(parseChatTaskStatus('Mark Future exam done')).toMatchObject({title:'Future exam'});
+  for(const msg of ['Mark Future exam done','Mark Report project done','Mark task Networks complete','I finished reading','Mark learning step: Lists','Mark study session: Recall','Open card Networks','Mark task Networks exam complete','yes'])expect(parseChatCardCompletion(msg)).toBeNull();
   for(const msg of ['I finished project','Reopen project Networks; exam Databases','Mark exam Networks','Mark exam Networks or Databases complete','Complete project all','Reopen exam "Networks']){expect(isPrivateCardCompletionText(msg)).toBe(true);expect(parseChatCardCompletion(msg),msg).toEqual({kind:'clarify'});}
+ });
+ it('requires explicit domain when a named card command also exactly matches today’s task',()=>{
+  const task:HomeTaskItem={id:'task',task_id:'task',title:'project Networks',effort:2,important:false,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0};
+  expect(cardStatusTaskCollision('Mark project Networks done',[task],day)).toBe(true);
+  expect(cardStatusTaskCollision('I finished project Networks',[task],day)).toBe(true);
+  expect(cardStatusTaskCollision('Mark project: Networks complete',[task],day)).toBe(false);
+  expect(cardStatusTaskCollision('Mark task project Networks done',[task],day)).toBe(false);
+  expect(cardStatusTaskCollision('Mark project Networks done',[{...task,occurrence_date:'2026-12-24'}],day)).toBe(false);
+  expect(cardStatusTaskCollision('Mark exam Networks complete',[task],day)).toBe(false);
  });
  it('requires exact names, explicit kind if supplied, and choice across all states',()=>{
   const same={...exam,id:'same',completed:true};

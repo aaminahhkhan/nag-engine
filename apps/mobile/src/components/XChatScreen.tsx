@@ -1,5 +1,5 @@
 import {parseNamedFocus,isPrivateNamedFocusText,namedFocusMatches,verifyNamedFocusSeed,type NamedFocusRequest,type NamedFocusSeed} from '@foundation/core';
-import {parseChatCardCompletion,isPrivateCardCompletionText,chatCardCompletionMatches,verifyChatCardCompletionSeed,type ChatCardCompletionRequest} from '@foundation/core';
+import {parseChatCardCompletion,isPrivateCardCompletionText,cardStatusTaskCollision,chatCardCompletionMatches,verifyChatCardCompletionSeed,type ChatCardCompletionRequest} from '@foundation/core';
 import ProtectedScheduleReview from './ProtectedScheduleReview';
 import {protectedScheduleIntent,readProtectedSchedule,type ProtectedScheduleRead,type ProtectedTime as ProtectedReadSource} from '@foundation/core';
 import LearningTargetReviewScreen from './LearningTargetReviewScreen';
@@ -1490,6 +1490,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
       if(completionIntent.kind==='clarify'){say('Tell me one exact saved card, like “I finished project Portfolio” or “Reopen exam Networks”. Nothing changed.');return;}
       if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!onCardDeadline||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your cards or calendar right now. Nothing changed.');return;}
+      if(cardStatusTaskCollision(trimmed,tasks,today)){say('That wording also matches a saved Agenda task. Say “Mark task … done” for a task, or “Mark project: … complete” for a card. Nothing changed.');return;}
       const request=completionIntent.request,matches=chatCardCompletionMatches(projects,request);
       if(!matches){say('I couldn’t verify all matching cards. Reload Cards and ask again. Nothing changed.');return;}
       if(!matches.length||matches.length>8){say(matches.length?'Too many cards have that name. Choose one in Cards first.':'No saved card has that exact name. Check Cards first.');setShowCardsLink(true);return;}

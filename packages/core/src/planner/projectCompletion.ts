@@ -1,5 +1,7 @@
 import {validProjectDate,type ProjectCard} from './projects';
 import {validLifeQuestTimezone} from './onboarding';
+import type {HomeTaskItem} from '../home/taskOrdering';
+import {parseChatTaskStatus,chatTaskStatusMatches} from './chatTaskStatus';
 export type ProjectCompletionAction='complete'|'reopen';
 export type ChatCardCompletionRequest={title:string;cardKind:'exam'|'project'|'all';action:ProjectCompletionAction};
 export type ChatCardCompletionIntent={kind:'review';request:ChatCardCompletionRequest}|{kind:'clarify'};
@@ -11,8 +13,15 @@ const nameSuffix=/^(.+?)\s+(exam|project|card)$/i;
 const taskPrefix=/^(?:task|study session|learning step|chapter)\b/i;
 const cleanMessage=(text:string)=>text.trim().replace(/[.!?]+$/,'').trim();
 export function isPrivateCardCompletionText(text:string):boolean{
- const matched=command.exec(cleanMessage(text));if(!matched||taskPrefix.test(matched[3]))return false;
- return namePrefix.test(matched[3])||nameSuffix.test(matched[3].replace(/\s+(?:as\s+)?(?:complete|completed|done)$/i,''));
+ const clean=cleanMessage(text),matched=command.exec(clean);if(!matched||taskPrefix.test(matched[3]))return false;
+ if(namePrefix.test(matched[3]))return true;
+ // A bare imperative Mark <title ending in exam/project/card> done is an
+ // established Agenda task command (e.g. Mark Future exam done). Require
+ // the explicit kind prefix, possessive or “as” before treating that exact
+ // title as a whole-card status. Natural first-person finished/reopen
+ // suffixes still work and confirmation remains mandatory.
+ if(matched[1]?.toLowerCase()==='mark'&&!/^(?:please\s+)?mark\s+(?:my|the)\s+/i.test(clean)&&!/\s+as\s+(?:complete|completed|done)$/i.test(clean))return false;
+ return nameSuffix.test(matched[3].replace(/\s+(?:as\s+)?(?:complete|completed|done)$/i,''));
 }
 const nameKey=(name:string)=>name.normalize('NFC').trim().replace(/\s+/gu,' ').toLocaleLowerCase('en');
 export function parseChatCardCompletion(text:string):ChatCardCompletionIntent|null{
@@ -30,6 +39,16 @@ export function parseChatCardCompletion(text:string):ChatCardCompletionIntent|nu
  const quoted=/^(?:"([^"]+)"|“([^”]+)”)$/.exec(raw),title=(quoted?.[1]??quoted?.[2]??raw).trim();
  if(!title||title.length>100||!quoted&&(/[“”"]/.test(title)||/\b(?:and then|plus|also|or|all|every)\b/i.test(title)))return clarify;
  return {kind:'review',request:{title,cardKind:noun==='card'?'all':noun as 'exam'|'project',action:verb==='reopen'?'reopen':'complete'}};
+}
+
+/** An exact Agenda title can itself begin/end with a card-kind word. The
+ * colon form explicitly names a card; the task prefix explicitly names an
+ * Agenda item. Otherwise do not choose between two plausible meanings. */
+export function cardStatusTaskCollision(text:string,tasks:readonly HomeTaskItem[],day:string):boolean{
+ const intent=parseChatCardCompletion(text),match=command.exec(cleanMessage(text));
+ if(intent?.kind!=='review'||!match||/^(?:exam|project|card)\s*:/i.test(match[3]))return false;
+ const task=parseChatTaskStatus(text);
+ return !!task&&chatTaskStatusMatches(tasks,task,day).length>0;
 }
 export function chatCardCompletionMatches(cards:readonly ProjectCard[],request:ChatCardCompletionRequest):ProjectCard[]|null{
  if(new Set(cards.map(c=>c.id)).size!==cards.length)return null;
