@@ -19,7 +19,7 @@ import {parseCardReferenceIntent,isPrivateCardReferenceText,cardReferenceCandida
 import {namedStudyCreditRead,namedStudyCreditCandidates,type NamedStudyCreditRequest} from '@foundation/core';
 import {parseNamedCardNotes,namedNotesCandidates,type CardNotesReadRequest} from '@foundation/core';
 import {chatQuietPauseIntent,type QuietPauseMinutes} from '@foundation/core';
-import {taskSpotlightIntent,taskSpotlightRows,taskSpotlightScopeCurrent,type TaskSpotlightSeed} from '@foundation/core';
+import {taskSpotlightIntent,taskSpotlightRows,taskSpotlightScopeCurrent,taskSpotlightReply,validTodayTaskSource,type TaskSpotlightSeed} from '@foundation/core';
 import TaskSpotlightPanel from './TaskSpotlightPanel';
 import {parseMemoryManagement,makeMemoryManagementSeed,type MemoryManagementSeed} from '@foundation/core';
 import {parseProtectedDateRequest,protectedDateChoices,type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
@@ -94,7 +94,7 @@ import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,taskB
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyCreditRead, studyCreditRecap, studyCreditReply, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, type TodayConversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyCreditRead, studyCreditRecap, studyCreditReply, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import {checkInAdviceMatches,makeDirectGapAdvice,makeDirectTaskAdvice,type CheckInAdviceSeed} from '@foundation/core';
@@ -1519,6 +1519,17 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const keepTaskSpotlight=(seed:TaskSpotlightSeed|null)=>{spotlightRef.current=seed;setTaskSpotlight(seed);};
   const spotlightReady=()=>{const live=learningDraftLive.current;return live.active&&!live.blocked&&!live.agendaLoading&&!live.busy&&!live.taskError&&!live.offlineAgenda&&weekCalendarReady;};
   const verifySpotlightScope=(seed:TaskSpotlightSeed)=>{const live=learningDraftLive.current;return live.active&&taskSpotlightScopeCurrent(seed,live.ownerId,live.today,live.timeZone,new Date());};
+  // The lightweight count/plan reply and filtered read use the same loaded
+  // canonical day. A partial, unavailable, foreign-day or duplicate source
+  // must not masquerade as a valid empty list. Count-only reads may happen
+  // while another review is open without displacing that review.
+  const readTodayReply=(intent:TodayConversationIntent,recent:readonly string[])=>{
+    const live=learningDraftLive.current,seed:TaskSpotlightSeed={owner:ownerId,day:today,zone:timeZone,kind:'open'};
+    if(!live.active||live.agendaLoading||live.busy||live.taskError||live.offlineAgenda||!weekCalendarReady||
+       !verifySpotlightScope(seed)||!validTodayTaskSource(live.tasks,today,new Date()))
+      return 'I can’t see your complete Agenda right now. Refresh it and ask me again.';
+    return todayChatReply(intent,live.tasks,now,recent,voice);
+  };
   useEffect(()=>{keepTaskSpotlight(null);return()=>{spotlightRef.current=null;};},[ownerId,today,timeZone,active]);
   useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active'){keepClockChoice(null);keepTaskSpotlight(null);}});return()=>subscription.remove();},[]);
   const spotlightMatches=taskSpotlight&&verifySpotlightScope(taskSpotlight)&&spotlightReady()?taskSpotlightRows(tasks,today,taskSpotlight.kind,now):null;
@@ -1591,7 +1602,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     // Consume even on a different valid command, ambiguity or support
     // message. A later authored response may open a fresh bounded turn.
     socialSeed.current=null;
-    const saySocial=(intent:Exclude<ConversationIntent,'today_plan'|'today_progress'>,recent:readonly string[])=>{
+    const saySocial=(intent:Exclude<ConversationIntent,'today_plan'|'today_progress'|'today_count'>,recent:readonly string[])=>{
       const line=chooseVoice(intent,recent,voice);say(line);
       if(socialReady)socialSeed.current=makeSocialSeed(intent,line,socialScope,Date.now());
     };
@@ -1739,18 +1750,24 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       say('Take your time. You can choose or end a quiet break here. Your phone alerts and saved plans stay as they are.');
       return;
     }
+    const countToday=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic&&conversationIntent(trimmed)==='today_count';
+    if(countToday){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say(readTodayReply('today_count',messages.filter(m=>m.from==='x').map(m=>m.text)));return;
+    }
     const spotlightKind=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?taskSpotlightIntent(trimmed):null;
     if(spotlightKind){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close the current review first. Your saved tasks stayed as they were.');return;}
       const seed:TaskSpotlightSeed={owner:ownerId,day:today,zone:timeZone,kind:spotlightKind};
-      if(!onTaskSpotlight||!spotlightReady()||!verifySpotlightScope(seed)||taskSpotlightRows(tasks,today,spotlightKind,now)===null){
+      const matches=taskSpotlightRows(tasks,today,spotlightKind,now);
+      if(!onTaskSpotlight||!spotlightReady()||!verifySpotlightScope(seed)||matches===null){
         say('I can’t verify your saved Agenda right now. Refresh it and ask again. Nothing changed.');return;
       }
       setRestOfferUntil(null);setFreeUntil(null);cancelRestFollow();setBreakMenu(false);setShowCardsLink(false);
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       revealNewTaskReview.current=true;keepTaskSpotlight(seed);
-      say('Here’s what matches today. Your Agenda stays as it is.');
+      say(taskSpotlightReply(spotlightKind,matches.length));
       return;
     }
     const namedStudyRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?namedStudyCreditRead(trimmed,today):null;
@@ -2602,7 +2619,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(syllabus.review){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       const casual=conversationIntent(trimmed);
-      if(casual==='today_plan'||casual==='today_progress')say(offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today?'I can’t see your complete Agenda right now.':todayChatReply(casual,tasks,now,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
+      if(casual==='today_plan'||casual==='today_progress'||casual==='today_count')say(readTodayReply(casual,messages.filter(m=>m.from==='x').map(m=>m.text)));
       else if(casual)say(chooseVoice(casual,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
       else say('Your syllabus review is still open. Use the review below to add or discard the chapters. Nothing was changed.');
       return;
@@ -2861,8 +2878,8 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const conversational=conversationIntent(trimmed);
     if(conversational){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(conversational==='today_plan'||conversational==='today_progress'){
-        say(offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
+      if(conversational==='today_plan'||conversational==='today_progress'||conversational==='today_count'){
+        say(readTodayReply(conversational,recentReplies));
       }else {
         if(conversational==='story_invite'&&!socialReady){say('Your review is still open. Finish or close it first, then we can talk. Nothing changed.');return;}
         saySocial(conversational,recentReplies);

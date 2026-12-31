@@ -31,7 +31,7 @@ export function useChatVoiceHistory(owner:string){
   });
   return()=>{active=false;};
  },[key]);
- return (intent:Exclude<ConversationIntent,'today_plan'|'today_progress'>,previous:readonly string[],voice?:ChatVoice)=>{
+ return (intent:Exclude<ConversationIntent,'today_plan'|'today_progress'|'today_count'>,previous:readonly string[],voice?:ChatVoice)=>{
   const state=ref.current.key===key?ref.current:null;
   const line=conversationalReply(intent,[...(state?.lines??[]),...previous],voice);
   if(state){

@@ -46,6 +46,15 @@ describe('natural local X chat',()=>{
   for(const input of ['I need to sleep','I need to take a break','I want a nap','I’m going to bed now'])expect(freeWindowAnswer(input),input).toBe('rest');
   for(const input of ['yes','not work','I have no idea','maybe a task','I want to rest but have a deadline'])expect(freeWindowAnswer(input)).toBeNull();
  });
+ it('answers explicitly counted current-day questions without treating the number as work advice',()=>{
+  for(const text of ['How many tasks are still pending today?','How many tasks left today?','How many pending tasks do I still have today?','X, how many to-dos are open today please?','How many tasks have I skipped today?','How many completed tasks are there today?'])expect(conversationIntent(text),text).toBe('today_count');
+  for(const text of ['How many tasks are still pending tomorrow?','How many tasks are left today and add one','How many?','How many minutes left today?','How many tasks did he skip today?'])expect(conversationIntent(text),text).toBeNull();
+  const rows=Array.from({length:113},(_,i)=>row(String(i),i<111?'Same title':'settled',i<111?'pending':i===111?'done':'skipped'));
+  expect(todayChatReply('today_count',rows,new Date(),[])).toBe('1 done, 111 left, 1 skipped in today’s saved task list.');
+  expect(todayChatReply('today_count',[],new Date(),[])).toBe('0 done, 0 left, 0 skipped in today’s saved task list.');
+  const plan=todayChatReply('today_plan',[row('a','Same title','pending'),row('b','Same title','pending')],new Date(),[]);
+  expect(plan).toContain('Same title · entry 1');expect(plan).toContain('Same title · entry 2');
+ });
  it('reports saved tasks without inventing, exposing only pending titles in urgent order',()=>{
   const text=todayChatReply('today_plan',[row('d','already done','done'),row('s','skipped','skipped'),row('n','Read','pending'),row('u','Exam prep','pending',true)],new Date('2026-12-23T05:00:00Z'),[]);
   expect(text).toContain('1 done, 2 left, 1 skipped.');

@@ -1277,6 +1277,13 @@ def quick_chat_tools():
     button("← Home");ui.find("Fresh Cedar")
     print("PASS: installed native chat quick actions, editable unsent template, explicit AM/PM and hour duration review/cancel/save, exact Agenda and read-only reminder overview/settings return.",flush=True)
     button("Chat with X",scroll=True)
+    # Explicit count and natural list question exercise the same saved
+    # Today source without a model, reward or task status write.
+    fill_chat_command("How many tasks are still pending today?");button("Send message")
+    ui.scroll_find("in today’s saved task list.",exact=False);ui.capture("native-task-natural-count")
+    fill_chat_command("What is still pending today?");button("Send message")
+    ui.scroll_find("Open tasks");ui.scroll_find("Open these in Agenda");ui.capture("native-task-natural-pending")
+    button("Close task spotlight",scroll=True);ui.find("Message X")
     fill_chat_command("Show open tasks today");button("Send message")
     ui.scroll_find("Open tasks");ui.scroll_find("Open these in Agenda");ui.capture("native-task-spotlight")
     button("Open these in Agenda",scroll=True);ui.scroll_find("Open tasks");button("Filter & find",scroll=True)

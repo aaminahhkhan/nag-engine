@@ -20,8 +20,14 @@ export default function TaskSpotlightPanel({seed,rows,allRows,onOpen,onClose}:{s
    <Text accessibilityRole="header" style={[styles.heading,{color:tone.ink}]}>{pick.heading}</Text>
    <Text style={[styles.copy,{color:tone.ink}]}>{pick.description}</Text>
   </View>
-  {rows===null?<Text accessibilityLiveRegion="polite" style={styles.copy}>Your saved Agenda is unavailable or changing. Ask again when it is ready.</Text>:<>
-   <Text accessibilityLiveRegion="polite" style={styles.count}>{rows.length} matching task{rows.length===1?'':'s'}</Text>
+  {rows===null?<Text accessibilityLiveRegion="polite" style={styles.copy}>Your saved Agenda is unavailable or changing. Ask again when it is ready.</Text>:
+   <Text accessibilityLiveRegion="polite" style={styles.count}>{rows.length} matching task{rows.length===1?'':'s'}</Text>}
+  {/* The canonical route is the one primary action. Keep it beside the
+      result count, above a preview that may exceed a narrow phone's feed. */}
+  <Pressable accessibilityRole="button" disabled={rows===null} accessibilityState={{disabled:rows===null}} onPress={onOpen} style={({pressed})=>[styles.open,art.primary,rows===null&&styles.disabled,pressed&&art.pressed]}>
+   <Text style={styles.buttonText}>Open these in Agenda</Text>
+  </Pressable>
+  {rows!==null&&<>
    {preview.map(task=>{
     const label=labels.get(task.id)??task.title;
     const details=taskMissingPlanDetails(task);
@@ -35,9 +41,6 @@ export default function TaskSpotlightPanel({seed,rows,allRows,onOpen,onClose}:{s
    {!rows.length&&<Text style={styles.copy}>No matching saved tasks today. Your other commitments are not included here.</Text>}
    {rows.length>PREVIEW_LIMIT&&<Text style={styles.copy}>{rows.length-PREVIEW_LIMIT} more in Agenda.</Text>}
   </>}
-  <Pressable accessibilityRole="button" disabled={rows===null} accessibilityState={{disabled:rows===null}} onPress={onOpen} style={({pressed})=>[styles.open,art.primary,rows===null&&styles.disabled,pressed&&art.pressed]}>
-   <Text style={styles.buttonText}>Open these in Agenda</Text>
-  </Pressable>
   <Pressable accessibilityRole="button" accessibilityLabel="Close task spotlight" onPress={onClose} style={({pressed})=>[styles.close,pressed&&art.pressed]}>
    <Text style={styles.buttonText}>Close</Text>
   </Pressable>

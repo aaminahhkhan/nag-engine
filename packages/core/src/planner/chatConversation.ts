@@ -1,11 +1,13 @@
 import {isExplicitRestNow} from './chatRestIntent';
 import {sortTasksUrgentFirst,taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
+import {agendaTaskDisplayLabels} from './agendaTaskFilter';
 import {getTrustTier} from '../rules/types';
 export type ChatVoice={trust:number;intensity:number};
 
 import {chatVoiceBank,type CasualIntent} from './chatVoiceBank';
 import {pickFreshReply} from '../voice/pickFreshReply';
-export type ConversationIntent=CasualIntent|'today_plan'|'today_progress';
+export type TodayConversationIntent='today_plan'|'today_progress'|'today_count';
+export type ConversationIntent=CasualIntent|TodayConversationIntent;
 
 function clean(message:string){return message.toLowerCase().trim().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.!?]+$/,'');}
 export function conversationIntent(message:string):ConversationIntent|null {
@@ -20,6 +22,12 @@ export function conversationIntent(message:string):ConversationIntent|null {
  if(/^(motivate me|i need some motivation|give me some motivation|i feel lazy|i don't feel like working)$/.test(s))return 'encouragement';
  if(/^(what('?s| is) left (for )?today|what (do|should|can) i (have to |need to )?do today|what('?s| is) on (my )?(agenda|list) today|show (me )?(my )?(tasks|agenda|plan)( for today)?|today'?s? (tasks|plan|agenda))$/.test(s))return 'today_plan';
  if(/^(how (many tasks have i (done|completed)|much (have i done|did i do)( today)?)|how am i doing today|today'?s? progress|what have i (done|completed) today)$/.test(s))return 'today_progress';
+ // Counts are distinct from motivational progress questions and from an
+ // explicit list request. Require today's task/list context; do not treat
+ // an unqualified "how many?" as a reference to a previous review.
+ const counts=s.replace(/^x,? /,'').replace(/ please$/,'');
+ if(/^how many (?:tasks|to-dos) (?:(?:are )?(?:still )?(?:left|pending|unfinished|open|done|completed|skipped)|do i (?:still )?have left|have i (?:checked off|skipped|not finished))(?: (?:for )?today)$/.test(counts)
+   ||/^how many (?:pending|unfinished|open|remaining|completed|done|skipped) (?:tasks|to-dos)(?: (?:do i (?:still )?have|are there))? (?:for )?today$/.test(counts))return 'today_count';
  if(/^(i'm stuck|im stuck|i am stuck|i can't focus|i cant focus|i cannot focus|i keep procrastinating|i don't know where to start|i dont know where to start|too much to do|i have too much to do)( right now| today)?$/.test(s))return 'stuck';
  if(/^(i'm|im|i am|i feel|feeling) (really |so |very |a bit )?(sad|lonely|upset|down)( today| right now)?$/.test(s))return 'low_mood';
  if(/^(help|what can you do|how do i use (this|you)|what can you help me with)$/.test(s))return 'help';
@@ -61,20 +69,23 @@ export function conversationalReply(intent:CasualIntent,previous:readonly string
  const preferred=[...(mood?bank[mood]??[]:[]),...(tier&&tier!=='sus'?bank[tier]??[]:[])];
  return pickFreshReply([...preferred,...bank.base],previous);
 }
-export function todayChatReply(intent:'today_plan'|'today_progress',tasks:readonly HomeTaskItem[],now:Date,previous:readonly string[],voice?:ChatVoice):string {
+export function todayChatReply(intent:TodayConversationIntent,tasks:readonly HomeTaskItem[],now:Date,previous:readonly string[],voice?:ChatVoice):string {
  const done=tasks.filter(t=>t.status==='done').length;
- const pending=sortTasksUrgentFirst(tasks.filter(t=>t.status==='pending'),now);
+ const open=tasks.filter(t=>t.status==='pending');
  const skipped=tasks.filter(t=>t.status==='skipped').length;
+ if(intent==='today_count')return `${done} done, ${open.length} left, ${skipped} skipped in today’s saved task list.`;
  if(!tasks.length)return previous.at(-1)==='There’s nothing on your Agenda today. Want to add something or keep the day free?'
    ?'Your task list is empty today. You can leave it that way.':'There’s nothing on your Agenda today. Want to add something or keep the day free?';
- const summary=done+' done, '+pending.length+' left'+(skipped?', '+skipped+' skipped':'')+'.';
- if(!pending.length)return summary+' Nothing unfinished on your task list.';
+ const summary=done+' done, '+open.length+' left'+(skipped?', '+skipped+' skipped':'')+'.';
+ if(!open.length)return summary+' Nothing unfinished on your task list.';
  if(intent==='today_progress'){
   const variants=done?[' No need to do everything at once.',' The work you did is counted.',' Pick the next useful thing when you’re ready.']:[' No need to do everything at once.',' Start with one item if you have the energy.',' Nothing checked off yet. You can start whenever you’re ready.'];
   if(voice?.intensity===3)variants.unshift(' Choose one realistic priority next.');
   else if(voice?.intensity===1)variants.unshift(' You can take a break before choosing what’s next.');
   return summary+[...variants].sort((a,b)=>previous.lastIndexOf(summary+a)-previous.lastIndexOf(summary+b))[0];
  }
- const next=pending.slice(0,3).map(t=>'• '+t.title+(taskClockNeedsReview(t)?' · time needs review (no alarm)':t.schedule_time?' · '+t.schedule_time.slice(0,5):'')+(t.duration_min?' · '+t.duration_min+' min':'')).join('\n');
+ const pending=sortTasksUrgentFirst(open,now);
+ const labels=agendaTaskDisplayLabels(tasks);
+ const next=pending.slice(0,3).map(t=>'• '+(labels.get(t.id)??t.title)+(taskClockNeedsReview(t)?' · time needs review (no alarm)':t.schedule_time?' · '+t.schedule_time.slice(0,5):'')+(t.duration_min?' · '+t.duration_min+' min':'')).join('\n');
  return summary+' Here’s what’s on your task list:\n'+next+(pending.length>3?'\n'+(pending.length-3)+' more in Agenda.':'');
 }
