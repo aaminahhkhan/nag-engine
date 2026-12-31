@@ -8,6 +8,27 @@ const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8765/';
    const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
    const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
    try{
+    await page.addInitScript(()=>{
+     const NativeResizeObserver=window.ResizeObserver;
+     const held=[];
+     window.releaseRainLayout=()=>{
+      window.holdRainLayout=false;
+      while(held.length)held.shift()();
+     };
+     window.ResizeObserver=class extends NativeResizeObserver {
+      constructor(callback){
+       super((entries,observer)=>{
+        const ready=entries.filter(entry=>{
+         if(!window.holdRainLayout||entry.target.dataset.testid!=='room-rain-window-glass')return true;
+         held.push(()=>callback([entry],observer));
+         return false;
+        });
+        if(ready.length)callback(ready,observer);
+       });
+      }
+     };
+     window.rainLayoutIsHeld=()=>held.length>0;
+    });
     const btn=name=>page.getByRole('button',{name,exact:true});
     const summary=count=>page.getByText(count?(count+' stroke'+(count===1?'':'s')+' kept'):'Trace the mist on the glass.',{exact:true});
     const openRain=async tab=>{
@@ -61,11 +82,22 @@ const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8765/';
     await touch.detach();
     await btn('Return to window').click();
     for(let i=0;i<3;i++){
+      if(i===0)await page.evaluate(()=>{window.holdRainLayout=true;});
       await btn('Zoom window').click();await page.getByTestId('rain-illustrated-frame').waitFor();
       const box=await glass.boundingBox();assert(box);
       // Start immediately from the painted zoomed pane and release a real mouse.
       await page.mouse.move(box.x+box.width*.22,box.y+box.height*.18);
-      await page.mouse.down();await page.mouse.move(box.x+box.width*.37,box.y+box.height*.30,{steps:8});await page.mouse.up();
+      await page.mouse.down();
+      await page.mouse.move(box.x+box.width*.37,box.y+box.height*.30,{steps:8});
+      if(i===0){
+       await page.waitForFunction(()=>window.rainLayoutIsHeld());
+       // Deliver the real zoom notification during the active mouse stroke.
+       await page.evaluate(async()=>{
+        window.releaseRainLayout();
+        for(let frame=0;frame<3;frame++)await new Promise(requestAnimationFrame);
+       });
+      }
+      await page.mouse.up();
       await summary(i+1).waitFor();assert(await page.getByTestId('rain-saved-marks').locator('div').count()>0);
       await btn('Return to window').click();await summary(i+1).waitFor();
     }

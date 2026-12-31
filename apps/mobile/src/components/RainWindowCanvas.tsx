@@ -143,7 +143,7 @@ function OwnerRainWindow({ ownerKey, onClose }: {
   const glassRef = useRef<ComponentRef<typeof View>>(null);
   const strokeSize = useRef(size);
   const pointsRef = useRef<RainPoint[]>([]);
-  const cancelWebPointer = useRef<(() => void) | null>(null);
+  const cancelWebPointer = useRef<((onlyIfGlassMoved?: boolean) => void) | null>(null);
   const startRef = useRef<RainPoint>({x:0,y:0});
   const readyRef = useRef(false);
   const key = '@lifequest/rain-drawing/v1/' + ownerKey;
@@ -354,12 +354,16 @@ function OwnerRainWindow({ ownerKey, onClose }: {
       if(node.hasPointerCapture(id))node.releasePointerCapture(id);
       if(keep)keepStroke(stroke);
     };
+    function glassMoved() {
+      if(!bounds)return false;
+      const current=node.getBoundingClientRect();
+      return current.x!==bounds.x||current.y!==bounds.y||
+        current.width!==bounds.width||current.height!==bounds.height;
+    }
     const cancelActive=()=>finish(false);
     const up=(event:PointerEvent)=>{
-      if(pointer!==event.pointerId||!bounds)return;
-      const current=node.getBoundingClientRect();
-      if (current.x!==bounds.x||current.y!==bounds.y||
-        current.width!==bounds.width||current.height!==bounds.height) {
+      if(pointer!==event.pointerId)return;
+      if(glassMoved()) {
         cancelActive();
         return;
       }
@@ -368,7 +372,9 @@ function OwnerRainWindow({ ownerKey, onClose }: {
     };
     const cancel=(event:PointerEvent)=>{if(pointer===event.pointerId)cancelActive();};
     const win=node.ownerDocument.defaultView;
-    cancelWebPointer.current=cancelActive;
+    cancelWebPointer.current=(onlyIfGlassMoved)=> {
+      if(!onlyIfGlassMoved||glassMoved())cancelActive();
+    };
     node.addEventListener('pointerdown',down);
     win?.addEventListener('pointermove',move,{passive:false});
     win?.addEventListener('pointerup',up);
@@ -418,7 +424,12 @@ function OwnerRainWindow({ ownerKey, onClose }: {
           : 'Rain on X’s window. Draw with a finger.'} onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         if (width <= 0 || height <= 0) return;
-        if (width !== sizeRef.current.width || height !== sizeRef.current.height) cancelPointerStroke();
+        if (width !== sizeRef.current.width || height !== sizeRef.current.height) {
+          // Web layout notifications can arrive after a pointer starts on
+          // the new pane. Compare the glass with its pointer-down bounds.
+          if (Platform.OS === 'web') cancelWebPointer.current?.(true);
+          else cancelPointerStroke();
+        }
         sizeRef.current = { width, height };
         setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
       }} {...webGlassProps} {...(Platform.OS==='web'?{}:responder.panHandlers)}>
