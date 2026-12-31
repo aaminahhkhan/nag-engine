@@ -54,7 +54,19 @@ export function summarizePrayerHistory(days:readonly SavedPrayerHistoryDay[]){
  }
  return result;
 }
-export type PrayerHistoryIntent={kind:'open';window:ProgressWindow}|{kind:'clarify'};
+// Each request is at most 30 saved dates. The earliest end date keeps all
+// supported windows in the positive four-digit Gregorian years accepted by SQL.
+const EARLIEST_PRAYER_ANCHOR='0001-01-30';
+export function validPrayerHistoryAnchor(anchor:string,today:string):boolean{
+ return validProjectDate(anchor)&&validProjectDate(today)&&anchor>=EARLIEST_PRAYER_ANCHOR&&anchor<=today;
+}
+export function adjacentPrayerHistoryAnchor(anchor:string,today:string,window:ProgressWindow,direction:-1|1):string|null{
+ if(!validPrayerHistoryAnchor(anchor,today)||!progressWindows.includes(window)||(direction!==-1&&direction!==1))return null;
+ const next=Date.parse(anchor+'T00:00:00Z')+direction*window*86400000;
+ const clamped=new Date(Math.max(Date.parse(EARLIEST_PRAYER_ANCHOR+'T00:00:00Z'),Math.min(Date.parse(today+'T00:00:00Z'),next))).toISOString().slice(0,10);
+ return clamped===anchor?null:clamped;
+}
+export type PrayerHistoryIntent={kind:'open';window:ProgressWindow;anchor?:string}|{kind:'clarify'};
 /** Narrow, explicit read intent. Never construe a quoted task, religious
  * question, personal report, or request to mark as a history action. */
 export function prayerHistoryIntent(message:string):PrayerHistoryIntent|null{
@@ -62,6 +74,8 @@ export function prayerHistoryIntent(message:string):PrayerHistoryIntent|null{
  const match=/^(?:open|show|view|review) (?:my |the )?(?:saved )?prayer (?:history|records)(?: (?:for )?(.*))?$/.exec(normalized);
  if(!match)return null;
  if(!match[1])return {kind:'open',window:7};
+ const exact=/^(?:on |ending )?(\d{4}-\d{2}-\d{2})$/.exec(match[1]);
+ if(exact)return validProjectDate(exact[1])&&exact[1]>=EARLIEST_PRAYER_ANCHOR?{kind:'open',window:7,anchor:exact[1]}:{kind:'clarify'};
  if(!/^(?:the )?(?:last|past) /.test(match[1]))return null;
  const period=/^(?:the )?(?:last|past) (7|14|30|seven|fourteen|thirty) days$/.exec(match[1]);
  if(!period)return {kind:'clarify'};

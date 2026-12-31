@@ -866,7 +866,17 @@ def prayer_break():
     # Real read-only history uses today's and yesterday's stored windows.
     button("Prayer history",scroll=True);ui.find("Prayer history");ui.scroll_find("2 of 7 dates have saved records.")
     button("Previous prayer date",scroll=True);ui.scroll_find("Saved window:",exact=False)
-    ui.capture("native-prayer-history");button("Home");ui.find("Prayer Willow");ui.find("0 Coins")
+    ui.capture("native-prayer-history")
+    # Older saved dates are a bounded read, even when the isolated account has
+    # no records there. Keep the actual prior-day check above, and prove return.
+    button("Previous prayer period",scroll=True);ui.scroll_find("0 of 7 dates have saved records.")
+    ui.scroll_find("No saved prayers for this date");ui.capture("native-prayer-older-period")
+    button("Find saved prayer date",scroll=True);fill_exact("Prayer history date (YYYY-MM-DD)","2026-11-22")
+    button("Open saved prayer date",scroll=True);ui.scroll_find("22 Nov 2026")
+    ui.scroll_find("No saved prayers for this date");ui.capture("native-prayer-exact-date")
+    button("Return to latest prayer dates",scroll=True);ui.scroll_find("2 of 7 dates have saved records.")
+    button("Previous prayer date",scroll=True);ui.scroll_find("Saved window:",exact=False)
+    ui.capture("native-prayer-latest-return");button("Home");ui.find("Prayer Willow");ui.find("0 Coins")
     # Independent real Android request check for safe opt-in. The fixture
     # already supplies exact UTC prayer windows; never use guessed device
     # clocks. Do not require a positive alarm if the current UTC day has no

@@ -1184,7 +1184,13 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append(partial)
                         rows.extend(prayer_day_rows(owner,current-timedelta(days=8)))
                         rows.extend(prayer_day_rows(owner,current-timedelta(days=20)))
-                        rows.extend(prayer_day_rows(owner,current-timedelta(days=31)))
+                        older=prayer_day_rows(owner,current-timedelta(days=31))
+                        if os.environ.get("LIFEQUEST_QA_PRAYER_ARCHIVE")=="1":
+                            original=(current-timedelta(days=31)).isoformat()
+                            next_day=(current-timedelta(days=30)).isoformat()
+                            older[0].update(status="done",marked_at=original+"T05:20:00Z",within_window=True)
+                            older[4].update(status="done",marked_at=next_day+"T05:10:00Z",within_window=False)
+                        rows.extend(older)
                     filtered=get_filtered(rows,q)
                     if q.get("order")==["occurrence_date.desc"]:
                         filtered.sort(key=lambda row:row["occurrence_date"],reverse=True)

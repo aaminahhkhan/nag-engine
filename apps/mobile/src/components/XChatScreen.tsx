@@ -9,7 +9,7 @@ import ProtectedScheduleReview from './ProtectedScheduleReview';
 import {protectedScheduleIntent,readProtectedSchedule,type ProtectedScheduleRead,type ProtectedTime as ProtectedReadSource} from '@foundation/core';
 import LearningTargetReviewScreen from './LearningTargetReviewScreen';
 import {learningTargetReviewRows,type LearningTargetReviewRow,type LearningTargetFilter} from '@foundation/core';
-import {prayerHistoryIntent} from '@foundation/core';
+import {prayerHistoryIntent,validPrayerHistoryAnchor} from '@foundation/core';
 import NamedCardNotesScreen from './NamedCardNotesScreen';
 import NamedStudyCreditScreen from './NamedStudyCreditScreen';
 import DatedStudyHistoryScreen from './DatedStudyHistoryScreen';
@@ -159,7 +159,7 @@ type ChatProps = {
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
   onProgress?:(window?:ProgressRange)=>void;
-  onPrayerHistory?:(window:ProgressWindow)=>void;
+  onPrayerHistory?:(window:ProgressWindow,anchor?:string)=>void;
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
   onAvailability?:(offset:PlanningDayOffset,window?:{start:string;end:string},weeklyConflicts?:boolean)=>void;
@@ -2227,10 +2227,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(prayerRead){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
-      if(prayerRead.kind==='clarify'){say('I can show 7, 14 or 30 saved calendar dates, including today. Try “Show my prayer history for the last 14 days”.');return;}
+      if(prayerRead.kind==='clarify'){say('I can show 7, 14 or 30 saved calendar dates, or a specific date (YYYY-MM-DD).');return;}
       if(!active||!ownerId||!onPrayerHistory||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved prayer records yet. Try Prayer history from Home or the Progress journal when your calendar is ready.');return;}
+      if(prayerRead.anchor&&!validPrayerHistoryAnchor(prayerRead.anchor,today)){say('Choose a real date on or before today. I can’t read future prayer records.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
-      say('Here are your saved prayer records. An unmarked or missing date doesn’t tell me whether you prayed.');onPrayerHistory(prayerRead.window);return;
+      say('Here are your saved prayer records. An unmarked or missing date doesn’t tell me whether you prayed.');onPrayerHistory(prayerRead.window,prayerRead.anchor);return;
     }
     const progressRead=progressPeriodIntent(contextualHistory??trimmed);
     const pastRead=progressRead?null:pastHistoryIntent(contextualHistory??trimmed,today);
