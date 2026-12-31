@@ -69,13 +69,11 @@ export type WeeklyOverviewDay={day:string;entries:WeeklyOverviewEntry[];openTask
 export function weeklyOverview(tasks:readonly HomeTaskItem[],cards:readonly ProjectCard[],personal:readonly ProtectedTime[],today:string,zone:string,privateReminders:readonly NamedStudyBlock[]=[]):WeeklyOverviewDay[]{
  if(!validProjectDate(today))return [];
  const at=Date.parse(today+'T00:00:00Z');
- const linkedStudyKeys=new Set(cards.flatMap(card=>(card.studyPlan?.sessions??[]).filter(session=>session.onAgenda).map(session=>JSON.stringify(['study',card.id,session.id]))));
- const allStudy=cards.map(card=>card.studyPlan?{...card,studyPlan:{...card.studyPlan,sessions:card.studyPlan.sessions.map(session=>({...session,onAgenda:true}))}}:card);
- // Reuse the real Agenda time projection rather than separately interpreting
- // stored wall clocks. This recap includes unlinked study blocks as well.
- const timeline=agendaTimeline(tasks,allStudy,[],today,zone,personal,privateReminders);
+ // Share the same explicit read-only card-only projection used in Timeline,
+ // rather than copying every card and pretending each session is linked.
+ const timeline=agendaTimeline(tasks,cards,[],today,zone,personal,privateReminders,true);
  return Array.from({length:7},(_,i)=>{
-  const day=new Date(at+i*86400000).toISOString().slice(0,10),entries:WeeklyOverviewEntry[]=timeline.filter(row=>row.day===day).map(row=>row.source==='study'?{...row,linkedToAgenda:linkedStudyKeys.has(row.key)}:row);
+  const day=new Date(at+i*86400000).toISOString().slice(0,10),entries:WeeklyOverviewEntry[]=timeline.filter(row=>row.day===day).map(row=>row.source==='study'?{...row,linkedToAgenda:!row.cardOnlyStudy}:row);
   const task=entries.filter(row=>row.source==='task'),study=entries.filter(row=>row.source==='study'),checkIns=entries.filter(row=>row.source==='check-in').length;
   return {day,entries,openTasks:task.filter(row=>row.status==='pending').length,checkedTasks:task.filter(row=>row.status==='done').length,
    skippedTasks:task.filter(row=>row.status==='skipped').length,studyBlocks:study.length,

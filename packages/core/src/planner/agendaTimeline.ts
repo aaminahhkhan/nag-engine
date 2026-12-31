@@ -21,6 +21,8 @@ export type TimelineEntry = {
   taskId?: string;
   prayerId?:string;
   studyRef?: StudySessionRef;
+  /** Optional read-only card record; never an Agenda-linked check target. */
+  cardOnlyStudy?: true;
   cardId?: string;
   protectedId?:string;
   protectedKind?:ProtectedKind;
@@ -68,6 +70,18 @@ function protectedDateSlices(start:number,end:number,zone:string){
   return result;
 }
 
+/** Resolve only the exact unlinked saved study block; no topic guessing, no
+ * duplicate or inactive card, and no automatic linking. Callers must verify
+ * the owner/bytes/calendar separately before opening the source. */
+export function cardOnlyStudySource(cards:readonly ProjectCard[],ref:StudySessionRef,day:string) {
+  if(!validProjectDate(day)||!ref.cardId||!ref.sessionId)return null;
+  const matches=cards.filter(card=>card.id===ref.cardId);
+  if(matches.length!==1||matches[0].archived||matches[0].completed)return null;
+  const card=matches[0],sessions=(card.studyPlan?.sessions??[]).filter(s=>s.id===ref.sessionId);
+  if(sessions.length!==1||sessions[0].day!==day||sessions[0].onAgenda===true)return null;
+  return {card,session:sessions[0]};
+}
+
 /** Read-only projection of existing account data. It never schedules or completes anything. */
 export function agendaTimeline(
   tasks: readonly HomeTaskItem[],
@@ -77,6 +91,7 @@ export function agendaTimeline(
   timeZone: string,
   protectedTimes:readonly ProtectedTime[]=[],
   privateReminders:readonly NamedStudyBlock[]=[],
+  includeCardOnlyStudy=false,
 ): TimelineEntry[] {
   const format = new Intl.DateTimeFormat('en-GB', {
     timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -96,6 +111,8 @@ export function agendaTimeline(
       duration:task.duration_min, status:task.status, taskId:task.id,
     });
   }
+  const cardCounts=new Map<string,number>();
+  if(includeCardOnlyStudy)for(const card of cards)cardCounts.set(card.id,(cardCounts.get(card.id)??0)+1);
   for (const card of cards) {
     if (card.archived || card.completed) continue;
     if (card.dueDate && card.dueDate >= today) rows.set('deadline:'+card.id, {
@@ -103,14 +120,21 @@ export function agendaTimeline(
       detail:card.kind==='exam' ? 'Exam deadline' : 'Project deadline',
       day:card.dueDate, time:null, status:'pending',cardId:card.id,
     });
-    for (const session of card.studyPlan?.sessions ?? []) {
-      if (!session.onAgenda || session.day < today) continue;
+    const sessions=card.studyPlan?.sessions??[],sessionCounts=new Map<string,number>();
+    if(includeCardOnlyStudy)for(const session of sessions)sessionCounts.set(session.id,(sessionCounts.get(session.id)??0)+1);
+    for (const session of sessions) {
+      const cardOnly=session.onAgenda!==true;
+      if (session.day < today || (cardOnly&&!includeCardOnlyStudy)) continue;
+      // Existing stored links are unchanged. Optional card-only rows cannot
+      // point to an ambiguous saved card/session or an invalid date.
+      if(cardOnly&&(!validProjectDate(session.day)||!card.id||!session.id||cardCounts.get(card.id)!==1||sessionCounts.get(session.id)!==1))continue;
       const key=JSON.stringify(['study',card.id,session.id]);
       const clockNeedsReview=studyClockNeedsReview(session,timeZone);
       rows.set(key,{
         key, source:'study', title:session.topic || card.title, detail:'Study · '+card.title+(clockNeedsReview?' · Time needs review; no alarm':''),
         day:session.day, time:clockNeedsReview?null:clock(studySessionClock(session)),clockNeedsReview, duration:session.minutes,
         status:session.complete ? 'done' : 'pending',studyRef:{cardId:card.id,sessionId:session.id},
+        ...(cardOnly?{cardOnlyStudy:true as const}:{}),
       });
     }
   }
@@ -168,4 +192,14 @@ export function agendaTimeline(
   return [...rows.values()].sort((a,b)=>a.day.localeCompare(b.day)
     || (a.time ?? '99:99').localeCompare(b.time ?? '99:99')
     || a.key.localeCompare(b.key));
+}
+
+/** Validate the exact rendered card-only row against the current saved source.
+ * Never authorize a different title, duration, status or clock under an old ID. */
+export function currentCardOnlyStudyEntry(cards:readonly ProjectCard[],entry:TimelineEntry,today:string,zone:string):boolean{
+  if(entry.source!=='study'||entry.cardOnlyStudy!==true||!entry.studyRef||entry.day<today)return false;
+  const source=cardOnlyStudySource(cards,entry.studyRef,entry.day);
+  if(!source)return false;
+  const next=agendaTimeline([], [source.card], [],today,zone,[],[],true).find(row=>row.key===entry.key);
+  return !!next&&JSON.stringify(next)===JSON.stringify(entry);
 }

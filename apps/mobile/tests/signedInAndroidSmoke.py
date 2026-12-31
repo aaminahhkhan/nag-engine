@@ -4244,6 +4244,27 @@ def native_study_order():
     ui.capture("native-study-order-saved");button("Home");ui.find("0 Coins")
     print("PASS: installed two competing actual exam blocks, explicit non-default study order, quiet saved clock and cold unchanged earlier exam.",flush=True)
 
+    # Author an intentionally card-only block after the original study
+    # ordering assertions, so it cannot alter their capacity or priority.
+    button("Cards",scroll=True);button("Open card: Cedar earlier order",scroll=True)
+    ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+    fill("Study day",day,clear=True);fill("Study topic","Cedar card-only notes",clear=True)
+    assert ui.find("Show in Agenda",checkable=True).get("checked")=="false"
+    button("Add study session",scroll=True);ui.scroll_find("Study session saved")
+    button("Home");button("Chat with X",scroll=True)
+    fill_chat_command("What do I have on "+day+"?");button("Send message")
+    ui.scroll_find("No time chosen · Cedar card-only notes");ui.scroll_find("In Cards only · not linked to Agenda")
+    button("Open Agenda timeline",scroll=True);ui.scroll_find("Agenda for "+datetime.fromisoformat(day).strftime("%-d %b %Y"))
+    button("Show card-only study",scroll=True);ui.scroll_find("Card only · open its card")
+    row="Open Cedar card-only notes · Study · Cedar earlier order · Card only"
+    ui.scroll_find(row);assert not ui.matching_node(ui.ui_tree(),"Complete study: Cedar card-only notes",exact=True,checkable=True)
+    ui.capture("native-card-only-timeline");button("Hide card-only study",scroll=True);absent(row)
+    button("Show card-only study",scroll=True);button(row,scroll=True);ui.scroll_find("Cedar earlier order")
+    button("Weekly study plan",scroll=True);ui.scroll_find("Cedar card-only notes")
+    button("Back to Timeline",scroll=True);ui.scroll_find("Agenda for "+datetime.fromisoformat(day).strftime("%-d %b %Y"))
+    button("← Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed authored card-only study, optional dated read-only Timeline, exact owning card and unchanged wallet.",flush=True)
+
 
 def native_deadline_review():
     # Author a card through the real app, then edit to an actual past date.

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -17,10 +17,10 @@ const filterOptions:TimelineSourceFilter[]=['all',...timelineSources];
 const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,'check-in':semantic.care,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus,onReopenFocus,onOpenWeek}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus,onReopenFocus,onOpenWeek,onCancelCardOnlyOpen}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
-  focus?:{date:string;valid:boolean;calendarReady?:boolean};onClearFocus?:()=>void;onReopenFocus?:()=>void;onOpenWeek?:()=>void;
+  focus?:{date:string;valid:boolean;calendarReady?:boolean};onClearFocus?:()=>void;onReopenFocus?:()=>void;onOpenWeek?:()=>void;onCancelCardOnlyOpen?:()=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
   projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
 }) {
@@ -30,15 +30,21 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
 
   const [source,setSource]=useState<TimelineSourceFilter>('all');
   const [filterOpen,setFilterOpen]=useState(false);
-  const allEntries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders);
-  const datedEntries=focus?(focus.valid?allEntries.filter(row=>row.day===focus.date):[]):allEntries;
-  const {visible:entries,counts}=filterAgendaTimeline(datedEntries,source);
-  const rendered=useLargeAgendaRows(JSON.stringify([today,timeZone,source,focus?.date,focus?.valid]),entries);
   const canFilter=!focus||focus.valid;
+  const [cardOnlyScope,setCardOnlyScope]=useState<string|null>(null);
+  const scope=JSON.stringify([today,timeZone,focus?.date,focus?.valid]);
+  const allEntries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders,ready&&canFilter);
+  const datedEntries=focus?(focus.valid?allEntries.filter(row=>row.day===focus.date):[]):allEntries;
+  const cardOnlyCount=datedEntries.filter(row=>row.cardOnlyStudy).length;
+  const cardOnlyVisible=ready&&canFilter&&cardOnlyScope===scope&&cardOnlyCount>0;
+  useEffect(()=>{if(!ready||!canFilter||!cardOnlyCount||(cardOnlyScope!==null&&cardOnlyScope!==scope))setCardOnlyScope(null);},[ready,canFilter,cardOnlyCount,cardOnlyScope,scope]);
+  const {visible:entries,counts}=filterAgendaTimeline(cardOnlyVisible?datedEntries:datedEntries.filter(row=>!row.cardOnlyStudy),source);
+  const rendered=useLargeAgendaRows(JSON.stringify([today,timeZone,source,focus?.date,focus?.valid,cardOnlyVisible]),entries);
+  const selectSource=(next:TimelineSourceFilter)=>{onCancelCardOnlyOpen?.();setSource(next);setFilterOpen(false);};
   return <View testID="agenda-timeline" style={styles.root}>
     <View style={styles.intro}>
       <Text accessibilityRole="header" style={styles.introHeading}>{focus?'Agenda for '+formatProjectDate(focus.date):'Today and ahead'}</Text>
-      <Text style={styles.introCopy}>{focus?(focus.valid?'Showing this saved calendar date. Unlinked study remains in Cards.':'The selected date has not changed. The earlier calendar is no longer current.'):'Open a row for details. Only today’s tasks and study can be checked here.'}</Text>
+      <Text style={styles.introCopy}>{focus?(focus.valid?(cardOnlyCount?'Showing this saved date. Card-only study is optional.':'Showing this saved calendar date.'):'The selected date has not changed. The earlier calendar is no longer current.'):'Open a row for details. Only today’s tasks and Agenda-linked study can be checked here.'}</Text>
       {focus&&!focus.valid?<View testID="timeline-stale-date" style={styles.stalePanel}>
         <Text accessibilityRole="alert" style={styles.staleTitle}>Your profile calendar changed.</Text>
         <Text style={styles.staleCopy}>{onReopenFocus?'Reopen this exact date in '+timeZone+'. No plan or task will change.':focus.calendarReady&&!weeklyOverviewContainsDate(today,focus.date)?'This date is outside your current seven-day Timeline. Show all dates to return to your plan.':'Refresh to verify your calendar, or select a new date through Show all dates.'}</Text>
@@ -58,7 +64,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <View style={styles.filterSummary}>
         <View style={styles.filterSummaryText}>
           <Text style={styles.filterHeading}>{sourceLabels[source]}</Text>
-          <Text accessibilityLiveRegion="polite" style={styles.filterMeta}>{entries.length} of {counts.all} {ready?(counts['check-in']?'saved':'scheduled'):'loaded'} entries</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.filterMeta}>{entries.length} of {counts.all} {ready?(counts['check-in']||cardOnlyVisible?'saved':'scheduled'):'loaded'} entries</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Filter timeline sources" aria-expanded={filterOpen} accessibilityState={{expanded:filterOpen}}
           onPress={()=>setFilterOpen(v=>!v)} style={[review.lightButton,styles.filterToggle]}>
@@ -67,14 +73,22 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       </View>
       {filterOpen&&<View style={styles.filterChoices}>
         {filterOptions.map(option=>{const tone=source!==option?sourceTones[option]:null;const ink=tone?{color:tone.ink}:undefined;return <Pressable key={option} accessibilityRole="radio" aria-checked={source===option} accessibilityState={{checked:source===option}}
-          accessibilityLabel={sourceLabels[option]} onPress={()=>{setSource(option);setFilterOpen(false);}}
+          accessibilityLabel={sourceLabels[option]} onPress={()=>selectSource(option)}
           style={[review.lightButton,styles.filterOption,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderBottomColor:tone.ink},source===option&&buttons.selected]}>
           <Text style={[review.actionText,styles.filterOptionText,ink]}>{(source===option?'✓ ':'')+sourceLabels[option]}</Text>
           <Text style={[styles.filterOptionCount,ink]}>{counts[option]}</Text>
         </Pressable>})}
       </View>}
-      {source!=='all'&&!filterOpen&&<Pressable accessibilityRole="button" onPress={()=>setSource('all')} style={styles.clearFilter}>
+      {source!=='all'&&!filterOpen&&<Pressable accessibilityRole="button" onPress={()=>selectSource('all')} style={styles.clearFilter}>
         <Text style={styles.clearFilterText}>Clear source filter</Text>
+      </Pressable>}
+      {ready&&cardOnlyCount>0&&(source==='all'||source==='study')&&<Pressable testID="timeline-card-only-toggle" accessibilityRole="button"
+        accessibilityLabel={cardOnlyVisible?'Hide card-only study':'Show card-only study'} accessibilityState={{expanded:cardOnlyVisible}}
+        aria-expanded={cardOnlyVisible} onPress={()=>{onCancelCardOnlyOpen?.();setCardOnlyScope(cardOnlyVisible?null:scope);}}
+        style={({pressed})=>[styles.cardOnlyToggle,cardOnlyVisible&&styles.cardOnlySelected,pressed&&buttons.pressed]}>
+        <View style={styles.cardOnlyLabel}><Text style={styles.cardOnlyTitle}>{cardOnlyVisible?'Hide':'Show'} {cardOnlyCount} card-only study {cardOnlyCount===1?'block':'blocks'}</Text>
+        <Text style={styles.cardOnlyCopy}>{cardOnlyVisible?'Viewing only · still not linked':'From Cards · not linked to Agenda'}</Text></View>
+        <Text accessible={false} style={styles.cardOnlyArrow}>{cardOnlyVisible?'−':'+'}</Text>
       </Pressable>}
     </View>}
     {!!projectError&&<View style={review.panel}>
@@ -87,11 +101,11 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <Text accessibilityRole="header" style={review.heading}>{source!=='all'?'No matching entries':focus?'No saved Agenda entries on this date':'No scheduled items'}</Text>
       <Text style={review.body}>{source!=='all'?'Choose another source or clear the filter. Nothing was changed.':'Add a task or link a study session from Cards.'}</Text>
     </View>}
-    {rendered.visible.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=timelineEntryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'||entry.status==='info'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
+    {rendered.visible.map((entry,index)=>{const toggle=entry.cardOnlyStudy?null:getToggle?.(entry);const done=entry.status==='done';const tone=timelineEntryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'||entry.status==='info'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
       {(index===0 || entries[index-1].day!==entry.day) &&
         <Text accessibilityRole="header" style={styles.date}>{entry.day===today?'Today':formatProjectDate(entry.day)}</Text>}
       <View style={[review.panel,styles.entry,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},!tone&&styles.taskEntry]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Open '+entry.title+' · '+entry.detail+(status?' · '+status:'')}
+      <Pressable accessibilityRole="button" accessibilityLabel={'Open '+entry.title+' · '+entry.detail+(entry.cardOnlyStudy?' · Card only':'')+(status?' · '+status:'')}
         accessibilityHint={formatProjectDate(entry.day)+' · '+(entry.clockNeedsReview?'Time needs review':entry.time??(entry.source==='deadline'?'Due on this date':entry.source==='check-in'?'Chosen follow-up day, no time reserved':'Any time'))+(entry.endTime?' to '+entry.endTime:'')}
         onPress={()=>onOpen(entry)} style={({pressed})=>[styles.open,pressed&&buttons.pressed]}>
         <View style={styles.clock}>
@@ -100,7 +114,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
         </View>
         <View style={styles.detail}>
           <Text style={[review.heading,styles.entryTitle,ink]}>{entry.title}</Text>
-          <Text style={[review.body,ink]}>{entry.detail}{entry.duration ? ' · '+entry.duration+' min':''}</Text>{!!status&&<Text style={[styles.status,ink]}>{status==='Done'?'✓ Done':'– Skipped'}</Text>}
+          <Text style={[review.body,ink]}>{entry.detail}{entry.duration ? ' · '+entry.duration+' min':''}</Text>{entry.cardOnlyStudy&&<Text style={[styles.cardOnlyBadge,ink]}>Card only · open its card</Text>}{!!status&&<Text style={[styles.status,ink]}>{status==='Done'?'✓ Done':'– Skipped'}</Text>}
         </View>
         <Text style={[styles.arrow,ink]}>›</Text>
       </Pressable>
@@ -130,6 +144,7 @@ const styles=StyleSheet.create({
   filterChoices:{flexDirection:'row',flexWrap:'wrap',gap:6},
   filterOption:{width:'48%',minWidth:0,minHeight:49,paddingHorizontal:6,paddingVertical:5,gap:2},
   filterOptionText:{fontSize:12,textAlign:'center'},filterOptionCount:{color:blue.cream,fontSize:12,fontWeight:'800'},
+  cardOnlyToggle:{minHeight:48,flexDirection:'row',alignItems:'center',gap:8,padding:8,borderRadius:7,borderWidth:1,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},cardOnlySelected:{borderColor:semantic.plan.ink,borderWidth:2},cardOnlyLabel:{flex:1,minWidth:0,gap:2},cardOnlyTitle:{fontSize:13,fontWeight:'800',color:semantic.plan.ink},cardOnlyCopy:{fontSize:12,lineHeight:16,color:semantic.plan.ink},cardOnlyArrow:{fontWeight:'800',fontSize:20,color:semantic.plan.ink},cardOnlyBadge:{alignSelf:'flex-start',fontSize:12,lineHeight:17,fontWeight:'800',color:semantic.plan.ink},
   clearFilter:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:4},
   clearFilterText:{color:semantic.secondaryLink,fontWeight:'700',fontSize:13},
   date:{color:blue.gold,fontSize:14,fontWeight:'800',paddingVertical:6},

@@ -11,8 +11,8 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
  const browser=await chromium.launch({headless:true});
  try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference',timezoneId:w===430?'UTC':'Asia/Karachi'});
+  const page=await ctx.newPage(),errors=[],writes=[];
   try{
-   const page=await ctx.newPage(),errors=[],writes=[];
    page.on('pageerror',e=>errors.push(e.message));
    await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
    await page.addInitScript(({fixture,otherKey,today,ownerKey,university,projectKey,project})=>{
@@ -80,7 +80,10 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await first.getByText('No time chosen · Unlinked practice',{exact:true}).waitFor();
    await first.getByText('In Cards only · not linked to Agenda',{exact:true}).waitFor();
    assert.equal(await first.getByTestId('week-entry-personal').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(220, 238, 230)');
-   assert.equal(await first.getByTestId('week-entry-study').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(224, 234, 241)');
+   // The only study fixture is an unlinked card-only record. Its
+   // new muted information tone is intentionally distinct from linked study
+   // blue and from protected-time sage, just as in the optional Timeline.
+   assert.equal(await first.getByTestId('week-entry-study').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(233, 225, 239)');
    assert.equal(await week.getByTestId('week-overview-actions').getByText('Open 23 Dec 2026 in Agenda',{exact:true}).count(),1);
    const primary=await week.getByRole('button',{name:'Open Agenda timeline',exact:true}).boundingBox();assert(primary.width>=44&&primary.height>=44);
 
