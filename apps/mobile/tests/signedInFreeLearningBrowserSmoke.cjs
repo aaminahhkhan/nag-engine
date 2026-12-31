@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+const {verifyPeerRefusal}=require('./directGapPeer.cjs');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',fixture='http://127.0.0.1:18765';
 const w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),h=w===320?700:w===430?900:844,clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW),out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-free-learning',baseline=process.env.LIFEQUEST_FREE_LEARNING_BASELINE==='1';
 assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
@@ -29,9 +30,15 @@ try{
    await page.evaluate(({k,v})=>localStorage.setItem(k,v),{k:key,v:original});await page.reload();await f('Message X').waitFor();
    await b('Agenda').tap();await b('Plan or rest').tap();await b('Suggest work for 25 minutes').waitFor();await page.waitForFunction(()=>{const e=document.querySelector('[aria-label="Suggest work for 25 minutes"]');return e&&e.getAttribute('aria-disabled')!=='true';});await b('← Home').tap();await chat();await send('What can I do in 25 minutes');await offer.waitFor();
  }
+ if(process.env.LIFEQUEST_GAP_PEER==='chat'){
+  await verifyPeerRefusal({browser,page,offer,button:'Open saved learning step',opened:page.getByTestId('free-time-selected-learning-step'),refusal:t('That gap or learning step changed. Ask me again before starting. Nothing changed.'),site,fixture,w,h,clock,email:'returning@example.invalid',label:'Returning River',snap,original,readBytes:bytes});return;
+ }
  await open.tap();await heading('Kotlin practice course').waitFor();const exact=page.getByTestId('free-time-selected-learning-step');await exact.waitFor();await exact.getByRole('heading',{name:'Arrays',exact:true}).waitFor();await t('Waiting (1)').waitFor();assert.equal(await bytes(),original);await page.clock.runFor(150);const lead=await exact.getByRole('heading',{name:'Arrays',exact:true}).boundingBox();assert(lead&&lead.y>=0&&lead.y+lead.height<h,'selected step name must be in the initial viewport');await page.screenshot({path:out+'/exact-open-'+w+'.png'});await snap('exact-learning',exact);
  await b('Chat').tap();await f('Message X').waitFor();await send('What can I do in 25 minutes');await offer.waitFor();await offer.getByRole('button',{name:'Not now',exact:true}).tap();await offer.waitFor({state:'hidden'});assert.equal(await bytes(),original);
  step='Agenda identical choice';await b('Home').tap();await b('Agenda').tap();await b('Plan or rest').tap();await b('Suggest work for 25 minutes').tap();await agendaOffer.waitFor();await agendaOffer.getByText('Arrays · 10 min',{exact:true}).waitFor();assert.equal(await b('Suggest work for 15 minutes').count(),0);await snap('agenda-review',agendaOffer);
+ if(process.env.LIFEQUEST_GAP_PEER==='agenda'){
+  await verifyPeerRefusal({browser,page,offer:agendaOffer,button:'Open saved learning step',opened:page.getByTestId('free-time-selected-learning-step'),refusal:t('That gap or learning step changed. Ask again before starting. Nothing changed.'),site,fixture,w,h,clock,email:'returning@example.invalid',label:'Returning River',snap,original,readBytes:bytes});return;
+ }
  if(w===390){
    const changed=JSON.parse(original);changed[0].learningPath[0].minutes=40;
    await page.evaluate(({k,v})=>localStorage.setItem(k,v),{k:key,v:JSON.stringify(changed)});

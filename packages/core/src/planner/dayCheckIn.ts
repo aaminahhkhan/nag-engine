@@ -137,8 +137,9 @@ export type CheckInAdviceTarget =
   | {kind:'study';cardId:string;exam:string;deadline:string;session:Extract<FreeTimeActivityChoice,{kind:'study'}>['session']}
   | {kind:'learning';cardId:string;project:string;deadline:string;step:Extract<FreeTimeActivityChoice,{kind:'learning'}>['step']};
 type EstimatedCheckInAdvice={mode?:'check-in';at:number;travel:number;rest:number;window:number;startsAt:number;endsAt:number;excluded:string[];target:CheckInAdviceTarget};
-type DirectTaskAdvice={mode:'direct-gap';at:number;restEndsAt:number;until:number;startsAt:number;endsAt:number;target:Extract<CheckInAdviceTarget,{kind:'task'}>};
-export type CheckInAdvice=EstimatedCheckInAdvice|DirectTaskAdvice;
+type DirectGapAdvice={mode:'direct-gap';at:number;restEndsAt:number;until:number;startsAt:number;endsAt:number;target:CheckInAdviceTarget};
+type DirectTaskAdvice=DirectGapAdvice&{target:Extract<CheckInAdviceTarget,{kind:'task'}>};
+export type CheckInAdvice=EstimatedCheckInAdvice|DirectGapAdvice;
 export type CheckInAdviceSeed={owner:string;day:string;zone:string;advice:CheckInAdvice};
 type CheckInPlan=ReturnType<typeof planDayCheckIn>;
 
@@ -160,12 +161,16 @@ export function makeCheckInAdvice(plan:CheckInPlan,tasks:readonly Task[],input:{
 }
 // Direct free-time advice represents only a user-chosen gap. No fictional
 // arrival, appointment or after-travel window is introduced.
-export function makeDirectTaskAdvice(choice:FreeTimeActivityChoice,tasks:readonly Task[],input:{at:number;until:number;restEndsAt:number;zone:string}):DirectTaskAdvice|null{
+export function makeDirectGapAdvice(choice:FreeTimeActivityChoice,tasks:readonly Task[],input:{at:number;until:number;restEndsAt:number;zone:string}):DirectGapAdvice|null{
  const {at,until,restEndsAt,zone}=input;
- if(choice.kind!=='task'||![at,until,restEndsAt].every(Number.isFinite)||until<=at||until-at>240*MINUTE||restEndsAt>until)return null;
+ if(![at,until,restEndsAt].every(Number.isFinite)||until<=at||until-at>240*MINUTE||restEndsAt>until)return null;
  let endsAt:number;try{endsAt=Math.min(until,nextLocalDayBoundary(new Date(at),zone));}catch{return null;}
  const target=checkInAdviceTarget(choice,tasks),startsAt=Math.max(at,restEndsAt);
- return target?.kind==='task'&&startsAt<endsAt?{mode:'direct-gap',at,until,restEndsAt,startsAt,endsAt,target}:null;
+ return target&&startsAt<endsAt?{mode:'direct-gap',at,until,restEndsAt,startsAt,endsAt,target}:null;
+}
+export function makeDirectTaskAdvice(choice:FreeTimeActivityChoice,tasks:readonly Task[],input:{at:number;until:number;restEndsAt:number;zone:string}):DirectTaskAdvice|null{
+ const advice=makeDirectGapAdvice(choice,tasks,input);
+ return advice?.target.kind==='task'?{...advice,target:advice.target}:null;
 }
 /** Retain the chosen interval boundary and prior suggestion exclusions. An
  * elapsed estimate cannot turn into a new or longer gap, even if it fits. */

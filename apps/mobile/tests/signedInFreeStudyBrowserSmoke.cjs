@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
+const {verifyPeerRefusal}=require('./directGapPeer.cjs');
 const {openProjectCard,cardSection}=require('./projectNavigation.cjs');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-free-study-owner',fixture='http://127.0.0.1:18765';
 const w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),h=w===320?700:w===430?900:844,clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW);assert(Number.isFinite(+clock));
@@ -54,10 +55,15 @@ fs.mkdirSync(out,{recursive:true});
    await button.tap();await t('That gap or study block changed. Ask me again before starting. Nothing changed.').waitFor();assert.equal(await page.getByTestId('study-focus-screen').count(),0);assert.equal((await stored()).find(c=>c.title==='Quick review exam').studyPlan.sessions[0].minutes,45);
    await page.evaluate(({k,raw})=>localStorage.setItem(k,raw),{k:key,raw});await readyAfterReload();await send('What can I do in 25 minutes');await offer.waitFor();assert.deepEqual(await stored(),before);
   }
+  if(process.env.LIFEQUEST_GAP_PEER==='chat'){
+   await verifyPeerRefusal({browser,page,offer,button:'Review study focus',opened:page.getByTestId('study-focus-screen'),refusal:t('That gap or study block changed. Ask me again before starting. Nothing changed.'),site,fixture,w,h,clock,email:'agenda@example.invalid',label:'Agenda Birch',snap,original:before,readBytes:stored});return;
+  }
   await button.tap();
   const focus=page.getByTestId('study-focus-screen');await focus.waitFor();await focus.getByText('20 min planned',{exact:true}).waitFor();await focus.getByText('20:00',{exact:true}).waitFor();await focus.getByText('Testing: Short review',{exact:true}).waitFor();assert.deepEqual(await stored(),before);
   await snap('exact-focus',focus);await b('Back to Agenda').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Plan or rest').tap();await b('Suggest work for 25 minutes').tap();
-  step='Agenda same recommendation';const suggestion=page.getByTestId('free-time-study-suggestion');await suggestion.waitFor();await suggestion.getByText('Quick review exam',{exact:true}).waitFor();await snap('agenda-one-study',suggestion);await suggestion.getByRole('button',{name:'Open saved study block',exact:true}).tap();const study=page.getByTestId('agenda-study-section');await study.getByRole('checkbox',{name:'Studied: Testing: Short review',exact:true}).waitFor();assert.equal(await study.getByRole('checkbox',{name:'Studied: Testing: Longer review',exact:true}).count(),0);
+  step='Agenda same recommendation';const suggestion=page.getByTestId('free-time-study-suggestion');await suggestion.waitFor();await suggestion.getByText('Quick review exam',{exact:true}).waitFor();await snap('agenda-one-study',suggestion);if(process.env.LIFEQUEST_GAP_PEER==='agenda'){
+   await verifyPeerRefusal({browser,page,offer:suggestion,button:'Open saved study block',opened:page.getByTestId('agenda-study-section'),refusal:t('That gap or study block changed. Ask again before starting. Nothing changed.'),site,fixture,w,h,clock,email:'agenda@example.invalid',label:'Agenda Birch',snap,original:before,readBytes:stored});return;
+  }await suggestion.getByRole('button',{name:'Open saved study block',exact:true}).tap();const study=page.getByTestId('agenda-study-section');await study.getByRole('checkbox',{name:'Studied: Testing: Short review',exact:true}).waitFor();assert.equal(await study.getByRole('checkbox',{name:'Studied: Testing: Longer review',exact:true}).count(),0);
   assert.deepEqual(await stored(),before);await b('← Home').tap();await t('0 Coins').waitFor();await chat();
   step='rest or protected time';await send('What can I do in 25 minutes');await offer.waitFor();await offer.getByRole('button',{name:'Not now',exact:true}).tap();await offer.waitFor({state:'hidden'});
   step='travel and rest shared choice';

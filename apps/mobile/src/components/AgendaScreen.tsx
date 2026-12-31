@@ -51,7 +51,7 @@ type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;initialRecoveryOverview?:import('@foundation/core').RecentRecoveryScope;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
-  homeWindowFocus?:{entry:import('@foundation/core').TimelineEntry|null;checking:boolean;origin?:'home'|'check-in'};onClearHomeWindowFocus?:()=>void;onVerifyHomeWindowFocus?:(entry:TimelineEntry)=>Promise<boolean>;onOpenFreeTask?:(seed:import('@foundation/core').CheckInAdviceSeed,guard:()=>boolean)=>Promise<boolean>;
+  homeWindowFocus?:{entry:import('@foundation/core').TimelineEntry|null;checking:boolean;origin?:'home'|'check-in'};onClearHomeWindowFocus?:()=>void;onVerifyHomeWindowFocus?:(entry:TimelineEntry)=>Promise<boolean>;onOpenFreeTask?:(seed:import('@foundation/core').CheckInAdviceSeed,guard:()=>boolean)=>Promise<boolean>;verifyDirectGap?:(seed:import('@foundation/core').CheckInAdviceSeed,guard:()=>boolean)=>Promise<boolean>;
   initialSection?: AgendaSection;initialTaskFilter?:{view:AgendaTaskView;work:AgendaWorkFilter};initialSelectedStudy?:StudySessionRef;onOpenRecall?:(seed:StudyRecallSeed)=>void;timelineFocus?:{date:string;valid:boolean;calendarReady?:boolean};onClearTimelineFocus?:()=>void;onReopenTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string;revision?:NamedRevisionSeed};onStudySlotsActive?:(active:boolean)=>void;
@@ -111,7 +111,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,homeWindowFocus,onClearHomeWindowFocus,onVerifyHomeWindowFocus,onOpenFreeTask,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
+  initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,homeWindowFocus,onClearHomeWindowFocus,onVerifyHomeWindowFocus,onOpenFreeTask,verifyDirectGap,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onOpenWeek,onFindSavedTask,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,reminderReviewSource,onReminderSettings,
@@ -327,7 +327,7 @@ export default function AgendaScreen({
             }}
             canReviewMissing={id=>!loading&&!busy&&!error&&sortedTasks.some(row=>row.id===id&&row.occurrence_date===todayDate&&row.status==='pending'&&!isTaskLocked(row.task_id))}
             onOpenStudy={ref=>{setSelectedStudy(ref);setSection('Study');setPlannerOpen(false);setIncomingWindow(undefined);}}
-            verifyLearningOffer={verifyPrivatePlan} onOpenLearning={(cardId,stepId)=>{setPlannerOpen(false);setIncomingWindow(undefined);onOpenCards(cardId,false,'Today',stepId);}}
+            verifyDirectGap={verifyDirectGap} onOpenLearning={(cardId,stepId)=>{setPlannerOpen(false);setIncomingWindow(undefined);onOpenCards(cardId,false,'Today',stepId);}}
 
             onReviewSuggestion={suggestion=>{
               setMoveNotice('');

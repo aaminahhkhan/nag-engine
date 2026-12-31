@@ -1,14 +1,14 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useEffect,useRef,useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { activeStudyBlocks, checkInAdviceMatches,makeDirectTaskAdvice,type CheckInAdviceSeed,chooseFreeTimeActivity,sameFreeTimeLearning,type FreeTimeLearningChoice,remainingReservedRest, previewAgendaDay, previewAgendaWindow, profileDayKey, type AgendaPlanningWindow, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard, type StudySessionRef } from '@foundation/core';
+import { activeStudyBlocks, checkInAdviceMatches,makeDirectTaskAdvice,makeDirectGapAdvice,type CheckInAdviceSeed,chooseFreeTimeActivity,type FreeTimeLearningChoice,type FreeTimeStudyChoice,remainingReservedRest, previewAgendaDay, previewAgendaWindow, profileDayKey, type AgendaPlanningWindow, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard, type StudySessionRef } from '@foundation/core';
 import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourButtons as homeButtons} from '../theme/blueHourButtons';
 
-export default function FreeTimeCard({ owner,onOpenTask,blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow,onOpenStudy,onOpenLearning,verifyLearningOffer,onReviewMissing,canReviewMissing }: {
+export default function FreeTimeCard({ owner,onOpenTask,blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow,onOpenStudy,onOpenLearning,verifyDirectGap,onReviewMissing,canReviewMissing }: {
   owner?:string;onOpenTask?:(seed:CheckInAdviceSeed,guard:()=>boolean)=>Promise<boolean>;
   blueHourReview?: boolean;
   tasks: HomeTaskItem[]; now: Date; restPreference?: number;
@@ -16,7 +16,7 @@ export default function FreeTimeCard({ owner,onOpenTask,blueHourReview = false, 
   ready?:boolean;timeZone?:string;protectedBlocks?:NamedStudyBlock[];onProtectedTime?:()=>void;
   dayPlanner?: { timeZone: string; cards: ProjectCard[] };
   initialWindow?:AgendaPlanningWindow;onOpenStudy?:(ref:StudySessionRef)=>void;
-  onOpenLearning?:(cardId:string,stepId:string)=>void;verifyLearningOffer?:()=>Promise<boolean>;
+  onOpenLearning?:(cardId:string,stepId:string)=>void;verifyDirectGap?:(seed:CheckInAdviceSeed,guard:()=>boolean)=>Promise<boolean>;
   onReviewMissing?:(id?:string)=>void;canReviewMissing?:(id:string)=>boolean;
 }) {
   const review=usePaletteStyles(paletteBase_review);
@@ -48,21 +48,19 @@ export default function FreeTimeCard({ owner,onOpenTask,blueHourReview = false, 
   learningLive.current={owner,choice,ready,result,tasks,cards:dayPlanner?.cards??[],protectedBlocks,zone:timeZone??dayPlanner?.timeZone??'UTC'};
   const openingRef=useRef(false),mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  const openLearning=async(expected:FreeTimeLearningChoice)=>{
-    if(!onOpenLearning||!verifyLearningOffer||openingRef.current)return;
-    const selected=choice;
-    const valid=()=>{
-      const live=learningLive.current,current=new Date();
-      if(!mounted.current||!live.ready||!selected||live.choice!==selected||live.result?.kind!=='learning'||
-        !sameFreeTimeLearning(expected,live.result)||selected.until<=current||selected.scope!==JSON.stringify([profileDayKey(current,live.zone),live.zone]))return false;
-      const fresh=chooseFreeTimeActivity(live.tasks,live.cards,current,selected.until,{timeZone:live.zone,commitments:live.protectedBlocks,reserveFirstMinutes:selected.skipPreference?0:remainingReservedRest(selected.restEndsAt,current.getTime())});
-      return fresh.kind==='learning'&&sameFreeTimeLearning(expected,fresh);
-    };
+  const openActivity=async(expected:FreeTimeLearningChoice|FreeTimeStudyChoice)=>{
+    if(openingRef.current||!choice||!owner||!verifyDirectGap||(expected.kind==='learning'?!onOpenLearning:!onOpenStudy))return;
+    const selected=choice,at=now.getTime(),advice=makeDirectGapAdvice(expected,tasks,{at,until:selected.until.getTime(),restEndsAt:selected.skipPreference?at:selected.restEndsAt,zone});
+    const day=profileDayKey(now,zone);if(!advice||!day)return;
+    const seed:CheckInAdviceSeed={owner,day,zone,advice},label=expected.kind==='learning'?'learning step':'study block';
+    const valid=()=>{const live=learningLive.current,current=new Date();return mounted.current&&live.ready&&live.choice===selected&&live.owner===seed.owner&&checkInAdviceMatches(seed,live.owner,day,live.zone,current,live.tasks,live.cards,live.protectedBlocks);};
     openingRef.current=true;setLearningOpening(true);setLearningError('');
     try{
-      if(valid()&&await verifyLearningOffer()&&valid())onOpenLearning(expected.cardId,expected.step.id);
-      else if(mounted.current&&learningLive.current.choice===selected){setChoice(null);setLearningError('That gap or learning step changed. Ask again before starting. Nothing changed.');}
-    }catch{if(mounted.current&&learningLive.current.choice===selected){setChoice(null);setLearningError('Could not verify the saved learning step. Keep the gap free for now.');}}
+      if(valid()&&await verifyDirectGap(seed,valid)&&valid()){
+        if(expected.kind==='learning')onOpenLearning?.(expected.cardId,expected.step.id);
+        else onOpenStudy?.({cardId:expected.cardId,sessionId:expected.session.id});
+      }else if(mounted.current&&learningLive.current.choice===selected){setChoice(null);setLearningError('That gap or '+label+' changed. Ask again before starting. Nothing changed.');}
+    }catch{if(mounted.current&&learningLive.current.choice===selected){setChoice(null);setLearningError('Could not verify the saved '+label+'. Keep the gap free for now.');}}
     finally{openingRef.current=false;if(mounted.current)setLearningOpening(false);}
   };
   const openTask=async()=>{
@@ -145,14 +143,14 @@ export default function FreeTimeCard({ owner,onOpenTask,blueHourReview = false, 
             <Text style={styles.studyTitle}>{result.session.topic||result.exam} · {result.session.minutes} min</Text>
             {result.session.topic&&<Text style={styles.studyCopy}>{result.exam}</Text>}
             <Text style={styles.studyCopy}>Today's untimed block · Fits with time to spare. Nothing is scheduled.</Text>
-            {!!onOpenStudy&&<Pressable accessibilityRole="button" onPress={()=>onOpenStudy({cardId:result.cardId,sessionId:result.session.id})} style={[styles.option,blueHourReview&&review.add,{alignItems:'center',justifyContent:'center'}]}><Text style={[styles.optionText,blueHourReview&&review.addText]}>Open saved study block</Text></Pressable>}
+            {!!onOpenStudy&&(!owner||!!verifyDirectGap)&&<Pressable accessibilityRole="button" accessibilityLabel="Open saved study block" disabled={learningOpening} accessibilityState={{disabled:learningOpening}} onPress={()=>owner?void openActivity(result):onOpenStudy({cardId:result.cardId,sessionId:result.session.id})} style={[styles.option,blueHourReview&&review.add,{alignItems:'center',justifyContent:'center',opacity:learningOpening?.6:1}]}><Text style={[styles.optionText,blueHourReview&&review.addText]}>{learningOpening?'Checking saved block…':'Open saved study block'}</Text></Pressable>}
           </View>}
           {result?.kind==='learning'&&<View testID="free-time-learning-suggestion" style={styles.studyChoice}>
             <Text style={styles.studyKicker}>READY LEARNING STEP</Text>
             <Text style={styles.studyTitle}>{result.step.title} · {result.step.minutes} min</Text>
             <Text style={styles.studyCopy}>{result.project}</Text>
             <Text style={styles.studyCopy}>From your saved path · Fits with time to spare. Nothing is scheduled or checked.</Text>
-            {!!onOpenLearning&&!!verifyLearningOffer&&<Pressable accessibilityRole="button" accessibilityState={{disabled:learningOpening}} disabled={learningOpening} onPress={()=>void openLearning(result)} style={[styles.option,blueHourReview&&review.add,{alignItems:'center',justifyContent:'center',opacity:learningOpening ? .6 : 1}]}><Text style={[styles.optionText,blueHourReview&&review.addText]}>{learningOpening?'Checking saved step…':'Open saved learning step'}</Text></Pressable>}
+            {!!onOpenLearning&&!!verifyDirectGap&&<Pressable accessibilityRole="button" accessibilityState={{disabled:learningOpening}} disabled={learningOpening} onPress={()=>void openActivity(result)} style={[styles.option,blueHourReview&&review.add,{alignItems:'center',justifyContent:'center',opacity:learningOpening ? .6 : 1}]}><Text style={[styles.optionText,blueHourReview&&review.addText]}>{learningOpening?'Checking saved step…':'Open saved learning step'}</Text></Pressable>}
           </View>}
           {!!result?.reservedRestMinutes && <>
             <Text style={[styles.caption, blueHourReview && review.body]}>{result.reservedRestMinutes} min of your chosen rest still reserved.</Text>

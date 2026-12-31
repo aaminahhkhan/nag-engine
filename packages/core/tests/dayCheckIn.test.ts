@@ -246,7 +246,7 @@ describe('exact after-rest review',()=>{
  });
 });
 
-import {chooseFreeTimeActivity,makeDirectTaskAdvice} from '../src';
+import {chooseFreeTimeActivity,makeDirectTaskAdvice,makeDirectGapAdvice} from '../src';
 describe('direct free-time exact task review',()=>{
  const owner='owner',day='2026-12-23',zone='UTC',now=new Date(day+'T11:00:00Z'),at=+now,until=at+25*60000,restEndsAt=at+5*60000;
  const task:HomeTaskItem={id:'one',task_id:'task-one',title:'Cedar worksheet',kind:'one_off',effort:2,important:false,duration_min:10,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0};
@@ -274,4 +274,27 @@ describe('direct free-time exact task review',()=>{
   expect(match([task,previous])).toBe(false);
   expect(match([task,{...previous,duration_min:60}])).toBe(true);
  });
+});
+
+
+describe('direct saved study and learning gap review',()=>{
+ const owner='owner',day='2026-12-23',zone='UTC',now=new Date(day+'T11:00:00Z'),at=+now,until=at+25*60000,restEndsAt=at+5*60000;
+ const session={id:'s',day,minutes:10,topic:'Review',complete:false,onAgenda:true};
+ const exam:ProjectCard={id:'exam',kind:'exam',title:'Exam',dueDate:'2026-12-24',nextStep:'',progress:[],studyPlan:{targetMinutes:10,sessions:[session]}};
+ const course:ProjectCard={id:'course',kind:'project',title:'Course',dueDate:'2026-12-30',nextStep:'',progress:[],learningPath:[{id:'arrays',title:'Arrays',kind:'practice',minutes:10,prerequisites:[]}]};
+ const row:AgendaPlanSource={id:'fixed',task_id:'fixed-task',title:'Peer meeting',day,clock:'11:05',at:day+'T11:05:00Z',minutes:20,kind:'one_off',important:false,locked:false,virtual:false};
+ for(const card of [exam,course]){
+  it('retains exact '+card.kind+' and original rest/interval, rejecting remote fixed conflicts and elapsed offers',()=>{
+   const choice=chooseFreeTimeActivity([],[card],now,new Date(until),{timeZone:zone,reserveFirstMinutes:5});
+   const advice=makeDirectGapAdvice(choice,[],{at,until,restEndsAt,zone})!;
+   expect(advice.target.kind).toBe(card.kind==='exam'?'study':'learning');
+   expect(makeDirectTaskAdvice(choice,[],{at,until,restEndsAt,zone})).toBeNull();
+   const seed:CheckInAdviceSeed={owner,day,zone,advice};
+   const valid=(rows:AgendaPlanSource[]=[],time=now,cards=[card])=>{const remote=checkInSnapshotTasks(rows,[]);return checkInAdviceMatches(seed,owner,day,zone,time,remote.tasks,cards,[],remote.excluded);};
+   expect(valid()).toBe(true);expect(valid([],new Date(at+12*60000))).toBe(true);expect(valid([],new Date(at+14*60000))).toBe(false);
+   expect(valid([row])).toBe(false);expect(valid([{...row,day:'2026-12-22',clock:'23:30',at:'2026-12-22T23:30:00Z',minutes:720}])).toBe(false);
+   expect(valid([],now,[{...card,title:'Changed'}])).toBe(false);
+   expect(checkInAdviceMatches(seed,'other',day,zone,now,[],[card],[])).toBe(false);
+  });
+ }
 });
