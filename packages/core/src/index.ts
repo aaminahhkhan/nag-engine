@@ -185,6 +185,7 @@ export * from './promises/promiseHistory';
 export * from './planner/chatProtectedTime';
 
 export * from './planner/learningPath';
+export * from './planner/learningLibrary';
 export * from './planner/learningTargetReview';
 export * from './planner/learningRoadmap';
 export * from './planner/chatLearningRoadmap';

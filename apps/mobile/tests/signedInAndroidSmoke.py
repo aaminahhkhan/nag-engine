@@ -3711,8 +3711,21 @@ def native_free_learning_path():
     button("Agenda");button("Plan or rest",scroll=True);button("Suggest work for 25 minutes",scroll=True)
     button("Keep gap free",scroll=True);ui.scroll_find("Take a break. Your tasks will still be here.")
     button("← Home");ui.find("0 Coins")
+    # Grow the same actual course beyond the small-list threshold. Search a
+    # later page without changing the original prerequisite or checking work.
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add learning steps to River spare-time learning: Lesson: Variables; Lesson: Types; Lesson: Loops; Lesson: Functions; Lesson: Classes; Lesson: Exceptions; Practice: Last exercise")
+    button("Send message");button("Review learning steps",scroll=True);button("Save selected learning steps",scroll=True)
+    ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
+    ui.scroll_find("Showing 1–6 of 8 steps");ui.capture("native-large-learning-first")
+    fill_exact("Search learning steps","Last exercise");ui.scroll_find("Showing 1–1 of 1 step")
+    ui.scroll_find("Last exercise");assert ui.scroll_find("Complete learning: Last exercise").get("enabled")=="true"
+    ui.capture("native-large-learning-search");fill_exact("Search learning steps","Lists")
+    button("Waiting steps",scroll=True);ui.scroll_find("Showing 1–1 of 1 step");ui.scroll_find("Lists")
+    assert ui.scroll_find("Complete learning: Lists").get("enabled")=="false"
+    ui.capture("native-large-learning-waiting");button("Chat");button("Home");ui.find("0 Coins")
     sign_out();ui.find("Sign in")
-    print("PASS: installed exact X/Agenda authored learning offer, unchanged checklist, optional rest and zero Coins.",flush=True)
+    print("PASS: installed exact X/Agenda authored learning offer, optional rest, bounded library search and unchanged prerequisite/Coins.",flush=True)
 
 
 def learning_phase(existing=False):
