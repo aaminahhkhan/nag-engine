@@ -1,10 +1,12 @@
 import {normalizeChatClock,resolveChatTaskDay} from './chatTimeWords';
 import {validProjectDate} from './projects';
-import type {MedicationRecord,MedicationStore} from './medication';
+import {resolveMedicationTargetAt,type MedicationRecord,type MedicationStore,type MedicationSlotTarget} from './medication';
+import {uniqueWallTimeDate} from '../notifications/studyReminders';
 import type {ProgressWindow} from './progressHistory';
 export type PrivateReminderPrefill={name:string;times:string[];days?:number[];startDate:string;endDate:string|null};
 export type MedicationHistoryFilter={kind:'all'}|{kind:'period';days:ProgressWindow;end:string}|{kind:'date';date:string};
-export type ChatPrivateReminderIntent={kind:'open'|'add'|'clarify'|'clarify_history'}|{kind:'draft';prefill:PrivateReminderPrefill}|{kind:'history';filter:MedicationHistoryFilter};
+export type PrivateOutcomeLookup={name:string;date:string;time:string;relative:boolean};
+export type ChatPrivateReminderIntent={kind:'open'|'add'|'clarify'|'clarify_history'|'clarify_outcome'}|{kind:'draft';prefill:PrivateReminderPrefill}|{kind:'history';filter:MedicationHistoryFilter}|{kind:'outcome';lookup:PrivateOutcomeLookup};
 export type ChatPrivateReminderSeed={owner:string;day:string;zone:string;store:MedicationStore;intent:ChatPrivateReminderIntent};
 /** Prefix-first by design: a recognized private request is excluded from the
  * optional unsent chat-history draft as soon as the marker is typed. Never use
@@ -14,7 +16,36 @@ const prefix=new RegExp('^\\s*(?:please\\s+)?'+marker+'\\b','i');
 const access=new RegExp('^\\s*(?:please\\s+)?(?:open|show|view|add|create|draft|set up)\\s+(?:(?:my|a|the)\\s+)?'+marker+'\\b','i');
 const historyPrefix=/^\s*(?:please\s+)?(?:(?:open|show|view|review)\s+(?:me\s+)?(?:(?:my|the)\s+)?)?(?:private\s+reminders?|medication(?:\s+reminders?)?|medicine(?:\s+reminders?)?|supplement(?:\s+reminders?)?)\s+(?:correction\s+)?history\b/i;
 const natural=/^\s*(?:please\s+)?remind me (?:to take|about)\s+(?:my\s+)?(?:medicine|medication|supplement|pill|tablet)s?\b/i;
-export function isPrivateReminderText(text:string):boolean{return prefix.test(text)||access.test(text)||natural.test(text)||historyPrefix.test(text);}
+// Explicit personal reports are private even when the schedule is incomplete.
+// Do not infer medicine names from arbitrary conversation or log an outcome from text.
+const outcomePrefix=/^\s*(?:please\s+)?(?:i\s+(?:took|skipped|missed|did not take|didn't take)|review(?: the)?|review my|show my)\s+(?:my\s+)?(?:medicine|medication|supplement|pill|tablet)s?\b/i;
+function parseOutcome(text:string,today:string):ChatPrivateReminderIntent|null{
+ const prefix=outcomePrefix.exec(text);if(!prefix)return null;
+ const invalid={kind:'clarify_outcome'} as const;
+ if(!validProjectDate(today)||/[;\r\n]/.test(text))return invalid;
+ const match=/^\s+(?:called|named)\s+(.+?)\s+scheduled\s+(today|yesterday|on \d{4}-\d{2}-\d{2})\s+at\s+(.+)$/i.exec(text.slice(prefix[0].length));
+ if(!match)return invalid;
+ const name=match[1].trim().replace(/^["“]([^"”]+)["”]$/,'$1');
+ const relative=!match[2].toLowerCase().startsWith('on '),day=match[2].toLowerCase();
+ const date=day==='today'?today:day==='yesterday'?new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10):day.slice(3);
+ const time=normalizeChatClock(match[3]);
+ if(!name||name.length>100||!validProjectDate(date)||relative&&date>today||!time)return invalid;
+ return {kind:'outcome',lookup:{name,date,time,relative}};
+}
+/** Only exact saved names and real elapsed scheduled slots are eligible.
+ * A relative date is not interpreted in a different pinned reminder timezone.
+ * Never choose between duplicate reminders, infer adherence or change a schedule. */
+export function matchingPrivateOutcomeSlots(store:MedicationStore,lookup:PrivateOutcomeLookup,now:Date,profileZone:string):MedicationSlotTarget[]{
+ return store.reminders.flatMap(reminder=>{
+  if(reminder.name.trim().toLocaleLowerCase()!==lookup.name.trim().toLocaleLowerCase())return [];
+  const target={reminderId:reminder.id,scheduledDate:lookup.date,scheduledTime:lookup.time};
+  const slot=resolveMedicationTargetAt(store,target,now,profileZone);
+  if(!slot||lookup.relative&&slot.zone!==profileZone)return [];
+  const due=uniqueWallTimeDate(slot.date,slot.time,slot.zone);
+  return due&&due.getTime()<=now.getTime()?[target]:[];
+ });
+}
+export function isPrivateReminderText(text:string):boolean{return prefix.test(text)||access.test(text)||natural.test(text)||historyPrefix.test(text)||outcomePrefix.test(text);}
 export function privateReminderHistoryDraft(text:string):string{return isPrivateReminderText(text)?'':text;}
 /** Filter by the original scheduled date, never the correction timestamp or
  * the current profile zone. Preserve every correction and legacy entry. */
@@ -53,6 +84,7 @@ export function parseChatPrivateReminder(message:string,today:string):ChatPrivat
  const history=parseReminderHistory(text,today);if(history)return history;
  if(new RegExp('^(?:please\\s+)?(?:open|show|view)\\s+(?:(?:my|the)\\s+)?'+marker+'$','i').test(text)||new RegExp('^'+marker+'$','i').test(text))return {kind:'open'};
  if(new RegExp('^(?:please\\s+)?(?:add|create|draft|set up)\\s+(?:(?:my|a|the)\\s+)?'+marker+'$','i').test(text))return {kind:'add'};
+ const outcome=parseOutcome(text,today);if(outcome)return outcome;
  // Explicitly named first-person requests can reuse the same reviewed
  // schedule grammar. A generic medicine/pill request is still a blank
  // editor: never infer a drug, dose, cadence or time from conversation.

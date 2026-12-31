@@ -5,7 +5,7 @@ import * as Crypto from 'expo-crypto';
 import {
   createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTargetAt,medicationReminderStatus,setMedicationReminderActive,
   medicationDateForReminder,medicationDateInZone,medicationZone,reviewMedicationSchedule,medicationOccursOn,medicationRepeatLabel,firstMedicationDate,appendMedicationReminder,validLifeQuestTimezone,replaceMedicationReminder,
-  validateMedicationInput,profileDayKey,medicationHistoryRange,medicationHistoryRecords,type MedicationHistoryFilter,type ProgressWindow,type ChatPrivateReminderSeed,type MedicationInput,type MedicationOutcome,type MedicationReminder,type MedicationStore,
+  validateMedicationInput,profileDayKey,medicationHistoryRange,medicationHistoryRecords,matchingPrivateOutcomeSlots,type MedicationHistoryFilter,type ProgressWindow,type ChatPrivateReminderSeed,type MedicationInput,type MedicationOutcome,type MedicationReminder,type MedicationStore,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
 import {cancelMedicationSnooze,scheduleMedicationSnooze,requestNotificationPermissions,type MedicationNotificationTarget} from '../lib/notifications';
@@ -52,7 +52,8 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const styles=usePaletteStyles(paletteBase_styles);
 
   const historySeed=incomingSeed?.intent.kind==='history'?incomingSeed:undefined;
-  const chatSeed=historySeed?undefined:incomingSeed;
+  const outcomeSeed=incomingSeed?.intent.kind==='outcome'?incomingSeed:undefined;
+  const chatSeed=historySeed||outcomeSeed?undefined:incomingSeed;
   const initialFilter:MedicationHistoryFilter=incomingSeed?.intent.kind==='history'?incomingSeed.intent.filter:{kind:'all'};
   const [editing,setEditing]=useState(!!chatSeed),[showDetails,setShowDetails]=useState(false);
   const [scheduleFilter,setScheduleFilter]=useState<ScheduleFilter>('all');
@@ -81,13 +82,26 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const [historyTarget,setHistoryTarget]=useState<MedicationNotificationTarget>();
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const selected=target&&(!target.owner||target.owner===log.owner)?target:historyTarget;
+  const [outcomeVerified,setOutcomeVerified]=useState(false);
+  const [outcomeRefused,setOutcomeRefused]=useState(false);
+  const outcomeScope=()=>!!outcomeSeed&&mounted.current&&scope.current.owner===outcomeSeed.owner&&scope.current.today===outcomeSeed.day&&scope.current.timeZone===outcomeSeed.zone&&scope.current.store===outcomeSeed.store&&scope.current.ready&&scope.current.profileReady&&profileDayKey(new Date(),outcomeSeed.zone)===outcomeSeed.day;
+  useEffect(()=>{
+    if(!outcomeSeed)return;
+    let active=true;
+    void log.verifyCurrent(outcomeSeed.store).then(ok=>{if(active){setOutcomeVerified(ok&&outcomeScope());if(!ok||!outcomeScope())setOutcomeRefused(true);}});
+    return()=>{active=false;};
+  },[outcomeSeed]);
+  const outcomeCurrent=!!outcomeSeed&&outcomeVerified&&!outcomeRefused&&outcomeScope();
+  const outcomeMatches=outcomeCurrent&&outcomeSeed?.intent.kind==='outcome'?matchingPrivateOutcomeSlots(outcomeSeed.store,outcomeSeed.intent.lookup,now,timeZone):[];
+  const sameSlot=(a:MedicationNotificationTarget,b:MedicationNotificationTarget)=>a.reminderId===b.reminderId&&a.scheduledDate===b.scheduledDate&&a.scheduledTime===b.scheduledTime;
+  const outcomeTargetCurrent=(exact:MedicationNotificationTarget)=>outcomeScope()&&outcomeVerified&&!outcomeRefused&&!!outcomeSeed&&outcomeSeed.intent.kind==='outcome'&&matchingPrivateOutcomeSlots(outcomeSeed.store,outcomeSeed.intent.lookup,new Date(),outcomeSeed.zone).some(match=>sameSlot(match,exact));
   useEffect(()=>{if(selected){scroll.current?.scrollTo({y:0,animated:false});setActionNotice('');}},[selected?.reminderId,selected?.scheduledDate,selected?.scheduledTime]);
   useEffect(()=>{if(target)setHistoryTarget(undefined);},[target]);
   const sameNames=useMemo(()=>{const groups=new Map<string,string[]>();for(const r of log.store.reminders){const key=r.name.trim().toLocaleLowerCase();const ids=groups.get(key);if(ids)ids.push(r.id);else groups.set(key,[r.id]);}return groups;},[log.store.reminders]);
   const nameFor=(reminder:MedicationReminder)=>{const ids=sameNames.get(reminder.name.trim().toLocaleLowerCase())??[];return reminder.name+(ids.length>1?' · reminder '+(ids.indexOf(reminder.id)+1):'');};
   const localDay=(reminder:MedicationReminder)=>medicationDateForReminder(reminder,now,timeZone);
   const statusFor=(reminder:MedicationReminder)=>{const day=localDay(reminder);return day?medicationReminderStatus(reminder,day):'unavailable';};
-  const slot=log.ready&&profileReady&&selected&&(!selected.owner||selected.owner===log.owner)?resolveMedicationTargetAt(log.store,selected,now,timeZone):null;
+  const slot=(!outcomeSeed||outcomeCurrent)&&log.ready&&profileReady&&selected&&(!selected.owner||selected.owner===log.owner)?resolveMedicationTargetAt(log.store,selected,now,timeZone):null;
   const schedules=log.ready&&profileReady&&!selected&&!chatSeed?log.store.reminders:[];
   const active=!profileReady||!log.ready||!!chatSeed?[]:selected?(slot?[slot.reminder]:[]):log.store.reminders.filter(item=>{const day=localDay(item);return !!day&&statusFor(item)==='active'&&medicationOccursOn(item,day);});
   const visibleSchedules=schedules.filter(item=>scheduleFilter==='all'||(scheduleFilter==='current'&&['active','scheduled'].includes(statusFor(item)))||(scheduleFilter==='inactive'&&['paused','ended','replaced'].includes(statusFor(item))));
@@ -172,14 +186,23 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const record=async(reminderId:string,scheduledDate:string,scheduledTime:string,outcome:MedicationOutcome)=>{
     const exact={reminderId,scheduledDate,scheduledTime},recordOwner=log.owner;
     const current=()=>log.isOwnerCurrent();
-    const saved=await log.write(store=>{
+    const reviewGuard=()=>!outcomeSeed||outcomeTargetCurrent(exact);
+    if(outcomeSeed){
+      if(saveLock.current)return;
+      saveLock.current=true;setReviewSaving(true);
+      if(outcome==='snoozed'||!reviewGuard()||!await log.verifyCurrent(outcomeSeed.store)||!reviewGuard()){
+        saveLock.current=false;if(mounted.current){setReviewSaving(false);setOutcomeRefused(true);}return;
+      }
+    }
+    const saved=await log.write(store=>{if(outcomeSeed&&store!==outcomeSeed.store)throw Error('Private review changed.');
       const resolved=resolveMedicationTargetAt(store,exact,new Date(),timeZone);
       if(!resolved||outcome==='snoozed'&&!resolved.canSnooze)throw new Error('This reminder is unavailable.');
       const previous=latestMedicationOutcome(store,reminderId,scheduledDate,scheduledTime);
       if(previous?.outcome===outcome&&outcome!=='snoozed')return store;
       return recordMedicationOutcome(store,{id:Crypto.randomUUID(),...exact,outcome,
         recordedAt:new Date().toISOString(),correctionOf:previous?.id??null});
-    });
+    },reviewGuard);
+    if(outcomeSeed&&(!saved||!current())){saveLock.current=false;if(mounted.current){setReviewSaving(false);setOutcomeRefused(true);}return;}
     if(!saved||!current())return;
     if(mounted.current)setActionNotice('');
     if(outcome==='snoozed'){
@@ -188,6 +211,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       if(mounted.current&&current())setActionNotice(status==='ok'?'Reminder snoozed for 10 minutes.':status==='permission'
         ?'Snooze saved, but device notifications are blocked.':'Snooze saved, but the device reminder could not be scheduled.');
     }else {try{await cancelMedicationSnooze(recordOwner,exact,current);}catch{if(mounted.current&&current())setActionNotice('Record saved, but the device alert could not be cleared.');}}
+    if(outcomeSeed){saveLock.current=false;if(mounted.current){if(current())onChatSaved?.();else{setReviewSaving(false);setOutcomeRefused(true);}}}
   };
   const alertCopy=Platform.OS==='web'?'Device alerts are available in the installed Android or iOS app.'
     :log.notificationStatus==='permission'?'Device alerts are blocked. Enable LifeQuest notifications in system settings.'
@@ -202,13 +226,20 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         {Platform.OS!=='web'&&log.notificationStatus==='permission'&&<Action label="Allow medication alerts" onPress={()=>void askAlerts()} disabled={log.saving}/>}
       </View>;
   const focused=editing&&!selected;
-  const todayView=!focused&&!selected&&section==='today',schedulesView=!focused&&!selected&&section==='schedules',historyView=!focused&&!selected&&section==='history';
+  const todayView=!outcomeSeed&&!focused&&!selected&&section==='today',schedulesView=!focused&&!selected&&section==='schedules',historyView=!focused&&!selected&&section==='history';
   const cancelEdit=()=>{setReplacement(null);setReplacementPreview(null);setEditing(false);setForm(blank(today));setValidation('');if(chatSeed)onHome();};
   const formBusy=reviewSaving||log.saving;
   const back=()=>{if(formBusy)return;if(focused){setLeave(true);return;}onHome();};
+  if(outcomeSeed&&reviewSaving)return <View style={styles.root}><BlueHourHeader title="Review private outcome" back={{label:backLabel,onPress:onHome,disabled:true}}/><View style={styles.leave}><Text accessibilityLiveRegion="polite" style={styles.copy}>Checking the exact private record…</Text></View></View>;
+  if(outcomeSeed&&(outcomeRefused||outcomeVerified&&!outcomeScope()))return <View style={styles.root}><BlueHourHeader title="Review private outcome" back={{label:backLabel,onPress:onHome}}/><View style={styles.leave}><Text accessibilityRole="alert" style={styles.error}>The saved reminder or calendar changed. Return to Chat and open a fresh review.</Text><Action label="Return to Chat" onPress={onHome}/></View></View>;
+  if(outcomeSeed&&!selected)return <View style={styles.root}><BlueHourHeader title="Review private outcome" back={{label:backLabel,onPress:onHome}}/><ScrollView contentContainerStyle={styles.content}><View style={styles.careIntro} testID="private-outcome-selection"><Text accessibilityRole="header" style={styles.careHeading}>Choose the saved reminder</Text><Text style={styles.careCopy}>Nothing was recorded by your message. Choose only the original scheduled slot.</Text>
+   {!outcomeVerified?<Text style={styles.copy}>Checking your private records…</Text>:outcomeMatches.length===0?<Text style={styles.copy}>No exact past or due saved slot matches. Nothing was recorded.</Text>:outcomeMatches.length>1?<Text style={styles.copy}>More than one saved reminder matches. Choose the exact written schedule.</Text>:null}</View>
+   {outcomeMatches.map(match=>{const reminder=outcomeSeed.store.reminders.find(row=>row.id===match.reminderId)!;return <View key={match.reminderId} style={styles.card}><Text style={styles.heading}>{nameFor(reminder)}</Text><Text style={styles.copy}>{reminder.dose} {reminder.unit}</Text><Text style={styles.cardMeta}>{match.scheduledDate} · {match.scheduledTime} · {medicationZone(reminder,timeZone)}</Text><Text style={styles.cardMeta}>Source: {reminder.source}</Text><Action primary label={'Review '+nameFor(reminder)+' at '+match.scheduledTime} onPress={()=>{if(outcomeTargetCurrent(match))setHistoryTarget(match);else setOutcomeRefused(true);}}/></View>;})}
+   {outcomeSeed.intent.kind==='outcome'&&outcomeSeed.intent.lookup.relative&&<Text style={styles.meta}>For reminders saved in a different timezone, use their original written date instead of today or yesterday.</Text>}
+   {safetyPanel(true)}</ScrollView></View>;
   if(!historyScopeValid)return <View style={styles.root}><BlueHourHeader title="Medication & supplements" back={{label:backLabel,onPress:onHome}}/><View style={styles.leave}><Text accessibilityRole="alert" style={styles.error}>The account or profile calendar changed. Return to Chat and open a fresh private history.</Text><Action label="Return to Chat" onPress={onHome}/></View></View>;
   return <View style={styles.root}>
-    <BlueHourHeader title={focused?(replacement?'Replace reminder':'Review reminder'):'Medication & supplements'} back={{label:backLabel,onPress:back,disabled:formBusy||leave}}
+    <BlueHourHeader title={outcomeSeed?'Review private outcome':focused?(replacement?'Replace reminder':'Review reminder'):'Medication & supplements'} back={{label:backLabel,onPress:back,disabled:formBusy||leave}}
       action={focused||!!selected?undefined:{label:'Add reminder',visibleLabel:'Add',onPress:()=>{setReplacement(null);setReplacementPreview(null);setEditing(true);setShowDetails(false);setForm(blank(medicationDateInZone(new Date(),timeZone)??today));setFormZone(timeZone);setValidation('');},disabled:!log.ready||!profileReady||formBusy||!!selected||!!chatSeed||leave}}/>
     {leave?<View style={styles.leave} testID="medication-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished reminder?</Text><Text style={styles.copy}>Your saved private reminders stay unchanged. Keep editing to retain this draft.</Text><Action label="Keep editing" onPress={()=>setLeave(false)}/><Action label="Discard draft and continue" danger onPress={()=>{setLeave(false);cancelEdit();if(!chatSeed)onHome();}}/></View>:<>
     {!focused&&!selected&&<FocusedSectionTabs sections={medSections} selected={section} label="Medication views" onSelect={chooseSection} disabled={formBusy}/>}
@@ -226,10 +257,10 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       {schedulesView&&safetyPanel(true)}
       {selected&&<View accessibilityLabel={'Opened medication reminder for '+selected.scheduledTime+' on '+selected.scheduledDate}
         style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>
-        <Text style={styles.copy}>{selected.scheduledTime} · {selected.scheduledDate}</Text>{!!slot&&<Text style={styles.cardMeta}>Original schedule timezone: {slot.zone}</Text>}<Text style={styles.copy}>{slot?'Record only what you did for this scheduled time. If unsure, choose Not sure.':log.ready&&profileReady?'This reminder is not available in these records. Nothing can be recorded here.':'Opening the saved reminder…'}</Text>
+        <Text style={styles.copy}>{selected.scheduledTime} · {selected.scheduledDate}</Text>{!!slot&&<Text style={styles.cardMeta}>Original schedule timezone: {slot.zone}</Text>}<Text style={styles.copy}>{slot?(outcomeSeed?'Choose what you actually did for this slot. If unsure, choose Not sure. Never take a second dose based on this log.':'Record only what you did for this scheduled time. If unsure, choose Not sure.'):log.ready&&profileReady?'This reminder is not available in these records. Nothing can be recorded here.':'Opening the saved reminder…'}</Text>
         {!!slot&&!slot.canSnooze&&<Text style={styles.copy}>This slot is not available for a new snooze.</Text>}
-        <View style={styles.actions}><Action label="Show today’s reminders" onPress={showToday} disabled={log.saving}/>{!!historyTarget&&!target&&<Action label="Back to correction history" onPress={()=>{setHistoryTarget(undefined);chooseSection('history');}} disabled={log.saving}/>}</View></View>}
-      {selected&&safetyPanel()}
+        {(!outcomeSeed||outcomeMatches.length>1)&&<View style={styles.actions}>{!outcomeSeed&&<Action label="Show today’s reminders" onPress={showToday} disabled={log.saving}/>} {!!outcomeSeed&&outcomeMatches.length>1&&<Action label="Choose another saved slot" onPress={()=>setHistoryTarget(undefined)} disabled={log.saving}/>} {!!historyTarget&&!target&&!outcomeSeed&&<Action label="Back to correction history" onPress={()=>{setHistoryTarget(undefined);chooseSection('history');}} disabled={log.saving}/>}</View>}</View>}
+      {selected&&!outcomeSeed&&safetyPanel()}
       {!!actionNotice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{actionNotice}</Text>}
       {!!log.error&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.error}>{log.error}</Text>
         {!log.ready&&<Action label="Retry records" onPress={log.retry}/>}</View>}
@@ -308,19 +339,20 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
           if(!date)return null;
           const targetForSlot=resolveMedicationTargetAt(log.store,{reminderId:reminder.id,scheduledDate:date,scheduledTime:time},now,timeZone);
           const latest=latestMedicationOutcome(log.store,reminder.id,date,time);
-          const opened=!!slot;const choices=outcomes.filter(item=>item.value!=='snoozed'||targetForSlot?.canSnooze);
+          const opened=!!slot;const choices=outcomes.filter(item=>item.value!=='snoozed'||!outcomeSeed&&targetForSlot?.canSnooze);
           const tone=recordTone(latest?.outcome);
           return <View key={time} accessibilityLabel={opened?'Opened medication slot '+time:undefined}
             style={[styles.slot,opened&&styles.openedSlot]}>
             <View testID="medication-slot-status" style={[styles.statusStrip,toneSurface(tone)]}><Text accessibilityLiveRegion="polite" style={[styles.today,{color:tone.ink}]}>{time+' · '+(latest
               ? outcomeLabel(latest.outcome)+(latest.correctionOf?' · corrected':''):'no entry')}</Text></View>
             <View style={styles.actions}>{choices.map(item=><View key={item.value} style={choices.length===4?styles.slotActionHalf:styles.slotActionThird}><Action centered outcome={item.value} recorded={latest?.outcome===item.value}
-              label={item.label+': '+nameFor(reminder)+' at '+time} displayLabel={item.label} disabled={log.saving}
+              label={item.label+': '+nameFor(reminder)+' at '+time} displayLabel={item.label} disabled={log.saving||reviewSaving||!!outcomeSeed&&!outcomeCurrent}
               onPress={()=>void record(reminder.id,date,time,item.value)}/></View>)}</View>
           </View>;
         })}
 
       </View>)}
+      {selected&&outcomeSeed&&safetyPanel(true)}
       {todayView&&!!onOpenCare&&<View style={styles.relatedCare}><Action label="Water & sleep log" displayLabel="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/></View>}
       {schedulesView&&log.ready&&profileReady&&<View style={styles.card} testID="medication-saved-schedules">
         <Text accessibilityRole="header" style={styles.heading}>Saved reminders</Text>

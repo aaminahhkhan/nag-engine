@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {isPrivateReminderText,privateReminderHistoryDraft,parseChatPrivateReminder,medicationHistoryRange,medicationHistoryRecords,type MedicationRecord} from '../src';
+import {isPrivateReminderText,privateReminderHistoryDraft,parseChatPrivateReminder,medicationHistoryRange,medicationHistoryRecords,matchingPrivateOutcomeSlots,emptyMedicationStore,createMedicationReminder,appendMedicationReminder,type MedicationRecord} from '../src';
 const today='2026-12-24';
 describe('private reminder chat handoff',()=>{
  it('redacts explicit prefix-first private input before the optional history draft',()=>{
@@ -65,4 +65,31 @@ it('reviews explicitly named natural private schedules, without guessing doses, 
  expect(parseChatPrivateReminder('Remind me to take my medicine at 7 pm',today)).toEqual({kind:'add'});
  expect(parseChatPrivateReminder('Remind me to take my medicine named',today)).toEqual({kind:'clarify'});
  expect(parseChatPrivateReminder('Remind me to take my laptop tomorrow at 7 pm',today)).toBeNull();
+});
+
+describe('explicit private outcome review',()=>{
+ it('redacts reports and requires a saved name, original scheduled date and clock without inferring outcome',()=>{
+  const text='I took my supplement called Fictional-Pebble scheduled today at 8 am.';
+  expect(privateReminderHistoryDraft(text)).toBe('');
+  expect(parseChatPrivateReminder(text,today)).toEqual({kind:'outcome',lookup:{name:'Fictional-Pebble',date:today,time:'08:00',relative:true}});
+  expect(parseChatPrivateReminder('Review my medicine named "Fictional-Pebble" scheduled on 2026-12-23 at 20:00',today)).toEqual({kind:'outcome',lookup:{name:'Fictional-Pebble',date:'2026-12-23',time:'20:00',relative:false}});
+  for(const text of ['I took my medicine','I missed my medicine called Fictional-Pebble yesterday at 8 am','Review my medication called Fictional-Pebble scheduled tomorrow at 8 am','I skipped my supplement called Fictional-Pebble scheduled today at 8','I took my medication called Fictional-Pebble scheduled on 2026-02-30 at 8 am','I took my medicine called Fictional-Pebble scheduled today at 8 am; add a task']){
+   expect(privateReminderHistoryDraft(text)).toBe('');expect(parseChatPrivateReminder(text,today)).toEqual({kind:'clarify_outcome'});
+  }
+  expect(parseChatPrivateReminder('Show my medicine reminders',today)).toEqual({kind:'open'});
+  expect(parseChatPrivateReminder('I took my laptop',today)).toBeNull();
+ });
+});
+
+it('matches only exact names, eligible real past slots and explicit pinned-zone dates, never silently chooses duplicates',()=>{
+ const make=(id:string,name:string,zone='UTC')=>createMedicationReminder({name,dose:'sample',unit:'example',instructions:'',source:'fictional',times:['08:00','20:00'],startDate:'2026-12-23',endDate:null},id,'2026-12-22T00:00:00Z',zone);
+ const store=[make('a','Pebble'),make('b','Pebble'),make('c','Pebbles'),make('d','Pebble','Asia/Karachi')].reduce(appendMedicationReminder,emptyMedicationStore());
+ const now=new Date('2026-12-24T11:00:00Z');
+ const lookup={name:'pebble',date:today,time:'08:00',relative:true};
+ expect(matchingPrivateOutcomeSlots(store,lookup,now,'UTC').map(t=>t.reminderId)).toEqual(['a','b']);
+ expect(matchingPrivateOutcomeSlots(store,{...lookup,relative:false},now,'UTC').map(t=>t.reminderId)).toEqual(['a','b','d']);
+ expect(matchingPrivateOutcomeSlots(store,{...lookup,time:'20:00'},now,'UTC')).toEqual([]);
+ expect(matchingPrivateOutcomeSlots(store,{...lookup,date:'2026-12-22'},now,'UTC')).toEqual([]);
+ expect(matchingPrivateOutcomeSlots(store,{...lookup,name:'Peb'},now,'UTC')).toEqual([]);
+ expect(store.records).toEqual([]);
 });
