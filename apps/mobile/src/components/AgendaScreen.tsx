@@ -49,7 +49,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
   blueHourReview?: boolean;
-  recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;initialRecoveryOverview?:import('@foundation/core').RecentRecoveryScope;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
+  recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;initialRecoveryFocus?:import('@foundation/core').HistoricalTaskFocus;initialRecoveryOverview?:import('@foundation/core').RecentRecoveryScope;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
   homeWindowFocus?:{entry:import('@foundation/core').TimelineEntry|null;checking:boolean;origin?:'home'|'check-in'};onClearHomeWindowFocus?:()=>void;onVerifyHomeWindowFocus?:(entry:TimelineEntry)=>Promise<boolean>;onOpenFreeTask?:(seed:import('@foundation/core').CheckInAdviceSeed,guard:()=>boolean)=>Promise<boolean>;verifyDirectGap?:(seed:import('@foundation/core').CheckInAdviceSeed,guard:()=>boolean)=>Promise<boolean>;
   initialSection?: AgendaSection;initialTaskFilter?:{view:AgendaTaskView;work:AgendaWorkFilter};initialSelectedStudy?:StudySessionRef;onOpenRecall?:(seed:StudyRecallSeed)=>void;timelineFocus?:{date:string;valid:boolean;calendarReady?:boolean};onClearTimelineFocus?:()=>void;onReopenTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
@@ -112,7 +112,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,homeWindowFocus,onClearHomeWindowFocus,onVerifyHomeWindowFocus,onOpenFreeTask,verifyDirectGap,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
-  recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
+  recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryFocus,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onOpenWeek,onFindSavedTask,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,reminderReviewSource,onReminderSettings,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
@@ -342,7 +342,7 @@ export default function AgendaScreen({
   const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialRevision={initialStudySlots?.revision} onBooked={ref=>setSelectedStudy(ref)} initialDelay={initialStudySlots?.delay} initialOwner={initialStudySlots?.owner} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
   const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} onOpenRecall={onOpenRecall} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />;
 
-  const recoveryPanel=recoveryOwner?<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.allCards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} initialOverview={initialRecoveryOverview} onActiveChange={onRecoveryActive}
+  const recoveryPanel=recoveryOwner?<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.allCards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} initialFocus={initialRecoveryFocus} initialOverview={initialRecoveryOverview} onActiveChange={onRecoveryActive}
             onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
             onViewToday={()=>{setPlannerOpen(false);setIncomingWindow(undefined);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>:null;

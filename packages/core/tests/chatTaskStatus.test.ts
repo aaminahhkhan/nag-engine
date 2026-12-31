@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseChatTaskStatus,parseChatTaskStatusBatch,chatTaskStatusMatches,type HomeTaskItem} from '../src';
+import {parseChatTaskStatus,parseChatTaskStatusBatch,parseDatedChatTaskStatus,chatTaskStatusMatches,type HomeTaskItem} from '../src';
 describe('confirmed chat task status',()=>{
  it('recognizes exact completion/undo phrases but never a generic yes, bulk or negation',()=>{
   expect(parseChatTaskStatus('Mark “Grade 10 test” done')).toEqual({title:'Grade 10 test',desired:'done'});
@@ -26,5 +26,29 @@ describe('explicit several-task status reports',()=>{
  });
  it('refuses whole ambiguous, contradictory, overlong or unsupported batch',()=>{
   for(const text of ['I finished Notes; mark all tasks done','I finished Notes; I finished notes','I finished Notes; mark Notes pending','I finished Notes; maybe Worksheet','I finished project Notes; I finished Worksheet','I finished Notes; mark task Worksheet pending if needed','I finished Notes;','I finished Notes; mark task "Worksheet pending','I finished "Notes" and "Worksheet" and "Third" then delete','I finished Notes; I finished A; I finished B; I finished C; I finished D; I finished E; I finished F'])expect(parseChatTaskStatusBatch(text),text).toEqual({kind:'clarify'});
+ });
+});
+
+describe('dated task self-reports keep history distinct from today',()=>{
+ const today='2026-12-23';
+ const review=(title:string,day:string,desired='done')=>({kind:'review',query:{title,start:day,end:day},desired});
+ it('uses exact dates and quoted literal title boundaries',()=>{
+  for(const input of ['I finished Notes yesterday','Mark task Notes done yesterday','Mark task Notes yesterday done','I completed Notes on 22 December 2026','I finished Notes on 2026-12-22'])expect(parseDatedChatTaskStatus(input,today),input).toEqual(review('Notes','2026-12-22'));
+  expect(parseDatedChatTaskStatus('I finished “Write report yesterday” yesterday',today)).toEqual(review('Write report yesterday','2026-12-22'));
+  expect(parseDatedChatTaskStatus('Mark task "Complete done notes" done yesterday',today)).toEqual(review('Complete done notes','2026-12-22'));
+  expect(parseDatedChatTaskStatus("I finished 'Notes on 2026-12-20' yesterday",today)).toEqual(review('Notes on 2026-12-20','2026-12-22'));
+  expect(parseDatedChatTaskStatus("I finished 'Notes on 2026-12-20'",today)).toBeNull();
+  expect(parseDatedChatTaskStatus('I did not finish Notes 2 days ago',today)).toEqual(review('Notes','2026-12-21','pending'));
+  expect(parseDatedChatTaskStatus('Undo completion of Notes the day before yesterday',today)).toEqual(review('Notes','2026-12-21','pending'));
+  expect(parseDatedChatTaskStatus('I finished Notes 30 days ago',today)).toEqual(review('Notes','2026-11-23'));
+  expect(parseDatedChatTaskStatus('I finished Notes today',today)).toEqual({kind:'today',request:{title:'Notes',desired:'done'}});
+  expect(parseDatedChatTaskStatus('Mark task Notes on 2026-12-23 pending',today)).toEqual({kind:'today',request:{title:'Notes',desired:'pending'}});
+ });
+ it('rejects uncertain, conflicting, too old, future or malformed dates instead of guessing today',()=>{
+  for(const input of ['I finished Notes on 2026-02-30','I finished Notes on Monday','I finished Notes yesterday if needed','I finished Notes yesterday tomorrow','I finished "Notes yesterday','I finished all tasks yesterday','I finished Notes 0 days ago','I finished project Notes yesterday','I finished Notes yesterday; delete all'])expect(parseDatedChatTaskStatus(input,today),input).toEqual({kind:'clarify'});
+  for(const input of ['I finished Notes 31 days ago','I finished Notes tomorrow','I finished Notes on 2027-01-01','I finished Notes on 2025-01-01'])expect(parseDatedChatTaskStatus(input,today),input).toEqual({kind:'outside'});
+  for(const input of ['I finished "Notes yesterday"','Mark task “Notes tomorrow” done','I finished Tomorrow worksheet','I finished Notes','Did I finish Notes yesterday?'])expect(parseDatedChatTaskStatus(input,today),input).toBeNull();
+  expect(parseChatTaskStatusBatch('I finished Notes yesterday; mark task Worksheet pending')).toEqual({kind:'clarify'});
+  expect(parseChatTaskStatusBatch('I finished "Notes yesterday"; mark task Worksheet pending')).toMatchObject({kind:'review'});
  });
 });

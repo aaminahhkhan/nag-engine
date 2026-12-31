@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {parseCarryReceipt,parseHistoryCorrectionReceipt,parseRecoverySnapshot,previousDayRecoveryIntent,pastHistoryIntent,historyDays,recoveryDays,recoveryStudy,recoveryTaskCounts,recentRecoveryDates,recentRecoveryIntent,recentRecoverySummary} from '../src/planner/previousDayRecovery';
+import {parseCarryReceipt,parseHistoryCorrectionReceipt,historicalTaskFocusCurrent,sameHistoricalTaskFocus,type HistoricalTaskFocus,parseRecoverySnapshot,previousDayRecoveryIntent,pastHistoryIntent,historyDays,recoveryDays,recoveryStudy,recoveryTaskCounts,recentRecoveryDates,recentRecoveryIntent,recentRecoverySummary} from '../src/planner/previousDayRecovery';
 import type {ProjectCard} from '../src/planner/projects';
 const today='2026-12-23',day='2026-12-22',owner='a',zone='Asia/Karachi';
 const row={id:'one',task_id:'task',status:'pending',title:'Unfinished',kind:'one_off',unavailable:false};
@@ -96,4 +96,15 @@ describe('read-only previous day recovery',()=>{
   for(const message of ['Review yesterday','I missed 3 days','Mark last three days done','Show my progress for the last 3 days','Review the next three days','Review the last 30 days'])expect(recentRecoveryIntent(message)).toBe(false);
  });
 
+});
+
+describe('selected historical task focus',()=>{
+ it('requires exact account, profile day, zone, date and unchanged historical occurrence identity',()=>{
+  const selected:HistoricalTaskFocus={owner,today,zone,day,reported:'done',row:{id:'one',task_id:'task',day,title:'Unfinished',kind:'one_off',status:'pending',archived:false,minutes:25,important:false,clock:null,at:null,corrected_status:null,carried_on:null}};
+  const actual=parseRecoverySnapshot(base,owner,today,zone,day)!.rows[0];
+  expect(historicalTaskFocusCurrent(selected,owner,today,zone,day)).toBe(true);
+  for(const [o,d,z,source] of [['other',today,zone,day],[owner,'2026-12-24',zone,day],[owner,today,'UTC',day],[owner,today,zone,'2026-12-21']])expect(historicalTaskFocusCurrent(selected,o,d,z,source)).toBe(false);
+  expect(sameHistoricalTaskFocus(selected,actual)).toBe(true);
+  for(const changed of [{...actual,id:'other'},{...actual,taskId:'other'},{...actual,title:'Revised'},{...actual,status:'done' as const},{...actual,unavailable:true},{...actual,kind:'routine' as const},{...actual,carriedOn:today},{...actual,correction:{status:'done' as const,reportedOn:today,revision:1}}])expect(sameHistoricalTaskFocus(selected,changed)).toBe(false);
+ });
 });

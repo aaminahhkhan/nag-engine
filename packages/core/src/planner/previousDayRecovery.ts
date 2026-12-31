@@ -1,5 +1,6 @@
 import {validProjectDate,type ProjectCard} from './projects';
 import {normalizeChatNamedDate} from './chatTimeWords';
+import type {SavedTaskRow} from './chatSavedTaskLookup';
 
 export type CarryReview={id:string;title:string;effort:number;important:boolean;durationMinutes:number|null};
 export type RecoveryStatus='pending'|'done'|'skipped';
@@ -10,6 +11,18 @@ export const recoveryStatusLabel=(status:RecoveryStatus)=>status==='done'?'Done'
 export type RecoveryRow={id:string;taskId:string;status:'pending'|'done'|'skipped';title:string|null;kind:'one_off'|'routine'|null;unavailable:boolean;carriedOn:string|null;carryReview:CarryReview|null;canCorrect:boolean;correction:HistoryCorrection|null};
 export type CarryReceipt={sourceOccurrenceId:string;successorTaskId:string;successorOccurrenceId:string;targetDay:string};
 export type RecoverySnapshot={day:string;closed:boolean;rows:RecoveryRow[]};
+/** Ephemeral direction from a verified task lookup to the exact historical
+ * entry. The recovery snapshot is still the only source for a correction. */
+export type HistoricalTaskFocus={owner:string;today:string;zone:string;day:string;row:SavedTaskRow;reported:'done'|'pending'};
+export function historicalTaskFocusCurrent(focus:HistoricalTaskFocus,owner:string,today:string,zone:string,day:string):boolean{
+ return focus.owner===owner&&focus.today===today&&focus.zone===zone&&focus.day===day&&focus.row.day===day&&historyDays(today).includes(day);
+}
+export function sameHistoricalTaskFocus(focus:HistoricalTaskFocus,row:RecoveryRow):boolean{
+ const prior=focus.row;
+ return prior.id===row.id&&prior.task_id===row.taskId&&prior.title===row.title&&prior.status===row.status&&prior.kind===row.kind&&
+  prior.archived===row.unavailable&&prior.corrected_status===(row.correction?.status??null)&&prior.carried_on===row.carriedOn;
+}
+
 
 /** Yesterday first; never use the device's calendar or cross the bounded window. */
 export function recoveryDays(today:string):string[]{

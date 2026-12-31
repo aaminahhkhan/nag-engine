@@ -239,6 +239,16 @@ def advice_account(email=ADVICE_USER):
         tid=add_task(a,name,date,duration=minutes)
         next(o for o in a["occurrences"].values() if o["task_id"]==tid).update(status="skipped",qa_corrected_status=corrected,qa_carried_on=carried)
     add_task(a,"Advice pending",today.isoformat(),duration=30)
+    if email==ADVICE_USER and os.environ.get("LIFEQUEST_QA_DATED_STATUS")=="1":
+        add_task(a,"Write report",today.isoformat(),duration=15)
+        historical=(today-timedelta(days=4)).isoformat()
+        for minutes in (20,40):
+            tid=add_task(a,"Duplicate historical report",historical,duration=minutes)
+            next(o for o in a["occurrences"].values() if o["task_id"]==tid).update(status="skipped")
+        older=(today-timedelta(days=15)).isoformat()
+        tid=add_task(a,"Older completed report",older,duration=10)
+        next(o for o in a["occurrences"].values() if o["task_id"]==tid).update(status="done")
+        a["closures"].add(older)
     if email==ADVICE_USER:
         # Only the actual later-date advice account sees these saved rows.
         # A dense date exceeds a single verified page; advice must not
@@ -1568,6 +1578,14 @@ class Handler(BaseHTTPRequestHandler):
                 rows.append({"id":row["id"],"task_id":row["task_id"],"status":row["status"],"title":task["title"] if task else None,
                     "kind":task["kind"] if task else None,"unavailable":not task or bool(task.get("archived_at")),
                     "can_correct":False,"can_carry":False})
+                if os.environ.get("LIFEQUEST_QA_DATED_STATUS")=="1":
+                    # Read-only, explicitly opt-in record shape matching recovery_day_snapshot.
+                    # The real correction RPC remains covered by isolated SQL and synthetic UI tests.
+                    closed=day.isoformat() in a["closures"]
+                    corrected=row.get("qa_corrected_status") if closed else None
+                    carried=row.get("qa_carried_on")
+                    rows[-1].update(carried_on=carried,can_correct=bool(closed and task and (today-day).days<=7 and not carried),
+                        correction_revision=1 if corrected else None,corrected_status=corrected,corrected_on=today.isoformat() if corrected else None)
             return self.respond({"owner_id":owner,"profile_day":today.isoformat(),"profile_timezone":zone,"day":day.isoformat(),"closed":day.isoformat() in a["closures"],"rows":rows})
         if action=="create_reviewed_promise" and os.environ.get("LIFEQUEST_QA_PROMISE_LATER")=="1":
             # Narrow real-HTTP fixture for an exact one-off contract. The

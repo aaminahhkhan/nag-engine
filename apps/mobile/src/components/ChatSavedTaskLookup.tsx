@@ -7,16 +7,16 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 const label=(status:SavedTaskRow['status'])=>status==='done'?'Checked off':status==='skipped'?'Skipped':'Pending';
-type Props={owner:string;today:string;zone:string;query:SavedTaskQuery;matchMode?:'exact'|'contains';ready:boolean;onClose:()=>void}&(
- {onOpen:(day:string)=>void;canOpen:(day:string)=>boolean;onReference?:(row:SavedTaskRow|null)=>void;onChoosePromiseTask?:never}|
+type Props={owner:string;today:string;zone:string;query:SavedTaskQuery;reported?:'done'|'pending';matchMode?:'exact'|'contains';ready:boolean;onClose:()=>void}&(
+ {onOpen:(day:string,row?:SavedTaskRow)=>void;canOpen:(day:string)=>boolean;onReference?:(row:SavedTaskRow|null)=>void;onChoosePromiseTask?:never}|
  {onChoosePromiseTask:(row:SavedTaskRow,description:string)=>void;onOpen?:never;canOpen?:never;onReference?:never}
 );
-export default function ChatSavedTaskLookup({owner,today,zone,query,matchMode='exact',ready,onClose,onOpen,canOpen,onReference,onChoosePromiseTask}:Props){
+export default function ChatSavedTaskLookup({owner,today,zone,query,reported,matchMode='exact',ready,onClose,onOpen,canOpen,onReference,onChoosePromiseTask}:Props){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const [attempt,setAttempt]=useState(0),[result,setResult]=useState<{key:string;value:SavedTaskResult}|null>(null),[failed,setFailed]=useState(false),
  [selected,setSelected]=useState<string|null>(null),[limit,setLimit]=useState(6);
  const promisePick=!!onChoosePromiseTask;
- const key=JSON.stringify([owner,today,zone,query,matchMode,ready,attempt,promisePick]),liveKey=useRef(key);liveKey.current=key;
+ const key=JSON.stringify([owner,today,zone,query,reported,matchMode,ready,attempt,promisePick]),liveKey=useRef(key);liveKey.current=key;
  const value=ready&&result?.key===key&&profileDayKey(new Date(),zone)===today?result.value:null;
  useEffect(()=>{
   let live=true;const controller=new AbortController();
@@ -43,26 +43,28 @@ export default function ChatSavedTaskLookup({owner,today,zone,query,matchMode='e
  const rows=value?(promisePick?value.rows.filter(row=>eligiblePromiseOneOff(row,today)):value.rows):[];
  const chosen=rows.find(row=>row.id===selected);
  const referenceCallback=useRef(onReference);referenceCallback.current=onReference;
- const referable=chosen&&value&&distinguishableTaskReference(chosen,value.rows)?chosen:null;
+ // A dated personal report is a historical read, not an actionable task reference.
+ const referable=!reported&&chosen&&value&&distinguishableTaskReference(chosen,value.rows)?chosen:null;
  useEffect(()=>{referenceCallback.current?.(referable);return()=>referenceCallback.current?.(null);},[key,referable]);
  const open=!!chosen&&(promisePick?eligiblePromiseOneOff(chosen,today):canOpen?.(chosen.day)===true),currentDay=profileDayKey(new Date(),zone)===today;
  const describe=(row:SavedTaskRow)=>formatProjectDate(row.day)+' · '+laterAgendaClock(row,zone)+(row.minutes!==null?' · '+row.minutes+' min':'')+(row.important?' · Important':'')+(rows.length>1?' · saved entry '+(rows.findIndex(item=>item.id===row.id)+1)+' of '+rows.length:'');
- const openButton=()=> <Pressable accessibilityRole="button" accessibilityState={{disabled:!open}} disabled={!open} onPress={()=>{if(chosen&&open&&liveKey.current===key&&profileDayKey(new Date(),zone)===today){if(onChoosePromiseTask)onChoosePromiseTask(chosen,describe(chosen));else onOpen?.(chosen.day);}}} style={({pressed})=>[s.primary,open?buttons.primary:s.disabled,pressed&&open&&buttons.pressed]}>
+ const openButton=()=> <Pressable accessibilityRole="button" accessibilityState={{disabled:!open}} disabled={!open} onPress={()=>{if(chosen&&open&&liveKey.current===key&&profileDayKey(new Date(),zone)===today){if(onChoosePromiseTask)onChoosePromiseTask(chosen,describe(chosen));else onOpen?.(chosen.day,chosen);}}} style={({pressed})=>[s.primary,open?buttons.primary:s.disabled,pressed&&open&&buttons.pressed]}>
      <Text style={open?buttons.label:s.disabledLabel}>{promisePick?(chosen?'Use this saved task':'Choose a saved task'):chosen?'Open '+formatProjectDate(chosen.day):'Choose an entry to open its day'}</Text>
     </Pressable>;
  return <View testID={promisePick?'promise-saved-task-results':matchMode==='contains'?'agenda-saved-task-results':'chat-saved-task-lookup'} style={s.panel}>
-  <View style={s.head}><View style={s.headRow}><Text style={s.kicker}>{promisePick?'PENDING ONE-OFFS · READ ONLY':'SAVED TASKS · READ ONLY'}</Text>
+  <View style={s.head}><View style={s.headRow}><Text style={s.kicker}>{promisePick?'PENDING ONE-OFFS · READ ONLY':reported?'PAST TASK REPORT · REVIEW':'SAVED TASKS · READ ONLY'}</Text>
    <Pressable accessibilityRole="button" accessibilityLabel={matchMode==='contains'?'Change saved task search':'Close task lookup'} onPress={onClose} style={s.close}><Text style={s.link}>{matchMode==='contains'?'Change search':'Close'}</Text></Pressable></View>
    <Text accessibilityRole="header" style={s.title}>{matchMode==='contains'?'Matches for “'+query.title+'”':query.title}</Text>
    <Text style={s.copy}>{query.start===query.end?formatProjectDate(query.start):formatProjectDate(query.start)+' – '+formatProjectDate(query.end)}</Text>
-   <Text style={s.copy}>Saved entries only, using current task names. Not a guess about work you did.</Text>
+   {!reported&&<Text style={s.copy}>Saved entries only, using current task names. Not a guess about work you did.</Text>}
+   {reported&&<View style={s.notice}><Text style={s.reported}>You reported: {reported==='done'?'Done':'Left open'}</Text><Text style={s.copy}>Compare your report with the saved result. Review a correction on the saved day; no task or reward changed.</Text></View>}
   </View>
   {!value?<View style={[s.notice,(!ready||failed||!currentDay)&&s.warning]}><Text accessibilityLiveRegion="polite" style={s.copy}>{!ready||!currentDay?(matchMode==='contains'?'Your saved calendar is unavailable or changed. Return to Agenda and refresh.':'Your saved calendar is unavailable or changed. Ask again when it is ready.'):failed?'I couldn’t verify the saved entries. This is not an empty result.':'Checking saved entries…'}</Text>
    {failed&&ready&&currentDay&&<Pressable accessibilityRole="button" onPress={()=>setAttempt(n=>n+1)} style={s.secondary}><Text style={s.link}>Retry task lookup</Text></Pressable>}</View>:<>
    {value.outcome==='too_many'?<View style={s.notice}><Text style={s.copy}>More than 24 saved entries match. {promisePick?'Narrow the name fragment or choose one exact date.':query.start===query.end?'Open the saved day to review them in Agenda.':matchMode==='contains'?'Narrow the name fragment or choose one date above.':'Ask about one exact date, for example “task status: '+query.title+' today”.'}</Text>
       {!promisePick&&query.start===query.end&&canOpen?.(query.start)&&<Pressable accessibilityRole="button" style={[s.primary,buttons.primary]} onPress={()=>{if(liveKey.current===key&&profileDayKey(new Date(),zone)===today)onOpen?.(query.start);}}><Text style={buttons.label}>Open {formatProjectDate(query.start)}</Text></Pressable>}</View>:
     rows.length===0?<Text style={[s.copy,s.notice]}>{promisePick?'No matching pending one-off is saved on these dates. Settled tasks and routine entries are not eligible here.':matchMode==='contains'?'No saved entry matches that name fragment in these dates. Future routine entries may not have been created yet.':'No saved entry with that exact name in these dates. Future routine entries may not have been created yet.'}</Text>:<>
-    <Text style={s.resultCount}>{rows.length} saved {rows.length===1?'entry':'entries'} · {promisePick?'choose the exact task':rows.length===1?'refresh to check changes':'choose a date to open'}</Text>
+    <Text style={s.resultCount}>{rows.length} saved {rows.length===1?'entry':'entries'} · {promisePick?'choose the exact task':rows.length===1?'refresh to check changes':reported?'choose the exact entry':'choose a date to open'}</Text>
     {rows.slice(0,limit).map((row,i)=>{
      const tone=row.status==='done'?semantic.done:row.status==='skipped'?semantic.muted:semantic.plan;
      const checked=selected===row.id;const clock=laterAgendaClock(row,zone);
@@ -91,7 +93,7 @@ const styles=StyleSheet.create({
  head:{padding:10,gap:4,borderRadius:8,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border},
  headRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},
  kicker:{fontSize:10,letterSpacing:.5,fontWeight:'800',color:semantic.plan.ink,flexShrink:1},title:{fontSize:19,lineHeight:24,fontWeight:'800',color:blue.ink},
- copy:{fontSize:13,lineHeight:19,color:blue.secondary},notice:{padding:10,borderRadius:6,backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,gap:7},
+ reported:{fontSize:14,lineHeight:20,fontWeight:'800',color:blue.ink},copy:{fontSize:13,lineHeight:19,color:blue.secondary},notice:{padding:10,borderRadius:6,backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,gap:7},
  warning:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},close:{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center'},
  link:{fontSize:13,fontWeight:'800',color:semantic.paperLink,textAlign:'center'},resultCount:{fontSize:13,color:blue.secondary,fontWeight:'700'},
  resultGroup:{gap:5},row:{borderRadius:8,borderWidth:2,padding:9,gap:5,minHeight:64},selected:{borderLeftWidth:5,paddingLeft:6},

@@ -695,6 +695,13 @@ def reviewed_agenda_schedule(include_exceptions=True):
     fill("Message X","Find task: Birch archived history",clear=True);button("Send message")
     ui.scroll_find("Checked off · One-off · Archived")
     ui.capture("native-chat-saved-task-history");button("Close task lookup",scroll=True)
+    fill_chat_command("I finished Birch archived history 12 days ago");button("Send message")
+    ui.scroll_find("PAST TASK REPORT · REVIEW");ui.scroll_find("You reported: Done");ui.scroll_find("Checked off · One-off · Archived")
+    old_report_day=native_now().date()-timedelta(days=12)
+    button("Open "+str(old_report_day.day)+old_report_day.strftime(" %b %Y"),scroll=True)
+    ui.find("Day history");ui.scroll_find("Selected past task");ui.scroll_find("Birch archived history")
+    ui.scroll_find("Task history is read-only after 7 days.",exact=False)
+    ui.capture("native-dated-task-report-exact-history");button("← Chat");ui.find("Message X")
     # Ordinary Agenda can now find the same exact archived record without X.
     button("Home");button("Agenda");button("Find saved task across dates",scroll=True)
     ui.find("Find a task");fill("Search saved task names","archived hist",clear=True)
