@@ -50,6 +50,23 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_progression_transport_fault_is_scoped_and_does_not_mutate_values(self):
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.account(fixture.AGENDA_USER,"Agenda Birch")
+        token,owner=self.login(fixture.EXISTING)
+        other,other_owner=self.login(fixture.AGENDA_USER)
+        endpoint="/qa/progression-read-fault"
+        path="/rest/v1/user_state?user_id=eq."+owner
+        state=self.call(path,token,method="GET")[1]
+        args={"email":fixture.EXISTING,"enabled":True}
+        self.assertEqual(self.call(endpoint,data=args)[0],403)
+        self.assertEqual(self.call(endpoint,data={"email":fixture.AGENDA_USER,"enabled":True},control="local-fixture-clock")[0],403)
+        self.assertEqual(self.call(endpoint,data=args,control="local-fixture-clock"),(200,{"enabled":True}))
+        self.assertEqual(self.call(path,token,method="GET")[0],503)
+        self.assertEqual(self.call("/rest/v1/user_state?user_id=eq."+other_owner,other,method="GET")[0],200)
+        self.assertEqual(fixture.ACCOUNTS[fixture.EXISTING]["state"],state)
+        self.assertEqual(self.call(endpoint,data={**args,"enabled":False},control="local-fixture-clock"),(200,{"enabled":False}))
+        self.assertEqual(self.call(path,token,method="GET"),(200,state))
+
     def test_disposable_account_deletion_exact_receipt_and_session_isolation(self):
         status,registered=self.call("/auth/v1/signup",data={"email":fixture.FRESH,"password":fixture.PASSWORD})
         self.assertEqual(status,200)

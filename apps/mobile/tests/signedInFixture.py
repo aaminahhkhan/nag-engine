@@ -941,6 +941,16 @@ class Handler(BaseHTTPRequestHandler):
                 started=[r for r in a["return_breaks"].values() if r["outcome"]=="started"]
                 return self.respond({"pokes":len(times),"span_ms":round((times[-1]-times[0]).total_seconds()*1000) if times else 0,
                     "started":len(started),"duration_seconds":started[0]["duration_seconds"] if started else None})
+            # Isolated test transport only: fail one fictional account's
+            # progression GETs, without changing the saved state or another
+            # owner. This is not exposed by the app or a production endpoint.
+            if self.command=="POST" and u.path=="/qa/progression-read-fault":
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email","enabled"} or b["email"]!=EXISTING or type(b["enabled"]) is not bool:
+                    return self.reject("QA control required",403)
+                a=ACCOUNTS.get(EXISTING)
+                if not a:return self.reject("Fixture account unavailable",404)
+                a["progression_read_fault"]=b["enabled"]
+                return self.respond({"enabled":b["enabled"]})
             if self.command=="POST" and u.path=="/qa/passive-result":
                 if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER,PLAN_USER,LATE_USER,*OVERDUE_USERS,*COMPLETION_USERS):
                     return self.reject("QA control required",403)
@@ -1069,6 +1079,7 @@ class Handler(BaseHTTPRequestHandler):
                 if endpoint == "profiles":
                     return self.respond(a["profile"])
                 if endpoint == "user_state":
+                    if a.get("progression_read_fault"):return self.reject("Fictional progression read unavailable",503)
                     return self.respond(a["state"])
                 if endpoint == "config" and os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
                     return self.respond(get_filtered([{"key":"level_xp_base","value":50},{"key":"task_earning_model","value":"focus"},{"key":"focus_rewards_enabled","value":True}],q))

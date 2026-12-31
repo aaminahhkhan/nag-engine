@@ -1,4 +1,4 @@
-import {parseProgressionRules,type ProgressionRules} from '@foundation/core';
+import {parseProgressionRules,validPlayerProgressState,type ProgressionRules} from '@foundation/core';
 import {parseRoutineStopReceipt,type ReviewedRoutineStop,type RoutineStopOutcome} from '@foundation/core';
 import {parseReviewedPromiseReceipt,type ReviewedPromiseRequest,type ReviewedPromiseReceipt} from '@foundation/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -279,6 +279,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   },[]);
   const historyReadyRef=useRef(false);
   const taskSnapshotReadyRef=useRef(false);
+  // No tier-, streak- or cooldown-based in-app cues from an unverified row.
+  const progressionReadReadyRef=useRef(false);
   const heldTaskReminders=useRef<DeferredTaskReminder[]>([]);
   const heldRequireRefresh=useRef(false);
   const shutdownInFlightRef=useRef(false);
@@ -369,6 +371,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
   const presentNag = useCallback((nag:Nag|null,screen:string,overrideState?:EngineUserState,claim?:PassiveNagClaim)=>{
     if(!nag)return false;
+    if(!progressionReadReadyRef.current){controllerRef.current.discardUndeliveredNag(nag);return false;}
     const now=getNow(),latest=latestRef.current,state=overrideState??toEngineState(latest.profile,latest.userState);
     const visible=latest.screen===screen&&canShowInAppNag({state,screen,now,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:latest.nagsSuspended,inAppPaused:latest.inAppPaused,cooldown:!!controllerRef.current.getCooldownUntil(now),nag});
     if(requiresPassiveNagClaim(nag.rule_id)&&(!claim||claim.owner_id!==session.user.id||claim.rule_id!==nag.rule_id||
@@ -410,7 +413,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const timer=setTimeout(()=>{
           if(activeNagRef.current?.nag!==nag)return;
           const data=latestRef.current,at=getNow(),currentState=toEngineState(data.profile,data.userState);
-          if(data.screen!==screen||!canShowInAppNag({state:currentState,screen,now:at,foreground:isAppForeground(),suspended:data.nagsSuspended,inAppPaused:data.inAppPaused,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})||
+          if(!progressionReadReadyRef.current||data.screen!==screen||!canShowInAppNag({state:currentState,screen,now:at,foreground:isAppForeground(),suspended:data.nagsSuspended,inAppPaused:data.inAppPaused,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})||
             !nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,currentState.timezone,currentState.evening_review_time,currentState.morning_review_time)){
             clearActiveNag();return;
           }
@@ -452,7 +455,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       // G11: an in-app task reminder is temporarily held only while this
       // same signed-in foreground session is otherwise allowed to remind.
       // Off, quiet time, cooldown and background discard held phases.
-      if(!activeProfile?.onboarded_at||!canShowInAppNag({state,screen:'home',now,foreground,suspended:false,inAppPaused:latest.inAppPaused,cooldown})){
+      if(!activeState||!progressionReadReadyRef.current||!activeProfile?.onboarded_at||!canShowInAppNag({state,screen:'home',now,foreground,suspended:false,inAppPaused:latest.inAppPaused,cooldown})){
         heldTaskReminders.current=[];heldRequireRefresh.current=false;return;
       }
       if(!taskSnapshotReadyRef.current||(!overrideOccurrences&&(latest.loading||latest.busy))||!historyReadyRef.current)return;
@@ -560,7 +563,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const relevant=()=>{
           const data=latestRef.current,at=getNow(),current=toEngineState(data.profile,data.userState);
           return refreshOwnerMounted.current&&passiveClaims.current===claimState&&claimState.pending===request.claim_id&&
-            claimSurfaceEpoch.current===epoch&&refreshVersion.current===version&&taskSnapshotReadyRef.current&&historyReadyRef.current&&
+            claimSurfaceEpoch.current===epoch&&refreshVersion.current===version&&progressionReadReadyRef.current&&taskSnapshotReadyRef.current&&historyReadyRef.current&&
             !calendarChangeRef.current&&!data.busy&&activeNagRef.current===priorNag&&data.screen===screen&&
             current.timezone===request.zone&&localDateForTimezone(request.zone,at)===request.day&&
             (nag.rule_id!==CALM_RETURN_RULE||!!nag.calm_return_target&&calmReturnMatchesCooldown(nag.calm_return_target,current))&&
@@ -652,7 +655,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         setLoading(true);
       }
       setError(null);
-      let completeAgenda=false;
+      let completeAgenda=false,progressionVerified=false;
 
       try {
         try{await recoverShutdown(session.user.id);}
@@ -937,11 +940,16 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
         if (!isCurrent()) return;
         let nextState: UserStateData | null = null;
-        if (stateError) {
-          setProgressionRules(null);
-          setError(stateError.message);
+        // The requested owner is also echoed by real PostgREST rows. Old
+        // local fixture adapters may omit the optional owner field; a present
+        // mismatched identity or invalid numerical state is never rendered.
+        if (stateError||!validPlayerProgressState(stateRow)||(stateRow?.user_id!==undefined&&stateRow.user_id!==session.user.id)) {
+          progressionReadReadyRef.current=false;
+          setUserState(null);setProgressionRules(null);clearActiveNag();
+          setError(stateError?.message??'Could not verify saved progression. Nothing was changed.');
         } else {
           nextState = stateRow as UserStateData;
+          progressionVerified=true;progressionReadReadyRef.current=true;
           // The authoritative cooldown must not wait on unrelated history,
           // promises or task-lock reads. Hydrate it with the state response.
           const stateNow=getNow();
@@ -1028,7 +1036,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         setNowTick(now);
 
         // Fire H3/H4 if a past day closure just broke a streak or reached a milestone
-        if (latestDayCloseEvent&&historyReadyRef.current) {
+        if (latestDayCloseEvent&&nextState&&historyReadyRef.current) {
           const closeNag = controllerRef.current.recordDayClosed({
             date: latestDayCloseEvent.date,
             goodDay: latestDayCloseEvent.good_day,
@@ -1045,7 +1053,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }
 
         // Fire H2 on initial session open if user was away 3+ days
-        if (!initialOpenLoggedRef.current&&historyReadyRef.current) {
+        if (!initialOpenLoggedRef.current&&nextState&&historyReadyRef.current) {
           initialOpenLoggedRef.current = true;
           const openNag = controllerRef.current.recordAppOpened({
             now,
@@ -1160,7 +1168,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         // clock reaches that mark, then recheck the same owner/day/row before
         // a single read. Never widen claim or display eligibility.
         const cueForeground=()=>isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden');
-        if(isCurrent()&&completeAgenda&&nextProfile?.onboarded_at&&nextProfile.nags_enabled&&cueForeground()){
+        if(isCurrent()&&completeAgenda&&nextState&&nextProfile?.onboarded_at&&nextProfile.nags_enabled&&cueForeground()){
           const client=supabase;
           const cueKind:CompletionCueReadKind=lateCompletionClock(getNow(),activeTimezone)?'late':'timed';
           const plan=planCompletionCueRead(mergedOccurrences,getNow(),occurrenceDate,activeTimezone,cueKind,nextState?.cooldown_until);
@@ -1199,10 +1207,16 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       } catch (err) {
         if (isCurrent()) setError(formatError(err, 'Failed to load your tasks.'));
       } finally {
-        if (isCurrent()){setLoading(false);setAgendaUnavailable(!completeAgenda);}
+        if (isCurrent()){
+          // A refresh may stop before reaching the progression read (for
+          // example, a disconnected profile request). Do not show old
+          // balances as current or play a cue based on default numbers.
+          if(!progressionVerified){progressionReadReadyRef.current=false;setUserState(null);setProgressionRules(null);clearActiveNag();}
+          setLoading(false);setAgendaUnavailable(!completeAgenda);
+        }
       }
     },
-    [session.user.id, runDueTaskCheck,applyConfirmedLockResult,agendaReadback.persist]
+    [session.user.id, runDueTaskCheck,applyConfirmedLockResult,agendaReadback.persist,clearActiveNag]
   );
 
   refreshDataRef.current = refreshData;

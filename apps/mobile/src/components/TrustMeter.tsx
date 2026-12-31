@@ -10,13 +10,13 @@ type TrustMeterProps = {
   trust: number|null;
   level: number|null;
   history:{current:number|null};
-  streakCurrent?: number;
-  streakBest?: number;
+  streakCurrent?: number|null;
+  streakBest?: number|null;
 };
 
 /** Show authoritative trust changes once, including a change while another
  * screen was open. The shared history lives only in the signed-in shell. */
-export default function TrustMeter({trust,level,history,streakCurrent=0,streakBest=0}:TrustMeterProps) {
+export default function TrustMeter({trust,level,history,streakCurrent=null,streakBest=null}:TrustMeterProps) {
   const styles=usePaletteStyles(paletteBase_styles);
 
   const known=typeof trust==='number'&&Number.isFinite(trust)&&typeof level==='number'&&Number.isFinite(level);
@@ -27,7 +27,7 @@ export default function TrustMeter({trust,level,history,streakCurrent=0,streakBe
   const fill=useRef(new Animated.Value(history.current??clamped??0)).current;
   const [delta,setDelta]=useState<number|null>(null);
   useLayoutEffect(()=>{
-    if(clamped===null){setDelta(null);fill.setValue(0);return;}
+    if(clamped===null){setDelta(null);history.current=null;fill.setValue(0);return;}
     const before=history.current;history.current=clamped;
     if(before===null||before===clamped){setDelta(null);fill.setValue(clamped);return;}
     setDelta(clamped-before);
@@ -41,15 +41,15 @@ export default function TrustMeter({trust,level,history,streakCurrent=0,streakBe
   return (
     <View
       accessible
-      accessibilityLabel={`Streak ${streakCurrent} days, best ${streakBest}. ${clamped===null?'Trust unavailable':`Trust ${clamped} of ${ceiling}, tier ${tier}`}${delta!==null?`, change ${delta>0?'+':''}${delta}`:''}`}
+      accessibilityLabel={`${streakCurrent===null||streakBest===null?'Streak unavailable.':`Streak ${streakCurrent} days, best ${streakBest}.`} ${clamped===null?'Trust unavailable':`Trust ${clamped} of ${ceiling}, tier ${tier}`}${delta!==null?`, change ${delta>0?'+':''}${delta}`:''}`}
       style={styles.container}
     >
       <View style={styles.topRow}>
         <View style={styles.streakBlock}>
           <Text style={styles.streakLabel}>
-            Streak: <Text style={styles.streakValue}>{streakCurrent}d</Text>
+            Streak: <Text style={styles.streakValue}>{streakCurrent===null?'—':streakCurrent+'d'}</Text>
           </Text>
-          <Text style={styles.bestLabel}>Best {streakBest}d</Text>
+          <Text style={styles.bestLabel}>Best {streakBest===null?'—':streakBest+'d'}</Text>
         </View>
 
         <View style={styles.trustLabelRow}>

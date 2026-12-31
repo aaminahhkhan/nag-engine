@@ -19,7 +19,7 @@ import {
   View,
 } from 'react-native';
 import {
-  selectHomeTasks,
+  selectHomeTasks,validPlayerProgressState,
   homePriorityState,homeSchedulePreview,formatProjectDate,type HomeDeadlinePreview,
   type NamedStudyBlock,
   equippedPlayerTitle,
@@ -262,10 +262,11 @@ export default function HomeScreen({
     hasLocation={hasPrayerLocation} locationReady={prayerSetupReady} now={now} onOpenLocation={onOpenPrayerLocation} onOpenHistory={onOpenPrayerHistory}
     onTogglePrayer={onTogglePrayer} prayers={prayerOccurrences} timeZone={prayerTimeZone}
     selectedPrayerId={selectedPrayerId}/>:null;
-  const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);
-  const character=equippedPlayerCharacter(userState?.equipped_character,userState?.title_level_reached,userState?.player_look_owned);
-  const starIcons=!!equippedPlayerIconSkin(userState?.equipped_icon_skin,userState?.title_level_reached,userState?.player_style_owned);
-  const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
+  const progression=validPlayerProgressState(userState)?userState:null;
+  const companion=equippedPlayerCompanion(progression?.equipped_companion,progression?.title_level_reached);
+  const character=equippedPlayerCharacter(progression?.equipped_character,progression?.title_level_reached,progression?.player_look_owned);
+  const starIcons=!!equippedPlayerIconSkin(progression?.equipped_icon_skin,progression?.title_level_reached,progression?.player_style_owned);
+  const playerTitle = equippedPlayerTitle(progression?.equipped_title,progression?.title_level_reached);
 
   return (
     <View style={styles.root} testID="home-blue-hour">
@@ -282,7 +283,7 @@ export default function HomeScreen({
               style={styles.levelBadge}
             >
               {character&&<View testID="home-player-character"><PlayerCharacterArt character={character} scale={2}/></View>}
-              <Text style={styles.levelBadgeText}>Lv.{userState?.level ?? 1}</Text>
+              <Text style={styles.levelBadgeText}>Lv.{progression?.level ?? '—'}</Text>
             </Pressable>
             <View style={styles.nameColumn}>
               <Text numberOfLines={1} style={styles.userName}>
@@ -295,11 +296,11 @@ export default function HomeScreen({
               <View style={styles.statsRow}>
                 <View style={styles.xpPill}>
                   <HomeQuestGlyph id="xp" size={14}/>
-                  <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
+                  <Text style={styles.xpPillText}>{progression?.xp_total ?? '—'} XP</Text>
                 </View>
                 <View style={styles.coinPill}>
                   <HomeQuestGlyph id="coin" size={14}/>
-                  <Text style={styles.coinPillText}>{userState?.coins ?? 0} Coins</Text>
+                  <Text style={styles.coinPillText}>{progression?.coins ?? '—'} Coins</Text>
                 </View>
               </View>
             </View>
@@ -333,13 +334,14 @@ export default function HomeScreen({
           </View>
         )}
 
+        {!progression&&<Text accessibilityLiveRegion="polite" testID="home-progression-unavailable" style={styles.progressionNotice}>{loading?'Checking saved progression…':'Progression unavailable. Refresh to check your saved balance.'}</Text>}
         {/* M8a Plain Streak & Trust Bar (number + tier name, no animation) */}
         <TrustMeter
-          level={userState?.level ?? null}
+          level={progression?.level ?? null}
           history={trustHistory}
-          streakBest={userState?.streak_best ?? 0}
-          streakCurrent={userState?.streak_current ?? 0}
-          trust={userState?.trust ?? null}
+          streakBest={progression?.streak_best ?? null}
+          streakCurrent={progression?.streak_current ?? null}
+          trust={progression?.trust ?? null}
         />
       </View>
 
@@ -624,6 +626,7 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
+  progressionNotice:{marginHorizontal:theme.spacing.md,marginBottom:theme.spacing.xs,color:blue.cream,fontSize:11,lineHeight:16},
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',

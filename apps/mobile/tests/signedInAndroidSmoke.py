@@ -3258,6 +3258,24 @@ def account_phase():
     ui.find("Returning River")
     ui.find("River private task", exact=False)
     ui.capture("returning-first-sign-in")
+    # Same installed account and real Home refresh; transport failure affects
+    # only the fictional user_state read. Keep the original Planner tests.
+    def progression_fault(enabled):
+        req=Request(f"http://127.0.0.1:{PORT}/qa/progression-read-fault",json.dumps({"email":EXISTING,"enabled":enabled}).encode(),{"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as response:assert json.load(response)=={"enabled":enabled}
+    ui.find("0 Coins")
+    try:
+        progression_fault(True);button("Refresh")
+        ui.find("Progression unavailable. Refresh to check your saved balance.")
+        ui.find("— Coins");ui.find("— XP");ui.find("Lv.—")
+        ui.find("River private task",exact=False)
+        ui.capture("native-progression-outage")
+        assert not ui.matching_node(ui.ui_tree(),"0 Coins",exact=True),"Unverified balance must not look like zero"
+        button("Open player profile");ui.scroll_find("Waiting for verified saved progression. No level or balance is assumed.")
+        button("Home");ui.find("— Coins")
+    finally:progression_fault(False)
+    button("Refresh");ui.find("0 Coins");ui.find("0 XP");ui.find("Lv.1");ui.capture("native-progression-recovered")
+    print("PASS: installed progression outage and real refresh recovery; no false zero, planner preserved.",flush=True)
     button("Chat with X",scroll=True);fill_chat_command("Wrap up my day",dismiss_fallback=False);button("Send message")
     ui.find("Evening wrap-up")
     button("Open tomorrow’s saved Agenda",scroll=True)
