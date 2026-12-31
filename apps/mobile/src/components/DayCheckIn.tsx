@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState,type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInMinutes, planDayCheckIn,freeTimeStudyKey,freeTimeLearningKey,type ProjectCard, type CheckInStage, type CheckInValues, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
+import { parseCheckInMinutes, planDayCheckIn,makeCheckInAdvice,type CheckInAdvice,freeTimeStudyKey,freeTimeLearningKey,type ProjectCard, type CheckInStage, type CheckInValues, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -10,7 +10,7 @@ import QuestArtBadge from './QuestArtBadge';
 export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks,cards=[], timeZone, ready, onLeaving, onClose, onResult, excluded, restPreference=0, values, onValues, previewNonce=0,departureReview,protectedChanged=false}: {
   stage: CheckInStage; checkedInAt: number; tasks: HomeTaskItem[];
   studyBlocks: readonly NamedStudyBlock[]; cards?:readonly ProjectCard[];timeZone: string; ready: boolean;
-  onLeaving: () => void; onClose: () => void; onResult: (text: string, suggestedId?: string) => void;
+  onLeaving: () => void; onClose: () => void; onResult: (text: string, suggestedId?: string, advice?:CheckInAdvice|null) => void;
   excluded: ReadonlySet<string>; restPreference?:number;
   departureReview?:ReactNode;protectedChanged?:boolean;
   values:CheckInValues;onValues:(values:Partial<CheckInValues>)=>void;previewNonce?:number;
@@ -52,6 +52,7 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks,cards
     }
     const open = show(plan.startsAt)+' to '+show(plan.endsAt);
     const boundary = plan.next ? ' before “'+plan.next.title+'”' : '';
+    const advice=makeCheckInAdvice(plan,tasks,{at:checkedInAt,travel:trip,rest:breakTime,window:workWindow,excluded});
     if(plan.choice.kind==='focus_in_progress'){
       onResult(lead+'Your focus timer for “'+plan.choice.title+'” overlaps that time. I won’t add another suggestion. Nothing moved.');return;
     }
@@ -60,17 +61,17 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks,cards
     }
     if(plan.choice.kind==='study'){
       const choice=plan.choice,topic=choice.session.topic||choice.exam;
-      onResult(lead+'After rest, '+open+' is open'+boundary+'. If you want to study, “'+topic+'” ('+choice.session.minutes+' min) from '+choice.exam+' fits. '+(choice.nearDeadline?'That exam is close. ':'')+'This is your saved block, not a new appointment. Nothing moved.',freeTimeStudyKey(choice.cardId,choice.session.id));return;
+      onResult(lead+'After rest, '+open+' is open'+boundary+'. If you want to study, “'+topic+'” ('+choice.session.minutes+' min) from '+choice.exam+' fits. '+(choice.nearDeadline?'That exam is close. ':'')+'This is your saved block, not a new appointment. Nothing moved.',freeTimeStudyKey(choice.cardId,choice.session.id),advice);return;
     }
     if(plan.choice.kind==='learning'){
       const choice=plan.choice;
-      onResult(lead+'After rest, '+open+' is open'+boundary+'. If you want to learn, “'+choice.step.title+'” ('+choice.step.minutes+' min) from '+choice.project+' fits. It is a saved ready step, not a new appointment. Nothing moved.',freeTimeLearningKey(choice.cardId,choice.step.id));return;
+      onResult(lead+'After rest, '+open+' is open'+boundary+'. If you want to learn, “'+choice.step.title+'” ('+choice.step.minutes+' min) from '+choice.project+' fits. It is a saved ready step, not a new appointment. Nothing moved.',freeTimeLearningKey(choice.cardId,choice.step.id),advice);return;
     }
     if (plan.choice.kind !== 'task') {
       onResult(lead+'After rest, you have '+open+boundary+'. Nothing on your flexible list fits. No need to fill it.'); return;
     }
     onResult(lead+'After rest, '+open+' is open'+boundary+'. If you want to work, “'+
-      plan.choice.task.title+'” fits ('+plan.choice.task.duration_min+' min). No tasks or reminders changed.', plan.choice.task.id);
+      plan.choice.task.title+'” fits ('+plan.choice.task.duration_min+' min). No tasks or reminders changed.', plan.choice.task.id,advice);
   }
 
   useEffect(()=>{if(previewNonce>handledPreview.current){handledPreview.current=previewNonce;preview();}},[previewNonce]);

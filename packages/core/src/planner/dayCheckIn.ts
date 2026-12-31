@@ -1,14 +1,16 @@
 import {isExplicitRestNow} from './chatRestIntent';
 import {profileDayKey} from '../clock/profileDay';
 import type { HomeTaskItem } from '../home/taskOrdering';
-import { chooseFreeTimeActivity } from './freeTime';
+import { chooseFreeTimeActivity,type FreeTimeActivityChoice } from './freeTime';
+import {agendaTimeline,type TimelineEntry} from './agendaTimeline';
+import type {AgendaPlanSource} from './agendaBatchSchedule';
 import { nextLocalDayBoundary } from './agendaDayPreview';
 import {activeStudyBlocks,type NamedStudyBlock} from './taskMove';
 import type {ProjectCard} from './projects';
 import {CHAT_DURATION_SOURCE,normalizeChatDuration} from './chatTimeWords';
 
 const MINUTE = 60_000;
-type Task = Pick<HomeTaskItem, 'id' | 'title' | 'status' | 'important' | 'duration_min' | 'scheduled_at'> & Partial<Pick<HomeTaskItem,'schedule_time'|'occurrence_date'>>;
+type Task = Pick<HomeTaskItem, 'id' | 'title' | 'status' | 'important' | 'duration_min' | 'scheduled_at'> & Partial<Pick<HomeTaskItem,'schedule_time'|'occurrence_date'|'task_id'|'kind'>>;
 export type CheckInStage = 'tentative' | 'leaving' | 'home';
 
 export function parseCheckInMinutes(value: string, maximum: number): number | null {
@@ -42,7 +44,11 @@ export function planDayCheckIn<T extends Task>(tasks: readonly T[], input: {
   if (startsAt.getTime() >= latest) return {kind:'no_window' as const, arrival, startsAt};
   const today=profileDayKey(now,timeZone);
   const dayTasks=tasks.filter(task=>!task.occurrence_date||task.occurrence_date===today);
-  const fixedTasks = dayTasks.filter(task => task.status === 'pending' && (task.scheduled_at || task.schedule_time));
+  // Canonical dated snapshots can include a still-pending timed entry from
+  // yesterday. It may occupy this morning, but can never be suggested as
+  // today's flexible work. Unknown carryover clocks fail closed.
+  const yesterday=today?new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10):null;
+  const fixedTasks = [...dayTasks,...tasks.filter(task=>!!yesterday&&task.occurrence_date===yesterday&&(!task.scheduled_at||profileDayKey(task.scheduled_at,timeZone)===yesterday))].filter(task => task.status === 'pending' && (task.scheduled_at || task.schedule_time));
   const unknownTime = fixedTasks.find(task => !task.scheduled_at || !Number.isFinite(Date.parse(task.scheduled_at)));
   if (unknownTime) return {kind:'unknown_time' as const, task:unknownTime, arrival};
   const scheduled = [
@@ -120,4 +126,61 @@ export function parseCheckInFollowUp(text:string,stage:CheckInStage):CheckInFoll
    if(!matched)return Object.keys(values).length>0||/\d/.test(s)&&/\b(?:minutes?|mins?|travel|rest|free|home|break)\b/.test(s)?{kind:'clarify'}:null;
  }
  return Object.keys(values).length?{kind:'values',values}:null;
+}
+
+
+/** An after-rest suggestion is a transient, exact read-only review. It
+ * records estimates, not actual travel, rest, attendance or a reservation. */
+export type CheckInAdviceTarget =
+  | {kind:'task';id:string;taskId:string;title:string;minutes:number;important:boolean}
+  | {kind:'study';cardId:string;exam:string;deadline:string;session:Extract<FreeTimeActivityChoice,{kind:'study'}>['session']}
+  | {kind:'learning';cardId:string;project:string;deadline:string;step:Extract<FreeTimeActivityChoice,{kind:'learning'}>['step']};
+export type CheckInAdvice={at:number;travel:number;rest:number;window:number;startsAt:number;endsAt:number;excluded:string[];target:CheckInAdviceTarget};
+export type CheckInAdviceSeed={owner:string;day:string;zone:string;advice:CheckInAdvice};
+type CheckInPlan=ReturnType<typeof planDayCheckIn>;
+
+function checkInAdviceTarget(choice:FreeTimeActivityChoice,tasks:readonly Task[]):CheckInAdviceTarget|null{
+ if(choice.kind==='task'){
+  const rows=tasks.filter(row=>row.id===choice.task.id);
+  if(rows.length!==1)return null;
+  const t=rows[0];if(!t.task_id||t.status!=='pending'||t.schedule_time||t.scheduled_at||!Number.isSafeInteger(t.duration_min)||t.duration_min!<1)return null;
+  return {kind:'task',id:t.id,taskId:t.task_id,title:t.title,minutes:t.duration_min!,important:t.important};
+ }
+ if(choice.kind==='study')return {kind:'study',cardId:choice.cardId,exam:choice.exam,deadline:choice.deadline,session:{...choice.session}};
+ if(choice.kind==='learning')return {kind:'learning',cardId:choice.cardId,project:choice.project,deadline:choice.deadline,step:{...choice.step,prerequisites:[...choice.step.prerequisites]}};
+ return null;
+}
+export function makeCheckInAdvice(plan:CheckInPlan,tasks:readonly Task[],input:{at:number;travel:number;rest:number;window:number;excluded:ReadonlySet<string>}):CheckInAdvice|null{
+ if(plan.kind!=='proposal')return null;
+ const target=checkInAdviceTarget(plan.choice,tasks);
+ return target?{at:input.at,travel:input.travel,rest:input.rest,window:input.window,startsAt:plan.startsAt.getTime(),endsAt:plan.endsAt.getTime(),excluded:[...input.excluded],target}:null;
+}
+/** Retain the chosen interval boundary and prior suggestion exclusions. An
+ * elapsed estimate cannot turn into a new or longer gap, even if it fits. */
+export function checkInAdviceMatches(seed:CheckInAdviceSeed,owner:string,day:string,zone:string,now:Date,tasks:readonly Task[],cards:readonly ProjectCard[],blocks:readonly NamedStudyBlock[],additionalExclusions:readonly string[]=[]):boolean{
+ const a=seed.advice,ms=now.getTime();
+ if(!owner||seed.owner!==owner||seed.day!==day||seed.zone!==zone||profileDayKey(now,zone)!==day||
+    !Number.isFinite(ms)||ms>=a.endsAt||profileDayKey(new Date(a.at),zone)!==day)return false;
+ const plan=planDayCheckIn(tasks,{checkedInAt:new Date(a.at),now,travel:a.travel,rest:a.rest,window:a.window,exclude:new Set([...a.excluded,...additionalExclusions]),timeZone:zone,studyBlocks:blocks,cards});
+ if(plan.kind!=='proposal'||plan.startsAt.getTime()<a.startsAt||plan.endsAt.getTime()!==a.endsAt)return false;
+ const target=checkInAdviceTarget(plan.choice,tasks);
+ return !!target&&JSON.stringify(target)===JSON.stringify(a.target);
+}
+/** Server snapshot carries pending ordinary/virtual occurrences including
+ * previous-day timed carryover. Preserve the local ordering of equal
+ * priority tasks, and retain local checked titles solely to avoid duplicate
+ * learning suggestions. No private card or care data is sent to the server. */
+export function checkInSnapshotTasks(rows:readonly AgendaPlanSource[],local:readonly HomeTaskItem[]):{tasks:Task[];excluded:string[]}{
+ const order=new Map(local.map((row,index)=>[row.id,index]));
+ const pending=rows.map(row=>({id:row.id,task_id:row.task_id,title:row.title,kind:row.kind,occurrence_date:row.day,status:'pending' as const,important:row.important,duration_min:row.minutes,scheduled_at:row.at,schedule_time:row.clock}))
+  .sort((a,b)=>(order.get(a.id)??Number.MAX_SAFE_INTEGER)-(order.get(b.id)??Number.MAX_SAFE_INTEGER)||a.id.localeCompare(b.id));
+ const pendingIds=new Set(pending.map(row=>row.id));
+ return {tasks:[...pending,...local.filter(row=>row.status!=='pending'&&!pendingIds.has(row.id))],excluded:rows.filter(row=>row.locked||row.virtual).map(row=>row.id)};
+}
+export function checkInAdviceTimelineEntry(seed:CheckInAdviceSeed,tasks:readonly HomeTaskItem[],cards:readonly ProjectCard[]):TimelineEntry|null{
+ const target=seed.advice.target;
+ if(target.kind==='learning')return null;
+ const rows=agendaTimeline(tasks,cards,[],seed.day,seed.zone);
+ return rows.find(row=>target.kind==='task'?row.source==='task'&&row.taskId===target.id&&row.day===seed.day&&row.status==='pending':
+   row.source==='study'&&row.studyRef?.cardId===target.cardId&&row.studyRef?.sessionId===target.session.id&&row.day===seed.day&&row.status==='pending')??null;
 }

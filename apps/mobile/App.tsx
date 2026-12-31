@@ -4,7 +4,7 @@ import AgendaWeekScreen from './src/components/AgendaWeekScreen';
 import {useInAppQuietPause} from './src/lib/useInAppQuietPause';
 import {InAppQuietPauseStrip,type QuietPauseEntry} from './src/components/InAppQuietPauseControls';
 import {taskSpotlightRows,taskSpotlightScopeCurrent,taskSpotlightSelection,type TaskSpotlightSeed} from '@foundation/core';
-import {homeCardDatePreview,sameHomeCardDate,type HomeCardDatePreview,homeScheduleSelection,homeWindowTimelineEntry,sameHomeWindowTarget,sameHomeWindowEntry,type HomeWindowTarget,type HomePublicWindowTarget,type TimelineEntry} from '@foundation/core';
+import {homeCardDatePreview,sameHomeCardDate,type HomeCardDatePreview,homeScheduleSelection,homeWindowTimelineEntry,sameHomeWindowTarget,sameHomeWindowEntry,type HomeWindowTarget,type HomePublicWindowTarget,type TimelineEntry,checkInAdviceMatches,checkInSnapshotTasks,checkInAdviceTimelineEntry,type CheckInAdviceSeed} from '@foundation/core';
 import {type MemoryManagementSeed} from '@foundation/core';
 import MemoryManagementReview from './src/components/MemoryManagementReview';
 import {type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
@@ -325,7 +325,7 @@ function SignedInShell({
   useEffect(()=>{if(route!=='cards'){setCardArchiveSeed(undefined);archiveChatReply.current=null;setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);}},[route]);
   const [returnToTimeline,setReturnToTimeline] = useState(false);
   const [timelineChatFocus,setTimelineChatFocus]=useState<DatedTimelineFocus>();
-  const [homeWindowFocus,setHomeWindowFocus]=useState<{owner:string;day:string;zone:string;target:HomePublicWindowTarget;entry:TimelineEntry}>();
+  const [homeWindowFocus,setHomeWindowFocus]=useState<{owner:string;day:string;zone:string;entry:TimelineEntry}&({target:HomePublicWindowTarget;checkIn?:never}|{checkIn:CheckInAdviceSeed;target?:never})>();
   useEffect(()=>{if(route!=='agenda'||!returnToTimeline)setHomeWindowFocus(undefined);},[route,returnToTimeline]);
   useEffect(()=>{if(!returnToTimeline)setTimelineChatFocus(undefined);},[returnToTimeline]);
   const [returnToProofPromise,setReturnToProofPromise]=useState(false);
@@ -627,14 +627,54 @@ function SignedInShell({
       setReturnToTimeline(true);setReturnToStudy(false);setReturnToUpcoming(false);setTimelineChatFocus(undefined);setInitialRecovery(false);setRecoveryOrigin(null);setAgendaAlert(null);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setSelectedPrayerId(undefined);setRouteRaw('agenda');
     });
   };
-  const openWindowEntry=homeWindowFocus&&homeWindowReady&&homeWindowFocus.owner===session.user.id&&homeWindowFocus.day===data.todayDate&&homeWindowFocus.zone===data.timezone&&profileDayKey(new Date(),data.timezone)===data.todayDate
-    ?homeWindowTimelineEntry(homeWindowFocus.target,projects.cards,protectedPlan.rows,data.todayDate,data.timezone):null;
-  const homeFocusedTimeline=homeWindowFocus?{entry:sameHomeWindowEntry(homeWindowFocus.entry,openWindowEntry)?openWindowEntry:null,checking:!homeWindowReady&&!data.error&&!protectedPlan.error&&!projects.error}:undefined;
+  const checkInAdviceLive=useRef({tasks:data.occurrences,blocks:protectedBlocks,ready:false,epoch:deadlineRouteEpoch.current.epoch});
+  checkInAdviceLive.current={tasks:data.occurrences,blocks:protectedBlocks,ready:homeWindowLive.current.ready&&data.calendarSnapshotReady,epoch:deadlineRouteEpoch.current.epoch};
+  const verifyCheckInAdviceSource=async(seed:CheckInAdviceSeed,guard:()=>boolean)=>{
+    const origin=currentPlan.current,epoch=checkInAdviceLive.current.epoch;
+    const current=()=>{const live=checkInAdviceLive.current;return guard()&&live.ready&&epoch===live.epoch&&samePlanSnapshot(origin)&&checkInAdviceMatches(seed,origin.owner,origin.day,origin.zone,new Date(),live.tasks,origin.cards,live.blocks);};
+    if(!supabase||!current()||!await verifyPlanSnapshot()||!current())return false;
+    const auth=await supabase.auth.getSession();
+    if(auth.error||auth.data.session?.user.id!==seed.owner||!current())return false;
+    // An owner/day-only read. No estimates, card, health or private plan
+    // details leave the device. New commitments or completed/scheduled
+    // work from another client cannot silently use the old suggestion.
+    const result=await supabase.rpc('reviewed_agenda_plan_snapshot',{expected_owner:seed.owner,expected_zone:seed.zone,expected_today:seed.day,target_day:seed.day});
+    const authenticated=await supabase.auth.getSession();
+    if(result.error||authenticated.error||authenticated.data.session?.user.id!==seed.owner||!current()||!await verifyPlanSnapshot()||!current())return false;
+    const snapshot=parseAgendaPlanSnapshot(result.data,seed.owner,seed.day,seed.day,seed.zone);
+    if(!snapshot)return false;
+    const remote=checkInSnapshotTasks(snapshot.rows,checkInAdviceLive.current.tasks);
+    return checkInAdviceMatches(seed,origin.owner,origin.day,origin.zone,new Date(Math.max(Date.now(),Date.parse(snapshot.at))),remote.tasks,origin.cards,checkInAdviceLive.current.blocks,remote.excluded)&&current();
+  };
+  const openCheckInAdvice=async(seed:CheckInAdviceSeed,guard:()=>boolean)=>{
+    const stillCurrent=()=>routeRef.current==='chat'&&guard();
+    if(!await verifyCheckInAdviceSource(seed,stillCurrent)||!stillCurrent())return false;
+    const target=seed.advice.target;
+    if(target.kind==='learning'){
+      return guardedRoute('cards',()=>{
+        setCardLearningStep({id:target.cardId,stepId:target.step.id,back:'chat'});setCardLearningRequested(true);setCheckinCardReturn(true);setCardOverviewRequested(false);
+        setDueRecallSeed(undefined);setRevisionBatchSeed(undefined);setLearningRoadmapSeed(undefined);setCardDeadlineSeed(undefined);setTimelineCardId(target.cardId);setReturnToTimeline(false);setReturnToStudy(false);setRouteRaw('cards');
+      });
+    }
+    const entry=checkInAdviceTimelineEntry(seed,checkInAdviceLive.current.tasks,currentPlan.current.cards);
+    if(!entry)return false;
+    return guardedRoute('agenda',()=>{
+      setHomeWindowFocus({owner:seed.owner,day:seed.day,zone:seed.zone,checkIn:seed,entry});
+      setReturnToTimeline(true);setReturnToStudy(false);setReturnToUpcoming(false);setTimelineChatFocus(undefined);setInitialRecovery(false);setRecoveryOrigin('chat');setAgendaAlert(null);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setSelectedPrayerId(undefined);setAgendaEntryVersion(n=>n+1);setRouteRaw('agenda');
+    });
+  };
+  const scopeMatches=homeWindowFocus&&homeWindowReady&&homeWindowFocus.owner===session.user.id&&homeWindowFocus.day===data.todayDate&&homeWindowFocus.zone===data.timezone&&profileDayKey(new Date(),data.timezone)===data.todayDate;
+  const openWindowEntry=scopeMatches&&homeWindowFocus?(homeWindowFocus.checkIn?
+    (checkInAdviceMatches(homeWindowFocus.checkIn,session.user.id,data.todayDate,data.timezone,new Date(),data.occurrences,projects.cards,protectedBlocks)?checkInAdviceTimelineEntry(homeWindowFocus.checkIn,data.occurrences,projects.cards):null):
+    homeWindowTimelineEntry(homeWindowFocus.target,projects.cards,protectedPlan.rows,data.todayDate,data.timezone)):null;
+  const homeFocusedTimeline=homeWindowFocus?{entry:homeWindowFocus.checkIn?(openWindowEntry&&JSON.stringify(openWindowEntry)===JSON.stringify(homeWindowFocus.entry)?openWindowEntry:null):sameHomeWindowEntry(homeWindowFocus.entry,openWindowEntry)?openWindowEntry:null,
+    checking:!homeWindowReady&&!data.error&&!protectedPlan.error&&!projects.error,origin:homeWindowFocus.checkIn?'check-in' as const:'home' as const}:undefined;
   const activeHomeFocus=useRef({focus:homeWindowFocus,entry:homeFocusedTimeline?.entry});
   activeHomeFocus.current={focus:homeWindowFocus,entry:homeFocusedTimeline?.entry};
   const verifyHomeFocusedEntry=async(entry:TimelineEntry)=>{
     const before=activeHomeFocus.current,origin=currentPlan.current;
     const current=()=>{const live=activeHomeFocus.current;return routeRef.current==='agenda'&&live.focus===before.focus&&!!live.focus&&live.focus.owner===origin.owner&&live.focus.day===origin.day&&live.focus.zone===origin.zone&&profileDayKey(new Date(),origin.zone)===origin.day&&samePlanSnapshot(origin)&&!!live.entry&&JSON.stringify(live.entry)===JSON.stringify(entry);};
+    if(before.focus?.checkIn)return verifyCheckInAdviceSource(before.focus.checkIn,current);
     return current()&&await verifyPlanSnapshot()&&current();
   };
   const namedFocusLive=useRef({ready:false,tasks:weekTasks});
@@ -879,7 +919,7 @@ function SignedInShell({
             if(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||data.error||!data.calendarSnapshotReady||!taskSpotlightScopeCurrent(seed,session.user.id,data.todayDate,data.timezone,new Date())||taskSpotlightRows(data.occurrences,data.todayDate,seed.kind,new Date())===null)return false;
             setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(false);setInitialRecovery(false);setRecoveryOrigin(null);setAgendaAlert(null);
             setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setAgendaTaskSpotlight(seed);setAgendaEntryVersion(n=>n+1);setRoute('agenda');return true;
-          }} onRecovery={(day,recent)=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(day);setInitialRecoveryOverview(recent?{owner:session.user.id,today:data.todayDate,zone:data.timezone}:undefined);setInitialRecovery(true);setRecoveryOrigin('chat');setRoute('agenda');}} onDayWindow={(start,end)=>{setReturnToTimeline(false);setReturnToStudy(false);setDayWindowDraft({day:data.todayDate,zone:data.timezone,start,end});setRoute('agenda');}} onVerifyStudyOffer={verifyPlanSnapshot} onNamedFocus={seed=>{setStudyFocusSeed(undefined);setNamedFocusSeed(seed);setReturnToStudy(false);setReturnToTimeline(false);setRoute('study-focus');}} onFocusStudy={seed=>{setNamedFocusSeed(undefined);setStudyFocusSeed(seed);setReturnToStudy(true);setReturnToTimeline(false);setRoute('study-focus');}} onStudySlots={(window,windows,delay,revision)=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window,windows,day:data.todayDate,zone:data.timezone,delay,owner:session.user.id,revision});setRoute('agenda');}} onProgress={window=>{if(window&&(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||profileDayKey(new Date(Date.now()),data.timezone)!==data.todayDate))return;setProgressChatSeed(window?{owner:session.user.id,day:data.todayDate,zone:data.timezone,window}:undefined);setRoute('progress');}} onPrayerHistory={window=>{setPrayerHistoryOrigin({back:'chat',window});setRoute('prayer-history');}} onFocusEarn={()=>openFocus('chat')} onAgendaBatch={(offset,windows,mixed)=>openAgendaBatch(offset,'chat',windows,mixed,!windows?{owner:session.user.id,today:data.todayDate,zone:data.timezone,day:studySlotDay(data.todayDate,offset)??data.todayDate,start:'',end:'',rest:restPreference}:undefined)} onAvailability={(offset,window,weeklyConflicts)=>openAgendaBatch(offset,'chat',undefined,false,{owner:session.user.id,today:data.todayDate,zone:data.timezone,day:studySlotDay(data.todayDate,offset)??data.todayDate,start:window?.start??'',end:window?.end??'',rest:restPreference},true,!!weeklyConflicts)} onLaterAgenda={(date,includeCards)=>openLaterAgenda('chat',date,includeCards)} onWeeklyTimeline={date=>{if(date&&!weeklyOverviewContainsDate(data.todayDate,date))return;setTimelineChatFocus(date?{owner:session.user.id,today:data.todayDate,zone:data.timezone,date}:undefined);setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onPrivateReminder={(intent,reply)=>{
+          }} onRecovery={(day,recent)=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(day);setInitialRecoveryOverview(recent?{owner:session.user.id,today:data.todayDate,zone:data.timezone}:undefined);setInitialRecovery(true);setRecoveryOrigin('chat');setRoute('agenda');}} onDayWindow={(start,end)=>{setReturnToTimeline(false);setReturnToStudy(false);setDayWindowDraft({day:data.todayDate,zone:data.timezone,start,end});setRoute('agenda');}} onVerifyStudyOffer={verifyPlanSnapshot} onOpenCheckInAdvice={openCheckInAdvice} onNamedFocus={seed=>{setStudyFocusSeed(undefined);setNamedFocusSeed(seed);setReturnToStudy(false);setReturnToTimeline(false);setRoute('study-focus');}} onFocusStudy={seed=>{setNamedFocusSeed(undefined);setStudyFocusSeed(seed);setReturnToStudy(true);setReturnToTimeline(false);setRoute('study-focus');}} onStudySlots={(window,windows,delay,revision)=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window,windows,day:data.todayDate,zone:data.timezone,delay,owner:session.user.id,revision});setRoute('agenda');}} onProgress={window=>{if(window&&(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||profileDayKey(new Date(Date.now()),data.timezone)!==data.todayDate))return;setProgressChatSeed(window?{owner:session.user.id,day:data.todayDate,zone:data.timezone,window}:undefined);setRoute('progress');}} onPrayerHistory={window=>{setPrayerHistoryOrigin({back:'chat',window});setRoute('prayer-history');}} onFocusEarn={()=>openFocus('chat')} onAgendaBatch={(offset,windows,mixed)=>openAgendaBatch(offset,'chat',windows,mixed,!windows?{owner:session.user.id,today:data.todayDate,zone:data.timezone,day:studySlotDay(data.todayDate,offset)??data.todayDate,start:'',end:'',rest:restPreference}:undefined)} onAvailability={(offset,window,weeklyConflicts)=>openAgendaBatch(offset,'chat',undefined,false,{owner:session.user.id,today:data.todayDate,zone:data.timezone,day:studySlotDay(data.todayDate,offset)??data.todayDate,start:window?.start??'',end:window?.end??'',rest:restPreference},true,!!weeklyConflicts)} onLaterAgenda={(date,includeCards)=>openLaterAgenda('chat',date,includeCards)} onWeeklyTimeline={date=>{if(date&&!weeklyOverviewContainsDate(data.todayDate,date))return;setTimelineChatFocus(date?{owner:session.user.id,today:data.todayDate,zone:data.timezone,date}:undefined);setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onPrivateReminder={(intent,reply)=>{
             if(!data.profile||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return false;
             if(intent.kind==='clarify_history')return false;
             if(intent.kind!=='open'&&intent.kind!=='history'&&(!medications.ready||medications.saving||medications.error))return false;

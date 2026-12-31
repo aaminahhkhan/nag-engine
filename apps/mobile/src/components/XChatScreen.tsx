@@ -97,6 +97,7 @@ import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,ty
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice,sameFreeTimeLearning, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyCreditRead, studyCreditRecap, studyCreditReply, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
+import {checkInAdviceMatches,type CheckInAdviceSeed} from '@foundation/core';
 import EarlyDepartureReview from './EarlyDepartureReview';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
@@ -152,6 +153,7 @@ type ChatProps = {
   onTaskSpotlight?:(seed:TaskSpotlightSeed)=>boolean;
   onQuietPause?:(minutes?:QuietPauseMinutes)=>boolean;
   onRecovery?:(day?:string,recent?:boolean)=>void;
+  onOpenCheckInAdvice?:(seed:CheckInAdviceSeed,guard:()=>boolean)=>Promise<boolean>;
   onNamedFocus?:(seed:NamedFocusSeed)=>void;onFocusStudy?:(seed:StudyFocusSeed)=>void;onVerifyStudyOffer?:()=>Promise<boolean>;
   onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[],delay?:boolean,revision?:NamedRevisionSeed)=>void;
   onDayWindow?:(start:string,end:string)=>void;
@@ -188,7 +190,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onNamedFocus, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -275,6 +277,22 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
     () => ({ day: today, ids: new Set() }),
   );
+  const [checkInAdvice,setCheckInAdvice]=useState<CheckInAdviceSeed|null>(null),[checkInAdviceOpening,setCheckInAdviceOpening]=useState(false);
+  const adviceRef=useRef<CheckInAdviceSeed|null>(null),adviceLock=useRef(false);
+  const keepCheckInAdvice=(value:CheckInAdviceSeed|null)=>{adviceRef.current=value;setCheckInAdvice(value);};
+  useEffect(()=>{keepCheckInAdvice(null);adviceLock.current=false;setCheckInAdviceOpening(false);return()=>{adviceRef.current=null;adviceLock.current=false;};},[moveIdentity]);
+  const openCheckInAdvice=async(seed:CheckInAdviceSeed)=>{
+    if(!onOpenCheckInAdvice||adviceRef.current!==seed||adviceLock.current)return;
+    if(learningDraftLive.current.input.trim()){say('Send or clear your unsent message before opening that saved entry.');return;}
+    const serial=moveSerial.current;
+    const guard=()=>{const live=studyOfferLive.current;return adviceRef.current===seed&&serial===moveSerial.current&&live.active&&live.ready&&!learningDraftLive.current.input.trim()&&checkInAdviceMatches(seed,live.ownerId,live.today,live.timeZone,new Date(),live.tasks,live.projects,live.protectedBlocks);};
+    adviceLock.current=true;setCheckInAdviceOpening(true);
+    let opened=false;try{if(guard()){if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}opened=await onOpenCheckInAdvice(seed,guard);}}catch{}
+    finally{if(serial===moveSerial.current){adviceLock.current=false;setCheckInAdviceOpening(false);}}
+    if(adviceRef.current!==seed||serial!==moveSerial.current)return;
+    keepCheckInAdvice(null);
+    if(!opened)say('That estimate, saved entry or calendar changed. Ask me again before choosing work. Nothing changed.');
+  };
   const [freeUntil, setFreeUntil] = useState<number | null>(null);
   type StudyOffer=({kind:'study';seed:StudyFocusSeed;choice:FreeTimeStudyChoice}|{kind:'learning';owner:string;day:string;zone:string;choice:FreeTimeLearningChoice})&{until:number;restEnds:number};
   const [studyOffer,setStudyOffer]=useState<StudyOffer|null>(null);
@@ -1534,7 +1552,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const contextualHistory=pendingHistory&&currentHistoryChoice(pendingHistory)?historyChoiceRead(pendingHistory,trimmed):null;
     const returnAction=pendingHistory?.kind==='return'&&currentHistoryChoice(pendingHistory)?returnChoiceRead(trimmed):null;
     keepHistoryChoice(null);
-    ++moveSerial.current;setMoveChoices([]);keepStudyOffer(null);
+    ++moveSerial.current;setMoveChoices([]);keepStudyOffer(null);keepCheckInAdvice(null);adviceLock.current=false;setCheckInAdviceOpening(false);
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
@@ -3680,6 +3698,18 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             <Text style={styles.linkText}>{move.source.title} · {formatProjectDate(move.source.day)} · {move.source.clock?.slice(0,5) || 'No time set'}{move.archive||move.proposedDetails?(' · '+(move.source.minutes===null?'No length':move.source.minutes+' min')+' · Effort '+move.source.effort+(move.source.important?' · Important':'')):''}</Text>
           </Pressable>
         ))}<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{++moveSerial.current;setMoveChoices([]);say('Okay. Nothing moved.')}}><Text style={styles.linkText}>Cancel task search</Text></Pressable></View>}
+        {checkInAdvice&&checkInAdvice.owner===ownerId&&checkInAdvice.day===today&&checkInAdvice.zone===timeZone&&(()=>{
+          const {target,startsAt,endsAt}=checkInAdvice.advice,format=(at:number)=>new Date(at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',timeZone});
+          const label=target.kind==='task'?'Open saved task':target.kind==='study'?'Open saved study block':'Open saved learning step';
+          return <View testID="chat-checkin-advice" style={styles.freeStudyOffer}>
+            <Text style={styles.freeStudyKicker}>AFTER YOUR ESTIMATED REST</Text>
+            <Text accessibilityRole="header" style={styles.freeStudyTitle}>{target.kind==='task'?'One possible task':target.kind==='study'?target.exam:target.project}</Text>
+            <Text style={styles.freeStudyCopy}>{target.kind==='task'?target.title+' · '+target.minutes:target.kind==='study'?(target.session.topic||target.exam)+' · '+target.session.minutes:target.step.title+' · '+target.step.minutes} min</Text>
+            <Text style={styles.freeStudyCopy}>{format(startsAt)} – {format(endsAt)} · estimated only. Open the saved entry to review it; nothing starts or gets added.</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={checkInAdviceOpening||busy} accessibilityState={{disabled:checkInAdviceOpening||busy}} style={styles.primary} onPress={()=>void openCheckInAdvice(checkInAdvice)}><Text style={styles.primaryText}>{checkInAdviceOpening?'Checking saved plan…':label}</Text></Pressable>
+            <Pressable accessibilityRole="button" style={[styles.freeChoiceButton,styles.freeChoiceLeave]} disabled={checkInAdviceOpening} onPress={()=>{keepCheckInAdvice(null);say('Okay. Leave that time for yourself. Nothing changed.');}}><Text style={styles.freeChoiceLeaveLabel}>Keep time free</Text></Pressable>
+          </View>;
+        })()}
         {studyOffer?.kind==='study'&&offerIsCurrent(studyOffer)&&<View testID="chat-free-study-offer" style={styles.freeStudyOffer}>
           <Text style={styles.freeStudyKicker}>{studyOffer.choice.nearDeadline?'EXAM COMING UP':'ONE STUDY BLOCK'}</Text>
           <Text accessibilityRole="header" style={styles.freeStudyTitle}>{studyOffer.choice.exam}</Text>
@@ -3783,12 +3813,13 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           studyBlocks={protectedBlocks} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
           onLeaving={() => submit(checkIn.place?'Leaving '+checkIn.place+' now':'Leaving now')}
           onClose={() => {setCheckIn(null); say(checkIn.released?'Closed your check-in. Your confirmed early finish stays saved.':'Kept your plan as it is.');}}
-          onResult={(text, id) => {
+          onResult={(text, id, advice) => {
             if (id) setRecentCheckInSuggestions(previous => previous.day > today ? previous : {
               day: today,
               ids: new Set(previous.day === today ? [...previous.ids, id] : [id]),
             });
             setCheckIn(null); say(text);
+            if(advice&&onOpenCheckInAdvice&&profileDayKey(new Date(),timeZone)===today)keepCheckInAdvice({owner:ownerId,day:today,zone:timeZone,advice});
           }} /></View>}
         {catchUpOpen && <StudyCatchUpReview owner={ownerId} today={today} zone={timeZone} cards={projects} single={catchUpOpen==='single'}
           onClose={() => {setCatchUpOpen(false);say('Kept your original study plan.');}}

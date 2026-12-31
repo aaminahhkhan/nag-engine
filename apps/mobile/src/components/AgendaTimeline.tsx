@@ -20,7 +20,7 @@ export type TimelineToggle={disabled:boolean;onPress:()=>void};
 export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,homeWindowFocus,onClearHomeWindowFocus,onClearFocus,onReopenFocus,onOpenWeek,onCancelCardOnlyOpen}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
-  homeWindowFocus?:{entry:TimelineEntry|null;checking:boolean};onClearHomeWindowFocus?:()=>void;
+  homeWindowFocus?:{entry:TimelineEntry|null;checking:boolean;origin?:'home'|'check-in'};onClearHomeWindowFocus?:()=>void;
   focus?:{date:string;valid:boolean;calendarReady?:boolean};onClearFocus?:()=>void;onReopenFocus?:()=>void;onOpenWeek?:()=>void;onCancelCardOnlyOpen?:()=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
   projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
@@ -47,8 +47,8 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
   const selectSource=(next:TimelineSourceFilter)=>{onCancelCardOnlyOpen?.();setSource(next);setFilterOpen(false);};
   return <View testID="agenda-timeline" style={styles.root}>
     {homeWindowFocus?<View testID="timeline-home-window-focus" style={styles.windowFocus}>
-      <Text accessibilityRole="header" style={styles.windowFocusTitle}>Selected saved window</Text>
-      <Text accessibilityLiveRegion="polite" style={styles.windowFocusCopy}>{homeWindowFocus.checking?'Checking the saved window…':ready&&homeWindowFocus.entry?'Open the saved entry for details. Opening it does not change your plan.':'The selected window or calendar no longer matches. No other entry was selected.'}</Text>
+      <Text accessibilityRole="header" style={styles.windowFocusTitle}>{homeWindowFocus.origin==='check-in'?'Suggested saved entry':'Selected saved window'}</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.windowFocusCopy}>{homeWindowFocus.checking?'Checking the saved window…':ready&&homeWindowFocus.entry?(homeWindowFocus.origin==='check-in'?'An estimated gap, not an appointment. Open details or return to your full plan; nothing starts here.':'Open the saved entry for details. Opening it does not change your plan.'):(homeWindowFocus.origin==='check-in'?'The estimate, saved entry or calendar changed. No other entry was selected.':'The selected window or calendar no longer matches. No other entry was selected.')}</Text>
       <Pressable accessibilityRole="button" onPress={onClearHomeWindowFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show full timeline</Text></Pressable>
     </View>:<View style={styles.intro}>
       <Text accessibilityRole="header" style={styles.introHeading}>{focus?'Agenda for '+formatProjectDate(focus.date):'Today and ahead'}</Text>

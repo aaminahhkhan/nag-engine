@@ -66,7 +66,7 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    // never sends a message, writes a task or changes a pending composer.
    const sectionList=tray.getByTestId('chat-action-sections'),purpose=tray.getByRole('button',{name:'Filter actions by purpose',exact:true});
    const actionLabels=()=>sectionList.getByRole('button').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label')));
-   const allTasks=await actionLabels();assert.equal(allTasks.length,20,'Same 20 offered task actions as the parent fixture');assert.equal(new Set(allTasks).size,allTasks.length);
+   const allTasks=await actionLabels();const expectedTaskActions=['Find a saved task','Draft a task','Find tasks by status or priority','Edit saved task','Draft timed task','Draft a task reminder','Draft routine','Edit routine','Review routine stop','Review routine calendar','Review routine history','Review named commitment dates','Draft fixed commitments','Edit protected time','Move one protected window time','Cancel one protected window date','Import a task list','Draft several tasks','Draft mixed plans','Plan several tasks','Open saved task drafts'];assert.deepEqual([...allTasks].sort(),expectedTaskActions.sort(),'All 21 promised task actions, including the new reviewed routine stop; no duplicate or missing action');assert.equal(new Set(allTasks).size,allTasks.length);
    assert.equal(await sectionList.getByTestId('chat-action-section-other').count(),0);
    await sectionList.getByRole('heading',{name:'Everyday tasks',exact:true}).waitFor();
    await sectionList.getByRole('heading',{name:'Protected time',exact:true}).waitFor();
@@ -76,7 +76,7 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    assert.equal(await purpose.getAttribute('aria-expanded'),'true');
    await purposeOptions.getByRole('button',{name:'Show Repeat routines actions',exact:true}).tap();
    await purposeOptions.waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Filter actions by purpose');
-   const narrowed=await actionLabels();assert(narrowed.includes('Draft routine')&&narrowed.includes('Review routine history'));
+   const narrowed=await actionLabels();assert(narrowed.includes('Draft routine')&&narrowed.includes('Review routine history')&&narrowed.includes('Review routine stop'));
    assert(narrowed.every(label=>allTasks.includes(label)));assert(narrowed.length<allTasks.length);
    assert.equal(await b('Draft a task').count(),0);assert.equal(await input.inputValue(),'Unsent idea');assert.deepEqual(writes,[]);
    await utilityFeed.evaluate(el=>el.scrollTop=0);await page.screenshot({path:out+'/purpose-routines-'+w+'.png'});

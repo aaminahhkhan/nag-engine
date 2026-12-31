@@ -192,3 +192,56 @@ describe('travel/rest whole-life choice',()=>{
   expect(planDayCheckIn([],{...input,cards:[future]})).toMatchObject({kind:'proposal',choice:{kind:'no_fit'}});
  });
 });
+
+import {makeCheckInAdvice,checkInAdviceMatches,checkInSnapshotTasks,checkInAdviceTimelineEntry,type HomeTaskItem,type CheckInAdviceSeed,type AgendaPlanSource,type ProjectCard} from '../src';
+describe('exact after-rest review',()=>{
+ const owner='00000000-0000-4000-8000-000000000001',day='2026-12-23',zone='UTC',now=new Date(day+'T11:00:00Z');
+ const t:HomeTaskItem={id:'one',task_id:'task-one',title:'Review teaching notes',kind:'one_off',effort:2,important:false,duration_min:10,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0};
+ const input={checkedInAt:now,now,travel:5,rest:5,window:25,timeZone:zone};
+ const source=(tasks:HomeTaskItem[],cards:ProjectCard[]=[],exclude:ReadonlySet<string>=new Set()):CheckInAdviceSeed=>{
+  const plan=planDayCheckIn(tasks,{...input,cards,exclude});
+  const advice=makeCheckInAdvice(plan,tasks,{at:+now,travel:5,rest:5,window:25,excluded:exclude});
+  if(!advice)throw Error('expected suggestion');
+  return {owner,day,zone,advice};
+ };
+ const validate=(seed:CheckInAdviceSeed,tasks:HomeTaskItem[],cards:ProjectCard[]=[],clock=now,excluded:string[]=[])=>checkInAdviceMatches(seed,owner,day,zone,clock,tasks,cards,[],excluded);
+ it('preserves original estimates, exact task identity, priority and end; no substitute or changed clock',()=>{
+  const seed=source([t]);expect(seed.advice.target).toMatchObject({kind:'task',id:t.id,taskId:t.task_id,title:t.title,minutes:10});
+  expect(seed.advice.startsAt).toBe(Date.parse(day+'T11:10Z'));expect(seed.advice.endsAt).toBe(Date.parse(day+'T11:35Z'));
+  expect(validate(seed,[t])).toBe(true);
+  expect(validate(seed,[t],[],new Date(day+'T11:20Z'))).toBe(true);
+  expect(validate(seed,[t],[],new Date(day+'T11:24Z'))).toBe(false);
+  expect(validate(seed,[{...t,id:'different'}])).toBe(false);
+  expect(validate(seed,[{...t,task_id:'other'}])).toBe(false);
+  expect(validate(seed,[{...t,duration_min:12}])).toBe(false);
+  expect(validate(seed,[{...t,status:'done'}])).toBe(false);
+  expect(validate(seed,[t],[],now,[t.id])).toBe(false);
+  expect(checkInAdviceMatches(seed,'other',day,zone,now,[t],[],[])).toBe(false);
+  expect(checkInAdviceTimelineEntry(seed,[t],[])?.taskId).toBe(t.id);
+  expect(checkInAdviceTimelineEntry(seed,[{...t,status:'done'}],[])).toBeNull();
+ });
+ it('refuses new canonical timed conflicts, carryover, locked work, and shortened estimate even if work still fits',()=>{
+  const seed=source([t]),row:AgendaPlanSource={id:t.id,task_id:t.task_id,title:t.title,day,clock:null,at:null,minutes:10,kind:'one_off',important:false,locked:false,virtual:false};
+  const prove=(rows:AgendaPlanSource[])=>{const fresh=checkInSnapshotTasks(rows,[t]);return checkInAdviceMatches(seed,owner,day,zone,now,fresh.tasks,[],[],fresh.excluded);};
+  expect(prove([row])).toBe(true);
+  const conflict={...row,id:'fixed',task_id:'fixed-task',title:'Other class',clock:'11:30',at:day+'T11:30:00Z',minutes:10};
+  expect(prove([row,conflict])).toBe(false);
+  expect(prove([row,{...conflict,day:'2026-12-22',clock:'23:50',at:'2026-12-22T23:50:00Z',minutes:720}])).toBe(false);
+  expect(prove([row,{...conflict,day:'2026-12-22',clock:'23:50',at:null,minutes:null}])).toBe(false);
+  expect(prove([{...row,locked:true}])).toBe(false);
+  expect(prove([{...row,virtual:true}])).toBe(false);
+ });
+ it('retains original excluded alternatives and exact dated study / learning details',()=>{
+  const session={id:'review',day,minutes:15,topic:'Arrays',complete:false,onAgenda:true};
+  const exam:ProjectCard={id:'exam',kind:'exam',title:'Exam',dueDate:'2026-12-24',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[session]}};
+  const seed=source([t],[exam]);expect(seed.advice.target).toMatchObject({kind:'study',cardId:'exam'});
+  expect(validate(seed,[t],[exam])).toBe(true);
+  expect(checkInAdviceTimelineEntry(seed,[t],[exam])?.studyRef).toEqual({cardId:'exam',sessionId:'review'});
+  const changed={...exam,studyPlan:{...exam.studyPlan!,sessions:[{...session,topic:'Changed'}]}};
+  expect(validate(seed,[t],[changed])).toBe(false);
+  const other=source([t],[exam],new Set([freeTimeStudyKey('exam','review')]));
+  expect(other.advice.target.kind).toBe('task');expect(validate(other,[t],[exam])).toBe(true);
+  expect(interpretPlannerMessage('What should I do with 25 minutes?')).toEqual({kind:'free_time',minutes:25,preference:'work'});
+  expect(interpretPlannerMessage('What should I do with 25 minutes tomorrow?')).toEqual({kind:'clarify',reason:'free_window'});
+ });
+});

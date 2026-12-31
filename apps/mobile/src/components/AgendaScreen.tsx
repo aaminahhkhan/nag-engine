@@ -51,7 +51,7 @@ type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;initialRecoveryOverview?:import('@foundation/core').RecentRecoveryScope;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
-  homeWindowFocus?:{entry:import('@foundation/core').TimelineEntry|null;checking:boolean};onClearHomeWindowFocus?:()=>void;onVerifyHomeWindowFocus?:(entry:TimelineEntry)=>Promise<boolean>;
+  homeWindowFocus?:{entry:import('@foundation/core').TimelineEntry|null;checking:boolean;origin?:'home'|'check-in'};onClearHomeWindowFocus?:()=>void;onVerifyHomeWindowFocus?:(entry:TimelineEntry)=>Promise<boolean>;
   initialSection?: AgendaSection;initialTaskFilter?:{view:AgendaTaskView;work:AgendaWorkFilter};initialSelectedStudy?:StudySessionRef;onOpenRecall?:(seed:StudyRecallSeed)=>void;timelineFocus?:{date:string;valid:boolean;calendarReady?:boolean};onClearTimelineFocus?:()=>void;onReopenTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string;revision?:NamedRevisionSeed};onStudySlotsActive?:(active:boolean)=>void;
@@ -545,7 +545,7 @@ export default function AgendaScreen({
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
             projectError={projects.error} onRetryProjects={projects.retryLoad} onPlanPrayer={onPlanPrayer} canPlanPrayer={canPlanPrayer}
             getToggle={entry=>{
-              if(entry.cardOnlyStudy||entry.day!==todayDate||entry.status==='skipped')return null;
+              if(homeWindowFocus?.origin==='check-in'||entry.cardOnlyStudy||entry.day!==todayDate||entry.status==='skipped')return null;
               if(entry.source==='task'){
                 const item=sortedTasks.find(row=>row.id===entry.taskId);
                 if(!item)return null;

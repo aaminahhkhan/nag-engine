@@ -1489,6 +1489,7 @@ def multi_day_study(review_free_study=False,study_only=False):
         fill("Rest minutes","0",clear=True);fill("Free minutes after rest","15",clear=True)
         button("See what fits",scroll=True);ui.scroll_find("If you want to study, “Cedar direct focus” (1 min)",exact=False)
         ui.capture("free-study-home-checkin")
+        ui.scroll_find("Cedar direct focus · 1 min");button("Open saved study block",scroll=True);ui.scroll_find("Suggested saved entry");ui.scroll_find("Cedar direct focus");assert not ui.matching_node(ui.ui_tree(),"Complete study: Cedar direct focus",exact=True,checkable=True), "Check-in review must not start or mark study";ui.capture("free-study-home-checkin-exact");button("← Chat");ui.find("Message X")
         fill("Message X","What can I do in 15 minutes",clear=True);button("Send message")
         ui.scroll_find("Cedar direct focus · 1 min");ui.capture("free-study-x-recommendation")
         button("Review study focus",scroll=True);ui.scroll_find("Study focus");ui.scroll_find("Cedar direct focus")

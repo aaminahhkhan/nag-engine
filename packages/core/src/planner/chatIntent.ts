@@ -43,12 +43,12 @@ function parseFreeWindow(text:string):AvailabilityIntent|null{
  const message=text.trim().replace(/[’‘]/g,"'").replace(/\s+/g,' ');
  const duration='('+CHAT_DURATION_SOURCE+')';
  const free=new RegExp("^(?:(?:i have|i've got)\\s+"+duration+"\\s+(?:free|to spare)|(?:i'm|im|i am) free for\\s+"+duration+")\\b(.*)$",'i').exec(message);
- const work=new RegExp("^(?:what (?:can|should) i do in|suggest a task for|i want to work for)\\s+"+duration+"[.!?]?$",'i').exec(message);
+ const work=new RegExp("^(?:what (?:can|should) i do (?:in|with)|suggest a task for|i want to work for)\\s+"+duration+"[.!?]?$",'i').exec(message);
  if(work){const minutes=normalizeChatDuration(work[1]);return minutes!==null&&minutes<=240?{kind:'free_time',minutes,preference:'work'}:clarifyFree();}
  if(!free){
    // Even unsupported estimates attached to explicit availability should
    // request a precise duration instead of being treated as an ordinary draft.
-   return /^(?:(?:i'm|im|i am) free for\b|(?:i have|i've got)\s+(?:\d|about\b|around\b|roughly\b|half\b|an\b|one\b).{0,65}\b(?:free|to spare)\b|(?:what (?:can|should) i do in|suggest a task for|i want to work for)\s+(?:\d|about\b|around\b|half\b|an\b|one\b))/i.test(message)?clarifyFree():null;
+   return /^(?:(?:i'm|im|i am) free for\b|(?:i have|i've got)\s+(?:\d|about\b|around\b|roughly\b|half\b|an\b|one\b).{0,65}\b(?:free|to spare)\b|(?:what (?:can|should) i do (?:in|with)|suggest a task for|i want to work for)\s+(?:\d|about\b|around\b|half\b|an\b|one\b))/i.test(message)?clarifyFree():null;
  }
  const minutes=normalizeChatDuration(free[1]??free[2]);
  if(minutes===null||minutes>240)return clarifyFree();
