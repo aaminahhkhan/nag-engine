@@ -91,6 +91,7 @@ type AgendaScreenProps = {
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
   onStopRoutine?:(review:ReviewedRoutineStop)=>Promise<RoutineStopOutcome>;
+  initialRoutineStop?:ReviewedRoutineStop;onInitialRoutineStopConsumed?:(requestId:string)=>void;
   onRoutineStopActive?:(active:boolean)=>void;
   onEditTask: (task: EditableTask) => void;
   onOpenAddTask: (date?:string) => void;
@@ -129,7 +130,7 @@ export default function AgendaScreen({
   onBackHome,backLabel='← Home',
   onOpenPrayer,onPlanPrayer,canPlanPrayer,
   onToggleTask,
-  onDeleteTask,onStopRoutine,onRoutineStopActive,
+  onDeleteTask,onStopRoutine,onRoutineStopActive,initialRoutineStop,onInitialRoutineStopConsumed,
   onEditTask,
   onOpenAddTask,
   onPokeX,
@@ -139,11 +140,16 @@ export default function AgendaScreen({
   const review=usePaletteStyles(paletteBase_review);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const [section,setSection] = useState<AgendaSection>(initialSection);
+  // A chat handoff carries a single already-reviewed source, not just a
+  // name/ID to look up again. If anything changes before this screen mounts,
+  // display the refusal and never substitute another same-name routine.
+  const initialStopCurrent=!!initialRoutineStop&&!!onStopRoutine&&!loading&&!busy&&!error&&profileDayKey(new Date(),timeZone)===todayDate&&
+    routines.filter(row=>row.task_id===initialRoutineStop.source.id).length===1&&routineStopStillMatches(initialRoutineStop,routines.find(row=>row.task_id===initialRoutineStop.source.id),projects.ownerId,todayDate,timeZone);
+  const [section,setSection] = useState<AgendaSection>(initialRoutineStop?'Coming up':initialSection);
   const [selectedStudy,setSelectedStudy] = useState<StudySessionRef|null>(initialSelectedStudy??null);
   const [plannerOpen,setPlannerOpen] = useState(initialRecovery||!!initialDayWindow);
   const [incomingWindow,setIncomingWindow]=useState(initialDayWindow);
-  const [moveNotice,setMoveNotice] = useState('');
+  const [moveNotice,setMoveNotice] = useState(initialRoutineStop&&!initialStopCurrent?'That routine or calendar changed. Return to X or reopen the exact routine in Agenda. Nothing stopped.':'');
   const checkInSerial=useRef(0);
   const checkInLive=useRef({projects,todayDate,timeZone,section,loading,busy,error,timelineFocus});
   checkInLive.current={projects,todayDate,timeZone,section,loading,busy,error,timelineFocus};
@@ -191,12 +197,13 @@ export default function AgendaScreen({
   const relatedCards=(task:HomeTaskItem,source:'Today'|'Coming up')=><TaskRelatedCards key={task.id+'-related'} title={task.title} choices={projects.ready&&!projects.error?projectCardsForAgendaTask(projects.cards,projects.ownerId,task):[]} disabled={busy||loading||!!error||projects.saving} onOpen={id=>void openRelatedCard(task,id,source)}/>;
 
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [deleteRoutine,setDeleteRoutine] = useState<{review:ReviewedRoutineStop;attempted:boolean;message:string;blocked:boolean}|null>(null);
+  const [deleteRoutine,setDeleteRoutine] = useState<{review:ReviewedRoutineStop;attempted:boolean;message:string;blocked:boolean}|null>(()=>initialRoutineStop&&initialStopCurrent?{review:initialRoutineStop,attempted:false,message:'',blocked:false}:null);
+  useEffect(()=>{if(initialRoutineStop)onInitialRoutineStopConsumed?.(initialRoutineStop.requestId);},[initialRoutineStop,onInitialRoutineStopConsumed]);
   const [routineHistory,setRoutineHistory]=useState<{source:RoutineScheduleSource;owner:string;day:string;zone:string}|null>(null);
   const stopping=useRef(false);
   const stopOpen=!!deleteRoutine||!!routineHistory;
   useEffect(()=>{onRoutineStopActive?.(stopOpen);return()=>onRoutineStopActive?.(false);},[stopOpen,onRoutineStopActive]);
-  const [upcomingView,setUpcomingView]=useState<'scheduled'|'routines'>('scheduled');
+  const [upcomingView,setUpcomingView]=useState<'scheduled'|'routines'>(initialRoutineStop?'routines':'scheduled');
   const catalogScope=JSON.stringify([projects.ownerId,todayDate,timeZone,section,upcomingView]);
   const [catalogState,setCatalogState]=useState<{scope:string;selection:UpcomingCatalogSelection;expanded:boolean}>({scope:catalogScope,selection:emptyUpcomingCatalog(),expanded:false});
   const catalog=catalogState.scope===catalogScope?catalogState:{scope:catalogScope,selection:emptyUpcomingCatalog(),expanded:false};
@@ -276,9 +283,9 @@ export default function AgendaScreen({
     list.current?.scrollTo({y:0,animated:false});
   };
   const currentStop=deleteRoutine?.review;
-  const stopStillCurrent=!!currentStop&&routineStopStillMatches(currentStop,routines.find(r=>r.task_id===currentStop.source.id),projects.ownerId,todayDate,timeZone);
+  const stopStillCurrent=!!currentStop&&profileDayKey(now,timeZone)===todayDate&&!error&&routineStopStillMatches(currentStop,routines.find(r=>r.task_id===currentStop.source.id),projects.ownerId,todayDate,timeZone);
   const confirmRoutineStop=async()=>{
-    if(!deleteRoutine||deleteRoutine.blocked||stopping.current||busy||loading||!onStopRoutine||(!stopStillCurrent&&!deleteRoutine.attempted))return;
+    if(!deleteRoutine||deleteRoutine.blocked||stopping.current||busy||loading||!onStopRoutine||((!stopStillCurrent||profileDayKey(new Date(),timeZone)!==todayDate)&&!deleteRoutine.attempted))return;
     const captured=deleteRoutine.review;stopping.current=true;
     setDeleteRoutine(state=>state?.review===captured?{...state,attempted:true,message:'Checking the exact stop…'}:state);
     let outcome:RoutineStopOutcome='uncertain';
@@ -447,7 +454,7 @@ export default function AgendaScreen({
             </View>}
             {!showingPlan&&onFindSavedTask&&<Pressable accessibilityRole="button" accessibilityLabel="Find saved task across dates" onPress={()=>onFindSavedTask('Today')} style={styles.findAcrossDates}><Text style={styles.findAcrossDatesText}>Find saved task across dates ›</Text></Pressable>}
           </View>}
-          {!!savedPlanningWindows&&!loading&&!focusedAlert&&!showingPlan&&!studyPlannerOpen&&(section==='Today'||section==='Study'||section==='Coming up')&&<MixedPlanningWindowsPanel {...savedPlanningWindows}/>}
+          {!!savedPlanningWindows&&!deleteRoutine&&!loading&&!focusedAlert&&!showingPlan&&!studyPlannerOpen&&(section==='Today'||section==='Study'||section==='Coming up')&&<MixedPlanningWindowsPanel {...savedPlanningWindows}/>}
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
           {recoveryPanel}
           </>}

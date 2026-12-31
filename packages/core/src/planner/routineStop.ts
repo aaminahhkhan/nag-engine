@@ -1,5 +1,6 @@
 import type {EditableTask} from '../home/taskOrdering';
-import {chatRoutineSource} from './chatRoutineEdit';
+import {chatRoutineSource,type ChatRoutineIntent} from './chatRoutineEdit';
+import {exactChatTaskReferenceName} from './chatTaskTitle';
 import type {ReviewedRoutineSource} from './reviewedTaskCreation';
 export type ReviewedRoutineStop={owner:string;day:string;zone:string;requestId:string;source:ReviewedRoutineSource};
 export type RoutineStopOutcome='stopped'|'changed'|'uncertain';
@@ -20,4 +21,23 @@ export function parseRoutineStopReceipt(value:unknown,expected:ReviewedRoutineSt
  if(r.outcome==='stopped'&&Number.isInteger(r.pending_removed)&&Number(r.pending_removed)>=0)return 'stopped';
  if(r.outcome==='series_changed'||r.outcome==='calendar_changed')return 'changed';
  return 'uncertain';
+}
+
+
+/** Explicit whole-series stop request. A date, single-occurrence skip,
+ * conditional statement or vague request is not a series stop. The result
+ * is only a request to open the ordinary reviewed Agenda action. */
+export function parseChatRoutineStop(message:string):ChatRoutineIntent|null{
+ const m=/^(?:please\s+)?(?:stop|end)\s+(?:my\s+)?routine\b\s*:?\s*(.*)$/i.exec(message.trim());
+ if(!m)return null;
+ const title=exactChatTaskReferenceName(m[1]);
+ if(!title||/^(?:it|this|that|them|everything|all(?: routines)?|every routine|my routines)$/i.test(title))return {kind:'clarify'};
+ return {kind:'review',request:{title,proposal:{},stop:true}};
+}
+
+/** A destructive choice requires distinct displayed evidence; do not make
+ * a user distinguish opaque IDs or hidden seconds. */
+export function distinctRoutineStopChoices(sources:readonly ReviewedRoutineSource[]):boolean{
+ const visible=sources.map(s=>JSON.stringify([s.title.trim().replace(/\s+/g,' ').toLowerCase(),s.days,s.clock?.slice(0,5)??null,s.duration,s.start,s.effort,s.important]));
+ return new Set(visible).size===sources.length;
 }

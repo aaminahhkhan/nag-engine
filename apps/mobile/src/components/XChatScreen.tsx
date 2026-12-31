@@ -41,7 +41,7 @@ import {cardNextTaskIntent,cardNextTaskMatches,makeCardNextTaskSeed,verifyCardNe
 import {readLearningDay} from '../lib/readLearningDay';
 import SavedChatBrowser from './SavedChatBrowser';
 import {routineCalendarIntent,type RoutineCalendarSeed} from '@foundation/core';
-import {parseChatRoutineEdit,matchingRoutineSources,parseLiveRoutineSources,sameRoutineSources,type ChatRoutineRequest,type ChatRoutineSeed,type ReviewedRoutineSource,type EditableTask} from '@foundation/core';
+import {parseChatRoutineEdit,parseChatRoutineStop,distinctRoutineStopChoices,makeReviewedRoutineStop,editableRoutineSource,type ReviewedRoutineStop,matchingRoutineSources,parseLiveRoutineSources,sameRoutineSources,type ChatRoutineRequest,type ChatRoutineSeed,type ReviewedRoutineSource,type EditableTask} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -129,6 +129,7 @@ type ChatProps = {
   routines?:EditableTask[];
   onRoutineCalendar?:(seed:RoutineCalendarSeed)=>boolean;
   onPreviewRoutineEdit?:(seed:ChatRoutineSeed,onSaved:(saved:ReviewedTaskCreation)=>void)=>boolean;
+  onPreviewRoutineStop?:(review:ReviewedRoutineStop,onStopped:()=>void)=>boolean;
   onPreviewReviewedMove: (seed:ChatMoveSeed,onResult:(notice:string)=>void) => void;
   projects: ProjectCard[];
   historyProjects?:ProjectCard[];
@@ -187,7 +188,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onNamedFocus, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onNamedFocus, onFocusStudy, onVerifyStudyOffer, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -266,7 +267,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   useEffect(()=>{++moveSerial.current;setMoveChoices([]);return()=>{++moveSerial.current;};},[moveIdentity]);
   const [routineReview,setRoutineReview]=useState<{request:ChatRoutineRequest;sources:ReviewedRoutineSource[];selected:string|null}|null>(null);
   const [routineOpening,setRoutineOpening]=useState(false),routineSerial=useRef(0),routineLock=useRef(false);
-  const routineContext=useRef({routines,ready:false});routineContext.current={routines,ready:active&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
+  const routineContext=useRef({routines,ready:false,owner:ownerId,day:today,zone:timeZone});routineContext.current={routines,ready:active&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError,owner:ownerId,day:today,zone:timeZone};
   const closeRoutineReview=()=>{++routineSerial.current;routineLock.current=false;setRoutineReview(null);setRoutineOpening(false);};
   useEffect(()=>{closeRoutineReview();return()=>{++routineSerial.current;routineLock.current=false;};},[moveIdentity]);
   const checkInSerial=useRef(0);
@@ -1272,7 +1273,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   };
   const openRoutine=async(request:ChatRoutineRequest,sources:ReviewedRoutineSource[],source:ReviewedRoutineSource)=>{
     if(routineLock.current)return;
-    if(!active||!routineContext.current.ready||!supabase||!onPreviewRoutineEdit||profileDayKey(new Date(Date.now()),timeZone)!==today){closeRoutineReview();say('I can’t verify the saved routine or calendar right now. Nothing changed.');return;}
+    if(!active||!routineContext.current.ready||!supabase||!(request.stop?onPreviewRoutineStop:onPreviewRoutineEdit)||profileDayKey(new Date(Date.now()),timeZone)!==today){closeRoutineReview();say('I can’t verify the saved routine or calendar right now. Nothing changed.');return;}
     const serial=++routineSerial.current,identity=moveIdentity,client=supabase;
     const current=()=>serial===routineSerial.current&&identity===moveIdentityRef.current&&routineContext.current.ready;
     routineLock.current=true;setRoutineOpening(true);
@@ -1290,9 +1291,19 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!local||!sameRoutineSources(sources,live)||!sameRoutineSources(sources,local)||profileDayKey(new Date(Date.now()),timeZone)!==today){
         closeRoutineReview();say('That routine or its matching choices changed. Refresh Agenda and ask again. Nothing changed.');return;
       }
-      const seed:ChatRoutineSeed={owner:ownerId,today,zone:timeZone,source,proposal:request.proposal};
+      if(request.stop){
+        const review=makeReviewedRoutineStop(editableRoutineSource(source),ownerId,today,timeZone,Crypto.randomUUID());
+        closeRoutineReview();composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
+        if(!review||!onPreviewRoutineStop?.(review,()=>{
+          const live=routineContext.current;
+          if(live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&profileDayKey(new Date(),live.zone)===live.day)
+            say('Stopped “'+review.source.title+'”. Completed and closed history stays.');
+        })){say('The saved routine or calendar changed before the review opened. Nothing stopped.');return;}
+        say('I opened the stop review in Agenda for “'+source.title+'”. Read what will be removed before confirming. Nothing stopped yet.');return;
+      }
       closeRoutineReview();
-      if(!onPreviewRoutineEdit(seed,saved=>{if(moveIdentityRef.current===identity&&saved.task.series?.id===source.id)say('I’ve saved the reviewed future routine for “'+saved.task.title+'”. Today’s existing entry stays.');})){say('The calendar changed before the editor opened. Nothing changed.');return;}
+      const seed:ChatRoutineSeed={owner:ownerId,today,zone:timeZone,source,proposal:request.proposal};
+      if(!onPreviewRoutineEdit?.(seed,saved=>{if(moveIdentityRef.current===identity&&saved.task.series?.id===source.id)say('I’ve saved the reviewed future routine for “'+saved.task.title+'”. Today’s existing entry stays.');})){say('The calendar changed before the editor opened. Nothing changed.');return;}
       say('Here’s your saved routine. Review its future days and time; nothing changes until you save.');
     }catch{if(serial===routineSerial.current&&identity===moveIdentityRef.current){closeRoutineReview();say('I couldn’t verify that routine. Refresh Agenda and try again. Nothing changed.');}}
     finally{clearTimeout(timer);if(serial===routineSerial.current){routineLock.current=false;setRoutineOpening(false);}}
@@ -1948,17 +1959,19 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       else say('I couldn’t open the saved routine calendar. Nothing changed.');
       return;
     }
-    const routineIntent=parseChatRoutineEdit(trimmed);
+    const stopIntent=parseChatRoutineStop(trimmed);
+    const routineIntent=stopIntent??parseChatRoutineEdit(trimmed);
     if(routineIntent){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
-      if(routineIntent.kind==='clarify'){say('Tell me the exact routine name, like “Edit routine: Read notes”. Put the name in double quotes if it includes a time or unusual date words. To change the clock, say “Change routine: Read notes to 7 pm”. Nothing changed.');return;}
-      if(!routineContext.current.ready||!onPreviewRoutineEdit||!supabase){say('I can’t verify your routines right now. Refresh Agenda and ask again. Nothing changed.');return;}
+      if(routineIntent.kind==='clarify'){if(stopIntent){say('Tell me the exact routine name, like “Stop routine: Read notes”. Stopping a series removes unfinished open entries, not just one date. Nothing stopped.');return;}say('Tell me the exact routine name, like “Edit routine: Read notes”. Put the name in double quotes if it includes a time or unusual date words. To change the clock, say “Change routine: Read notes to 7 pm”. Nothing changed.');return;}
+      if(!routineContext.current.ready||!(routineIntent.request.stop?onPreviewRoutineStop:onPreviewRoutineEdit)||!supabase){say('I can’t verify your routines right now. Refresh Agenda and ask again. Nothing changed.');return;}
       const request=routineIntent.request,sources=matchingRoutineSources(routines,request.title,ownerId,today,timeZone);
       if(sources===null){say('I can’t verify all exact matching routines. Open Agenda to review the saved series. Nothing changed.');return;}
       if(!sources.length){say('I couldn’t find an active routine with that exact name. Check Agenda. I haven’t created or changed anything.');return;}
       if(sources.length===1){void openRoutine(request,sources,sources[0]);return;}
-      setRoutineReview({request,sources,selected:null});say('There’s more than one routine with that exact name. Choose the saved series you mean.');return;
+      if(request.stop&&!distinctRoutineStopChoices(sources)){say('Some routines with that name look identical. Open Agenda to check the exact series yourself. Nothing stopped.');return;}
+      setRoutineReview({request,sources,selected:null});say('There’s more than one routine with that exact name. Choose the saved series you mean.'+(request.stop?' This is only a stop review. Nothing stopped.':''));return;
     }
     const protectedReadIntent=protectedScheduleIntent(trimmed);
     if(protectedReadIntent){
@@ -3319,6 +3332,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       ...(onTaskCreationDraft?[{section:'everyday',label:'Draft timed task',keywords:["schedule date clock appointment"],disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
         {section:'everyday',label:'Draft a task reminder',hint:'Review a task and its reminder time.',keywords:["alarm notification alert"],disabled:!timedDraftReady(),action:()=>fillComposer('Remind me to ','Try “Remind me to submit the report tomorrow at 6 pm”. Review the Agenda task and clock before saving.')},
         {section:'repeat',label:'Draft routine',keywords:["habit recurring repeat weekly everyday"],disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{section:'repeat',label:'Edit routine',keywords:["habit recurring repeat weekday"],disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
+      ...(onPreviewRoutineStop?[{section:'repeat',label:'Review routine stop',keywords:['stop end routine future repeat habit'],disabled:!routineContext.current.ready,action:()=>fillComposer('Stop routine: ','Type the exact routine name. I’ll open the Agenda stop review; nothing stops until you confirm.')}]:[]),
       ...(onRoutineCalendar?[{section:'repeat',label:'Review routine calendar',keywords:['routine upcoming repeat schedule dates habit'],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Routine calendar: ','Type the exact saved routine name. Optional | 7, 14 or 30 days.')},{section:'repeat',label:'Review routine history',keywords:['routine habit history checkmarks saved repeat'],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Routine history: ','Type the exact saved routine name. Optional | 7, 14 or 30 days.')}]:[]),
       ...(onVerifyProtectedRead?[{section:'commitments',label:'Review named commitment dates',hint:'See the next 14 profile dates of one saved protected window.',keywords:['tuition university class work appointment protected schedule dates'],disabled:!protectedReadReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Show protected schedule: ','Enter the exact saved window name, like Tuition.')}]:[]),
       ...(onProtectedBatch?[{section:'commitments',label:'Draft fixed commitments',keywords:["class university tuition work schedule protected"],disabled:!protectedReady||busy||offlineAgenda,action:()=>fillComposer('I have ','Try “I have university from 9 am to 3 pm weekdays; tuition from 3 pm to 7 pm weekdays”. Review each window before saving.')}]:[]),
@@ -3654,9 +3668,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           <Pressable accessibilityRole="button" onPress={()=>{setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);}} style={styles.link}><Text style={styles.linkText}>Close practice question</Text></Pressable>
         </View>}
         {(routineReview||routineOpening)&&<View style={styles.draft} testID="chat-routine-review">
-          <Text accessibilityRole="header" style={styles.draftInfo}>{routineOpening?'Checking saved routine…':'Choose the routine to review'}</Text>
+          <Text accessibilityRole="header" style={styles.draftInfo}>{routineOpening?'Checking saved routine…':routineReview?.request.stop?'Choose the routine to review stopping':'Choose the routine to review'}</Text>
           {routineReview?.sources.map((source,i)=><Pressable key={source.id} accessibilityRole="radio" accessibilityState={{checked:routineReview.selected===source.id,disabled:routineOpening}} aria-checked={routineReview.selected===source.id} disabled={routineOpening} style={routineReview.selected===source.id?styles.primary:styles.link} onPress={()=>setRoutineReview(previous=>previous?{...previous,selected:source.id}:null)}>
-            <Text style={routineReview.selected===source.id?styles.primaryText:styles.linkText}>{i+1}. {source.title} · {routineDaysLabel(source.days)} · {source.clock?.slice(0,5)??'No fixed time'} · {source.duration===null?'No length':source.duration+' min'}{source.start?' · Starts '+formatProjectDate(source.start):''}</Text>
+            <Text style={routineReview.selected===source.id?styles.primaryText:styles.linkText}>{i+1}. {source.title} · {routineDaysLabel(source.days)} · {source.clock?.slice(0,5)??'No fixed time'} · {source.duration===null?'No length':source.duration+' min'}{source.start?' · Starts '+formatProjectDate(source.start):''}{routineReview.request.stop?' · Effort '+source.effort+'/5'+(source.important?' · Important':''):''}</Text>
           </Pressable>)}
           {routineReview&&<Pressable accessibilityRole="button" disabled={!routineReview.selected||routineOpening} accessibilityState={{disabled:!routineReview.selected||routineOpening}} onPress={()=>{const source=routineReview.sources.find(item=>item.id===routineReview.selected);if(source)void openRoutine(routineReview.request,routineReview.sources,source);}} style={[styles.primary,(!routineReview.selected||routineOpening)&&{opacity:.5}]}><Text style={styles.primaryText}>Review selected routine</Text></Pressable>}
           <Pressable accessibilityRole="button" onPress={()=>{closeRoutineReview();say('Closed the routine review. Nothing changed.');}} style={styles.link}><Text style={styles.linkText}>Cancel routine review</Text></Pressable>

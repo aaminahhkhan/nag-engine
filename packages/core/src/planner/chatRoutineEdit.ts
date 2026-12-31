@@ -6,7 +6,7 @@ import {separateChatTaskTitle,exactChatTaskReferenceName} from './chatTaskTitle'
 import {validReviewedTaskCreation,type ReviewedRoutineSource} from './reviewedTaskCreation';
 
 export type ChatRoutineProposal={clock?:string|null;days?:number[]};
-export type ChatRoutineRequest={title:string;proposal:ChatRoutineProposal};
+export type ChatRoutineRequest={title:string;proposal:ChatRoutineProposal;stop?:true};
 export type ChatRoutineIntent={kind:'review';request:ChatRoutineRequest}|{kind:'clarify'};
 export type ChatRoutineSeed={owner:string;today:string;zone:string;source:ReviewedRoutineSource;proposal:ChatRoutineProposal};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

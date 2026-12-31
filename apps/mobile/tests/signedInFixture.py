@@ -2123,8 +2123,17 @@ class Handler(BaseHTTPRequestHandler):
             result={"owner_id":owner,"request_id":request,"task_id":source["id"],"revision":source["revision"],"zone":b["expected_zone"],"day":b["expected_today"]}
             current=now().astimezone(ZoneInfo(a["profile"]["timezone"])).date().isoformat()
             task=a["tasks"].get(source["id"])
+            # The original fixed seeded series remains the default contract.
+            # The dedicated X-stop journey can also use a routine actually
+            # authored through the reviewed creation receipt in this same
+            # fictional account. Never accept a row supplied by the test
+            # client solely because its title happens to match.
+            authored=os.environ.get("LIFEQUEST_QA_CHAT_ROUTINE_STOP")=="1" and any(
+                entry.get("result",{}).get("outcome")=="saved" and entry["result"].get("task_id")==source["id"]
+                and entry.get("payload",{}).get("p_review",{}).get("kind")=="routine"
+                and "series" not in entry["payload"]["p_review"] for entry in a["creation_receipts"].values())
             if b["expected_zone"]!=a["profile"]["timezone"] or b["expected_today"]!=current:result["outcome"]="calendar_changed"
-            elif not task or task.get("archived_at") or task.get("title")!="Birch future routine" or source!=routine_source(task):result["outcome"]="series_changed"
+            elif not task or task.get("archived_at") or (task.get("title")!="Birch future routine" and not authored) or source!=routine_source(task):result["outcome"]="series_changed"
             else:
                 task["archived_at"]=now().isoformat()
                 pending=[oid for oid,row in a["occurrences"].items() if row["task_id"]==source["id"] and row["status"]=="pending" and row["occurrence_date"] not in a["closures"]]

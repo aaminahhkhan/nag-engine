@@ -402,6 +402,45 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(path,token,payload)[1],receipt)
         self.assertEqual(len(a["routine_stop_receipts"]),2)
 
+    def test_chat_stop_opt_in_requires_genuine_authored_routine_and_preserves_today_result(self):
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+        a=fixture.ACCOUNTS[fixture.AGENDA_USER];token,owner=self.login(fixture.AGENDA_USER)
+        day=fixture.now().astimezone(ZoneInfo(a["profile"]["timezone"])).date().isoformat()
+        scope={"expected_owner":owner,"expected_zone":a["profile"]["timezone"],"expected_today":day}
+        payload={**scope,"p_request_id":str(uuid.uuid4()),"p_review":{"title":"Cedar weekend review","kind":"routine","effort":2,"important":False,"duration":15,"clock":None,"days":[1,2,3,4,5,6,7]}}
+        status,receipt=self.call("/rest/v1/rpc/save_reviewed_task_creation",token,payload)
+        self.assertEqual(status,200);self.assertEqual(receipt["outcome"],"saved")
+        tid=receipt["task_id"];task=a["tasks"][tid]
+        self.assertEqual(self.call("/rest/v1/rpc/prepare_routine_week",token,{**scope,"p_date":day})[0],200)
+        today_row=next(row for row in a["occurrences"].values() if row["task_id"]==tid and row["occurrence_date"]==day)
+        self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",token,{"p_occurrence_id":today_row["id"],"p_client_event_id":str(uuid.uuid4())})[0],200)
+        before=dict(today_row);wallet=dict(a["state"])
+        pending=[oid for oid,row in a["occurrences"].items() if row["task_id"]==tid and row["status"]=="pending"]
+        self.assertGreater(len(pending),0)
+        source=fixture.routine_source(task);path="/rest/v1/rpc/stop_reviewed_routine"
+        stop={**scope,"p_request_id":str(uuid.uuid4()),"p_source":source}
+        with patch.dict(os.environ,{"LIFEQUEST_QA_CHAT_ROUTINE_STOP":"0"}):
+            self.assertEqual(self.call(path,token,stop)[1]["outcome"],"series_changed")
+            self.assertFalse(task.get("archived_at"))
+        with patch.dict(os.environ,{"LIFEQUEST_QA_CHAT_ROUTINE_STOP":"1"}):
+            other=next(t for t in a["tasks"].values() if t["kind"]=="routine" and t["id"]!=tid)
+            # An existing seeded routine's ordinary name is permitted by
+            # the original fixture contract, but changing its title doesn't
+            # manufacture a reviewed creation receipt.
+            original=other["title"];other["title"]="Unreviewed routine"
+            bad={**scope,"p_request_id":str(uuid.uuid4()),"p_source":fixture.routine_source(other)}
+            self.assertEqual(self.call(path,token,bad)[1]["outcome"],"series_changed")
+            other["title"]=original
+            stop["p_request_id"]=str(uuid.uuid4())
+            status,result=self.call(path,token,stop)
+            self.assertEqual(status,200);self.assertEqual(result["outcome"],"stopped")
+            self.assertEqual(result["pending_removed"],len(pending))
+            self.assertTrue(task.get("archived_at"));self.assertEqual(a["occurrences"][before["id"]],before)
+            self.assertTrue(all(oid not in a["occurrences"] for oid in pending))
+            self.assertEqual(a["state"],wallet)
+            self.assertEqual(self.call(path,token,stop)[1],result)
+            self.assertFalse(other.get("archived_at"))
+
     def test_exam_cue_fixture_reminder_opt_in_is_narrow_and_compare_checked(self):
         returning,other=self.login(fixture.EXISTING)
         status,result=self.call("/auth/v1/signup",data={"email":fixture.FRESH,"password":fixture.PASSWORD})

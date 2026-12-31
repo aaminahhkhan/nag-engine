@@ -695,12 +695,17 @@ def reviewed_agenda_schedule(include_exceptions=True):
     button("Stop routine Birch future routine",scroll=True);ui.scroll_find("Stop this routine?")
     ui.scroll_find("19:15",exact=False);ui.capture("reviewed-routine-stop")
     button("Keep routine",scroll=True);ui.scroll_find("Birch future routine")
-    button("Stop routine Birch future routine",scroll=True);button("Stop routine",scroll=True)
+    # The original ordinary Agenda cancel above stays intact. Now open the
+    # same canonical stop review from the explicit X command and confirm.
+    button("← Home");button("Chat with X",scroll=True)
+    fill_chat_command("Stop routine: Birch future routine");button("Send message")
+    ui.scroll_find("Stop this routine?");ui.scroll_find("Birch future routine");ui.scroll_find("19:15",exact=False)
+    ui.capture("native-chat-routine-stop-review");button("Stop routine",scroll=True)
     ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stopped")
     ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up");button("Routines");ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stop-restart")
     button("← Home");ui.find("0 Coins");sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
-    print("PASS: installed exact reviewed routine cancel, stop, cold restart and unchanged wallet.",flush=True)
+    print("PASS: installed exact ordinary routine cancel, X stop handoff and confirmed stop, cold restart and unchanged wallet.",flush=True)
 
 
 def reviewed_protected_exceptions():
