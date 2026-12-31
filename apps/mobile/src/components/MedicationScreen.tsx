@@ -194,11 +194,12 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     :log.notificationStatus==='error'?'Device alerts could not be refreshed. Your saved records are unchanged.'
     :log.notificationStatus==='ok'?'Device alerts are scheduled in a rolling 14-day window and refresh when LifeQuest opens.'
     :'Checking device reminders…';
-  const safetyPanel=<View style={styles.safety}>
+  const alertNeedsAttention=Platform.OS!=='web'&&(log.notificationStatus==='permission'||log.notificationStatus==='error');
+  const safetyPanel=(compact=false)=><View style={styles.safety} testID={compact?'medication-schedule-safety':undefined}>
         <Text style={styles.safetyTitle}>Your instructions only</Text>
         <Text style={styles.safetyCopy}>LifeQuest never chooses doses or changes timing. If unsure, choose Not sure; check your saved source or ask your clinician or pharmacist. Never take a second dose based on this log.</Text>
-        <View style={styles.alertStatus}><Text accessibilityLiveRegion="polite" style={styles.alertCopy}>{alertCopy}</Text></View>
-      {Platform.OS!=='web'&&log.notificationStatus==='permission'&&<Action label="Allow medication alerts" onPress={()=>void askAlerts()} disabled={log.saving}/>}
+        {(!compact||alertNeedsAttention)&&<View style={styles.alertStatus}><Text accessibilityLiveRegion="polite" style={styles.alertCopy}>{alertCopy}</Text></View>}
+        {Platform.OS!=='web'&&log.notificationStatus==='permission'&&<Action label="Allow medication alerts" onPress={()=>void askAlerts()} disabled={log.saving}/>}
       </View>;
   const focused=editing&&!selected;
   const todayView=!focused&&!selected&&section==='today',schedulesView=!focused&&!selected&&section==='schedules',historyView=!focused&&!selected&&section==='history';
@@ -220,17 +221,15 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
           <Text style={styles.summaryNote}>Counts reflect saved entries, not doses taken.</Text>
         </View>}
       </View>}
-      {schedulesView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your saved schedules</Text><Text style={styles.meta}>Pause, resume or replace your entered reminder schedule. No intake record is created.</Text></View></View>}
       {historyView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your recorded outcomes</Text><Text style={styles.meta}>Corrections retain the earlier record. A missing entry does not mean you missed a dose.</Text></View></View>}
-      {(todayView||schedulesView)&&safetyPanel}
-      {schedulesView&&<MedicationQueueReview log={log} zone={timeZone} profileReady={profileReady}/>}
-      {schedulesView&&<Text style={styles.meta}>Each reminder keeps its saved timezone even if your profile changes. Agenda shows only the private reminder minute. Medication actions earn no rewards.</Text>}
+      {todayView&&safetyPanel()}
+      {schedulesView&&safetyPanel(true)}
       {selected&&<View accessibilityLabel={'Opened medication reminder for '+selected.scheduledTime+' on '+selected.scheduledDate}
         style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>
         <Text style={styles.copy}>{selected.scheduledTime} · {selected.scheduledDate}</Text>{!!slot&&<Text style={styles.cardMeta}>Original schedule timezone: {slot.zone}</Text>}<Text style={styles.copy}>{slot?'Record only what you did for this scheduled time. If unsure, choose Not sure.':log.ready&&profileReady?'This reminder is not available in these records. Nothing can be recorded here.':'Opening the saved reminder…'}</Text>
         {!!slot&&!slot.canSnooze&&<Text style={styles.copy}>This slot is not available for a new snooze.</Text>}
         <View style={styles.actions}><Action label="Show today’s reminders" onPress={showToday} disabled={log.saving}/>{!!historyTarget&&!target&&<Action label="Back to correction history" onPress={()=>{setHistoryTarget(undefined);chooseSection('history');}} disabled={log.saving}/>}</View></View>}
-      {selected&&safetyPanel}
+      {selected&&safetyPanel()}
       {!!actionNotice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{actionNotice}</Text>}
       {!!log.error&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.error}>{log.error}</Text>
         {!log.ready&&<Action label="Retry records" onPress={log.retry}/>}</View>}
@@ -323,9 +322,10 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
 
       </View>)}
       {todayView&&!!onOpenCare&&<View style={styles.relatedCare}><Action label="Water & sleep log" displayLabel="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/></View>}
-      {schedulesView&&log.ready&&profileReady&&<View style={styles.card}>
+      {schedulesView&&log.ready&&profileReady&&<View style={styles.card} testID="medication-saved-schedules">
         <Text accessibilityRole="header" style={styles.heading}>Saved reminders</Text>
-        <Text style={styles.cardMeta}>Active, paused, future, ended and replaced schedules. Your past entries stay unchanged.</Text>
+        <Text style={styles.cardMeta}>Pause, resume or replace your schedules. Past entries stay unchanged.</Text>
+        <MedicationQueueReview log={log} zone={timeZone} profileReady={profileReady} compact statusCopy={alertNeedsAttention?undefined:alertCopy}/>
         {!schedules.length&&<Text style={styles.copy}>No reminders saved yet.</Text>}
         {!!schedules.length&&<FocusedSectionTabs sections={scheduleFilters} selected={scheduleFilter} label="Filter saved reminders" onSelect={setScheduleFilter} disabled={log.saving}/>}
         {!!schedules.length&&!visibleSchedules.length&&<Text style={styles.copy}>No reminders match this filter.</Text>}
@@ -343,6 +343,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
           </View>;
         })}
       </View>}
+      {schedulesView&&<Text style={styles.meta}>Each reminder keeps its saved timezone even if your profile changes. Agenda shows only the private reminder minute. Scheduling creates no intake record or rewards.</Text>}
       {(historyView||!!selected)&&log.ready&&profileReady&&<View style={styles.card} testID="medication-history">
         <Text accessibilityRole="header" style={styles.heading}>Correction history</Text>
         {!selected&&<View style={styles.historyFilter} testID="medication-history-filter">

@@ -98,6 +98,11 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    }
    await btn('Agenda').tap();await btn('Plan or rest').tap();await btn('Suggest work for 25 minutes').tap();
    await page.getByText('Review lecture · about 15 min',{exact:true}).waitFor();
+   // An exact saved-task offer is intentionally focused. Leave the transient
+   // suggestion before using the ordinary protected-time management route.
+   assert.equal(await btn('Manage protected time').count(),0);
+   await btn('Open saved task').waitFor();
+   await btn('Clear suggestion').tap();
    await btn('Manage protected time').tap();await btn('Remove Tea and rest').tap();
    assert.equal(await btn('Add window').count(),0,'Unrelated creation stays out of removal review');
    await btn('Keep window').tap();assert.equal(await page.getByText('Tea and rest',{exact:true}).count(),1);

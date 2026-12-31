@@ -10,7 +10,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 
 const PAGE=8,MAX_AGE=120000;
 type Reader=(owner:string,store:MedicationStore,zone:string,isCurrent:()=>boolean)=>Promise<MedicationPhoneQueueSnapshot|null>;
-export default function MedicationQueueReview({log,zone,profileReady,platform=Platform.OS,read=readMedicationPhoneQueue}:{log:Pick<ReturnType<typeof useMedicationLog>,'owner'|'store'|'ready'|'saving'|'error'|'notificationStatus'|'verifyCurrent'>;zone:string;profileReady:boolean;platform?:typeof Platform.OS;read?:Reader}){
+export default function MedicationQueueReview({log,zone,profileReady,platform=Platform.OS,read=readMedicationPhoneQueue,compact=false,statusCopy}:{log:Pick<ReturnType<typeof useMedicationLog>,'owner'|'store'|'ready'|'saving'|'error'|'notificationStatus'|'verifyCurrent'>;zone:string;profileReady:boolean;platform?:typeof Platform.OS;read?:Reader;compact?:boolean;statusCopy?:string}){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const ready=profileReady&&log.ready&&!log.saving&&!log.error&&validLifeQuestTimezone(zone)&&(platform!=='android'||log.notificationStatus!=='idle');
  const [open,setOpen]=useState(false),[snapshot,setSnapshot]=useState<{owner:string;store:MedicationStore;zone:string;status:string;value:MedicationPhoneQueueSnapshot}|null>(null),[notice,setNotice]=useState(''),[checking,setChecking]=useState(false),[limit,setLimit]=useState(PAGE);
@@ -34,16 +34,18 @@ export default function MedicationQueueReview({log,zone,profileReady,platform=Pl
   }catch{if(current())setNotice('Could not verify the pending private alerts. Check again.');}
   finally{if(serial.current===id){lock.current=false;setChecking(false);}}
  }
- const action=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} accessibilityState={{disabled}} onPress={onPress}
-  style={({pressed})=>[primary?buttons.primary:buttons.tile,s.action,disabled&&s.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
+ const action=(label:string,onPress:()=>void,primary=false,disabled=false,secondary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} accessibilityState={{disabled}} onPress={onPress}
+  style={({pressed})=>[primary?buttons.primary:buttons.tile,s.action,secondary&&s.secondaryAction,disabled&&s.disabled,pressed&&buttons.pressed]}><Text style={secondary?s.secondaryLabel:buttons.label}>{label}</Text></Pressable>;
  const value=snapshot&&ready&&snapshot.owner===log.owner&&snapshot.store===log.store&&snapshot.zone===zone&&snapshot.status===log.notificationStatus&&Date.now()>=snapshot.value.checkedAtMs&&Date.now()-snapshot.value.checkedAtMs<MAX_AGE?snapshot.value:null;
  const regular=value?.items.filter(i=>i.kind==='scheduled').length??0,snoozes=value?.items.filter(i=>i.kind==='snoozed').length??0;
  const date=(ms:number)=>formatProjectDate(profileDayKey(new Date(ms),zone)??'')+' · '+new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms));
  return <View style={s.panel} testID="private-medication-queue">
-  {!open?<View style={s.entry}>{action('Check pending private alerts',()=>{setOpen(true);setNotice('');void check(true);},false,!ready)}
-  <Text style={s.copy}>See what this phone actually reports, separate from your saved schedule.</Text></View>:
+  {!open?<View style={compact?s.compactEntry:s.entry}>{action('Check pending private alerts',()=>{setOpen(true);setNotice('');void check(true);},false,!ready,compact)}
+  {compact&&!!statusCopy&&<Text accessibilityLiveRegion="polite" style={s.compactStatus}>{statusCopy}</Text>}
+  {!compact&&<Text style={s.copy}>See what this phone actually reports, separate from your saved schedule.</Text>}</View>:
   <View style={s.card} testID="private-medication-queue-result">
    <Text style={s.kicker}>ON THIS PHONE · PRIVATE</Text><Text accessibilityRole="header" style={s.title}>Pending private alerts</Text>
+   {!!statusCopy&&<Text accessibilityLiveRegion="polite" style={s.copy}>{statusCopy}</Text>}
    {platform!=='android'?<View style={s.warning}><Text style={s.warningTitle}>{platform==='web'?'Android queue unavailable in this browser':'Android queue only available on Android'}</Text><Text style={s.copy}>Saved schedules are still available. This view cannot verify actual pending phone requests.</Text></View>:<>
     <Text style={s.copy}>Read-only. No alert is sent, changed or cancelled by this check.</Text>
     {checking&&<Text accessibilityLiveRegion="polite" style={s.copy}>Checking pending private alerts…</Text>}
@@ -63,7 +65,7 @@ export default function MedicationQueueReview({log,zone,profileReady,platform=Pl
  </View>;
 }
 const styles=StyleSheet.create({
- panel:{gap:5},entry:{gap:6,padding:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:9},card:{gap:9,padding:12,borderWidth:1,borderColor:blue.paperBorder,borderRadius:12,backgroundColor:blue.paper},
+ panel:{gap:5},compactEntry:{gap:4},compactStatus:{fontSize:12,lineHeight:17,color:blue.secondary},secondaryAction:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.border},secondaryLabel:{fontSize:13,fontWeight:'800',color:semantic.plan.ink},entry:{gap:6,padding:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:9},card:{gap:9,padding:12,borderWidth:1,borderColor:blue.paperBorder,borderRadius:12,backgroundColor:blue.paper},
  kicker:{color:blue.secondary,fontWeight:'800',fontSize:11,letterSpacing:.7},title:{color:blue.ink,fontWeight:'800',fontSize:18,lineHeight:23},copy:{color:blue.ink,fontSize:13,lineHeight:19},
  summary:{gap:4,padding:10,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:8},summaryTitle:{color:semantic.care.ink,fontWeight:'800',fontSize:17},
  warning:{gap:4,padding:9,backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8},warningTitle:{color:semantic.pending.ink,fontWeight:'800',fontSize:14,lineHeight:19},
