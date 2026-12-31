@@ -311,3 +311,5 @@ Hosted dd7fc0 core/offline job 163744641530 same old sibling curtain settle fail
 - 31 Dec: inspected native named-focus idle failure and second historical blank-route screenshot; [scoped native live reader repair](lifequest-named-focus-native-reader.md), 164 fixture tests passed, exact hosted/native follow-up remains pending. No app behavior, production or preview change.
 
 - 31 Dec: actual far-dated linked versus card-only study now retains its saved source in X exact dates and horizon, Saved plan and ordinary Cards calendar. [Before/after evidence and exact build](lifequest-future-card-study-visibility.md). Three actual phone-width credential journeys passed, no schedule/reward change; installed and full-owner acceptance open.
+
+- 31 Dec: verified actual prior d9 signed-in native UTC midnight rollover job 163725936370, actual screenshots in [historical study day](lifequest-historical-study-day.md). New exact historical study view preserves planned date versus recorded checks, private all-card scope and no writes. Final release/device/owner acceptance remains open.

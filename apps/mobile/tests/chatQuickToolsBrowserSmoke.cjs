@@ -86,11 +86,11 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await purposeSearch.fill('medicine');await tray.getByTestId('chat-action-results').getByRole('button',{name:'Private reminders',exact:true}).waitFor();
    await b('Clear action search').tap();await sectionList.waitFor();assert.deepEqual(await actionLabels(),narrowed);
    await b('Show all category actions').tap();assert.deepEqual(await actionLabels(),allTasks);
-   for(const [name,id,expected,count] of [['Today','care','Record water',19],['Study','recall','Review due recall',43],['Check-ins','reflect','Morning check-in',6],['X & me','memories','Browse written memories',null]]){
-    await tab(name).tap();await sectionList.waitFor();const actions=await actionLabels();if(count!==null)assert.equal(actions.length,count,'Same offered '+name+' actions as the parent fixture');else assert([10,13].includes(actions.length),'Optional local AI actions must follow the current configuration');assert.equal(new Set(actions).size,actions.length);
+   for(const [name,id,expected,count] of [['Today','care','Record water',19],['Study','recall','Review due recall',44],['Check-ins','reflect','Morning check-in',6],['X & me','memories','Browse written memories',null]]){
+    await tab(name).tap();await sectionList.waitFor();const actions=await actionLabels();if(count!==null)assert.equal(actions.length,count,'Exact offered '+name+' actions, including the one new historical study date action');else assert([10,13].includes(actions.length),'Optional local AI actions must follow the current configuration');assert.equal(new Set(actions).size,actions.length);
     assert.equal(await sectionList.getByTestId('chat-action-section-other').count(),0);
     await sectionList.getByTestId('chat-action-section-'+id).getByRole('button',{name:expected,exact:true}).waitFor();
-    if(name==='Study'){await utilityFeed.evaluate(el=>el.scrollTop=0);await page.screenshot({path:out+'/purpose-study-overview-'+w+'.png'});
+    if(name==='Study'){assert.equal(actions.filter(label=>label==='Study on a past date').length,1);await sectionList.getByTestId('chat-action-section-work').getByRole('button',{name:'Study on a past date',exact:true}).waitFor();assert.equal(actions.filter(label=>label!=='Study on a past date').length,43);await utilityFeed.evaluate(el=>el.scrollTop=0);await page.screenshot({path:out+'/purpose-study-overview-'+w+'.png'});
       await purpose.tap();await purposeOptions.getByRole('button',{name:'Show Revision & recall actions',exact:true}).tap();
       assert.equal(await sectionList.getByTestId('chat-action-section-recall').count(),1);assert.equal(await sectionList.getByTestId('chat-action-section-work').count(),0);
       assert.equal(await input.inputValue(),'Unsent idea');await utilityFeed.evaluate(el=>el.scrollTop=0);

@@ -5646,7 +5646,20 @@ def native_calendar_rollover_phase():
     # The isolated device should stay available while real elapsed time passes.
     ui.adb("shell","settings","put","system","screen_off_timeout","1800000")
     credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
-    button("Chat with X",scroll=True);fill_chat_command("Morning check-in");button("Send message")
+    # Save two genuinely authored study blocks before the real midnight.
+    # The second is checked on the other side of that same clock boundary.
+    button("Chat with X",scroll=True);fill_chat_command("I have Cedar rollover exam on "+(day+timedelta(days=3)).isoformat());button("Send message")
+    ui.scroll_find("Review what’s on your plate");button("Save selected cards",scroll=True);ui.scroll_find("Saved 1 new card.",exact=False)
+    button("Home");button("Cards",scroll=True);button("Open card: Cedar rollover exam",scroll=True)
+    ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+    fill("Study topic","Cedar same day proof",clear=True);button("Add study session",scroll=True);ui.scroll_find("Study session saved")
+    button("Add another session",scroll=True);fill("Study topic","Cedar late proof",clear=True)
+    assert ui.editable_input("Study day").get("text")==day.isoformat()
+    button("Add study session",scroll=True);ui.scroll_find("Study session saved")
+    button("Home");button("Chat with X",scroll=True)
+    fill_chat_command("Mark study session: Cedar same day proof | Cedar rollover exam | today");button("Send message")
+    button("Mark selected session studied",scroll=True);ui.scroll_find("Marked “Cedar same day proof” studied",exact=False)
+    fill_chat_command("Morning check-in");button("Send message")
     ui.find("Morning check-in");ui.scroll_find(day.isoformat()+" · UTC");ui.find("Save private check-in")
     fill("Private check-in note","Unconfirmed old-day draft",clear=True)
     assert ui.editable_input("Private check-in note").get("text")=="Unconfirmed old-day draft"
@@ -5673,8 +5686,17 @@ def native_calendar_rollover_phase():
     absent("Unconfirmed old-day draft");button("Close check-in");ui.find("Message X")
     fill_chat_command("Morning check-in");button("Send message");ui.find("Morning check-in");ui.scroll_find(next_day.isoformat()+" · UTC");ui.find("Save private check-in")
     assert ui.editable_input("Private check-in note").get("text","") in ("",ui.editable_input("Private check-in note").get("hint",""))
-    ui.capture("native-new-day-private-review");button("Close check-in");button("Home");ui.find("0 Coins");sign_out()
+    ui.capture("native-new-day-private-review");button("Close check-in");button("Home");ui.find("0 Coins")
     print(f"PASS: actual installed UTC rollover after {elapsed:.1f}s, stale previous-day save unavailable, discarded unsaved note absent and exact new day opened with unchanged wallet.",flush=True)
+    button("Chat with X",scroll=True)
+    fill_chat_command("Mark study session: Cedar late proof | Cedar rollover exam | yesterday");button("Send message")
+    button("Mark selected session studied",scroll=True);ui.scroll_find("Marked “Cedar late proof” studied",exact=False)
+    fill_chat_command("Show my study yesterday");button("Send message");ui.find("Saved study")
+    ui.scroll_find("Study on "+day.strftime("%-d %b %Y"));ui.scroll_find("25 min checked on this date")
+    ui.scroll_find("Cedar same day proof");ui.scroll_find("Checked on this date")
+    ui.scroll_find("Cedar late proof");ui.scroll_find("Checked later · "+next_day.strftime("%-d %b %Y"))
+    ui.capture("native-historical-study-real-midnight");button("Close study day");ui.find("Message X");button("Home");ui.find("0 Coins");sign_out()
+    print("PASS: real installed prior date study record shows the original and later check separately; no reward or read-side mutation.",flush=True)
 
 
 def run():

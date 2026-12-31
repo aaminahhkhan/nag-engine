@@ -69,6 +69,8 @@ Status: **I** = implementation located in the app/source, not necessarily final 
 | 61 | Rain glass, falling stars, tea/snack visits | RainWindowCanvas, FallingStarsPanel, RoomTea — P | In-world effects, gesture priority, X serves/observes, persisted memories, no detached score screen. |
 | 62 | End-to-end quality and release | CI, Android QA, manual test guide — P | Complete full journey with fictional real accounts on web/Android, offline recovery, devices, accessibility, performance, auth/RLS/ledger; inspect screenshots and owner approval. |
 
+- 31 December: exact dated historical study from X is now an owner-verified read of the full saved local library (actual planned versus recorded completion dates, current card-only/linked and archive state, no inferred work). 320/390/430 genuine sign-in and authored late check, source-stale refusal, paging, archive and owner isolation passed. [Historical study day evidence](lifequest-historical-study-day.md). Earlier actual installed calendar-rollover passed; expanded current native scenario awaits installed rerun. Groups 14/16/20/22/23/39 and full release acceptance remain open.
+
 ## Evidence checkpoints
 
 - PR #21 includes the Agenda timeline and optional local-model adapter. Existing core/notification/type checks succeeded on the first commit's GitHub workflow; browser and Android results must be checked separately.

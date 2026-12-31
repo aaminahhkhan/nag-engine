@@ -43,7 +43,10 @@ describe('exact future saved card dates',()=>{
   expect(datedProjectBriefIntent('Show my study on January 29',today)).toEqual({kind:'clarify'});
   expect(datedProjectBriefIntent('What deadlines do I have on February 30, 2027?',today)).toEqual({kind:'clarify'});
   expect(datedProjectBriefIntent('Show my study on January 29, 2028',today)).toEqual({kind:'outside',day:'2028-01-29'});
-  expect(datedProjectBriefIntent('Show my study on December 23, 2026',today)).toEqual({kind:'outside',day:'2026-12-23'});
+  expect(datedProjectBriefIntent('Show my study on December 23, 2026',today)).toEqual({kind:'history',day:'2026-12-23'});
+  expect(datedProjectBriefIntent('Show my study yesterday',today)).toEqual({kind:'history',day:'2026-12-23'});
+  expect(datedProjectBriefIntent('Show my study on 2026-11-01',today)).toEqual({kind:'outside',day:'2026-11-01',studyHistory:true});
+  expect(datedProjectBriefIntent('Show my deadlines on December 23, 2026',today)).toEqual({kind:'outside',day:'2026-12-23'});
   for(const text of ['Plan my study January 29 2027','Show my exams','Show my deadlines','Add task: Study tomorrow'])expect(datedProjectBriefIntent(text,today)).toBeNull();
  });
  it('shows only saved exact date, excludes completed cards, preserves real clock and status',()=>{

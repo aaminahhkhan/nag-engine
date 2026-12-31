@@ -4,6 +4,7 @@ import {nextStudyForChat,studySessionClock,studyClockNeedsReview} from './studyW
 import {datedOverviewIntent} from './weeklyOverview';
 import {validReviewedTaskDate} from './reviewedTaskCreation';
 import {validLifeQuestTimezone} from './onboarding';
+import {historyDays} from './previousDayRecovery';
 
 export type ProjectBriefDate={day:string;scope:'study'|'deadlines'|'both'};
 export type ProjectBriefRequest={kind:'all'|'exam'|'project';title?:string;completed?:boolean;date?:ProjectBriefDate;range?:ProjectBriefRange;deadlineReview?:ProjectDeadlineReview;important?:true;relatedTasks?:true;deadlineOnly?:true;literalTitle?:string};
@@ -73,7 +74,7 @@ export function projectDeadlineReviewIntent(text:string):ProjectBriefRequest|nul
  return null;
 }
 
-export type DatedProjectBriefIntent={kind:'review';request:ProjectBriefRequest}|{kind:'clarify'}|{kind:'outside';day:string};
+export type DatedProjectBriefIntent={kind:'review';request:ProjectBriefRequest}|{kind:'history';day:string}|{kind:'clarify'}|{kind:'outside';day:string;studyHistory?:true};
 /** Date-specific card reads: not a plan, not a full calendar, not AI.
  * Reuse the existing explicit calendar-date policy rather than guessing. */
 export function datedProjectBriefIntent(text:string,today:string):DatedProjectBriefIntent|null{
@@ -82,6 +83,11 @@ export function datedProjectBriefIntent(text:string,today:string):DatedProjectBr
  const match=/^(?:please )?(?:(?:show|list|view|review) (?:me )?(?:my |the )?((?:study(?: sessions?)? and deadlines)|study(?: sessions?)?|(?:exam |project )?deadlines)|what ((?:study(?: sessions?)? and deadlines)|study(?: sessions?)?|(?:exam |project )?deadlines) do i have) (?:on |for )?(.+)$/.exec(message);
  if(!match)return null;
  const target=match[1]??match[2],phrase=match[3];
+ const scope=target.includes('and deadlines')?'both':target.startsWith('study')?'study':'deadlines';
+ // This is a selective saved-record read, not a retrospective scheduling
+ // request. Yesterday and explicit past dates use the same 30 past profile
+ // dates as Day history, with their actual present saved record status.
+ if(scope==='study'&&phrase==='yesterday')return {kind:'history',day:historyDays(today)[0]};
  const date=datedOverviewIntent('Show my schedule on '+phrase,today);
  if(!date){
   // Do not intercept arbitrary subject questions or a bare general
@@ -89,8 +95,8 @@ export function datedProjectBriefIntent(text:string,today:string):DatedProjectBr
   return /\s(?:on|for)\s/.test(message)?{kind:'clarify'}:null;
  }
  if(date.kind==='clarify')return {kind:'clarify'};
+ if(scope==='study'&&date.day<today)return historyDays(today).includes(date.day)?{kind:'history',day:date.day}:{kind:'outside',day:date.day,studyHistory:true};
  if(!validReviewedTaskDate(date.day,today))return {kind:'outside',day:date.day};
- const scope=target.includes('and deadlines')?'both':target.startsWith('study')?'study':'deadlines';
  const kind=target.startsWith('exam ')?'exam':target.startsWith('project ')?'project':'all';
  return {kind:'review',request:{kind,date:{day:date.day,scope}}};
 }

@@ -10,6 +10,8 @@ import {learningTargetReviewRows,type LearningTargetReviewRow,type LearningTarge
 import {prayerHistoryIntent} from '@foundation/core';
 import NamedCardNotesScreen from './NamedCardNotesScreen';
 import NamedStudyCreditScreen from './NamedStudyCreditScreen';
+import DatedStudyHistoryScreen from './DatedStudyHistoryScreen';
+import {historicalStudyDay,type HistoricalStudyDay} from '@foundation/core';
 import ChatCardReferenceScreen from './ChatCardReferenceScreen';
 import {parseCardReferenceIntent,isPrivateCardReferenceText,cardReferenceCandidates,type CardReferenceIntent,type CardReferenceCaptureReview} from '@foundation/core';
 import {namedStudyCreditRead,namedStudyCreditCandidates,type NamedStudyCreditRequest} from '@foundation/core';
@@ -656,6 +658,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const namedStudyCurrent=(context:NamedStudyContext)=>namedNotesCurrent(context)&&!archiveLive.current.agendaLoading&&!archiveLive.current.offlineAgenda;
   const verifyNamedStudy=async(context:NamedStudyContext)=>!!onVerifyCards&&namedStudyLive.current===context&&namedStudyCurrent(context)&&await onVerifyCards(context.activeCards).catch(()=>false)&&namedStudyLive.current===context&&namedStudyCurrent(context);
   useEffect(()=>{setNamedStudy(null);},[ownerId,today,timeZone,active]);
+  type DatedStudyContext={owner:string;day:string;zone:string;activeCards:ProjectCard[];library:ProjectCard[];result:HistoricalStudyDay};
+  const [datedStudy,setDatedStudy]=useState<DatedStudyContext|null>(null);
+  const datedStudyLive=useRef(datedStudy);datedStudyLive.current=datedStudy;
+  const datedStudyCurrent=(context:DatedStudyContext)=>namedNotesCurrent(context)&&!archiveLive.current.agendaLoading&&!archiveLive.current.offlineAgenda;
+  const verifyDatedStudy=async(context:DatedStudyContext)=>!!onVerifyCards&&datedStudyLive.current===context&&datedStudyCurrent(context)&&await onVerifyCards(context.activeCards).catch(()=>false)&&datedStudyLive.current===context&&datedStudyCurrent(context);
+  useEffect(()=>{setDatedStudy(null);},[ownerId,today,timeZone,active]);
   type ReferenceContext={owner:string;day:string;zone:string;request:Exclude<CardReferenceIntent,{kind:'clarify'}>;activeCards:ProjectCard[];library:ProjectCard[];rows:ProjectCard[];referenceId:string};
   const [referenceContext,setReferenceContext]=useState<ReferenceContext|null>(null);
   const referenceLive=useRef(referenceContext);referenceLive.current=referenceContext;
@@ -1485,7 +1493,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
     const privateListenDraft=listeningInlineDraft(trimmed);
     if(listeningRequest(trimmed)||privateListenDraft!==null){
-      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||namedNotes||namedStudy||referenceContext||targetReview||protectedRead||taskLookup){
+      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||namedNotes||namedStudy||datedStudy||referenceContext||targetReview||protectedRead||taskLookup){
         if(privateListenDraft&&detectChatSupport(privateListenDraft)==='urgent')say('I’m glad you told me. If you might hurt yourself, call local emergency services now or ask someone you trust to stay with you. I can’t contact anyone for you. Your review stays unchanged.');else say('Close your current review first. We can take a private pause after that. Nothing changed.');return;
       }
       if(privateListenDraft&&privateListenDraft.length>LISTENING_MAX_TEXT){say('Open Just listen first, then send a shorter piece at a time. Nothing was sent.');return;}
@@ -1516,7 +1524,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setDatedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
     const focusIntent=parseNamedFocus(trimmed);
     if(focusIntent){
@@ -2266,9 +2274,28 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if((datedBrief||horizonBrief||deadlineReviewBrief)&&profileDayKey(new Date(Date.now()),timeZone)!==today){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);say('Your profile day changed. Refresh the calendar before asking for a date.');return;
     }
+    if(datedBrief?.kind==='history'){
+      // Keep original study titles/records out of retained Chat. This is an
+      // actual exact-date read from the full saved local library.
+      setMessages(previous=>[...previous,{from:'you',text:'Review saved study for a past date'}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!historyProjects||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved study records right now. Reload Cards and ask again.');return;}
+      composerRef.current?.blur();Keyboard.dismiss();
+      const result=historicalStudyDay(historyProjects,datedBrief.day,today);
+      if(!result){say('I couldn’t verify all the saved study blocks. Reload Cards before asking again.');return;}
+      const context:DatedStudyContext={owner:ownerId,day:today,zone:timeZone,activeCards:projects,library:historyProjects,result};
+      const serial=++briefSerial.current;
+      void onVerifyCards(projects).then(ok=>{
+        if(briefSerial.current!==serial||!archiveLive.current.active||archiveLive.current.ownerId!==context.owner)return;
+        if(!ok||!datedStudyCurrent(context)){say('Your saved study records or calendar changed. Reload Cards before asking again.');return;}
+        say('Here are the saved blocks for that date, with the days you actually checked them kept separate.');
+        setDatedStudy(context);
+      }).catch(()=>{if(briefSerial.current===serial&&archiveLive.current.active&&archiveLive.current.ownerId===context.owner)say('I couldn’t check the saved study records. Try again.');});
+      return;
+    }
     if(datedBrief&&datedBrief.kind!=='review'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      say(datedBrief.kind==='clarify'?'Tell me the exact date for your saved study or deadlines. Nothing changed.':datedBrief.day<today?'That date has passed. Open Cards for saved history.':'That date is beyond the next 365 days I can show here. Open Cards for your saved plans.');return;
+      say(datedBrief.kind==='clarify'?'Tell me the exact date for your saved study or deadlines. Nothing changed.':datedBrief.studyHistory?'That date is older than the 30 past study dates I can show. Open Cards for older saved records.':datedBrief.day<today?'That date has passed. Open Cards for saved history.':'That date is beyond the next 365 days I can show here. Open Cards for your saved plans.');return;
     }
     const namedDeadline=deadlineReviewBrief||horizonBrief||datedBrief?null:namedDeadlineBriefIntent(trimmed);
     if(namedDeadline?.kind==='clarify'){
@@ -3293,6 +3320,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       ...(!offlineAgenda&&onOfflineDrafts?[{section:'batch',label:'Open saved task drafts',keywords:["offline local unsent drafts"],action:onOfflineDrafts}]:[]),
     ]},
     {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
+      {section:'work',label:'Study on a past date',hint:'Read the actual saved blocks and their recorded check dates.',keywords:['study yesterday past date history'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Show my study yesterday','Use yesterday or an exact date in the last 30 past dates.')},
       {section:'work',label:'Review study minutes',hint:'See checked study and separately recorded focus time for an exact period.',keywords:['study progress history minutes time week'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('How much did I study ','Try today, yesterday, this week or the last 14 days.')},
       ...(onCardDeadline?[{section:'work',label:'Log study outside the planner',hint:'Review your own study estimate for a saved card.',keywords:['manual study time minutes paper offline self-reported'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Log study time: ','Try “Log study time: 35 minutes for exam: Networks yesterday — paper notes”. Review it before saving.')}]:[]),
       ...(onNamedFocus?[{section:'work',label:'Focus on a saved card',hint:'Review a named 15, 25 or 45 minute local timer.',keywords:['focus timer study project exam'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda||!protectedReady,action:()=>fillComposer('Focus for 25 minutes on exam: ','Try “Focus for 25 minutes on exam: Networks”. You choose when to start.')}]:[]),
@@ -3438,10 +3466,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   if(listeningActive)return <XListeningScreen key={JSON.stringify([ownerId,today,timeZone])} initialDraft={listeningScope?.initialDraft??''} onClose={()=>{setListeningScope(null);startFollowing(true);}}/>;
   const namedNotesFocused=!!namedNotes&&active;
   const namedStudyFocused=!!namedStudy&&active;
+  const datedStudyFocused=!!datedStudy&&active;
   const referenceFocused=!!referenceContext&&active;
   const targetReviewFocused=!!targetReview&&active;
   const protectedReadFocused=!!protectedRead&&active;
-  const threadHidden=guideOpen||!!dailyReview||workloadFocused||namedNotesFocused||namedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
+  const threadHidden=guideOpen||!!dailyReview||workloadFocused||namedNotesFocused||namedStudyFocused||datedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
   return (
     <View style={styles.root} testID="x-chat-screen">
       <View style={[styles.chatSurface,threadHidden&&styles.threadHidden]} pointerEvents={threadHidden?'none':'auto'} accessibilityElementsHidden={threadHidden} importantForAccessibility={threadHidden?'no-hide-descendants':'auto'} aria-hidden={threadHidden}>
@@ -3913,6 +3942,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {namedStudy&&namedStudyFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <NamedStudyCreditScreen key={JSON.stringify([namedStudy.owner,namedStudy.day,namedStudy.request])} owner={namedStudy.owner} request={namedStudy.request} candidates={namedStudy.rows} day={namedStudy.day} stale={!namedStudyCurrent(namedStudy)}
           onVerify={()=>verifyNamedStudy(namedStudy)} onClose={()=>{++briefSerial.current;setNamedStudy(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
+      </View>}
+      {datedStudy&&datedStudyFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
+        <DatedStudyHistoryScreen key={JSON.stringify([datedStudy.owner,datedStudy.day,datedStudy.result.day])} owner={datedStudy.owner} result={datedStudy.result} stale={!datedStudyCurrent(datedStudy)}
+          onVerify={()=>verifyDatedStudy(datedStudy)} onOpenCard={id=>{if(!datedStudyCurrent(datedStudy)||datedStudyLive.current!==datedStudy||id&&!datedStudy.result.rows.some(row=>row.cardId===id&&row.cardState==='active'))return;setDatedStudy(null);onCards(id,true);}}
+          onClose={()=>{++briefSerial.current;setDatedStudy(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
       </View>}
       {referenceContext&&referenceFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <ChatCardReferenceScreen key={referenceContext.referenceId} owner={referenceContext.owner} day={referenceContext.day} zone={referenceContext.zone} request={referenceContext.request} candidates={referenceContext.rows} referenceId={referenceContext.referenceId} stale={!referenceCurrent(referenceContext)}
