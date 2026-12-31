@@ -10,6 +10,18 @@ fs.mkdirSync(out,{recursive:true});
  const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),review=page.getByTestId('daily-review'),carry=review.getByTestId('evening-carryover'),editor=page.getByTestId('reviewed-one-off-editor');
  const auth=()=>page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))?.[1]||'null'));
  const rows=async(table,date)=>{const s=await auth(),u=new URL(fixture+'/rest/v1/'+table);u.searchParams.set('user_id','eq.'+owner);if(date)u.searchParams.set('occurrence_date','eq.'+date);const r=await fetch(u,{headers:{apikey:'local-signed-in-fixture-only',Authorization:'Bearer '+s.access_token}});assert(r.ok,table+' '+r.status);return r.json();};
+ const assertReflectionFirst=async(name)=>{
+  const note=f('Private check-in note'),energy=review.getByRole('radio',{name:'Energy low',exact:true}),save=b('Save private check-in');
+  await note.waitFor();await save.waitFor();
+  const n=await note.boundingBox(),e=await energy.boundingBox(),s=await save.boundingBox(),focus=await review.getByTestId('daily-review-focus').boundingBox();
+  assert(n&&e&&s&&focus&&e.height>=44&&e.y>=0&&e.y+e.height<n.y&&n.y+n.height<s.y&&focus.y>=n.y+n.height,'Reflection controls must be fully visible above the fixed Save, before optional planning');
+  for(const value of ['steady','high','unspecified']){
+    const target=await review.getByRole('radio',{name:'Energy '+value,exact:true}).boundingBox();
+    assert(target&&target.height>=44&&target.width>=44&&Math.abs(target.y-e.y)<1&&Math.abs(target.width-e.width)<1,'The four energy choices form one balanced touch-safe row');
+  }
+  assert(await note.evaluate(el=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el;}),'The note must be reachable without scrolling or tapping through a footer');
+  await shot(name);
+ };
  const snap=()=>page.evaluate(k=>localStorage.getItem(k),'@lifequest/day-reviews/v1/'+owner);
  const shot=async name=>{stage=name;assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:out+'/'+name+'-'+width+'.png'});};
  try{
@@ -17,13 +29,13 @@ fs.mkdirSync(out,{recursive:true});
   await ctx.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin===new URL(site).origin)return r.continue();if(u.origin!==fixture){external.push(u.origin);return r.abort();}const action=u.pathname.split('/').at(-1);if(action==='recovery_day_snapshot')historyReads.push(r.request().postDataJSON());if(/^(save_reviewed_one_off_edit|complete_occurrence|uncomplete_occurrence|create_task|create_chat_task_batch|save_reviewed_task_creation|x_rewards_action)$/.test(action))writes.push({action,body:r.request().postDataJSON()});return r.continue();});
   await page.clock.install({time:base});await page.goto(site);await f('Email').fill('returning@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Returning River').waitFor();owner=(await auth()).user.id;
   const originalTasks=await rows('tasks'),original=(await rows('task_occurrences',day)).find(r=>r.task_id===originalTasks[0].id);assert(original&&original.status==='pending');assert.equal(originalTasks.length,1);
-  await b('Chat with X').tap();await f('Message X').fill('Morning check-in');await b('Send message').tap();await review.getByRole('heading',{name:'Morning check-in'}).waitFor();
+  await b('Chat with X').tap();await f('Message X').fill('Morning check-in');await b('Send message').tap();await review.getByRole('heading',{name:'Morning check-in'}).waitFor();await assertReflectionFirst('00-morning-reflection-first');
   await review.getByRole('textbox',{name:'Private check-in note'}).fill('Keep the morning draft');await review.getByRole('radio',{name:'Energy low'}).tap();
   assert.equal(historyReads.length,0);await b('Review yesterday in Day history').tap();
   await t('Saved Agenda history').waitFor();assert.equal(historyReads.length,1);assert.equal(historyReads[0].expected_owner,owner);assert.equal(historyReads[0].requested_day,new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10));await shot('00-morning-history');
   await b('← Chat').tap();assert.equal(await review.getByRole('textbox',{name:'Private check-in note'}).inputValue(),'Keep the morning draft');assert.equal(await snap(),null);
   await b('Close check-in').tap();await b('Discard changes and close').tap();
-  await f('Message X').fill('Wrap up my day');await b('Send message').tap();await review.getByRole('heading',{name:'Evening wrap-up'}).waitFor();
+  await f('Message X').fill('Wrap up my day');await b('Send message').tap();await review.getByRole('heading',{name:'Evening wrap-up'}).waitFor();await assertReflectionFirst('00-evening-reflection-first');
   await review.getByRole('textbox',{name:'Private check-in note'}).fill('Leave some time for rest');await review.getByRole('radio',{name:'Energy low'}).tap();
   const timeline=page.getByTestId('agenda-timeline'),tomorrowLabel=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(tomorrow+'T00:00:00Z'));
   await b('Open tomorrow’s saved Agenda').tap();await timeline.getByRole('heading',{name:'Agenda for '+tomorrowLabel,exact:true}).waitFor();

@@ -248,6 +248,37 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
             {([{label:'Done',count:snapshot.counts.done,tone:'done'},{label:'Left',count:snapshot.counts.pending,tone:'pending'},{label:'Skipped',count:snapshot.counts.skipped,tone:'muted'}] as const).map(({label,count,tone})=><View key={label} style={[styles.stat,{backgroundColor:meaning[tone].surface,borderColor:meaning[tone].border}]}><Text style={[styles.number,{color:meaning[tone].ink}]}>{count}</Text><Text style={[styles.statLabel,{color:meaning[tone].ink}]}>{label}</Text></View>)}
           </View>
           <Text style={styles.workNote}>Study: {snapshot.counts.studyDoneMinutes} min logged today · {snapshot.counts.studyPendingMinutes} min left today</Text>
+          {snapshot.deadline&&(!cue||cue.type==='card-check-in'||(cue.type==='upcoming-exam'?cue.cue.title!==snapshot.deadline.title||cue.cue.day!==snapshot.deadline.day:cue.title!==snapshot.deadline.title||cue.day!==snapshot.deadline.day))&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
+          {!!(examNotice||pacing.notice)&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{examNotice||pacing.notice}</Text>}
+          <Text style={styles.workNote}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. Rest is allowed.'}</Text>
+        </View>
+        <View style={styles.reflection} testID="daily-review-reflection">
+          <Text style={styles.reflectionKicker}>YOUR MOMENT</Text>
+          <Text accessibilityRole="header" style={styles.reflectionTitle}>{mode==='morning'?'How are you starting today?':'How are you feeling now?'}</Text>
+        <Text style={styles.reflectionLabel}>Energy right now</Text>
+        <View style={styles.actions} accessibilityRole="radiogroup" accessibilityLabel="Energy right now">{(['low','steady','high','unspecified'] as const).map(value=>{const tone=energyTone[value],checked=energy===value;return <Pressable key={value} accessibilityRole="radio" accessibilityLabel={'Energy '+value}
+          accessibilityState={{checked,disabled:saving}} aria-checked={checked} disabled={saving} style={[styles.button,styles.secondaryButton,styles.energyChoice,checked&&{backgroundColor:tone.surface,borderColor:tone.ink,borderBottomColor:tone.ink}]}
+          onPress={()=>{setEnergy(value);setSaved(false);setDirty(true);}}><Text style={[styles.secondaryLabel,checked&&{color:tone.ink}]}>{checked?'✓ ':''}{value==='low'?'Low':value==='steady'?'Steady':value==='high'?'High':'Skip'}</Text></Pressable>;})}</View>
+        <TextInput accessibilityLabel="Private check-in note" placeholder="Anything you want to remember (optional)" placeholderTextColor={blue.secondary}
+          style={styles.reflectionInput} value={note} maxLength={280} multiline editable={!saving} onChangeText={value=>{setNote(value);setSaved(false);setDirty(true);}}/>
+        <Text style={styles.reflectionCopy}>Your note stays on this device. The saved check-in does not change tasks, study, alerts or rewards.</Text>
+        </View>
+        <View style={styles.historyFilter} testID="daily-review-focus">
+        <Text style={styles.workTitle}>{mode==='morning'?'One thing to focus on':'One thing to revisit later'}</Text>
+        {snapshot.focus.length===0&&<Text style={styles.workNote}>Nothing pending today.</Text>}
+        <View style={styles.focusChoices} accessibilityRole="radiogroup" accessibilityLabel={mode==='morning'?'Focus choice':'Revisit choice'}>{snapshot.focus.slice(0,visibleCount).map(item=><Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={'Focus '+item.title}
+          accessibilityState={{checked:focus===item.id,disabled:saving}} aria-checked={focus===item.id} disabled={saving} onPress={()=>{setFocus(item.id);setSavedFocus(null);setSaved(false);setDirty(true);}} style={[styles.button,styles.secondaryButton,styles.focusChoice,focus===item.id&&{borderColor:meaning.plan.ink,borderBottomColor:meaning.plan.ink}]}>
+          <Text style={[styles.secondaryLabel,styles.focusLabel]}>{focus===item.id?'✓ ':''}{item.kind==='study'?'Study · ':''}{item.title}{item.minutes?' · '+item.minutes+' min':''}{time(item.scheduledAt)?' · '+time(item.scheduledAt):''}</Text>
+        </Pressable>)}</View>
+        {snapshot.focus.length>visibleCount&&button('Show 5 more pending items',()=>setVisibleCount(value=>value+5))}
+        {visibleCount>5&&button('Show fewer items',()=>setVisibleCount(5))}
+        {!!savedFocus&&!focus&&<Text style={styles.workNote}>Previously saved focus: {savedFocus} (snapshot)</Text>}
+        {button('Leave focus open',()=>{setFocus(null);setSavedFocus(null);setSaved(false);setDirty(true);},false,false,'Leave focus open',true)}
+        </View>
+        <View style={styles.nextHeader}>
+          <Text style={styles.title}>{mode==='morning'?'A little planning, if useful':'Optional next steps'}</Text>
+          <Text style={styles.note}>You can save the check-in without doing any of these.</Text>
+        </View>
           {cue?.type==='upcoming-exam'?<View style={styles.examCue} testID="daily-exam-cue">
             <Text style={styles.examKicker}>X NOTICED</Text>
             <Text style={styles.examTitle}>{cue.cue.title} is {cue.cue.days===1?'tomorrow':'in '+cue.cue.days+' days'}.</Text>
@@ -277,10 +308,6 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
               <Text style={styles.workNote}>Not today hides all card check-in prompts for today on this device.</Text>
             </>}
           </View>:null}
-          {snapshot.deadline&&(!cue||cue.type==='card-check-in'||(cue.type==='upcoming-exam'?cue.cue.title!==snapshot.deadline.title||cue.cue.day!==snapshot.deadline.day:cue.title!==snapshot.deadline.title||cue.day!==snapshot.deadline.day))&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
-          {!!(examNotice||pacing.notice)&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{examNotice||pacing.notice}</Text>}
-          <Text style={styles.workNote}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. Rest is allowed.'}</Text>
-        </View>
         {mode==='morning'&&onYesterday&&<View style={styles.historyFilter} testID="morning-yesterday">
           <Text style={styles.workTitle}>Yesterday, if it helps</Text>
           <Text style={styles.workNote}>Look back at saved tasks and study. You can leave unfinished work where it is. Your check-in draft stays here.</Text>
@@ -317,23 +344,6 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
         </Pressable>
         {personalOpen&&active&&<PersonalDayContext key={ownerId+'/'+day+'/'+timeZone} ownerId={ownerId} day={day} zone={timeZone}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onTimeline} onCare={onCare}/>}
-        <Text style={styles.title}>Energy right now</Text>
-        <View style={styles.actions} accessibilityRole="radiogroup" accessibilityLabel="Energy right now">{(['low','steady','high','unspecified'] as const).map(value=>{const tone=energyTone[value],checked=energy===value;return <Pressable key={value} accessibilityRole="radio" accessibilityLabel={'Energy '+value}
-          accessibilityState={{checked,disabled:saving}} aria-checked={checked} disabled={saving} style={[styles.button,styles.secondaryButton,styles.energyChoice,checked&&{backgroundColor:tone.surface,borderColor:tone.ink,borderBottomColor:tone.ink}]}
-          onPress={()=>{setEnergy(value);setSaved(false);setDirty(true);}}><Text style={[styles.secondaryLabel,checked&&{color:tone.ink}]}>{checked?'✓ ':''}{value==='low'?'Low':value==='steady'?'Steady':value==='high'?'High':'Skip'}</Text></Pressable>;})}</View>
-        <Text style={styles.title}>{mode==='morning'?'One thing to focus on':'One thing to revisit later'}</Text>
-        {snapshot.focus.length===0&&<Text style={styles.note}>Nothing pending today.</Text>}
-        <View style={styles.focusChoices} accessibilityRole="radiogroup" accessibilityLabel={mode==='morning'?'Focus choice':'Revisit choice'}>{snapshot.focus.slice(0,visibleCount).map(item=><Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={'Focus '+item.title}
-          accessibilityState={{checked:focus===item.id,disabled:saving}} aria-checked={focus===item.id} disabled={saving} onPress={()=>{setFocus(item.id);setSavedFocus(null);setSaved(false);setDirty(true);}} style={[styles.button,styles.secondaryButton,styles.focusChoice,focus===item.id&&{borderColor:meaning.plan.ink,borderBottomColor:meaning.plan.ink}]}>
-          <Text style={[styles.secondaryLabel,styles.focusLabel]}>{focus===item.id?'✓ ':''}{item.kind==='study'?'Study · ':''}{item.title}{item.minutes?' · '+item.minutes+' min':''}{time(item.scheduledAt)?' · '+time(item.scheduledAt):''}</Text>
-        </Pressable>)}</View>
-        {snapshot.focus.length>visibleCount&&button('Show 5 more pending items',()=>setVisibleCount(value=>value+5))}
-        {visibleCount>5&&button('Show fewer items',()=>setVisibleCount(5))}
-        {!!savedFocus&&!focus&&<Text style={styles.note}>Previously saved focus: {savedFocus} (snapshot)</Text>}
-        {button('Leave focus open',()=>{setFocus(null);setSavedFocus(null);setSaved(false);setDirty(true);},false,false,'Leave focus open',true)}
-        <TextInput accessibilityLabel="Private check-in note" placeholder="Anything you want to remember (optional)" placeholderTextColor={blue.gold}
-          style={styles.input} value={note} maxLength={280} multiline editable={!saving} onChangeText={value=>{setNote(value);setSaved(false);setDirty(true);}}/>
-        <Text style={styles.note}>Your note stays on this device. The saved check-in does not change tasks, study, alerts or rewards.</Text>
         <View style={styles.actions}>{button('Open Agenda',onAgenda,false,false,'Open Agenda',true)}{button('Open study cards',onCards,false,false,'Open study cards',true)}</View>
       </>}
     </>}
@@ -398,7 +408,11 @@ const styles=StyleSheet.create({
  stat:{flex:1,alignItems:'center',paddingVertical:8,borderWidth:1,borderRadius:8},
  number:{color:blue.gold,fontWeight:'800',fontSize:23},
  button:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},
- focusChoices:{gap:6},focusChoice:{alignItems:'flex-start'},focusLabel:{textAlign:'left'},energyChoice:{flex:1,minWidth:62},input:{minHeight:80,textAlignVertical:'top',color:blue.cream,borderWidth:1,borderColor:blue.tileBorder,padding:8,borderRadius:5,backgroundColor:blue.night},
+ reflection:{padding:11,gap:7,borderRadius:12,borderWidth:1,borderBottomWidth:3,borderColor:meaning.care.border,backgroundColor:meaning.care.surface},
+ reflectionKicker:{fontSize:10,fontWeight:'800',letterSpacing:1.2,color:meaning.care.ink},reflectionTitle:{fontSize:18,fontWeight:'800',color:meaning.care.ink},reflectionLabel:{fontSize:13,fontWeight:'700',color:meaning.care.ink},reflectionCopy:{fontSize:12,lineHeight:17,color:meaning.care.ink},
+ reflectionInput:{minHeight:80,textAlignVertical:'top',color:blue.ink,borderWidth:1,borderColor:meaning.care.border,padding:8,borderRadius:7,backgroundColor:blue.paper},
+ nextHeader:{gap:3,paddingHorizontal:2},
+ focusChoices:{gap:6},focusChoice:{alignItems:'flex-start'},focusLabel:{textAlign:'left'},energyChoice:{flex:1,minWidth:54,paddingHorizontal:4},
 });
 
 const paletteBase_art=art;

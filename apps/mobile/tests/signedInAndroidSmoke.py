@@ -3397,6 +3397,7 @@ def account_phase():
     print("PASS: installed progression outage and real refresh recovery; no false zero, planner preserved.",flush=True)
     button("Chat with X",scroll=True);fill_chat_command("Wrap up my day",dismiss_fallback=False);button("Send message")
     ui.find("Evening wrap-up")
+    ui.find("How are you feeling now?");ui.find("Energy low");ui.capture("native-evening-reflection-first")
     button("Open tomorrow’s saved Agenda",scroll=True)
     tomorrow_label=(native_now().date()+timedelta(days=1)).strftime("%-d %b %Y")
     ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("native-evening-tomorrow-timeline")
@@ -4942,7 +4943,8 @@ def private_reminder_chat():
     ui.find("Daily care");ui.scroll_find("Lunch");ui.scroll_find("1 meal recorded");ui.capture("native-private-meal-saved")
     button("Chat");ui.find("Message X")
     fill_care_command("Morning check-in");button("Send message");ui.find("Morning check-in")
-    ui.find("Save private check-in");assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
+    ui.find("Save private check-in");ui.find("How are you starting today?");ui.find("Energy low");ui.capture("native-morning-reflection-first")
+    assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
     button("Energy low",scroll=True);fill("Private check-in note","Need quiet time",clear=True)
     button("Review yesterday in Day history",scroll=True);ui.scroll_find("Saved Agenda history")
     ui.capture("morning-yesterday-history");button("← Chat")
