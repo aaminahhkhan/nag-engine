@@ -90,12 +90,14 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
   const [score,setScore]=useState(0);
   const [slot,setSlot]=useState<number|null>(null);
   const [startedAt,setStartedAt]=useState(0);
-  const [best,setBest]=useState(0);
-  const [loaded,setLoaded]=useState(false);
+  const [best,setBest]=useState<number|null>(null);
+  const [readAttempt,setReadAttempt]=useState(0);
+  const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
   const [size,setSize]=useState<Size>({width:0,height:0});
   const live=useRef<StarRound|null>(null);
   const mounted=useRef(false);
+  const savingBest=useRef(false);
   const key='@lifequest/falling-stars/v1/'+ownerKey;
   const panel=usePanelKeyboard('falling-stars',dismiss,phase);
   useRoomAndroidBack(dismiss);
@@ -105,9 +107,24 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
     mounted.current=true;
     (writes.get(key)??Promise.resolve()).catch(()=>{}).then(()=>AsyncStorage.getItem(key)).then(raw=>{
       if(!active)return;
-      setBest(readBestStarScore(raw));setLoaded(true);
+      setBest(readBestStarScore(raw));
     }).catch(()=>{if(active)setError('Could not load your best score.');});
     return ()=>{active=false;mounted.current=false;live.current=null;};
+  },[key,readAttempt]);
+
+  const saveRound=useCallback((score:number)=>{
+    if(savingBest.current)return;
+    savingBest.current=true;
+    setSaving(true);
+    setError('');
+    void storeBest(key,score).then(next=>{
+      if(mounted.current)setBest(next);
+    }).catch(()=>{
+      if(mounted.current)setError('Could not save your best score.');
+    }).finally(()=>{
+      savingBest.current=false;
+      if(mounted.current)setSaving(false);
+    });
   },[key]);
 
   const finish=useCallback(()=>{
@@ -115,10 +132,8 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
     if(!round)return;
     live.current=null;
     setSlot(null);setPhase('finished');
-    void storeBest(key,round.score).then(next=>{if(mounted.current)setBest(next);}).catch(()=>{
-      if(mounted.current)setError('Could not save your best score.');
-    });
-  },[key]);
+    saveRound(round.score);
+  },[saveRound]);
   useEffect(()=>observeRoomForeground(foreground=>{
     const round=live.current;
     if(foreground||!round||round.pausedAt!==undefined)return;
@@ -139,7 +154,7 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
     return ()=>clearInterval(id);
   },[phase,finish]);
   function start(){
-    if(!loaded||live.current||!readRoomForeground())return;
+    if(best===null||savingBest.current||error||live.current||!readRoomForeground())return;
     const round=startStarRound(performance.now());
     live.current=round;
     setStartedAt(round.startedAt);
@@ -195,14 +210,18 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
       <View style={styles.scoreRow}>
         <Text style={styles.score}>Caught {score}</Text>
         <Text style={styles.score}>{seconds}s</Text>
-        <Text style={styles.score}>Best {best}</Text>
+        <Text style={styles.score}>{best===null?'Best —':'Best '+best}</Text>
         {(phase==='playing'||phase==='paused')&&<StarAction label="Stop round" onPress={finish}/>}
       </View>
       {Platform.OS==='web'&&phase==='playing'&&<Text style={styles.line}>Press C to catch a glowing star.</Text>}
       {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {phase==='ready'&&<>
         <Text style={styles.line}>X: “Watch the window. Catch one before it fades.”</Text>
-        {<StarAction label={loaded?'Start catching':error?'Best score unavailable':'Loading best score…'} onPress={start} disabled={!loaded}/>}
+        <StarAction label={best!==null?'Start catching':error?'Best score unavailable':'Loading best score…'} onPress={start} disabled={best===null}/>
+        {!!error&&<StarAction label="Retry loading score" onPress={()=>{
+          setError('');
+          setReadAttempt(attempt=>attempt+1);
+        }}/>}
       </>}
       {phase==='paused'&&<>
         <Text accessibilityLiveRegion="polite" style={styles.line}>Round paused</Text>
@@ -210,7 +229,9 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
       </>}
       {phase==='finished'&&<>
         <Text accessibilityLiveRegion="polite" style={styles.line}>{score>0?'X: “You caught some. I thought they’d all get away.”':'X: “That one got past both of us.”'}</Text>
-        {<StarAction label="Play again" onPress={start}/>}
+        {saving&&<Text accessibilityLiveRegion="polite" style={styles.line}>Saving score…</Text>}
+        {error?<StarAction label="Retry saving score" onPress={()=>saveRound(score)}/>
+          : <StarAction label="Play again" onPress={start} disabled={saving}/>}
       </>}
     </View>
   </View>;

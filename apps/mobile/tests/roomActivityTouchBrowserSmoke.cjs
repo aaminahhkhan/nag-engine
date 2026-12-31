@@ -104,7 +104,33 @@ async function checkSharedStarBest(browser,width,height) {
     await page.getByText('Could not load your best score.',{exact:true}).waitFor();
     assert.equal(await button('Best score unavailable').isEnabled(),false);
     assert.equal(await saved(),'damaged','Existing unreadable bytes must stay intact');
-    console.log(width+' px: actual star catch waits for peer score, retains best across reload and preserves unreadable data');
+    await button('Retry loading score').tap();
+    await page.getByText('Could not load your best score.',{exact:true}).waitFor();
+    assert.equal(await saved(),'damaged','A failed retry still preserves the original data');
+    await peer.evaluate(key=>localStorage.setItem(key,'0'),key);
+    await button('Retry loading score').tap();
+    await button('Start catching').tap();
+    await button('Catch glowing star').tap();
+    await page.getByText('Caught 1',{exact:true}).waitFor();
+    await page.evaluate(key=>{
+      const original=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(name,value){
+        if(name===key)throw Error('Simulated device storage interruption');
+        return original.call(this,name,value);
+      };
+      window.restoreScoreWrites=()=>{Storage.prototype.setItem=original;};
+    },key);
+    await button('Stop round').tap();
+    await page.getByText('Could not save your best score.',{exact:true}).waitFor();
+    assert.equal(await saved(),'0','A refused save cannot replace the verified best');
+    assert.equal(await button('Play again').count(),0,'A second round cannot discard the unsaved result');
+    await page.evaluate(()=>window.restoreScoreWrites());
+    await button('Retry saving score').tap();
+    await page.getByText('Best 1',{exact:true}).waitFor();
+    assert.equal(await saved(),'1');
+    await openStars();
+    await page.getByText('Best 1',{exact:true}).waitFor();
+    console.log(width+' px: star score preserves peer and unreadable values, then recovers failed reads and saves across reload');
   }finally{await context.close();}
 }
 
