@@ -63,3 +63,33 @@ export function removeSavedChatRows(store:DeviceChatHistory,ids:readonly string[
  if(ids.some(id=>!store.messages.some(row=>row.id===id)))return null;
  return {...store,messages:store.messages.filter(row=>!wanted.has(row.id))};
 }
+
+
+export const SAVED_CHAT_COPY_LIMIT=20;
+export type SavedChatTextCopy={rows:DeviceChatRow[];text:string;filename:string};
+/** Generate a bounded, display-only copy of an explicitly selected subset.
+ * Chronological order follows recorded instants and original stable position.
+ * No draft, owner ID, row ID, memory object, or hidden conversation is added. */
+export function buildSavedChatTextCopy(rows:readonly DeviceChatRow[],ids:readonly string[],zone:string):SavedChatTextCopy|null{
+ if(!validLifeQuestTimezone(zone)||!Array.isArray(rows)||rows.length>CHAT_HISTORY_LIMIT||
+    !Array.isArray(ids)||!ids.length||ids.length>SAVED_CHAT_COPY_LIMIT||
+    ids.some(id=>typeof id!=='string'||!uuid.test(id))||new Set(ids).size!==ids.length)return null;
+ const wanted=new Set(ids),seen=new Set<string>();
+ for(const row of rows){
+  if(!row||typeof row!=='object'||!exactKeys(row,['id','from','text','at'])||typeof row.id!=='string'||!uuid.test(row.id)||seen.has(row.id)||
+     !['you','x'].includes(row.from)||typeof row.text!=='string'||!row.text.trim()||row.text.length>CHAT_HISTORY_TEXT_LIMIT||
+     typeof row.at!=='string'||!Number.isFinite(Date.parse(row.at))||new Date(row.at).toISOString()!==row.at)return null;
+  seen.add(row.id);
+ }
+ const chosen=rows.map((row,index)=>({row,index})).filter(({row})=>wanted.has(row.id)).sort((a,b)=>a.row.at.localeCompare(b.row.at)||a.index-b.index).map(({row})=>({...row}));
+ if(chosen.length!==ids.length)return null;
+ try{
+  const format=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const day=profileDayKey(new Date(chosen[0].at),zone);
+  if(!day||!validProjectDate(day))return null;
+  const text=['LifeQuest · selected saved messages','Private local text copy · '+chosen.length+' selected message'+(chosen.length===1?'':'s'),
+   'Profile timezone: '+zone,'Only the selected saved copies are included, in recorded order. This is not a full conversation or backup. Unsent drafts and separate memory notes are excluded.',
+   ...chosen.map((row,index)=>[(index+1)+'. '+(row.from==='you'?'You':'X')+' · '+format.format(new Date(row.at))+' ('+row.at+')',row.text].join('\n'))].join('\n\n')+'\n';
+  return {rows:chosen,text,filename:'lifequest-saved-chat-'+day+'.txt'};
+ }catch{return null;}
+}

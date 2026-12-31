@@ -15,7 +15,16 @@ try{
  return route.continue();});
  await page.goto(site);await login('agenda@example.invalid','Agenda Birch');await b('Chat with X').tap();await f('Message X').waitFor();track=true;
  step='guide is visible and does not change a draft or tool search';
- await t('Rules · No AI required').waitFor();const box=await b('How X works').boundingBox();assert(box&&box.height>=44);await shot('header');
+ await t('Rules · No AI required').waitFor();
+ // The normal route uses a fractional translation, which can make a 44px
+ // logical control measure 43.999992px before the actual animation ends.
+ // Check its minimum during entry, and its exact final visible target.
+ assert(await b('How X works').evaluate(el=>parseFloat(getComputedStyle(el).minHeight)>=44));
+ await page.clock.runFor(240);
+ await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="lifequest-route-stage"]');return !!el&&Number(getComputedStyle(el).opacity)===1&&['none','matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(el).transform)});
+ const box=await b('How X works').boundingBox();assert(box&&box.height>=44);
+ assert(await b('How X works').evaluate(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit===el||el.contains(hit)}),'How X works remains a real unobscured target');
+ await shot('header');
  await f('Message X').fill('Private unsent idea');await b('Quick actions').tap();const search=f('Search X actions');await search.fill('medicine');await t('3 matches').waitFor();await b('How X works').tap();
  await guide.waitFor();await t('No local model enabled').waitFor();await t('What X understands').waitFor();assert.equal(await f('Message X').count(),0);assert.equal(await b('Send message').count(),0);await shot('guide');
  await guide.getByText('Only the current approved request is sent to the selected model, not your saved notes, history or tasks. AI replies are unverified and cannot save your plan.').scrollIntoViewIfNeeded();await shot('guide-privacy');

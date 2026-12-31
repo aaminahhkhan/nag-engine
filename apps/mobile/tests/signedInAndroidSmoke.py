@@ -1235,6 +1235,33 @@ def quick_chat_tools():
     fill("Search saved messages","Hello X",clear=True,dismiss=False,verify_focus=True)
     ui.adb("shell","input","keyevent","KEYCODE_ENTER")
     ui.scroll_find("Hello X")
+    # A private, exact selected message can be copied without exposing the
+    # live unsent composer, deleting history or asking for network access.
+    button("Choose messages to save",scroll=True)
+    ui.wait_scrolled_either(["Select saved message 1 from You"],min_height=28)
+    selected=ui.matching_node(ui.ui_tree(),"Select saved message 1 from You",exact=True,checkable=True,min_height=28)
+    assert selected is not None and selected.get("checked")=="false"
+    ui.touch(selected);button("Review private copy (1)",scroll=True);ui.scroll_find("Review private chat copy")
+    ui.scroll_find("1 selected · private text copy");ui.scroll_find("Hello X")
+    assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False)
+    ui.capture("native-chat-copy-review")
+    folder="/sdcard/Download/LifeQuestChatCopyQA";ui.adb("shell","mkdir","-p",folder)
+    button("Save private text file",scroll=True)
+    until=time.monotonic()+20
+    while time.monotonic()<until:
+        if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
+        time.sleep(.2)
+    else:raise AssertionError("Private chat copy must open the real Android folder chooser")
+    cancel_open_document("Review private chat copy");ui.scroll_find("No file saved.")
+    assert not ui.adb("shell","ls",folder).decode().strip()
+    button("Save private text file",scroll=True)
+    open_fixture_folder("LifeQuestChatCopyQA");ui.touch(document_node(["Use this folder"]));ui.touch(document_node(["Allow"]))
+    ui.scroll_find("Private chat copy saved in the chosen folder. Saved messages and your draft stay.");ui.capture("native-chat-copy-saved")
+    files=ui.adb("shell","ls",folder).decode().splitlines()
+    assert len(files)==1 and re.fullmatch(r"lifequest-saved-chat-\d{4}-\d{2}-\d{2}\.txt",files[0]),files
+    contents=ui.adb("shell","cat",shlex.quote(folder+"/"+files[0])).decode()
+    assert "1 selected message" in contents and "Hello X" in contents and "I am bored" not in contents and "Native unsent draft" not in contents and "Fictional native private listening story" not in contents
+    # All earlier exact removal and cold restart checks remain mandatory.
     button("Select messages to remove",scroll=True)
     ui.wait_scrolled_either(["Select saved message 1 from You"],min_height=28)
     selected=ui.matching_node(ui.ui_tree(),"Select saved message 1 from You",exact=True,checkable=True,min_height=28)

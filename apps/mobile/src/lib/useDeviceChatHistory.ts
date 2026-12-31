@@ -114,5 +114,22 @@ export function useDeviceChatHistory(owner:string,messages:readonly LiveMessage[
   }catch{if(guard(g))setNotice('Could not change the saved copy. Nothing was deliberately cleared.');return false;}
   finally{running.current=false;if(guard(g))setSaving(false);}
  }
- return {mode,past,savedRows,saving,notice,reviewEpoch,summary,draftSaved:mode==='on'&&!saving&&desired.current?.draft===draft,change,reload:()=>void load(false)};
+ // A reviewed download does not change the history. Check the actual bytes
+ // under the same account lock before the browser download, and again after
+ // the native folder picker. Never accept a merely cached selected row.
+ async function verifySavedSelection(ids:readonly string[],expectedReview:number,expectedRows:readonly DeviceChatRow[]){
+  if(running.current||mounted.current!==key||state.current!=='on'||expectedReview!==reviewRef.current)return false;
+  const g=generation.current,expected=raw.current,observed=peerEpoch.current;
+  const exact=()=>guard(g)&&!running.current&&state.current==='on'&&reviewRef.current===expectedReview&&peerEpoch.current===observed&&raw.current===expected;
+  try{return await lock(key,async()=>{
+   if(!exact())return false;
+   const bytes=await storage.getItem(key),decoded=decodeDeviceChatHistory(bytes,owner);
+   if(!exact())return false;
+   if(bytes!==expected||!decoded){invalidateReview();setSummary(null);setState('stale');setNotice('Saved messages changed. Reload the device copy before making a private file.');return false;}
+   if(!ids.length||new Set(ids).size!==ids.length||expectedRows.length!==ids.length)return false;
+   const byId=new Map(decoded.messages.map(row=>[row.id,row]));
+   return ids.every(id=>{const row=byId.get(id),reviewed=expectedRows.find(candidate=>candidate.id===id);return !!row&&!!reviewed&&row.from===reviewed.from&&row.text===reviewed.text&&row.at===reviewed.at;});
+  });}catch{if(exact()){invalidateReview();setSummary(null);setState('stale');setNotice('Could not verify the saved device copy. Reload before making a private file.');}return false;}
+ }
+ return {verifySavedSelection,mode,past,savedRows,saving,notice,reviewEpoch,summary,draftSaved:mode==='on'&&!saving&&desired.current?.draft===draft,change,reload:()=>void load(false)};
 }

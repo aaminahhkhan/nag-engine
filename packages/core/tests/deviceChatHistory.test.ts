@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {decodeDeviceChatHistory,deviceChatKey,displayOnlyChatRow,updateDeviceChatHistory,searchSavedChat,removeSavedChatRows,CHAT_HISTORY_LIMIT,type DeviceChatHistory} from '../src/planner/deviceChatHistory';
+import {decodeDeviceChatHistory,deviceChatKey,displayOnlyChatRow,updateDeviceChatHistory,searchSavedChat,removeSavedChatRows,buildSavedChatTextCopy,CHAT_HISTORY_LIMIT,type DeviceChatHistory} from '../src/planner/deviceChatHistory';
 import {accountKeysForDeletion} from '../src/planner/accountLocalStorage';
 import {archiveDeviceKeys} from '../src/planner/accountArchive';
 const owner='00000000-0000-4000-8000-000000000071',other='00000000-0000-4000-8000-000000000072';
@@ -52,5 +52,32 @@ describe('private saved-chat search and selected removal',()=>{
   expect(state.messages).toEqual(rows);
   for(const ids of [[],[id(12),id(12)],[id(12),id(99)],['invalid']])expect(removeSavedChatRows(state,ids)).toBeNull();
   expect(decodeDeviceChatHistory(JSON.stringify(changed),owner)).toEqual(changed);
+ });
+});
+
+describe('reviewed display-only chat text copy',()=>{
+ const rows=[
+  displayOnlyChatRow({from:'you',text:'One private line\nSecond line',},id(17),new Date('2026-12-23T23:30:00Z')),
+  displayOnlyChatRow({from:'x',text:'Never include this nonselected line'},id(18),at),
+  displayOnlyChatRow({from:'x',text:'A recalled secret',recall:[{note:'hidden'}]},id(19),at),
+  displayOnlyChatRow({from:'you',text:'A separate selected reply'},id(20),at),
+ ];
+ it('exports exact selected rows chronologically; no identifiers, draft, or hidden recalled text',()=>{
+  const copy=buildSavedChatTextCopy(rows,[id(20),id(19),id(17)],'Asia/Karachi')!;
+  expect(copy.filename).toBe('lifequest-saved-chat-2026-12-24.txt');
+  expect(copy.rows.map(row=>row.id)).toEqual([id(17),id(19),id(20)]);
+  expect(copy.text).toContain('One private line\nSecond line');
+  expect(copy.text).toContain('This reply used a private memory note and was not saved here.');
+  expect(copy.text).toContain('2026-12-23T23:30:00.000Z');
+  expect(copy.text.indexOf('One private line')).toBeLessThan(copy.text.indexOf('A separate selected reply'));
+  for(const forbidden of ['Never include','A recalled secret','hidden',owner,id(17),id(20)])expect(copy.text).not.toContain(forbidden);
+  expect(copy.rows[0]).not.toBe(rows[0]);
+ });
+ it('rejects invalid zone, missing, duplicate, excessive or malformed rows and ids',()=>{
+  for(const ids of [[],[id(17),id(17)],[id(99)],['invalid'],Array.from({length:21},(_,i)=>id(i))])expect(buildSavedChatTextCopy(rows,ids,'UTC')).toBeNull();
+  expect(buildSavedChatTextCopy(rows,[id(17)],'bad-zone')).toBeNull();
+  expect(buildSavedChatTextCopy([...rows,rows[0]],[id(17)],'UTC')).toBeNull();
+  expect(buildSavedChatTextCopy([{...rows[0],at:'bad'}],[id(17)],'UTC')).toBeNull();
+  const untrusted={...rows[0],recall:[]};expect(buildSavedChatTextCopy([untrusted],[id(17)],'UTC')).toBeNull();
  });
 });

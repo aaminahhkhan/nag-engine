@@ -3415,8 +3415,8 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('clear')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Clear saved messages</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('disable')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Turn off and delete saved chat</Text></Pressable>
           </>}
-          {history.mode==='on'&&historyBrowse&&!activeHistoryConfirm&&<SavedChatBrowser rows={history.savedRows} zone={timeZone} epoch={history.reviewEpoch} busy={history.saving}
-            onRemove={(ids,epoch)=>history.change('remove-selected',epoch,ids)} onBack={()=>setHistoryBrowse(false)}/>}
+          {history.mode==='on'&&historyBrowse&&!activeHistoryConfirm&&<SavedChatBrowser owner={ownerId} rows={history.savedRows} zone={timeZone} epoch={history.reviewEpoch} busy={history.saving}
+            onVerifyCopy={history.verifySavedSelection} onReviewFocus={()=>utilityScroll.current?.scrollTo({y:0,animated:false})} onRemove={(ids,epoch)=>history.change('remove-selected',epoch,ids)} onBack={()=>setHistoryBrowse(false)}/>}
           {history.mode==='damaged'&&!activeHistoryConfirm&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>startHistoryReview('remove-damaged')} style={styles.link}><Text style={styles.linkText}>Remove unreadable saved copy</Text></Pressable>}
           {history.mode==='stale'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={history.reload} style={styles.link}><Text style={styles.linkText}>Reload saved chat</Text></Pressable>}
           {activeHistoryConfirm&&<View testID="chat-history-removal-review" style={styles.historyReview}>
@@ -3433,7 +3433,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   // not a second writer or a navigation through the live conversation.
   if(privacyHistoryView)return <View style={styles.root} testID="privacy-saved-chat">
     <BlueHourHeader title="Saved chat" back={{label:'Privacy',onPress:()=>onPrivacyBack?.(),disabled:history.saving}}/>
-    <ScrollView style={styles.privacyHistoryFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">{renderHistoryPanel()}</ScrollView>
+    <ScrollView ref={utilityScroll} style={styles.privacyHistoryFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">{renderHistoryPanel()}</ScrollView>
   </View>;
   if(listeningActive)return <XListeningScreen key={JSON.stringify([ownerId,today,timeZone])} initialDraft={listeningScope?.initialDraft??''} onClose={()=>{setListeningScope(null);startFollowing(true);}}/>;
   const namedNotesFocused=!!namedNotes&&active;
@@ -3890,8 +3890,8 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setPendingTemplate(null);requestAnimationFrame(()=>composerRef.current?.focus());}}><Text style={styles.linkText}>Keep writing</Text></Pressable>
         </View>
       </View>}
-      {(isPrivateReminderText(input)||isPrivateCareText(input)||isPrivateAchievementMemoryText(input))&&<View style={styles.templateReview}><Text accessibilityLiveRegion="polite" style={styles.linkText}>Private request. Details stay out of the saved chat draft and open separately for review.</Text></View>}
-      <View style={styles.composer}>
+      {!(historyOpen&&historyBrowse)&&(isPrivateReminderText(input)||isPrivateCareText(input)||isPrivateAchievementMemoryText(input))&&<View style={styles.templateReview}><Text accessibilityLiveRegion="polite" style={styles.linkText}>Private request. Details stay out of the saved chat draft and open separately for review.</Text></View>}
+      {!(historyOpen&&historyBrowse)&&<View style={styles.composer}>
         <TextInput ref={composerRef} accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
           value={input} onChangeText={text=>{++reviewReturnGesture.current;setPendingTemplate(null);setInput(text);}} editable={!saving&&!syllabus.saving&&history.mode!=='loading'} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
@@ -3905,7 +3905,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading'}
           accessibilityState={{disabled:liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading'}}
           style={({pressed})=>[styles.primary,(liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabled,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={[styles.primaryText,(liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabledText]}>Send</Text></Pressable>
-      </View>
+      </View>}
       </View>
       {namedNotes&&namedNotesFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <NamedCardNotesScreen key={JSON.stringify([namedNotes.owner,namedNotes.day,namedNotes.request])} request={namedNotes.request} candidates={namedNotes.rows} day={namedNotes.day} stale={!namedNotesCurrent(namedNotes)} onVerify={()=>verifyNamedNotes(namedNotes)} onClose={()=>{++briefSerial.current;setNamedNotes(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
