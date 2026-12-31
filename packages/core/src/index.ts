@@ -331,3 +331,4 @@ export * from './game/achievementNotes';
 export * from "./planner/chatMode";
 
 export * from "./planner/historicalStudyDay";
+export * from './planner/monthPlan';

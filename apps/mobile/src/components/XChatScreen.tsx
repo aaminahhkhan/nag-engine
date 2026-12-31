@@ -1,3 +1,5 @@
+import MonthPlanPanel from './MonthPlanPanel';
+import {monthPlanIntent} from '@foundation/core';
 import {chatModeQuestion,chatModeReply} from '@foundation/core';
 import ChatCapabilityGuide from './ChatCapabilityGuide';
 import {parseChatAchievementMemory,isPrivateAchievementMemoryText,isAIWrappedAchievementMemory,type ChatAchievementMemoryIntent,type AchievementNoteReview} from '@foundation/core';
@@ -582,6 +584,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   useEffect(()=>{keepHistoryChoice(null);return()=>{historyChoiceRef.current=null;};},[moveIdentity]);
   useEffect(()=>{if(!historyChoice)return;const timer=setTimeout(()=>{if(historyChoiceRef.current===historyChoice)keepHistoryChoice(null);},Math.max(0,HISTORY_CHOICE_MS-(Date.now()-historyChoice.openedAt)));return()=>clearTimeout(timer);},[historyChoice]);
   useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')keepHistoryChoice(null);});return()=>sub.remove();},[]);
+  const [monthContext,setMonthContext]=useState<{owner:string;day:string;zone:string}|null>(null);
   const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string;outstanding?:true;workloadMap?:true}|null>(null);
   const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError||!!(weekContext.outstanding||weekContext.workloadMap)&&projectsSaving||!!weekContext.workloadMap&&!weekCalendarReady);
   const dueReadReady=active&&!!ownerId&&!offlineAgenda&&projectsReady&&!projectsSaving&&protectedReady&&!agendaLoading&&!busy&&!taskError;
@@ -1493,7 +1496,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
     const privateListenDraft=listeningInlineDraft(trimmed);
     if(listeningRequest(trimmed)||privateListenDraft!==null){
-      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||briefContext||namedNotes||namedStudy||datedStudy||referenceContext||targetReview||protectedRead||taskLookup){
+      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||monthContext||briefContext||namedNotes||namedStudy||datedStudy||referenceContext||targetReview||protectedRead||taskLookup){
         if(privateListenDraft&&detectChatSupport(privateListenDraft)==='urgent')say('I’m glad you told me. If you might hurt yourself, call local emergency services now or ask someone you trust to stay with you. I can’t contact anyone for you. Your review stays unchanged.');else say('Close your current review first. We can take a private pause after that. Nothing changed.');return;
       }
       if(privateListenDraft&&privateListenDraft.length>LISTENING_MAX_TEXT){say('Open Just listen first, then send a shorter piece at a time. Nothing was sent.');return;}
@@ -1524,7 +1527,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setDatedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setMonthContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setDatedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
     const focusIntent=parseNamedFocus(trimmed);
     if(focusIntent){
@@ -2203,6 +2206,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(onProgress){say('Here’s your saved progress history. It doesn’t change tasks or rewards.');onProgress();}
       else say('Open the Progress journal from Home.');
       return;
+    }
+    if(monthPlanIntent(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||learningDraftLive.current.blocked||breakRef.current){say('Finish or close the current review first. Nothing changed.');return;}
+      if(!onLaterAgenda||!onWeeklyTimeline||!onVerifyStudyOffer||!dueReadCurrent(true)){say('I can’t verify your saved calendar yet. Refresh Agenda and Cards, then ask again.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      composerRef.current?.blur();Keyboard.dismiss();
+      setMonthContext({owner:ownerId,day:today,zone:timeZone});
+      say('Let’s look across the next 30 saved dates. Open a day for details; nothing moves here.');return;
     }
     const datedRead=datedOverviewIntent(trimmed,today);
     if(datedRead){
@@ -3296,6 +3308,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {section:'day',label:'Leaving uni now',keywords:["university college class","travel commute home early"],action:()=>quickSubmit('Leaving uni now')},
       ...(onRecovery?[{section:'calendar',label:'Review yesterday',keywords:["missed tasks","unfinished previous day"],action:()=>quickSubmit('Review yesterday')}]:[]),
       ...(onWeeklyTimeline?[{section:'calendar',label:'Show my week',keywords:["weekly calendar timeline","schedule commitments"],action:()=>quickSubmit('Show my week')},{section:'calendar',label:'Weekly workload',hint:'Compare saved task and study estimates.',keywords:['busy packed time effort week'],disabled:!dueReadReady||!weekCalendarReady,action:()=>quickSubmit('Show my weekly workload')}]:[]),
+      ...(onLaterAgenda&&onWeeklyTimeline?[{section:'calendar',label:'Show my next 30 days',hint:'Browse saved task starts, study, deadlines and protected time by date.',keywords:['month planner responsibilities calendar horizon'],disabled:!dueReadReady||!weekCalendarReady,action:()=>quickSubmit('Show my saved plan for the next 30 days')}]:[]),
       ...(onLaterAgenda?[{section:'calendar',label:'Show my later tasks',keywords:["future date upcoming agenda","long horizon"],action:()=>quickSubmit('Show my later tasks')}]:[]),
     ]},
     {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
@@ -3379,6 +3392,22 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     ],note:aiConfig?'Local AI is optional. X asks before sending only your current message to the selected local model. Saved notes and account data stay here.':'Core chat and the planner work without AI.'},
   ];
 
+  const monthFocused=!!monthContext&&active;
+  const monthScopeCurrent=!!monthContext&&monthContext.owner===ownerId&&monthContext.day===today&&monthContext.zone===timeZone;
+  const monthTasks=useMemo(()=>[...tasks,...upcomingTasks],[tasks,upcomingTasks]);
+  const closeMonth=()=>{setMonthContext(null);startFollowing(true);};
+  useEffect(()=>{
+    if(!monthFocused)return;
+    composerRef.current?.blur();Keyboard.dismiss();
+    if(Platform.OS==='web'){
+      const frame=requestAnimationFrame(()=>document.querySelector<HTMLElement>('[aria-label="Close 30-day overview"]')?.focus());
+      const handle=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();closeMonth();}};
+      document.addEventListener('keydown',handle);
+      return()=>{cancelAnimationFrame(frame);document.removeEventListener('keydown',handle);};
+    }
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{closeMonth();return true;});
+    return()=>back.remove();
+  },[monthFocused]);
   const workloadFocused=!!weekContext?.workloadMap;
   function closeWeekPanel(){
     if(weekContext?.outstanding||weekContext?.workloadMap)++briefSerial.current;
@@ -3470,7 +3499,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const referenceFocused=!!referenceContext&&active;
   const targetReviewFocused=!!targetReview&&active;
   const protectedReadFocused=!!protectedRead&&active;
-  const threadHidden=guideOpen||!!dailyReview||workloadFocused||namedNotesFocused||namedStudyFocused||datedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
+  const threadHidden=guideOpen||!!dailyReview||workloadFocused||monthFocused||namedNotesFocused||namedStudyFocused||datedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
   return (
     <View style={styles.root} testID="x-chat-screen">
       <View style={[styles.chatSurface,threadHidden&&styles.threadHidden]} pointerEvents={threadHidden?'none':'auto'} accessibilityElementsHidden={threadHidden} importantForAccessibility={threadHidden?'no-hide-descendants':'auto'} aria-hidden={threadHidden}>
@@ -3968,6 +3997,13 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             if(offset>=7&&offset<14&&onLaterAgenda){setProtectedRead(null);onLaterAgenda(date,true);return true;}
             return false;}}
           onClose={()=>{++briefSerial.current;setProtectedRead(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
+      </View>}
+      {monthContext&&<View style={[styles.focusedReviewSurface,!active&&styles.threadHidden]} accessibilityViewIsModal>
+        <BlueHourHeader title="30-day overview" back={{label:'Close 30-day overview',visibleLabel:'Chat',onPress:closeMonth}}/>
+        {monthScopeCurrent?<MonthPlanPanel active={active} owner={monthContext.owner} today={monthContext.day} zone={monthContext.zone} ready={dueReadReady&&weekCalendarReady}
+          tasks={monthTasks} cards={projects} protectedRows={protectedTimes} revision={laterAdviceRevision} verify={onVerifyStudyOffer??(async()=>false)}
+          onOpen={date=>{if(!monthScopeCurrent||!dueReadCurrent(true))return;if(weeklyOverviewContainsDate(today,date))onWeeklyTimeline?.(date);else if(laterAgendaOffset(today,date)!==null)onLaterAgenda?.(date,true);}}/>:
+          <Text style={styles.draftInfo}>Your calendar changed. Close this overview and ask again for the current 30 dates.</Text>}
       </View>}
       {workloadFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <BlueHourHeader title="Weekly workload" back={{label:'Close workload map',visibleLabel:'Chat',onPress:closeWeekPanel}}/>

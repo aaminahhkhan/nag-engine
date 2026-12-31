@@ -4325,6 +4325,21 @@ def native_study_order():
     button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed linked and card-only future study retains its exact date and separate readable labels in X and Saved plan; no reward.",flush=True)
 
+    # The real authored future study blocks now share a bounded date index
+    # with a new genuine one-off task. No new fixture data or shortened clocks.
+    button("Chat with X",scroll=True)
+    fill_chat_command("Add task: Cedar month report on "+far+" at 15:00 for 25 min");button("Send message")
+    ui.find("Task title");assert ui.editable_input("Task date").get("text")==far
+    button("Add task",scroll=True);ui.scroll_find("Saved “Cedar month report”",exact=False)
+    fill_chat_command("Show my saved plan for the next 30 days");button("Send message");assert_result_keyboard_closed()
+    ui.find("Your next 30 days");ui.scroll_find("Verified saved dates")
+    button("Next seven dates",scroll=True);ui.scroll_find(far_label);ui.scroll_find("1 one-off task start");ui.scroll_find("2 study sessions")
+    ui.capture("native-30-day-plan-sources");button("Open saved date "+far_label,scroll=True)
+    ui.find("Saved plan");ui.scroll_find("Cedar far private");ui.scroll_find("Cedar far linked");ui.scroll_find("Cedar month report")
+    ui.capture("native-30-day-plan-exact-date");button("Chat");ui.scroll_find("Verified saved dates")
+    button("Close 30-day overview");button("Home");ui.find("0 Coins")
+    print("PASS: installed 30-day overview dates actual one-off and study records separately, opens the exact saved date, returns to overview, no rewards.",flush=True)
+
 
 def native_deadline_review():
     # Author a card through the real app, then edit to an actual past date.
