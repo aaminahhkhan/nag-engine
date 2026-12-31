@@ -4890,14 +4890,14 @@ def private_reminder_chat():
     button("Day",scroll=True);verify_exact_water_day();ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-week-return")
     button("Health log");button("Home");button("Help",scroll=True);button("Water & sleep log",scroll=True);ui.find("Daily care");verify_exact_water_day(new_route=True);ui.capture("private-daily-care-help-route");button("Help");ui.find("Help");button("Home");button("Chat with X",scroll=True)
-    fill_care_command("Log water: 125 mL now");button("Send message")
+    fill_care_command("I drank 125 mL of water now");button("Send message")
     ui.scroll_find("Private review from Chat.",exact=False)
     assert ui.editable_input("Amount (mL)").get("text")=="125"
     exact_care_day=ui.editable_input("Water date").get("text")
     ui.capture("private-care-chat-review");button("Save care record",scroll=True)
     ui.scroll_find("Water · 125 mL");ui.capture("private-care-chat-saved")
     button("Chat");ui.scroll_find("Your care record is saved privately on this device.",exact=False)
-    fill_chat_command("Show my water log on "+exact_care_day);button("Send message")
+    fill_chat_command("How much water did I drink on "+exact_care_day+"?");button("Send message")
     ui.find("Daily care");ui.scroll_find("Water · 125 mL")
     ui.capture("native-private-care-date-from-chat")
     button("Chat");ui.find("Message X")
@@ -4923,7 +4923,7 @@ def private_reminder_chat():
     ui.scroll_find((end-timedelta(days=13)).strftime("%-d %b %Y")+" – "+end.strftime("%-d %b %Y"))
     assert not ui.matching_node(ui.ui_tree(),"Record water",exact=True,checkable=False),"Period read must not open an editor"
     button("Chat");ui.find("Message X")
-    fill_care_command("Log meal: Lunch now");button("Send message")
+    fill_care_command("I had lunch now");button("Send message")
     ui.scroll_find("Record meal");assert ui.editable_input("Meal date").get("text")==exact_care_day
     assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Meal time").get("text",""))
     ui.capture("native-private-meal-review");button("Save care record",scroll=True);ui.scroll_find("1 meal recorded")

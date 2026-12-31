@@ -84,3 +84,22 @@ it('requests explicit bounded periods and anchored dates privately, including me
  expect(validCareReadTarget({...seed.target,period:60 as 30},day)).toBe(false);
  expect(validCareReadTarget({...seed.target,view:'day'},day)).toBe(false);
 });
+
+it('reviews natural first-person care reports and read requests without treating vague conversation as an event',()=>{
+ expect(parse('I drank 283 mL of water at 9:17 am today.')).toEqual({kind:'draft',input:{kind:'water',day,time:'09:17',ml:'283'}});
+ expect(parse('I had 175 ml water yesterday at 10am')).toMatchObject({kind:'draft',input:{kind:'water',day:'2026-12-22',time:'10:00',ml:'175'}});
+ expect(parse('I slept from yesterday at 11:13 pm to today at 7:41 am.')).toEqual({kind:'draft',input:{kind:'sleep',startDay:'2026-12-22',startTime:'23:13',wakeDay:day,wakeTime:'07:41'}});
+ expect(parse('I had lunch at 12:37 pm today.')).toEqual({kind:'draft',input:{kind:'meal',meal:'lunch',day,time:'12:37'}});
+ expect(parse('I ate a snack now')).toEqual({kind:'draft',input:{kind:'meal',meal:'snack',day,time:'10:00'}});
+ for(const [text,kind] of [['I drank 2 cups of water at 9 today.','water'],['I had 283 mL water','water'],['I drank 0 mL water now','water'],['I drank 283 mL water at 9 today; add a task','water'],['I slept from yesterday to today','sleep'],['I had breakfast tomorrow at 9 am','meal']]){
+  expect(parse(text),text).toEqual({kind:'blank',recordKind:kind});expect(privateCareHistoryDraft(text)).toBe('');
+ }
+ for(const [text,category] of [['How much water did I drink today?','water'],['How long did I sleep today?','sleep'],['How much sleep did I get yesterday?','sleep'],['How many meals did I eat today?','meal']]){
+  expect(parse(text),text).toEqual({kind:'read',target:{view:'day',date:text.includes('yesterday')?'2026-12-22':day,category}});expect(privateCareHistoryDraft(text)).toBe('');
+ }
+ expect(parse('How much water did I drink tomorrow?')).toEqual({kind:'clarify_read'});
+ for(const text of ['I slept badly','I had lunch with my friend','I had lunch at school','I slept from exhaustion','I want to drink water','I did not drink 283 mL of water','I will eat lunch at 1 pm today','Remind me to drink water','How much water should I drink?']){
+  expect(parse(text),text).toBeNull();expect(privateCareHistoryDraft(text)).toBe(text);
+ }
+ for(const text of ['I drank 283 mL of water at 9:17 am today.','I slept from yesterday at 11:13 pm to today at 7:41 am.','I had lunch at 12:37 pm today.'])expect(privateCareHistoryDraft(text)).toBe('');
+});

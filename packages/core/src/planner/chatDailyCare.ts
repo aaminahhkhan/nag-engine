@@ -10,9 +10,25 @@ export type ChatDailyCareSeed={owner:string;day:string;zone:string;input:CareInp
 const logging=/^\s*(?:please\s+)?(?:log|record)\s+(?:my\s+)?(water|sleep|meal)\b/i;
 const opening=/^\s*(?:please\s+)?(?:open|show|view)\s+(?:me\s+)?(?:my\s+)?((?:daily care|water and sleep|water & sleep)(?: log| history)?|water log|sleep log|water history|sleep history|meal log|meal history)\b/i;
 const reading=/^\s*(?:please\s+)?(?:how much (water|sleep)|how many (meals)) did i (?:log|record)\b/i;
+// Strong first-person report markers, not general feelings or suggestions.
+// Explicit measurements/meal clock/interval language can be reviewed without
+// demanding a command prefix. A vague conversation remains conversation.
+const reportedWater=/^\s*i\s+(?:drank|had)\s+(\d+(?:\.\d+)?\s*(?:ml|lit(?:er|re)s?|l|cups?|glasses?|oz|ounces?)\s+(?:of\s+)?water)\b/i;
+const reportedSleep=/^\s*i\s+slept\s+from(?=\s+(?:(?:today|yesterday|tomorrow)\b|(?:on\s+)?\d))/i;
+const reportedMeal=/^\s*i\s+(?:had|ate)\s+(breakfast|lunch|dinner|(?:a\s+)?snack|another meal)(?=\s+(?:(?:today|yesterday|tomorrow|now)\b|(?:at|on)\s+\d))/i;
+const naturalReading=/^\s*(?:please\s+)?(?:how much (water) did i drink|how much (sleep) did i get|how long did i (sleep)|how many (meals) did i (?:eat|have))\b/i;
+function reportedCare(text:string):{kind:CareInput['kind'];body:string}|null{
+ const water=reportedWater.exec(text);if(water){
+  const amount=/^(\d+)\s*ml\s+(?:of\s+)?water$/i.exec(water[1]);
+  return {kind:'water',body:amount?amount[1]+' mL '+text.slice(water[0].length).trim():''};
+ }
+ const sleep=reportedSleep.exec(text);if(sleep)return {kind:'sleep',body:text.slice(sleep[0].length).trim()};
+ const meal=reportedMeal.exec(text);if(meal)return {kind:'meal',body:meal[1].replace(/^a\s+/i,'').replace(/^another meal$/i,'other')+' '+text.slice(meal[0].length).trim()};
+ return null;
+}
 /** Prefix-first: keep private health details out of unsent chat drafts, even
  * if an incomplete or malformed command needs clarification. */
-export function isPrivateCareText(text:string):boolean{return logging.test(text)||opening.test(text)||reading.test(text);}
+export function isPrivateCareText(text:string):boolean{return logging.test(text)||opening.test(text)||reading.test(text)||naturalReading.test(text)||reportedWater.test(text)||reportedSleep.test(text)||reportedMeal.test(text);}
 export function privateCareHistoryDraft(text:string):string{return isPrivateCareText(text)?'':text;}
 const daySource='(?:today|yesterday|(?:on\\s+)?\\d{4}-\\d{2}-\\d{2})';
 function careDate(text:string,today:string):string|null{
@@ -35,11 +51,11 @@ function exactMoment(text:string,today:string):{day:string;time:string}|null{
  * never silently mapped to today; a supported 7/14/30-date period ends at
  * its explicit anchor. No care values enter the chat transcript. */
 function readCareTarget(text:string,today:string,zone:string,now:Date):ChatDailyCareIntent|null{
- const open=opening.exec(text),question=reading.exec(text),match=open??question;
+ const open=opening.exec(text),question=reading.exec(text),natural=naturalReading.exec(text),match=open??question??natural;
  if(!match)return null;
  const invalid={kind:'clarify_read' as const};
  if(!validProjectDate(today)||!validLifeQuestTimezone(zone)||profileDayKey(now,zone)!==today||/[;\r\n]/.test(text))return invalid;
- const subject=(match[1]??match[2]).toLowerCase();
+ const subject=(match.slice(1).find(Boolean)??'').toLowerCase();
  const category=subject==='water'||subject.startsWith('water log')||subject==='water history'?'water':subject==='sleep'||subject.startsWith('sleep log')||subject==='sleep history'?'sleep':subject==='meals'||subject.startsWith('meal log')||subject==='meal history'?'meal':'all';
  let tail=text.slice(match[0].length).trim().replace(/[.!?]+$/,'').toLowerCase();
  let history=subject.endsWith('history'),period:CareHistoryPeriod=7;
@@ -69,11 +85,11 @@ export function sameChatCareReadScope(seed:ChatDailyCareReadSeed,owner:string,to
  * a blank private editor, not a guessed measurement, interval or reminder. */
 export function parseChatDailyCare(message:string,today:string,zone:string,now:Date):ChatDailyCareIntent|null{
  const text=message.trim();
- const match=logging.exec(text);
- if(!match)return readCareTarget(text,today,zone,now);
- const recordKind=match[1].toLowerCase() as CareInput['kind'],blank={kind:'blank' as const,recordKind};
+ const match=logging.exec(text),reported=match?null:reportedCare(text);
+ if(!match&&!reported)return readCareTarget(text,today,zone,now);
+ const recordKind=reported?.kind??match![1].toLowerCase() as CareInput['kind'],blank={kind:'blank' as const,recordKind};
  if(!validProjectDate(today)||!validLifeQuestTimezone(zone)||profileDayKey(now,zone)!==today||/[;\r\n]/.test(text))return blank;
- const body=text.slice(match[0].length).replace(/^\s*:\s*/,'').trim();
+ const body=reported?reported.body.replace(/[.!]$/,'').trim():text.slice(match![0].length).replace(/^\s*:\s*/,'').trim();
  if(recordKind==='water'){
   const water=/^(\d{1,5})\s*ml\s+(?:at\s+)?(.+)$/i.exec(body);
   if(!water||Number(water[1])<1||Number(water[1])>10000)return blank;
