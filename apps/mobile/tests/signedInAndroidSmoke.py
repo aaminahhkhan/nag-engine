@@ -4417,6 +4417,17 @@ def native_study_order():
         fill("Study day",day,clear=True);fill("Study topic",topic,clear=True);fill("Study minutes",minutes,clear=True)
         button("Show in Agenda",scroll=True);button("Add study session",scroll=True);ui.scroll_find("Study session saved")
         button("Home");ui.find("Fresh Cedar")
+    # The ordinary Study page exposes the same quiet planner next to its
+    # heading even with saved upcoming sessions. No list scrolling or
+    # extra task is required to find, open and dismiss it.
+    button("Agenda");button("Study")
+    ui.find("Study sessions");ui.find("Plan quiet study time")
+    ui.capture("native-study-header-planner-entry")
+    button("Plan quiet study time");ui.find("Find time to study")
+    ui.capture("native-study-header-planner-open")
+    button("Close time planner");ui.find("Plan quiet study time")
+    ui.capture("native-study-header-planner-closed")
+    button("← Home");ui.find("Fresh Cedar")
     button("Chat with X",scroll=True)
     fill_chat_command("Plan my study on "+day+" from 14:00 to 14:40");button("Send message")
     ui.scroll_find("Find time to study");ui.scroll_find("Nearest deadline first")

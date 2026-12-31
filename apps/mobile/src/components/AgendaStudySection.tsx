@@ -3,7 +3,8 @@ import {chapterStudyMethodLabels} from '@foundation/core';
 import StudyReminderNotice from './StudyReminderNotice';
 import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import { useState } from 'react';
+import { useState,type Ref } from 'react';
+import type {ComponentRef} from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { formatProjectDate, studySessionClock, studyClockNeedsReview, studyAgendaItems, studyAgendaPresentation, matchesStudyAgendaQuery, makeStudyFocusSeed, type StudyFocusSeed, type StudySessionRef } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
@@ -14,9 +15,9 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import StudySessionForm, { StudyAction } from './StudySessionForm';
 
-export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, onFocusStudy,onOpenRecall, selectedStudy, onShowAll }: {
+export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, onFocusStudy,onOpenRecall, selectedStudy, onShowAll, onPlanStudy, planEntryRef }: {
   blueHourReview?: boolean;
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; onOpenCards: () => void; onFocusStudy?:(seed:StudyFocusSeed)=>void;onOpenRecall?:(seed:StudyRecallSeed)=>void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; onOpenCards: () => void; onFocusStudy?:(seed:StudyFocusSeed)=>void;onOpenRecall?:(seed:StudyRecallSeed)=>void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void; onPlanStudy?:()=>void; planEntryRef?:Ref<ComponentRef<typeof Pressable>>;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -99,6 +100,12 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
   return <View style={[styles.section, blueHourReview && review.panel]} testID="agenda-study-section">
     <View style={styles.header}>
       <Text accessibilityRole="header" style={[styles.title, blueHourReview && review.heading]}>Study sessions</Text>
+      {!!onPlanStudy&&<Pressable ref={planEntryRef} testID="study-quiet-plan-entry" accessibilityRole="button"
+        accessibilityLabel="Plan quiet study time" accessibilityHint="Choose free hours for your untimed study blocks"
+        accessibilityState={{disabled:saving||!!editing}} disabled={saving||!!editing} onPress={onPlanStudy}
+        style={({pressed})=>[buttons.tile,styles.planEntry,(saving||!!editing)&&styles.disabled,pressed&&buttons.pressed]}>
+        <Text style={buttons.label}>Plan times</Text>
+      </Pressable>}
       {!blueHourReview&&<StudyAction blueHourReview={blueHourReview} label="Open project cards" onPress={onOpenCards} disabled={saving} />}
     </View>
     {selectedStudy && <StudyAction blueHourReview={blueHourReview} label="All study sessions" disabled={saving} onPress={()=>{setEditing(null);onShowAll?.();}} />}
@@ -134,7 +141,8 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
 
 const styles = StyleSheet.create({
   section:{gap:5,borderRadius:12,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surface,padding:10},
-  header:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap'},
+  header:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:6},
+  planEntry:{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',paddingHorizontal:10},
   title:{color:theme.colors.textPrimary,fontSize:15,fontWeight:'700'},
   muted:{color:theme.colors.textSecondary,fontSize:13,lineHeight:19},
   row:{padding:8,borderTopWidth:1,borderTopColor:theme.colors.border,gap:4},

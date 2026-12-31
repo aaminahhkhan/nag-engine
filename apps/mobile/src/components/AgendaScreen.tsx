@@ -247,12 +247,30 @@ export default function AgendaScreen({
   const dateAddDisabled=!!focusedTimeline&&(!focusedTimeline.valid||loading||!!error);
   const studyOverview=studyOnly&&projects.ready&&!projects.error?studyAgendaPresentation(projects.cards,todayDate,timeZone):null;
   const [studyPlannerOpen,setStudyPlannerOpen]=useState(!!initialStudySlots);
+  const [studyEntryRequest,setStudyEntryRequest]=useState(0);
+  const studyEntryRef=useRef<ComponentRef<typeof Pressable>>(null);
+  const studyEntryOpening=useRef(false),studyEntryWasOpen=useRef(false);
+  const requestStudyPlanner=()=>{studyEntryOpening.current=true;setStudyEntryRequest(n=>n+1);};
+
   const [studySaveNotice,setStudySaveNotice]=useState(false);
   const studySaveStatus=useRef<ComponentRef<typeof View>>(null);
   useLayoutEffect(()=>{
     if(Platform.OS==='web'&&studyOnly&&studySaveNotice&&!studyPlannerOpen)
       (studySaveStatus.current as unknown as {focus?:(options?:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true});
   },[studyOnly,studySaveNotice,studyPlannerOpen]);
+  // A keyboard user who closes a planner opened from Study's heading
+  // returns to that exact action, not to the bottom of the study list.
+  useLayoutEffect(()=>{
+    if(!studyOnly){studyEntryOpening.current=false;studyEntryWasOpen.current=false;return;}
+    if(studyPlannerOpen&&studyEntryOpening.current){studyEntryWasOpen.current=true;return;}
+    if(studyPlannerOpen||!studyEntryWasOpen.current)return;
+    studyEntryOpening.current=false;studyEntryWasOpen.current=false;
+    if(Platform.OS==='web'&&!studySaveNotice&&!selectedStudy){
+      const frame=requestAnimationFrame(()=>
+        (studyEntryRef.current as unknown as {focus?:(opts?:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true}));
+      return()=>cancelAnimationFrame(frame);
+    }
+  },[studyOnly,studyPlannerOpen,studySaveNotice,selectedStudy]);
   const onStudyTimesSaved=useCallback(()=>setStudySaveNotice(true),[]);
   const onStudyPlannerOpen=useCallback((open:boolean)=>{setStudyPlannerOpen(open);if(open)setStudySaveNotice(false);onStudySlotsActive?.(open);},[onStudySlotsActive]);
   // The planner is first only while a person is actively planning. After
@@ -339,8 +357,8 @@ export default function AgendaScreen({
               });
             }} />;
 
-  const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialRevision={initialStudySlots?.revision} onBooked={ref=>setSelectedStudy(ref)} initialDelay={initialStudySlots?.delay} initialOwner={initialStudySlots?.owner} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
-  const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} onOpenRecall={onOpenRecall} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />;
+  const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} headerEntry={studyOnly&&!selectedStudy} entryRequest={studyEntryRequest} initialRevision={initialStudySlots?.revision} onBooked={ref=>setSelectedStudy(ref)} initialDelay={initialStudySlots?.delay} initialOwner={initialStudySlots?.owner} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
+  const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} onOpenRecall={onOpenRecall} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} onPlanStudy={studyOnly&&!selectedStudy&&!studyPlannerOpen&&!!recoveryOwner?requestStudyPlanner:undefined} planEntryRef={studyEntryRef} />;
 
   const recoveryPanel=recoveryOwner?<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.allCards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} initialFocus={initialRecoveryFocus} initialOverview={initialRecoveryOverview} onActiveChange={onRecoveryActive}
             onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
