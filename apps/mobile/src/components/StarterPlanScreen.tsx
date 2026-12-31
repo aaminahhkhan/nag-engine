@@ -2,7 +2,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {emptyStarter,previewStarter,routineDaysLabel,starterReviewStale,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,type ChatTaskBatch,type StarterDraft,type StarterState} from '@foundation/core';
+import {emptyStarter,previewStarter,routineDaysLabel,starterReviewStale,starterGoalAdmission,profileDayKey,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,type ChatTaskBatch,type StarterDraft,type StarterState} from '@foundation/core';
 import type {useStarterPlan} from '../lib/useStarterPlan';
 import type {useProjectCards} from '../lib/useProjectCards';
 import BlueHourHeader from './BlueHourHeader';
@@ -41,14 +41,16 @@ export function StarterInvite({pending,onOpen,onSkip,onFirstPromise}:{pending:bo
     {!pending&&<Pressable accessibilityRole="button" accessibilityLabel="Not now" onPress={onSkip} style={styles.inviteSecondary}><Text style={styles.inviteSecondaryText}>Not now</Text></Pressable>}</View>
  </View>;
 }
+type GoalIssue='duplicate'|'reload'|'date'|null;
+const duplicateGoalMessage='A matching goal is already in Cards. Edit its deadline there, or leave this optional goal out. No new duplicate was added.';
 type StarterSection='task'|'routine'|'goal'|'time';
 type LeaveGuard=(next:()=>void)=>boolean;
 const starterSections=[{id:'task',label:'Task'},{id:'routine',label:'Routine'},{id:'goal',label:'Goal'},{id:'time',label:'Time'}] as const;
-function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,registerLeave,dataReady,protectedCount,onProtected}:{state:StarterState;today:string;save:ReturnType<typeof useStarterPlan>['save'];onReview:(draft:StarterDraft)=>Promise<boolean>;onClose:()=>void;error:string;stale:boolean;onReload:()=>void;registerLeave:(guard:LeaveGuard|null)=>void;dataReady:boolean;protectedCount:number|null;onProtected:()=>void}){
+function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,registerLeave,dataReady,protectedCount,onProtected,goalIssue,onOpenCards,onReloadCards,onClearGoalIssue}:{state:StarterState;today:string;save:ReturnType<typeof useStarterPlan>['save'];onReview:(draft:StarterDraft)=>Promise<boolean>;onClose:()=>void;error:string;stale:boolean;onReload:()=>void;registerLeave:(guard:LeaveGuard|null)=>void;dataReady:boolean;protectedCount:number|null;onProtected:()=>void;goalIssue:GoalIssue;onOpenCards:()=>void;onReloadCards:()=>void;onClearGoalIssue:()=>void}){
  const buttons=usePaletteStyles(paletteBase_buttons),styles=usePaletteStyles(paletteBase_styles);
  const [draft,setDraft]=useState(state.draft),[busy,setBusy]=useState(false),[section,setSection]=useState<StarterSection>('task'),[leave,setLeave]=useState<(()=>void)|null>(null);
  const timer=useRef<ReturnType<typeof setTimeout>|null>(null),busyRef=useRef(false),lastDraft=useRef(draft),savedDraft=useRef(JSON.stringify(draft)),discard=useRef(false),alive=useRef(true);
- const update=(next:StarterDraft)=>{if(busyRef.current)return;lastDraft.current=next;setDraft(next);};
+ const update=(next:StarterDraft)=>{if(busyRef.current)return;if(goalIssue==='duplicate'&&(next.goal.title!==lastDraft.current.goal.title||next.goal.kind!==lastDraft.current.goal.kind))onClearGoalIssue();lastDraft.current=next;setDraft(next);};
  const cancelTimer=()=>{if(timer.current)clearTimeout(timer.current);timer.current=null;};
  const isDirty=()=>savedDraft.current!==JSON.stringify(lastDraft.current);
  const write=async(value:StarterDraft)=>{const ok=await save({version:1,stage:'draft',draft:value},'draft');if(ok)savedDraft.current=JSON.stringify(value);return ok;};
@@ -133,8 +135,10 @@ function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,regis
   </ScrollView>
   <View style={styles.footer} testID="starter-draft-actions">
    {!stale&&!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+   {!stale&&goalIssue==='duplicate'&&<View style={styles.actionRow} testID="starter-goal-conflict"><View style={styles.actionCell}><Action label="Open saved Cards" primary disabled={busy} onPress={onOpenCards}/></View><View style={styles.actionCell}><Action label="Leave goal out" disabled={busy} onPress={()=>{update({...draft,goal:{title:'',kind:draft.goal.kind,dueDate:'',nextStep:''}});onClearGoalIssue();}}/></View></View>}
+   {!stale&&goalIssue==='reload'&&<Action label="Reload saved cards" disabled={busy} onPress={onReloadCards}/>}
    <Text style={styles.note}>{[draft.task.trim()?'Task entered':'',draft.routine.trim()?'Routine entered':'',draft.goal.title.trim()?'Goal entered':''].filter(Boolean).join(' · ')||'Nothing is added until you review it.'}</Text>
-   <Action label="Review first plan" primary={section!=='time'} disabled={busy||stale||!dataReady} onPress={()=>void review()}/>
+   {goalIssue!=='duplicate'&&<Action label="Review first plan" primary={section!=='time'} disabled={busy||stale||!dataReady} onPress={()=>void review()}/>}
    <Action label="Save draft & leave" disabled={busy||stale} onPress={()=>void leaveSaved()}/>
   </View>
  </View>;
@@ -150,7 +154,13 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
  const isoToday=new Date(today+'T00:00:00Z').getUTCDay()||7;
  const todayRows=state?.review?.batch?.rows.filter(row=>row.kind==='routine'?row.routineDays?.includes(isoToday):row.day===today)??[];
  const knownMinutes=todayRows.reduce((sum,row)=>sum+(row.durationMinutes??0),0),unknown=todayRows.filter(row=>row.durationMinutes===null).length;
- const [error,setError]=useState(''),[saving,setSaving]=useState(false);
+ const [error,setError]=useState(''),[saving,setSaving]=useState(false),[goalIssue,setGoalIssue]=useState<GoalIssue>(null);
+ const alive=useRef(true),scope=useRef({owner,today,zone,dataReady});scope.current={owner,today,zone,dataReady};
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+ const currentScope=()=>alive.current&&scope.current.owner===owner&&scope.current.today===today&&scope.current.zone===zone&&scope.current.dataReady&&projects.ownerId===owner&&projects.timeZone===zone&&profileDayKey(new Date(),zone)===today;
+ const clearGoalIssue=()=>{setGoalIssue(null);setError('');};
+ const refuseGoal=(issue:Exclude<GoalIssue,null>,message:string)=>{if(alive.current){setGoalIssue(issue);setError(message);}return false;};
+ const checkLibrary=async()=>currentScope()&&projects.ready&&await projects.verifyCurrent(projects.cards)&&currentScope();
  const inflight=useRef(false),draftLeave=useRef<LeaveGuard|null>(null);
  const registerDraftLeave=(guard:LeaveGuard|null)=>{draftLeave.current=guard;};
  useLayoutEffect(()=>{registerLeave?.(next=>inflight.current||!!draftLeave.current?.(next));return()=>registerLeave?.(null);});
@@ -158,8 +168,12 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
  const preview=async(draft:StarterDraft)=>{
   const result=previewStarter(draft,today,{batch:Crypto.randomUUID(),goal:Crypto.randomUUID()});
   if('error' in result){setError(result.error);return false;}
-  setError('');
+  clearGoalIssue();
   const review=result.review;
+  if(review.goal){
+   if(!await checkLibrary())return refuseGoal('reload','Could not verify your saved Cards. Reload before reviewing a new goal.');
+   if(starterGoalAdmission(review.goal,projects.allCards)!=='new')return refuseGoal('duplicate',duplicateGoalMessage);
+  }
   if(review.batch)review.batch={...review.batch,calendar:{owner,day:today,zone}};
   return plan.save({version:1,stage:'review',draft,review},'draft');
  };
@@ -167,10 +181,16 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
   if(!state?.review||inflight.current||plan.stale)return;
   const stale=state.stage==='review'&&starterReviewStale(state.review,today)||state.stage==='review'&&!!state.review.batch&&!state.review.tasksSaved&&(!state.review.batch.calendar||state.review.batch.calendar.owner!==owner||state.review.batch.calendar.zone!==zone||state.review.batch.calendar.day!==today);
   if(stale){setError('Your plan date changed. Edit the preview before saving.');return;}
-  inflight.current=true;setSaving(true);setError('');
+  inflight.current=true;setSaving(true);clearGoalIssue();
   let r={...state.review};
   let checkpoint:StarterState={...state,stage:'pending',review:r};
   try{
+   // Before the first explicit submit, check the goal library again. This
+   // keeps an already-known collision from partially saving the task batch.
+   if(state.stage==='review'&&r.goal&&!r.goalSaved){
+    if(!await checkLibrary()){refuseGoal('reload','Could not verify your saved Cards. Reload before confirming; nothing was added.');return;}
+    if(starterGoalAdmission(r.goal,projects.allCards)!=='new'){refuseGoal('duplicate',duplicateGoalMessage);return;}
+   }
    if(!await plan.save(checkpoint,state.stage))return;
    if(r.batch&&!r.tasksSaved){
     const result=await onSubmit(r.batch);
@@ -184,9 +204,17 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
    }
    if(r.goal&&!r.goalSaved){
     const goal=r.goal;
-    if(!projects.ready){setError('Your goal cards have not loaded. The confirmed Agenda tasks are kept. Retry this review.');return;}
-    if(!await projects.write(before=>before.some(card=>card.id===goal.id)?before:[...before,goal])){
-     setError('Could not save the goal card. Any confirmed Agenda tasks are kept. Retry this review.');return;
+    if(!await checkLibrary()){refuseGoal('reload','Could not verify saved Cards. Confirmed Agenda tasks are kept. Reload before retrying.');return;}
+    const admission=starterGoalAdmission(goal,projects.allCards);
+    if(admission==='conflict'){refuseGoal('duplicate',duplicateGoalMessage);return;}
+    if(admission==='new'){
+     if(goal.dueDate&&goal.dueDate<today){refuseGoal('date','The goal deadline has passed. Confirmed Agenda tasks are kept. Leave this goal out and edit it in Cards if needed.');return;}
+     const original=projects.cards;let added=false;
+     const ok=await projects.write(before=>{
+      if(before!==original||starterGoalAdmission(goal,projects.allCards)!=='new')return before;
+      added=true;return [...before,goal];
+     },currentScope);
+     if(!ok||!added){refuseGoal('reload','Could not confirm the goal card. Confirmed Agenda tasks are kept. Reload Cards before retrying this exact plan.');return;}
     }
     r={...r,goalSaved:true};checkpoint={...checkpoint,review:r};
     if(!await plan.save(checkpoint,'pending'))return;
@@ -194,10 +222,16 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
    await plan.save({...checkpoint,stage:'done'},'pending');
   }finally{inflight.current=false;setSaving(false);}
  };
- const restart=()=>{if(!plan.stale)void plan.save(emptyStarter(today),state?.stage??null);};
+ const omitPendingGoal=async()=>{
+  if(!state?.review?.goal||state.stage!=='pending'||!state.review.tasksSaved||state.review.goalSaved||inflight.current||plan.stale||!currentScope())return;
+  inflight.current=true;setSaving(true);
+  try{if(await plan.save({...state,stage:'done',review:{...state.review,goalOmitted:true}},'pending'))clearGoalIssue();}
+  finally{inflight.current=false;setSaving(false);}
+ };
+ const restart=()=>{if(!plan.stale){clearGoalIssue();void plan.save(emptyStarter(today),state?.stage??null);}};
  return <View style={styles.root} testID="starter-plan-screen">
   <BlueHourHeader title="First plan" back={{label:'Home',onPress:onHome,disabled:saving}}/>
-  {plan.ready&&state?.stage==='draft'?<DraftForm protectedCount={protectedCount} onProtected={onProtected} dataReady={dataReady} key="draft" state={state} today={today} save={plan.save} onReview={preview} onClose={onHome} error={error||plan.error} stale={plan.stale} onReload={()=>{setError('');plan.reload();}} registerLeave={registerDraftLeave}/>:<>
+  {plan.ready&&state?.stage==='draft'?<DraftForm protectedCount={protectedCount} onProtected={onProtected} dataReady={dataReady} key="draft" state={state} today={today} save={plan.save} onReview={preview} onClose={onHome} error={error||plan.error} goalIssue={goalIssue} onOpenCards={onCards} onReloadCards={projects.retryLoad} onClearGoalIssue={clearGoalIssue} stale={plan.stale} onReload={()=>{clearGoalIssue();plan.reload();}} registerLeave={registerDraftLeave}/>:<>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    <View style={styles.hero}><View style={styles.portrait}><XPortrait size={48} testID="starter-x-portrait"/></View>
     <View style={styles.heroCopy}><Text style={styles.eyebrow}>A SMALL START</Text><Text style={styles.heroText}>One thing at a time. Leave some room to breathe.</Text></View></View>
@@ -205,7 +239,7 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
    :!state||state.stage==='skipped'?<View style={styles.card}><Text style={styles.copy}>Choose a task, routine, goal or time to protect. Nothing is added until you review and confirm.</Text><Action label="Start optional plan" primary disabled={plan.stale} onPress={restart}/></View>
    :state.review&&<>
     <View style={styles.card}>
-     <Text accessibilityRole="header" style={styles.heading}>{state.stage==='done'?'Your plan is saved':'Review first plan'}</Text>
+     <Text accessibilityRole="header" style={styles.heading}>{state.stage==='done'?(state.review.goalOmitted?(state.review.batch?'Your tasks are saved':'First plan finished'):'Your plan is saved'):'Review first plan'}</Text>
      {state.review.batch?.calendar&&<Text style={styles.copy} testID="starter-review-calendar">Reviewed · {formatProjectDate(state.review.batch.calendar.day)} · {state.review.batch.calendar.zone}</Text>}
      {state.stage==='pending'&&state.review.batch&&!state.review.batch.calendar&&!state.review.tasksSaved&&<Text style={styles.copy}>Older recovery copy: checking an existing task receipt only.</Text>}
      {state.review.batch?.rows.map((row,index)=><View key={index} style={[styles.previewRow,row.kind==='routine'?styles.routineHead:styles.taskHead]} testID={'starter-review-'+row.kind}>
@@ -222,7 +256,7 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
        <Text style={[styles.heading,styles.goalInk]}>{state.review.goal.title}</Text>
        <Text style={[styles.copy,styles.goalInk]}>{state.review.goal.kind==='exam'?'Exam':'Project'} · {state.review.goal.dueDate?formatProjectDate(state.review.goal.dueDate):'Deadline unknown'}</Text>
        {!!state.review.goal.nextStep&&<Text style={[styles.copy,styles.goalInk]}>{state.review.goal.nextStep}</Text>}
-       <Text style={[styles.statusText,state.review.goalSaved?styles.savedState:styles.unsavedState]}>{state.review.goalSaved?'✓ Saved in Cards':'Not saved yet · no study sessions scheduled'}</Text>
+       <Text style={[styles.statusText,state.review.goalSaved?styles.savedState:styles.unsavedState]}>{state.review.goalSaved?'✓ Saved in Cards':state.review.goalOmitted?'Not confirmed · left out by you':'Not saved yet · no study sessions scheduled'}</Text>
       </View>
      </View>}
      {!!todayRows.length&&<Text style={styles.copy}>Today’s estimate: {knownMinutes} min{unknown?' + '+unknown+' without estimates':''}. Effort starts at 2/5 and can be edited in Agenda.</Text>}
@@ -232,14 +266,18 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
     :<>
      {state.stage==='pending'&&<Text style={styles.note}>The exact request is saved. Retry it without duplicating tasks or the goal; confirmed sections are shown above.</Text>}
      {!plan.stale&&!!(error||plan.error||taskError)&&<Text accessibilityRole="alert" style={styles.error}>{error||plan.error||taskError}</Text>}
+     {!plan.stale&&goalIssue==='reload'&&<Action label="Reload saved cards" disabled={saving} onPress={projects.retryLoad}/>}
+     {!plan.stale&&goalIssue==='duplicate'&&<Action label="Open saved Cards" disabled={saving} onPress={onCards}/>}
 
     </>}
    </>}
-   {plan.stale&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{plan.error}</Text><Action label="Reload saved first plan" onPress={()=>{setError('');plan.reload();}}/></View>}
+   {plan.stale&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{plan.error}</Text><Action label="Reload saved first plan" onPress={()=>{clearGoalIssue();plan.reload();}}/></View>}
   </ScrollView>
   {dataReady&&plan.ready&&state?.review&&(state.stage==='review'||state.stage==='pending')&&<View style={styles.footer} testID="starter-review-actions">
-   <Action label={saving?'Saving…':state.stage==='pending'?'Retry same plan':'Confirm first plan'} primary disabled={saving||plan.stale} onPress={()=>void confirm()}/>
-   <View style={styles.actionRow}>{state.stage==='review'&&<View style={styles.actionCell}><Action label="Edit preview" disabled={saving||plan.stale} onPress={()=>{setError('');void plan.save({version:1,stage:'draft',draft:state.draft},'review');}}/></View>}<View style={styles.actionCell}><Action label="Leave for later" disabled={saving} onPress={onHome}/></View></View>
+   {state.stage==='pending'&&state.review.tasksSaved&&!state.review.goalSaved&&state.review.goal&&(goalIssue==='duplicate'||goalIssue==='date')?
+    <Action label="Leave goal out" primary disabled={saving||plan.stale} onPress={()=>void omitPendingGoal()}/>:
+    goalIssue!=='duplicate'&&<Action label={saving?'Saving…':state.stage==='pending'?'Retry same plan':'Confirm first plan'} primary disabled={saving||plan.stale} onPress={()=>void confirm()}/>}
+   <View style={styles.actionRow}>{state.stage==='review'&&<View style={styles.actionCell}><Action label="Edit preview" primary={goalIssue==='duplicate'} disabled={saving||plan.stale} onPress={()=>{clearGoalIssue();void plan.save({version:1,stage:'draft',draft:state.draft},'review');}}/></View>}<View style={styles.actionCell}><Action label="Leave for later" disabled={saving} onPress={onHome}/></View></View>
   </View>}
   </>}
  </View>;

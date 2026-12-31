@@ -5198,6 +5198,11 @@ def focused_first_plan():
             button("X & room");ui.find("Spend a moment with X")
             button("Daily life");ui.find("Make room for today")
         button("First plan",scroll=True);ui.find("First plan")
+    # An actual existing exam is a separate saved record, not a duplicate
+    # goal to manufacture in the optional starter plan.
+    button("Cards");button("New card");button("Exam")
+    fill("Card name","Native first plan exam",clear=True);button("Save card",scroll=True)
+    ui.scroll_find("Native first plan exam");button("Home");ui.find("Agenda Birch")
     open_plan(check_guide=True);button("Start optional plan",scroll=True)
     fill("First task","First plan Native QA",clear=True)
     # Validate the authored widget text before leaving so input-method behavior is not confused with storage loss.
@@ -5225,6 +5230,11 @@ def focused_first_plan():
     button("Routine "+day,scroll=True)
     button("Task");assert ui.editable_input("First task").get("text")=="First plan Native QA"
     ui.capture("native-first-plan-focused-task")
+    button("Goal");fill("Goal name","Native first plan",clear=True)
+    button("Review first plan",scroll=True);ui.scroll_find("A matching goal is already in Cards.",exact=False)
+    ui.capture("native-first-plan-duplicate-goal")
+    button("Leave goal out",scroll=True)
+    button("Task");assert ui.editable_input("First task").get("text")=="First plan Native QA"
     button("Review first plan",scroll=True);ui.scroll_find("First plan Native QA")
     ui.scroll_find("Native first plan habit");ui.capture("native-first-plan-review")
     button("Leave for later");ui.find("Agenda Birch")

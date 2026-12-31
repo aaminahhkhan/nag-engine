@@ -107,6 +107,14 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
     await page.getByRole('heading',{name:'Review first plan',exact:true}).waitFor();
     await page.getByText('Read a chapter revised',{exact:true}).waitFor();
     if(w===320){await stalePeer.getByText(/Your first plan changed in another window/).waitFor();assert.equal(await stalePeer.getByRole('button',{name:'Confirm first plan',exact:true}).isEnabled(),false);}
+    if(w===430){
+     // Exercise exact starter-plan CAS while the card library is still unchanged.
+     // After the other tab saves its goal, the new earlier library check would
+     // correctly refuse first and would not exercise this independent guard.
+     const oldConfirm=stalePeer.getByRole('button',{name:'Confirm first plan',exact:true});
+     assert.equal(await oldConfirm.isEnabled(),true,'Fixture suppresses the peer event so the exact CAS is exercised');await oldConfirm.tap();
+     await stalePeer.getByText(/Your first plan changed in another window/).waitFor();assert.equal(await oldConfirm.isEnabled(),false);assert.equal(requests.length,0);assert.equal(tasks.length,0);
+    }
    }
    await page.getByText('Repeats · Mon · Wed · 15 min',{exact:true}).waitFor();
    const reviewKinds=['one_off','routine','goal'];
@@ -129,15 +137,15 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
       Storage.prototype.setItem=function(k,v){if(k.startsWith('@lifequest/project-cards/v1/')){Storage.prototype.setItem=original;throw new DOMException('QA card write failure','QuotaExceededError');}return original.call(this,k,v);}
     });
     await button('Retry same plan').tap();
-    await page.getByText(/Could not save the goal card/).waitFor();
+    await page.getByText('Could not confirm the goal card. Confirmed Agenda tasks are kept. Reload Cards before retrying this exact plan.',{exact:true}).waitFor();
     assert.deepEqual(requests[0],requests[1]);assert.equal(tasks.length,2);
+    await button('Reload saved cards').tap();await page.waitForTimeout(500);
     await button('Retry same plan').tap();
    }else await button('Confirm first plan').tap();
    await page.getByRole('heading',{name:'Your plan is saved',exact:true}).waitFor();
    assert.equal(requests.length,w===390?2:1);assert.equal(tasks.length,2);
    if(stalePeer){
     const oldConfirm=stalePeer.getByRole('button',{name:'Confirm first plan',exact:true});
-    if(w===430){assert.equal(await oldConfirm.isEnabled(),true,'Fixture suppresses the peer event so the exact CAS is exercised');await oldConfirm.tap();}
     await stalePeer.getByText(/Your first plan changed in another window/).waitFor();
     assert.equal(await oldConfirm.isEnabled(),false);assert.equal(requests.length,1);assert.equal(tasks.length,2);
     assert.equal(tasks.find(t=>t.kind==='one_off').title,'Read a chapter revised');

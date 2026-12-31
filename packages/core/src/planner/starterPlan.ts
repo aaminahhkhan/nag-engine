@@ -1,10 +1,11 @@
 import {validateChatTaskBatch,type ChatTaskBatch,type ChatTaskBatchRow} from './chatTaskBatch';
 import {normalizeRoutineDays} from './routineDays';
 import {validProjectDate,validateProject,type ProjectCard,type ProjectInput} from './projects';
+import {newCardBatchConflict} from './reviewedCards';
 
 export type StarterDraft={task:string;taskDay:string;taskMinutes:string;routine:string;routineMinutes:string;
  routineDays:number[];goal:ProjectInput};
-export type StarterReview={batch:ChatTaskBatch|null;goal:ProjectCard|null;tasksSaved:boolean;goalSaved:boolean};
+export type StarterReview={batch:ChatTaskBatch|null;goal:ProjectCard|null;tasksSaved:boolean;goalSaved:boolean;goalOmitted?:true};
 export type StarterState={version:1;stage:'draft'|'review'|'pending'|'done'|'skipped';draft:StarterDraft;review?:StarterReview};
 export const emptyStarter=(today:string):StarterState=>({
  version:1,stage:'draft',draft:{task:'',taskDay:today,taskMinutes:'',routine:'',routineMinutes:'',routineDays:[],
@@ -54,11 +55,22 @@ export function decodeStarter(raw:string|null):StarterState|null{
     (r.batch!==null&&!validateChatTaskBatch(r.batch))||
     (r.goal!==null&&(!uuid.test(r.goal.id)||!Array.isArray(r.goal.progress)||r.goal.progress.length!==0||
        !['exam','project'].includes(r.goal.kind)||'error' in validateProject(r.goal)))||
+    (r.goalOmitted!==undefined&&(r.goalOmitted!==true||!r.goal||r.goalSaved||!r.tasksSaved||s.stage!=='done'))||
     (!r.batch&&!r.tasksSaved)||(!r.goal&&!r.goalSaved)||
-    (s.stage==='done'&&(!r.tasksSaved||!r.goalSaved)))throw new Error('Invalid first plan review');
+    (s.stage==='done'&&(!r.tasksSaved||!r.goalSaved&&!r.goalOmitted)))throw new Error('Invalid first plan review');
  }
  return s;
 }
 export function starterReviewStale(review:StarterReview,today:string){
- return !review.tasksSaved&&!!review.batch?.rows.some(row=>row.kind==='routine'?row.day!==today:row.day<today);
+ return !review.tasksSaved&&!!review.batch?.rows.some(row=>row.kind==='routine'?row.day!==today:row.day<today)||
+  !review.goalSaved&&!review.goalOmitted&&!!review.goal?.dueDate&&review.goal.dueDate<today;
+}
+/** Use the same conservative exam/project aliases as reviewed X capture. The
+ * complete library (including archived cards) must be verified by the caller.
+ * A retry is satisfied only by the precise already-written goal, never a
+ * different card with the same UUID or a similar name. */
+export function starterGoalAdmission(goal:ProjectCard,cards:readonly ProjectCard[]):'new'|'saved'|'conflict'{
+ const sameId=cards.filter(card=>card.id===goal.id);
+ if(sameId.length)return sameId.length===1&&JSON.stringify(sameId[0])===JSON.stringify(goal)?'saved':'conflict';
+ return newCardBatchConflict(cards,[goal])?'conflict':'new';
 }
