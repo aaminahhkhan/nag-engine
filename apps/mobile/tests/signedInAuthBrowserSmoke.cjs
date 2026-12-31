@@ -63,7 +63,7 @@ fs.mkdirSync(out,{recursive:true});
   await guideResults.getByRole('button',{name:'Study & project cards',exact:true}).tap();await page.getByRole('heading',{name:'Project cards',exact:true}).waitFor();
   await b('Home').tap();await t('Returning River').waitFor();
   await b('Help').tap();assert.equal(await guideSearch.inputValue(),'');
-  await guideSearch.fill('phone alerts');await guideResults.getByRole('button',{name:'Settings',exact:true}).tap();await page.getByTestId('profile-settings-sheet').waitFor();
+  await guideSearch.fill('phone alerts');await guideResults.getByRole('button',{name:'X reminders & quiet hours',exact:true}).tap();await page.getByTestId('profile-settings-sheet').waitFor();await page.getByTestId('phone-alert-status').waitFor();assert.equal(await b('Reminder settings').getAttribute('aria-expanded'),'true');
   await b('Close settings').tap();await page.getByTestId('profile-settings-sheet').waitFor({state:'hidden'});assert.equal(await guideSearch.inputValue(),'phone alerts');
   await b('Clear guide search').tap();await page.getByTestId('help-topic-plan').waitFor();
   await b('Home').tap();await t('Returning River').waitFor();assert.deepEqual(queryWrites,[]);assert.deepEqual(settingsWrites,[]);

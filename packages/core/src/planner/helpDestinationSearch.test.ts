@@ -28,3 +28,17 @@ describe('Help destination discovery',()=>{
   expect(routes('medicine'.repeat(100))).toEqual([]);
  });
 });
+
+it('keeps general settings and distinct focused destinations independent',()=>{
+ const focused=[{id:'settings',label:'Settings',tools:[
+  {route:'settings',label:'Settings',hint:'Your profile',keywords:['display name']},
+  {route:'settings-reminders',label:'X reminders & quiet hours',hint:'Review phone alerts and quiet hours',keywords:['notifications']},
+  {route:'settings-categories',label:'Phone alert categories',hint:'Choose which phone alerts appear',keywords:['notification categories']},
+  {route:'settings-checkins',label:'Daily check-in settings',hint:'Your morning and evening times',keywords:['morning check-in']},
+  {route:'settings-ai',label:'Optional local AI',hint:'Inspect the local server configuration',keywords:['ollama']}
+ ]}];
+ expect(searchHelpDestinations(focused,'phone alerts').map(row=>row.tool.route)).toEqual(['settings-reminders','settings-categories']);
+ expect(searchHelpDestinations(focused,'where can I find ollama?').map(row=>row.tool.route)).toEqual(['settings-ai']);
+ expect(searchHelpDestinations(focused,'display name').map(row=>row.tool.route)).toEqual(['settings']);
+ expect(searchHelpDestinations(focused,'morning check-in').map(row=>row.tool.route)).toEqual(['settings-checkins']);
+});

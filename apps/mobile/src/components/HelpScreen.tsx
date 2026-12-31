@@ -8,11 +8,15 @@ import {visualSemantics as meaning} from '../theme/visualSemantics';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {Keyboard,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {searchHelpDestinations} from '@foundation/core';
+import type {SettingsSection} from './ProfileSettingsModal';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
-export type HelpDestination = 'agenda'|'chat'|'gift'|'shop'|'room'|'starter'|'cards'|'focus-earn'|'progress'|'promises'|'medications'|'care'|'protected'|'achievements'|'memory'|'privacy';
+export type HelpDestination = 'agenda'|'chat'|'gift'|'shop'|'room'|'starter'|'cards'|'focus-earn'|'progress'|'promises'|'medications'|'care'|'protected'|'achievements'|'memory'|'privacy'|'prayer-history'|'written-memories';
 type Topic='plan'|'study'|'x'|'settings';
-type GuideAction={label:string;description:string;route:HelpDestination|'settings';keywords?:readonly string[]};
+const settingsDestinations={settings:'profile','settings-calendar':'calendar','settings-reminders':'reminders','settings-categories':'categories','settings-checkins':'checkins','settings-ai':'localAI'} as const satisfies Record<string,SettingsSection>;
+type HelpSettingsDestination=keyof typeof settingsDestinations;
+type GuideAction={label:string;description:string;route:HelpDestination|HelpSettingsDestination;keywords?:readonly string[]};
+function isSettingsDestination(route:GuideAction['route']):route is HelpSettingsDestination{return Object.prototype.hasOwnProperty.call(settingsDestinations,route);}
 type Guide={title:string;intro:string;actions:readonly GuideAction[];note?:string};
 const topics:readonly {id:Topic;label:string}[]=[
  {id:'plan',label:'Daily life'},{id:'study',label:'Study'},{id:'x',label:'X & room'},{id:'settings',label:'Settings'},
@@ -24,10 +28,11 @@ const guides:Record<Topic,Guide>={
   {label:'Protected time',description:'Keep appointments, sleep and rest clear of study plans.',route:'protected',keywords:['appointment','university','class','tuition','travel','busy time','sleep','break','rest','fixed commitment']},
   {label:'Water & sleep log',description:'Record actual water, sleep or meals, or review your private 7-day history.',route:'care',keywords:['hydration','drink water','meal','food','sleep','care history']},
   {label:'Health reminders',description:'Set your own medication and supplement reminders. No inferred doses.',route:'medications',keywords:['medicine','meds','pills','tablet','supplement','dose','health alert']},
+  {label:'Prayer history',description:'Review the prayer status you actually saved, by date. Missing records are not missed prayers.',route:'prayer-history',keywords:['salah','namaz','prayer records','past prayers','prayer history'] },
  ],note:'A free moment can be a break. X offers ideas; you decide what to do.'},
  study:{title:'Study in your own rhythm',intro:'Keep the next step visible, rather than cramming everything into today.',actions:[
-  {label:'Study & project cards',description:'Exams, deadlines, chapters, roadmaps, recall and file clues.',route:'cards',keywords:['exam date','deadline','chapter','syllabus','flashcards','quiz','revision','recall','learning','roadmap','project evidence','file review','folder','student test','lesson notes']},
-  {label:'Focus sessions',description:'Optional server-timed earning: check in halfway, then explicitly claim XP and Coins.',route:'focus-earn',keywords:['timer','focus reward','earn coins','focus xp']},
+  {label:'Study & project cards',description:'Exams, deadlines, chapters, local study timers, recall and file clues.',route:'cards',keywords:['exam date','deadline','chapter','syllabus','flashcards','quiz','revision','recall','learning','roadmap','project evidence','file review','folder','student test','lesson notes']},
+  {label:'Focus sessions',description:'Optional Focus & earn: check in halfway, then explicitly claim XP and Coins. Separate from local study timers.',route:'focus-earn',keywords:['timer','focus reward','earn coins','focus xp']},
   {label:'Progress journal',description:'Review saved tasks, study time and Coins by date.',route:'progress',keywords:['history','journal','coin history','study minutes','xp history','weekly progress','check in history']},
   {label:'Chat with X',description:'Ask for a study plan or a chapter idea; review any proposed changes.',route:'chat',keywords:['message','conversation','ask x','quick actions','free time','study plan','morning check in','evening review','talk']},
  ],note:'File clues are chosen by you. They do not prove task completion or award Coins.'},
@@ -37,10 +42,16 @@ const guides:Record<Topic,Guide>={
   {label:'Promises',description:'Review commitments and how they were kept.',route:'promises',keywords:['vow','trust','commitment','kept promise']},
   {label:'Daily Gift',description:'One gift per day; skipping does not reset your place.',route:'gift',keywords:['streak gift','daily reward','photo fragment','gift note']},
   {label:'Shop',description:'Browse with earned virtual Coins; confirm before spending.',route:'shop',keywords:['coins','buy','outfits','clothes','wardrobe','theme','furniture','cosmetic']},
-  {label:'Achievements',description:'Look through earned milestones and your own proof shelf.',route:'achievements',keywords:['milestone','proof','certificate','keepsakes','awards']},
+  {label:'Achievements',description:'Look through earned milestones and your own photo proof shelf.',route:'achievements',keywords:['milestone','proof','certificate','keepsakes','awards']},
+  {label:'Written memories',description:'Keep a private written note, even without a photo. Nothing is awarded.',route:'written-memories',keywords:['private written notes','personal wins','written achievement','note shelf','memory without photo']},
  ],note:'Some room moments and items unlock over time. The item tells you its condition.'},
  settings:{title:'Keep LifeQuest yours',intro:'Choose what X remembers and when reminders are allowed.',actions:[
-  {label:'Settings',description:'Profile, quiet hours, reminder intensity and optional local AI.',route:'settings',keywords:['timezone','time zone','location','prayer settings','reminder intensity','notifications','phone alerts','quiet hours','local ai','ollama','permission']},
+  {label:'Settings',description:'Your display name, how X addresses you, and account controls.',route:'settings',keywords:['profile','display name','account settings','address preference']},
+  {label:'X reminders & quiet hours',description:'Open your saved reminder switch, tone, quiet times and phone delivery status.',route:'settings-reminders',keywords:['phone alerts','phone notifications','notification permission','reminder intensity','quiet hours','mute X','reminder settings']},
+  {label:'Phone alert categories',description:'Choose which types of phone alerts this device may receive.',route:'settings-categories',keywords:['alert categories','notification categories','task alerts','study alerts','prayer alerts','medication alerts','device alerts']},
+  {label:'Prayer & calendar settings',description:'Review the profile time zone, prayer tracking and location.',route:'settings-calendar',keywords:['timezone','time zone','location','prayer settings','prayer location','calendar zone']},
+  {label:'Daily check-in settings',description:'Choose optional morning and evening in-app check-in times.',route:'settings-checkins',keywords:['check-in time','morning check-in','evening review','daily review','checkin schedule']},
+  {label:'Optional local AI',description:'Review device-only Ollama settings and explicit connection checks.',route:'settings-ai',keywords:['local ai','ollama','ai model','local model','ai settings'] },
   {label:'X’s memory',description:'See and edit saved notes; cloud sync is optional.',route:'memory',keywords:['remember','forget','facts','personal notes','cloud sync','private memory']},
   {label:'Your data & privacy',description:'Review export choices or account deletion controls.',route:'privacy',keywords:['delete account','export data','download data','privacy','remove account','backup']},
  ],note:Platform.OS==='web'?'This browser build does not send phone reminders. Installed-app reminders also need the phone’s notification permission.':'Phone notifications need permission, reminders switched on and a scheduled time. You can turn reminders off anytime.'},
@@ -52,14 +63,18 @@ const guideAppearance:Record<GuideAction['route'],{glyph:HomeQuestGlyphId;tone:t
  care:{glyph:'rest',tone:meaning.care},medications:{glyph:'medications',tone:meaning.pending},cards:{glyph:'cards',tone:meaning.plan},'focus-earn':{glyph:'focus',tone:meaning.pending},
  progress:{glyph:'progress',tone:meaning.pending},chat:{glyph:'chat',tone:meaning.muted},room:{glyph:'x_room',tone:meaning.muted},promises:{glyph:'promises',tone:meaning.care},
  gift:{glyph:'daily_gift',tone:meaning.pending},shop:{glyph:'shop',tone:meaning.pending},achievements:{glyph:'achievements',tone:meaning.pending},
- settings:{glyph:'help',tone:meaning.muted},memory:{glyph:'cards',tone:meaning.care},privacy:{glyph:'cards',tone:meaning.plan},
+ settings:{glyph:'help',tone:meaning.muted},'settings-reminders':{glyph:'chat',tone:meaning.plan},
+ 'settings-categories':{glyph:'medications',tone:meaning.care},'settings-calendar':{glyph:'agenda',tone:meaning.pending},
+ 'settings-checkins':{glyph:'rest',tone:meaning.care},'settings-ai':{glyph:'help',tone:meaning.muted},
+ memory:{glyph:'cards',tone:meaning.care},privacy:{glyph:'cards',tone:meaning.plan},
+ 'prayer-history':{glyph:'progress',tone:meaning.pending},'written-memories':{glyph:'achievements',tone:meaning.care},
 };
 
 const searchableGuides=topics.map(topic=>({id:topic.id,label:topic.label,tools:guides[topic.id].actions.map(action=>({...action,hint:action.description}))}));
 const PAGE_SIZE=6;
 
 export default function HelpScreen({onHome,onOpen,onSettings}:{
- onHome:()=>void;onOpen:(route:HelpDestination)=>void;onSettings:()=>void;
+ onHome:()=>void;onOpen:(route:HelpDestination)=>void;onSettings:(section:SettingsSection)=>void;
 }){
  const styles=usePaletteStyles(base);
  const [topic,setTopic]=useState<Topic>('plan');
@@ -70,7 +85,7 @@ export default function HelpScreen({onHome,onOpen,onSettings}:{
  const searching=query.trim().length>0;
  const results=searching?searchHelpDestinations(searchableGuides,query):[];
  const changeQuery=(value:string)=>{setQuery(value);setLimit(PAGE_SIZE);resultScroll.current?.scrollTo({y:0,animated:false});};
- const open=(action:GuideAction)=>{Keyboard.dismiss();if(action.route==='settings')onSettings();else onOpen(action.route);};
+ const open=(action:GuideAction)=>{Keyboard.dismiss();if(isSettingsDestination(action.route))onSettings(settingsDestinations[action.route]);else onOpen(action.route);};
  const renderAction=(action:GuideAction,category?:string)=>{
   const appearance=guideAppearance[action.route];
   return <Pressable key={action.route} accessibilityRole="button" accessibilityLabel={action.label}

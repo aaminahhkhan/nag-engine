@@ -3290,8 +3290,18 @@ def account_phase():
     button("Home");ui.find("Fresh Cedar");ui.find("Add task")
     button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
     assert ui.editable_input("Find a LifeQuest feature").get("text","") in ("","Find a feature…")
+    fill_exact("Find a LifeQuest feature","phone alerts")
+    button("X reminders & quiet hours",scroll=True)
+    ui.find("X reminders");ui.scroll_find("Phone alerts",exact=False)
+    ui.capture("native-guide-direct-reminder-settings")
+    button("Close settings");ui.find("LIFEQUEST GUIDE")
+    assert ui.editable_input("Find a LifeQuest feature").get("text","")=="phone alerts"
+    fill_exact("Find a LifeQuest feature","written memories")
+    button("Written memories",scroll=True);ui.find("0 written memories")
+    ui.capture("native-guide-direct-written-memory")
+    button("Help");ui.find("LIFEQUEST GUIDE")
     button("Home");ui.find("Fresh Cedar");ui.find("Add task")
-    print("PASS: installed Home exposes the primary dock and reaches grouped Help without losing navigation.",flush=True)
+    print("PASS: installed Home exposes the primary dock, grouped Help, exact reminder settings and private written memories without losing navigation.",flush=True)
     button("Add task")
     # The ordinary editor should expose its title, date and quick-time control
     # before the keyboard opens. Capture the real installed form, not a fixture.

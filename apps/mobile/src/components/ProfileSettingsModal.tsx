@@ -73,7 +73,7 @@ type ProfileSettingsModalProps = {
 const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } : {};
 
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
-type SettingsSection='profile'|'calendar'|'reminders'|'categories'|'checkins'|'localAI';
+export type SettingsSection='profile'|'calendar'|'reminders'|'categories'|'checkins'|'localAI';
 const settingsGlyphs:Record<SettingsSection,HomeQuestGlyphId>={profile:'cards',calendar:'agenda',reminders:'chat',categories:'rest',checkins:'rest',localAI:'help'};
 type LeaveSettings='close'|'privacy'|'timezone'|'signOut'|'dev';
 

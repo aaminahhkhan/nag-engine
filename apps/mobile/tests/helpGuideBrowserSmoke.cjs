@@ -6,10 +6,10 @@ const day='2026-12-24',owner='00000000-0000-4000-8000-000000000071';
 const user={id:owner,aud:'authenticated',role:'authenticated',email:'guide@example.invalid',app_metadata:{},user_metadata:{},created_at:day+'T00:00:00Z'};
 const altTheme=process.env.LIFEQUEST_HELP_THEME==='plum_glow'?'plum_glow':null;
 const session={access_token:'guide-fixture-only',refresh_token:'guide-fixture-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
-const topics=[['Daily life','plan',[['Agenda','heading','Agenda'],['First plan','id','starter-plan-screen'],['Protected time','id','protected-time-screen'],['Water & sleep log','id','daily-care-screen'],['Health reminders','heading','Medication & supplements']]],
+const topics=[['Daily life','plan',[['Agenda','heading','Agenda'],['First plan','id','starter-plan-screen'],['Protected time','id','protected-time-screen'],['Water & sleep log','id','daily-care-screen'],['Health reminders','heading','Medication & supplements'],['Prayer history','id','prayer-history']]],
  ['Study','study',[['Study & project cards','heading','Project cards'],['Focus sessions','id','focus-reward-screen'],['Progress journal','id','progress-journal'],['Chat with X','id','x-chat-screen']]],
- ['X & room','x',[['Chat with X','id','x-chat-screen'],['X’s room','id','room-chair-art'],['Promises','heading','Promises'],['Daily Gift','heading','Daily gift'],['Shop','heading','Shop'],['Achievements','heading','Achievements']]],
- ['Settings','settings',[['Settings','id','profile-settings-sheet'],['X’s memory','id','memory-screen'],['Your data & privacy','id','account-privacy-screen']]]];
+ ['X & room','x',[['Chat with X','id','x-chat-screen'],['X’s room','id','room-chair-art'],['Promises','heading','Promises'],['Daily Gift','heading','Daily gift'],['Shop','heading','Shop'],['Achievements','heading','Achievements'],['Written memories','id','written-memory-shelf']]],
+ ['Settings','settings',[['Settings','id','profile-settings-sheet'],['X reminders & quiet hours','id','profile-settings-sheet'],['Phone alert categories','id','profile-settings-sheet'],['Prayer & calendar settings','id','profile-settings-sheet'],['Daily check-in settings','id','profile-settings-sheet'],['Optional local AI','id','profile-settings-sheet'],['X’s memory','id','memory-screen'],['Your data & privacy','id','account-privacy-screen']]]];
 async function check(browser,w,h){
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':'Asia/Karachi',reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage(),errors=[],mutations=[];
  page.on('pageerror',e=>errors.push(e.message));
@@ -58,7 +58,7 @@ async function check(browser,w,h){
     await destination.waitFor();
     // Settings opens as a modal, other actions leave Help for the real route.
     if(link==='Water & sleep log'){await b('Help').tap();await help.waitFor();}
-    if(link==='Settings'){await page.getByRole('button',{name:'Close settings',exact:true}).tap();await destination.waitFor({state:'hidden'});}
+    if(target==='profile-settings-sheet'){await page.getByRole('button',{name:'Close settings',exact:true}).tap();await destination.waitFor({state:'hidden'});}
     await openHelp();await tab(label).tap();await panel.waitFor();
    }
   }
@@ -83,9 +83,9 @@ async function check(browser,w,h){
   await results.getByRole('button',{name:'X’s room',exact:true}).tap();
   await page.getByTestId('room-chair-art').waitFor();
   await openHelp();await tab('Study').tap();
-  await search.fill('phone alerts');await results.getByRole('button',{name:'Settings',exact:true}).waitFor();
-  await results.getByRole('button',{name:'Settings',exact:true}).tap();
-  await page.getByTestId('profile-settings-sheet').waitFor();
+  await search.fill('phone alerts');await results.getByRole('button',{name:'X reminders & quiet hours',exact:true}).waitFor();
+  await results.getByRole('button',{name:'X reminders & quiet hours',exact:true}).tap();
+  await page.getByTestId('profile-settings-sheet').waitFor();await page.getByTestId('phone-alert-status').waitFor();assert.equal(await b('Reminder settings').getAttribute('aria-expanded'),'true');
   await b('Close settings').tap();await page.getByTestId('profile-settings-sheet').waitFor({state:'hidden'});
   assert.equal(await search.inputValue(),'phone alerts');
   await search.fill('impossible fake feature 123');await results.getByText('No matching feature.',{exact:true}).waitFor();
