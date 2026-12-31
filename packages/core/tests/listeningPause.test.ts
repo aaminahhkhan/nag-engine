@@ -18,6 +18,10 @@ describe('explicit private listening pause',()=>{
  it('uses only explicit social cues in reaction mode, while safety and planner commands override the style',()=>{
   expect(appendListeningTurn([],'I passed my HCI exam','react')?.[0].reply).toMatch(/nice|good news|moment/i);
   expect(appendListeningTurn([],'My friend didn’t reply','react')?.[0].reply).toMatch(/sting|matters|what happened/i);
+  for(const text of ['I feel left out','I feel jealous','I am worried about losing my friend','I need space from my friend']){
+   expect(appendListeningTurn([],text,'react')?.[0].reply).toMatch(/uncomfortable|decision|feeling/i);
+   expect(appendListeningTurn([],text,'quiet')?.[0]).toMatchObject({kind:'quiet',reply:'Mm-hm.'});
+  }
   for(const mode of ['quiet','react'] as const){
    expect(appendListeningTurn([],'Add task: test private story',mode)?.[0]).toMatchObject({kind:'plan',reply:expect.stringContaining('doesn’t change your plan')});
    expect(appendListeningTurn([],'I want to hurt myself',mode)?.[0]).toMatchObject({kind:'support',reply:expect.stringContaining('emergency services')});

@@ -26,6 +26,7 @@ const presence=['I’m here in this chat. You can keep typing.','Yes. Take your 
 const hard=['That sounds rough. No need to fix it all right now.','Oof. You can tell me more if you want.','That can be a lot. Take your time.'];
 const success=['Oh, nice! Were you expecting that?','That’s good news. Tell me the best part if you like.','Hey, give yourself a moment for that.'];
 const people=['That can sting. Go on if you want.','It sounds like this matters to you. I won’t jump to conclusions.','Mm. You can say what happened without having to explain anyone else.'];
+const feelings=['That sounds uncomfortable. No need to explain it away.','Mm. You can feel that without having to make a decision right now.','It’s okay to say what you’re feeling.'];
 const funny=['That took a turn. What happened next?','Well, that’s a plot twist.','That sounds rather absurd. Go on.'];
 const repair=['Fair. I can keep my replies shorter.','Okay, I won’t push.','Got it. No grand speech.'];
 const explicitPlan=/^(?:(?:please )?(?:add|create|delete|archive|move|reschedule|complete|mark|undo) (?:my |a |the )?(?:task|routine|deadline|study session|reminder)\b|(?:add task|remind me to|plan my day|open agenda|set a reminder)\b)/i;
@@ -57,6 +58,7 @@ export function appendListeningTurn(prior:readonly ListeningTurn[],message:strin
   reply=casual==='good_news'||social==='social_achievement'||social==='social_day_good'?fresh(success,prior):
     casual==='setback'||casual==='low_mood'||casual==='tired'||social==='social_setback'||social==='social_day_hard'||social==='social_busy'?fresh(hard,prior):
     social==='social_people'||social==='social_miss'?fresh(people,prior):
+    social==='social_excluded'||social==='social_jealous'||social==='social_friend_worry'||social==='social_boundaries'?fresh(feelings,prior):
     social==='social_amused'?fresh(funny,prior):
     casual==='annoyed'||casual==='quiet'||casual==='frustrated'?fresh(repair,prior):
     fresh(generic,prior);

@@ -1092,6 +1092,24 @@ def quick_chat_tools():
     ui.capture("native-social-followup")
     assert not ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False)
     print("PASS: installed X contextual social follow-up and respectful decline without a task review.",flush=True)
+    # Grounded relationship conversation remains a local, non-planner turn.
+    fill_chat_command("I feel left out");button("Send message")
+    ui.wait_scrolled_either(["Ouch. Feeling left out can hurt even when nobody meant to exclude you.",
+      "It’s hard when you feel like the odd one out. What happened?","That sounds lonely. You don’t have to prove you belong.",
+      "Being on the outside of a conversation can sting.","Feeling left out doesn’t mean you have no place there.",
+      "That feeling is real, even if we don’t know what the others intended.",
+      "I’m sorry. Feeling excluded can be hard.","Hey, you don’t have to brush that feeling off."])
+    fill_chat_command("How can I handle that?");button("Send message")
+    ui.wait_scrolled_either(["Start with what actually happened, separate from what you’re afraid it means. Then decide if you want to talk to them.",
+      "If you’re feeling heated, take a short break before speaking. You don’t need to sort it out immediately.",
+      "You could tell them how you felt without accusing them of doing it on purpose. See how they respond.",
+      "Choose one small thing for yourself today, and give the friendship some breathing room.",
+      "If you want to talk, try a simple “I felt left out earlier.” You don’t have to ask them to change who they spend time with.",
+      "Give yourself a little time, then decide what contact feels comfortable. You don’t have to make a permanent decision right now."])
+    ui.capture("native-social-nuance")
+    assert not ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False)
+    fill_chat_command("Not right now");button("Send message")
+    ui.wait_scrolled_either(["Okay. We can leave it there.","No problem.","Fair enough.","Alright, no more questions.","Sure. No pressure.","Okay. Another time, if you want."])
     # Reproduce the real user-led story path through the installed composer.
     # Keep exact authored acknowledgements; no unverified narrative detail.
     fill_chat_command("Can I tell you a story?");button("Send message")

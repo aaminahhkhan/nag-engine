@@ -4,7 +4,7 @@
  * These are written responses to explicit utterances, not invented memories.
  */
 export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'attention_repair'|'quiet'|'tease'|'stuck'|'low_mood'|'hesitant'|'pause'|'confused'|'frustrated'
-  |'social_day_good'|'social_day_hard'|'social_day_plain'|'social_achievement'|'social_setback'|'social_people'|'social_miss'|'social_busy'|'social_amused'|'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more'|'story_invite'|'story_ready'|'story_setup'|'story_continue'|'story_twist'|'story_presence'|'story_handoff'|'story_end'|'story_feedback';
+  |'social_day_good'|'social_day_hard'|'social_day_plain'|'social_achievement'|'social_setback'|'social_people'|'social_miss'|'social_busy'|'social_amused'|'social_excluded'|'social_jealous'|'social_friend_worry'|'social_boundaries'|'social_people_advice'|'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more'|'story_invite'|'story_ready'|'story_setup'|'story_continue'|'story_twist'|'story_presence'|'story_handoff'|'story_end'|'story_feedback';
 type VoiceSet={base:readonly string[];wary?:readonly string[];grudging?:readonly string[];reluctant?:readonly string[];mild?:readonly string[];strict?:readonly string[]};
 export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
  story_invite:{
@@ -62,6 +62,55 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
  social_miss:{
   base:['Missing someone can really sneak up on you.','What do you miss most about being around them?','Ah. That kind of feeling can come and go.','You don’t have to pretend you don’t miss them.','It’s okay to care. You can also give yourself some room.','Do you want to talk about them, or just leave it there for now?'],
   wary:['I’m sorry. Missing someone isn’t easy.'],reluctant:['Hey, you can miss someone without having to do anything about it right this minute.'],
+ },
+ social_excluded:{
+  base:[
+   'Ouch. Feeling left out can hurt even when nobody meant to exclude you.',
+   'It’s hard when you feel like the odd one out. What happened?',
+   'That sounds lonely. You don’t have to prove you belong.',
+   'Being on the outside of a conversation can sting.',
+   'Feeling left out doesn’t mean you have no place there.',
+   'That feeling is real, even if we don’t know what the others intended.'],
+  wary:['I’m sorry. Feeling excluded can be hard.'],reluctant:['Hey, you don’t have to brush that feeling off.'],
+ },
+ social_jealous:{
+  base:[
+   'Jealousy can be uncomfortable. A feeling isn’t the same as what you choose to do with it.',
+   'You can feel jealous and still be fair to the other person.',
+   'Oof. That feeling can be intense. It doesn’t make you a bad person.',
+   'You don’t need to punish yourself for feeling jealous. You can choose how to respond.',
+   'Try not to turn that feeling into proof of what someone else thinks.',
+   'It’s alright to notice jealousy without acting on it right away.'],
+  wary:['Feeling jealous isn’t a verdict on your character.'],reluctant:['Hey. A difficult feeling doesn’t mean you have to do something about it immediately.'],
+ },
+ social_friend_worry:{
+  base:[
+   'That’s a scary possibility. Worrying about it doesn’t mean it’s already happening.',
+   'It’s hard when you’re uncertain about keeping someone close.',
+   'You can care about a friendship without knowing exactly what its future looks like.',
+   'That kind of worry can make every small change feel bigger.',
+   'You don’t have to decide the whole future of the friendship today.',
+   'It makes sense to want reassurance. We can’t know how someone feels without asking.'],
+  wary:['Uncertainty about a friendship can be painful.'],reluctant:['Hey, you can take the situation one day at a time.'],
+ },
+ social_boundaries:{
+  base:[
+   'You can take a little space kindly, without making it a test for someone else.',
+   'You don’t have to force a cheerful conversation while you’re upset.',
+   'A short pause is fine. You can decide what to say when you feel calmer.',
+   'It’s possible to care about someone and still need some room.',
+   'You can step away without deciding the friendship is over.',
+   'Taking care of your feelings and treating someone fairly can go together.'],
+  wary:['You can set a boundary without blaming anyone.'],reluctant:['Hey, being kind doesn’t mean pretending everything is fine.'],
+ },
+ social_people_advice:{
+  base:[
+   'Start with what actually happened, separate from what you’re afraid it means. Then decide if you want to talk to them.',
+   'If you’re feeling heated, take a short break before speaking. You don’t need to sort it out immediately.',
+   'You could tell them how you felt without accusing them of doing it on purpose. See how they respond.',
+   'Choose one small thing for yourself today, and give the friendship some breathing room.',
+   'If you want to talk, try a simple “I felt left out earlier.” You don’t have to ask them to change who they spend time with.',
+   'Give yourself a little time, then decide what contact feels comfortable. You don’t have to make a permanent decision right now.'],
  },
  social_busy:{
   base:['All day? Oof. Did you get any kind of break?','No wonder that sounds like a long day.','That’s quite a stretch. What are you most glad is over?','That takes a lot of energy. No need to add another thing right now.','Mm, sounds like you could do with a breather.','I hope you’ve got a bit of quiet now.'],

@@ -39,6 +39,14 @@ describe('local social conversation, separate from actionable planning',()=>{
     ['I passed my HCI exam!',null,'social_achievement'],['I failed my HCI exam',null,'social_setback'],['I got good marks',null,'social_achievement'],
     ['I had classes all day',null,'social_busy'],['I’ve been teaching all day',null,'social_busy'],
     ["My friend didn't reply",null,'social_people'],['I miss my friend',null,'social_miss'],
+    ['I feel left out',null,'social_excluded'],['I feel like an outsider',null,'social_excluded'],
+    ['I feel jealous',null,'social_jealous'],['I feel guilty for being jealous',null,'social_jealous'],
+    ['I am worried about losing my friend',null,'social_friend_worry'],['I worry about losing my friend',null,'social_friend_worry'],
+    ['I need space from my friend',null,'social_boundaries'],['I don’t want to take it out on my friend',null,'social_boundaries'],
+    ['I feel jealous when they laugh with others','people','social_jealous'],
+    ["I'm afraid of losing them",'people','social_friend_worry'],
+    ['I need space from them','people','social_boundaries'],
+    ['How can I handle that?','people','social_people_advice'],
     ['I miss her','people','social_miss'],['She was laughing with other people','people','social_people'],
     ['it was hilarious','story','social_amused'],['lmaoo','fun','social_amused'],
     ['not right now','people','social_decline'],['go on','story','social_go_on'],
@@ -52,11 +60,16 @@ describe('local social conversation, separate from actionable planning',()=>{
     expect(mergeChatVoiceHistory(['Private story from the user'],[first])).toEqual([first]);
   });
   it('does not use stale pronouns, bare confirmations, planner instructions, crisis wording or a compound request',()=>{
-    for(const text of ['pretty good','same old','it was awful','she ignored me','i miss her','not really','go on','lol'])expect(socialReplyIntent(text,null)).toBeNull();
+    for(const text of ['pretty good','same old','it was awful','she ignored me','i miss her','not really','go on','lol','How can I handle that?','I need space from them','I am afraid of losing them','I feel jealous when they laugh with others'])expect(socialReplyIntent(text,null)).toBeNull();
     for(const text of ['yes','no','sure','confirm','save it','cancel','add task: read','move my task to tomorrow',
       'i had a rough day; add a task','my friend ignored me and tell me what to do today',
       'i passed my exam but mark it as done','i had classes all day, add study','i want to hurt myself','i had a rough day and i want to die',
       'I got low marks\nCancel my reminder','I miss my friend and need to set an alarm'])expect(socialReplyIntent(text,'story'),text).toBeNull();
+    for(const text of ['I feel jealous and add a task','I feel left out; remind me tomorrow','I want to hurt my friend','I feel jealous and I want to hurt myself'])expect(socialReplyIntent(text,'people'),text).toBeNull();
+    for(const topic of ['day','hard','story','work'] as const){
+      expect(socialReplyIntent('How can I handle that?',topic)).toBeNull();
+      expect(socialReplyIntent('I need space from them',topic)).toBeNull();
+    }
     expect(interpretPlannerMessage('Add: Read notes').kind).toBe('draft');
     expect(interpretPlannerMessage('home now').kind).toBe('day_check_in');
     expect(detectChatSupport('I want to hurt myself')).toBe('urgent');

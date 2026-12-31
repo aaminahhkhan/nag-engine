@@ -9,6 +9,7 @@ export type SocialContext='day'|'story'|'news'|'hard'|'people'|'work'|'repair'|'
 export type SocialReplyIntent=
   'social_day_good'|'social_day_hard'|'social_day_plain'|'social_achievement'|
   'social_setback'|'social_people'|'social_miss'|'social_busy'|'social_amused'|
+  'social_excluded'|'social_jealous'|'social_friend_worry'|'social_boundaries'|'social_people_advice'|
   'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more'|'story_ready'|'story_setup'|'story_continue'|'story_twist'|'story_presence'|'story_handoff'|'story_end'|'story_feedback';
 export const SOCIAL_TURN_MS=10*60_000;
 export type SocialScope={owner:string;day:string;zone:string};
@@ -19,6 +20,7 @@ const contexts:Partial<Record<CasualIntent,SocialContext>>={
   tired:'hard',low_mood:'hard',annoyed:'repair',attention_repair:'repair',frustrated:'repair',confused:'repair',stuck:'work',
   bored:'fun',joke:'fun',social_day_good:'day',social_day_hard:'hard',social_day_plain:'day',
   social_achievement:'news',social_setback:'hard',social_people:'people',social_miss:'people',
+  social_excluded:'people',social_jealous:'people',social_friend_worry:'people',social_boundaries:'people',social_people_advice:'people',
   social_busy:'work',social_amused:'fun',social_go_on:'story',social_people_more:'people',social_hard_more:'hard',
   social_news_more:'news',social_repair_more:'repair',social_story_more:'story',
 };
@@ -70,7 +72,7 @@ export function storyReplyIntent(text:string,topic:SocialContext|null):SocialRep
  */
 export function socialReplyIntent(text:string,topic:SocialContext|null):SocialReplyIntent|null{
   const story=storyReplyIntent(text,topic);if(story)return story;
-  if(text.length>180||/[;\n]/.test(text))return null;
+  if(text.length>180||/[;\n]/.test(text)||detectChatSupport(text))return null;
   const s=normalize(text);
   if(!s)return null;
   if(/^(?:my day was|today was|i had an?) (?:really |pretty |very |quite |such a )?(?:good|great|nice|lovely|wonderful|amazing|fun)(?: day)?$/.test(s))return 'social_day_good';
@@ -83,6 +85,18 @@ export function socialReplyIntent(text:string,topic:SocialContext|null):SocialRe
     /^i failed (?:my |the )?(?:[a-z][a-z'’-]{0,24} ){0,4}(?:exam|test|interview|quiz)$/.test(s))return 'social_setback';
   if(/^i (?:really |just |so )?miss (?:my (?:(?:best )?friend|sister|brother|family)|someone)$/.test(s))return 'social_miss';
   if(/^my (?:best )?friend (?:ignored me|didn't reply(?: to me)?|did not reply(?: to me)?|didn't talk to me|left without saying hi|didn't say hi)$/.test(s))return 'social_people';
+  // Whole utterances, no inferred jealousy or intent from another person's
+  // behavior. Explicit relational feelings stand alone; an advice request
+  // needs the immediately preceding people-context reply.
+  if(/^(?:i (?:feel|felt)|i'm|im|i am) (?:really |so |very |a bit )?(?:left out|excluded|like an outsider)(?: today| right now)?$/.test(s)
+    ||/^i feel like (?:i don'?t belong|nobody includes me|everyone leaves me out)$/.test(s))return 'social_excluded';
+  if(/^(?:i (?:feel|felt|get)|i'm|im|i am) (?:really |so |very |a bit )?jealous(?: today| right now)?$/.test(s)
+    ||/^i feel (?:bad|guilty) (?:for|about) (?:being|feeling) jealous$/.test(s))return 'social_jealous';
+  if(/^i (?:worry about|fear|am afraid of) losing (?:my (?:best )?friend|someone close to me)$/.test(s)
+    ||/^(?:i'm|im|i am) (?:scared|afraid|worried) (?:of|about) losing (?:my (?:best )?friend|someone close to me)$/.test(s)
+    ||/^i (?:worry|am worried) (?:that )?my (?:best )?friend will leave$/.test(s))return 'social_friend_worry';
+  if(/^i (?:need|want) (?:some |a little )?(?:space|distance) from my (?:best )?friend$/.test(s)
+    ||/^i don'?t want to (?:take it out on|hurt|upset) my (?:best )?friend$/.test(s))return 'social_boundaries';
   if(!topic)return null;
   // Declining conversation is not approval, dismissal or cancellation of
   // a review. Callers must not run this with a pending action.
@@ -94,8 +108,13 @@ export function socialReplyIntent(text:string,topic:SocialContext|null):SocialRe
   }
   if(topic==='people'||topic==='hard'||topic==='story'){
     if(/^i (?:really |just )?miss (?:her|him|them)$/.test(s))return 'social_miss';
+    if(topic==='people'&&/^i (?:feel|felt) jealous when (?:she|he|they) (?:talks?|laughs?|spends? time) with (?:other people|others|someone else)$/.test(s))return 'social_jealous';
+    if(topic==='people'&&(/^i (?:need|want) (?:some |a little )?(?:space|distance) from (?:her|him|them)$/.test(s)
+      ||/^i don'?t want to (?:take it out on|hurt|upset) (?:her|him|them)$/.test(s)))return 'social_boundaries';
+    if(topic==='people'&&/^i(?:'m| am) (?:scared|worried|afraid) (?:of|about) losing (?:her|him|them)$/.test(s))return 'social_friend_worry';
     if(/^(?:she|he|they) (?:ignored me|didn't reply(?: to me)?|did not reply(?: to me)?|didn't talk to me|left without saying hi|didn't say hi|(?:was|were) laughing with (?:other people|someone else|others))$/.test(s))return 'social_people';
   }
+  if(topic==='people'&&/^(?:how (?:can|do|should) i (?:handle|deal with) (?:this|that|it)|what can i do about (?:this|that|it)|can you give me some advice)$/.test(s))return 'social_people_advice';
   if(topic==='fun'||topic==='story'||topic==='news'){
     if(/^(?:that was|it was|that's|this is) (?:so |really |very )?(?:funny|hilarious|ridiculous)$/.test(s)||/^(?:lmaoo*|lol+|haha+h*)$/.test(s))return 'social_amused';
   }
