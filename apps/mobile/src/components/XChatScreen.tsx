@@ -1952,7 +1952,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(routineIntent){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
-      if(routineIntent.kind==='clarify'){say('Tell me the exact routine name, like “Edit routine: Read notes” or “Change routine: Read notes to 7 pm”. I won’t guess a clock or change a single entry.');return;}
+      if(routineIntent.kind==='clarify'){say('Tell me the exact routine name, like “Edit routine: Read notes”. Put the name in double quotes if it includes a time or unusual date words. To change the clock, say “Change routine: Read notes to 7 pm”. Nothing changed.');return;}
       if(!routineContext.current.ready||!onPreviewRoutineEdit||!supabase){say('I can’t verify your routines right now. Refresh Agenda and ask again. Nothing changed.');return;}
       const request=routineIntent.request,sources=matchingRoutineSources(routines,request.title,ownerId,today,timeZone);
       if(sources===null){say('I can’t verify all exact matching routines. Open Agenda to review the saved series. Nothing changed.');return;}
@@ -2890,7 +2890,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         : intent.reason==='free_window'
           ? 'Tell me how much time is actually free right now (up to 4 hours), after your commitments. For later, choose a day and time in Agenda. Nothing moved.'
           : intent.reason==='task_edit'?'Tell me one exact unfinished one-off task, like “Edit task: Read notes” or “Rename task Read notes to Revise notes”. I won’t change or archive anything without your review.'
-          : 'Tell me the exact task name, day and time, like “Move Read notes to tomorrow at 3 pm”. Nothing moved.');return;
+          : 'Tell me the exact task name, day and time, or just “Move Read notes” to open its review. Put the name in double quotes if it includes a time. Nothing moved.');return;
     }
     if (workload?.some(row=>row.kind==='exam')) {
       const subjects = /^(?:my subjects are\s+|subjects\s*:\s*)(.{2,180})$/i.exec(trimmed)?.[1]?.trim();

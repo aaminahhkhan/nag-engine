@@ -4344,14 +4344,19 @@ def native_study_order():
     # credential fixture supports untimed new routines; SQL parity covers
     # saved clock overrides, closed dates, invalid legacy and timed plans.
     button("Home");button("Agenda");button("Add task")
-    fill("Task title","Cedar reading habit",clear=True);button("Routine",scroll=True)
+    fill("Task title","Cedar weekend review",clear=True);button("Routine",scroll=True)
     button("Every day",scroll=True);fill("Task date",far,clear=True);fill("Work time in minutes","15",clear=True)
     button("Add task",scroll=True);button("← Home");button("Chat with X",scroll=True)
+    fill_chat_command("Edit routine: Cedar weekend review");button("Send message")
+    assert ui.editable_input("Task title").get("text")=="Cedar weekend review"
+    assert ui.editable_input("Schedule time").get("text","") in ("","No fixed time")
+    ui.scroll_find("Future routine review");ui.capture("native-exact-named-routine-review")
+    button("Close");ui.find("Message X")
     fill_chat_command("Show my saved plan for the next 30 days");button("Send message");assert_result_keyboard_closed()
     ui.find("Your next 30 days");ui.scroll_find("Verified saved dates")
     button("Next seven dates",scroll=True);ui.scroll_find(far_label);ui.scroll_find("1 one-off task start");ui.scroll_find("1 repeating plan");ui.scroll_find("2 study sessions")
     ui.capture("native-30-day-plan-sources");button("Open saved date "+far_label,scroll=True)
-    ui.find("Saved plan");ui.scroll_find("Cedar far private");ui.scroll_find("Cedar far linked");ui.scroll_find("Cedar month report");ui.scroll_find("Cedar reading habit");ui.scroll_find("Repeating plan")
+    ui.find("Saved plan");ui.scroll_find("Cedar far private");ui.scroll_find("Cedar far linked");ui.scroll_find("Cedar month report");ui.scroll_find("Cedar weekend review");ui.scroll_find("Repeating plan")
     ui.capture("native-30-day-plan-exact-date");button("Chat");ui.scroll_find("Verified saved dates")
     button("Close 30-day overview");button("Home");ui.find("0 Coins")
     print("PASS: installed 30-day overview dates actual one-off, separate repeating plan and study records, opens the exact saved date, returns to overview, no rewards.",flush=True)

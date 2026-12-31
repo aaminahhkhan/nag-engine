@@ -1,7 +1,8 @@
 import type {EditableTask} from '../home/taskOrdering';
-import {normalizeChatClock,normalizeChatRepeatDays,CHAT_REPEAT_SOURCE,containsUnresolvedChatSchedule} from './chatTimeWords';
+import {normalizeChatClock,normalizeChatRepeatDays,CHAT_REPEAT_SOURCE} from './chatTimeWords';
 import {normalizeRoutineDays,readRoutineDays} from './routineDays';
 import {exactMoveTitle} from './chatMoveLookup';
+import {separateChatTaskTitle,exactChatTaskReferenceName} from './chatTaskTitle';
 import {validReviewedTaskCreation,type ReviewedRoutineSource} from './reviewedTaskCreation';
 
 export type ChatRoutineProposal={clock?:string|null;days?:number[]};
@@ -18,11 +19,16 @@ export function parseChatRoutineEdit(message:string):ChatRoutineIntent|null{
  if(!command)return null;
  const clarify={kind:'clarify'} as const;
  let body=command[2].trim();if(!body||/[;\r\n]/.test(body))return clarify;
- let title=body,proposal:ChatRoutineProposal={};
- const quoted=/^["“]([^"”]+)["”](?:\s+to\s+(.+))?$/i.exec(body);
+ const named=separateChatTaskTitle(body);if(!named)return clarify;
+ const proposal:ChatRoutineProposal={};
+ const quoted=named.literal!==null;
  const split=quoted?null:/^(.+?)\s+to\s+(.+)$/i.exec(body);
- const suffix=(quoted?.[2]??split?.[2])?.trim();
- if(quoted)title=quoted[1];else if(split)title=split[1];else if(containsUnresolvedChatSchedule(body))return clarify;
+ const tail=quoted?body.slice(named.span).trim():'';
+ const literalSuffix=tail?/^to\s+(.+)$/i.exec(tail):null;
+ if(tail&&!literalSuffix)return clarify;
+ const rawTitle=quoted?body.slice(0,named.span):split?.[1]??body;
+ const title=exactChatTaskReferenceName(rawTitle);if(!title)return clarify;
+ const suffix=(literalSuffix?.[1]??split?.[2])?.trim();
  if(suffix){
   const schedule=suffix.replace(/[.!?]$/,'').trim();
   const repeat=new RegExp('^('+CHAT_REPEAT_SOURCE+')(?:\\s+at\\s+(.+))?$','i').exec(schedule);
@@ -30,7 +36,6 @@ export function parseChatRoutineEdit(message:string):ChatRoutineIntent|null{
   else if(/^(?:no fixed time|untimed|any time)$/i.test(schedule)){proposal.clock=null;}
   else {const clock=normalizeChatClock(schedule);if(!clock)return clarify;proposal.clock=clock;}
  }
- title=title.trim();if(!title||title.length>120)return clarify;
  return {kind:'review',request:{title,proposal}};
 }
 /** The ordinary series transaction remains the authority for source revision,

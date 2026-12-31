@@ -167,7 +167,7 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if(edit)return edit==='clarify'?{kind:'clarify',reason:'task_edit'}:{kind:'move_task',request:edit};
   const move = parseTaskMoveRequest(message);
   if (move) return {kind:'move_task',request:move};
-  if(/^(?:please )?(?:move|reschedule)\s+.+\s+to\b/i.test(message))return {kind:'clarify',reason:'move_clock'};
+  if(/^(?:please )?(?:move|reschedule)\s+.+/i.test(message))return {kind:'clarify',reason:'move_clock'};
   if(/^(?:please )?(?:check (?:my )?project files|review (?:my )?folder evidence|check (?:my )?work in a folder|review project files)[.!?]?$/i.test(message))return {kind:'file_folder_review'};
   const fileClue = /^(?:show (?:me )?(?:the )?)?file clue for\s+(.+?)\??$/i.exec(message);
   if (fileClue && fileClue[1].trim()) return {kind:'file_clue', project:fileClue[1].trim()};

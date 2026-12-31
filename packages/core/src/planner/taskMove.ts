@@ -3,7 +3,8 @@ import type { HomeTaskItem } from "../home/taskOrdering";
 import { studyReminderDate, uniqueWallTimeDate } from '../notifications/studyReminders';
 import {studySessionClock} from './studyWeek';
 import {validProjectDate,type ProjectCard} from './projects';
-import {CHAT_WEEKDAY_SOURCE,CHAT_CLOCK_SOURCE,normalizeChatClock,resolveChatTaskDay,containsUnresolvedChatSchedule,containsChatTimingCue,CHAT_NAMED_DATE_SOURCE,normalizeChatNamedDate} from './chatTimeWords';
+import {exactChatTaskReferenceName,separateChatTaskTitle,reviewedChatTaskTitle} from './chatTaskTitle';
+import {CHAT_WEEKDAY_SOURCE,CHAT_CLOCK_SOURCE,normalizeChatClock,resolveChatTaskDay,containsUnresolvedChatSchedule,CHAT_NAMED_DATE_SOURCE,normalizeChatNamedDate} from './chatTimeWords';
 
 export type StudyBlock = { starts_at: string; ends_at: string };
 export type NamedStudyBlock = StudyBlock & { id: string; title: string; domain?:'study'|'food'|'rest'|'hydration'|'personal'|'medication'|'prayer' };
@@ -32,7 +33,9 @@ export type ChatTaskMoveDraft = { task: HomeTaskItem; initialDay?: string; initi
 export function parseTaskMoveRequest(message: string): ChatTaskMoveRequest | null {
   const command = /^(?:please )?(?:move|reschedule)\s+(.+?)\s*[.!?]?$/i.exec(message.trim());
   if (!command) return null;
-  const rest=command[1];
+  if(/[;|\r\n]/.test(message))return null;
+  const original=command[1],named=separateChatTaskTitle(original);if(!named)return null;
+  const rest=named.body;
   const suffix = new RegExp('^(.*?)\\s+to\\s+(today|tomorrow|\\d{4}-\\d{2}-\\d{2}|'+CHAT_WEEKDAY_SOURCE+'|'+CHAT_NAMED_DATE_SOURCE+')(?:\\s+at\\s+('+CHAT_CLOCK_SOURCE+'))?$','i').exec(rest);
   // If the person specified a temporal target but it is not an exact
   // supported one, ask rather than searching for that whole phrase as a title.
@@ -40,9 +43,10 @@ export function parseTaskMoveRequest(message: string): ChatTaskMoveRequest | nul
     const afterTo=rest.slice(rest.toLowerCase().lastIndexOf(' to ')+4);
     if(containsUnresolvedChatSchedule(afterTo)||/^(?:\d|noon\b|midnight\b|midday\b|dawn\b|evening\b|morning\b)/i.test(afterTo))return null;
   }
-  const title = (suffix?.[1] ?? rest).trim().replace(/^["“](.*)["”]$/,'$1');
-  if (!title || title.length>120||/[;\n]/.test(message)) return null;
-  if(!suffix){if(!/^["“].*["”]$/.test(rest.trim())&&containsChatTimingCue(rest))return null;return {title};}
+  const candidate=(suffix?.[1]??rest).trim();
+  const title=named.literal!==null?reviewedChatTaskTitle(candidate,named.literal,true):exactChatTaskReferenceName(candidate);
+  if(!title)return null;
+  if(!suffix)return {title};
   const rawDay=suffix[2].toLowerCase(),day=normalizeChatNamedDate(rawDay)??rawDay,time=suffix[3]?normalizeChatClock(suffix[3]):undefined;
   if(day===rawDay&&!/^(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})$/.test(day)||suffix[3]&&!time||/^\d{4}-/.test(day)&&!validProjectDate(day))return null;
   return {title,day,...(time?{time}:{})};
@@ -57,14 +61,17 @@ export function parseOneOffTaskEditRequest(message:string):ChatTaskMoveRequest|'
  const verb=cmd[1].toLowerCase(),body=cmd[2].trim();
  if(!body||/[;\r\n|]/.test(body))return 'clarify';
  const name=(raw:string):string|null=>{
-  const text=raw.trim(),quoted=/^["“]([^"”]+)["”]$/.exec(text),value=(quoted?.[1]??text).trim().replace(/\s+/g,' ');
-  if(!value||value.length>120||/[“”"]/.test(value)||/^(?:it|that|this|them|everything|all(?: tasks)?|my tasks)$/i.test(value))return null;
-  if(!quoted&&(containsUnresolvedChatSchedule(value)||/\b(?:and then|and (?:delete|remove|archive|rename|edit|move|add)|if|unless)\b/i.test(value)))return null;
-  return value;
+  const value=exactChatTaskReferenceName(raw);
+  return value&&!/^(?:it|that|this|them|everything|all(?: tasks)?|my tasks)$/i.test(value)?value:null;
  };
  if(verb==='rename'){
-  const quoted=/^(["“][^"”]+["”])\s+to\s+(.+)$/i.exec(body),split=quoted??/^(.+?)\s+to\s+(.+)$/i.exec(body);
-  if(!split||!quoted&&/\sto\s/i.test(split[2]))return 'clarify';
+  const named=separateChatTaskTitle(body);if(!named)return 'clarify';
+  const quoted=named.literal!==null;
+  const tail=quoted?/^\s+to\s+(.+)$/i.exec(body.slice(named.span)):null;
+  const split=quoted?(tail?[body,body.slice(0,named.span),tail[1]]:null):/^(.+?)\s+to\s+(.+)$/i.exec(body);
+  if(!split)return 'clarify';
+  const destination=separateChatTaskTitle(split[2].trim());
+  if(!destination||!quoted&&destination.literal===null&&/\sto\s/i.test(split[2]))return 'clarify';
   const title=name(split[1]),editTitle=name(split[2]);
   if(!title||!editTitle||title===editTitle)return 'clarify';
   return {title,editTitle,reviewKind:'edit'};
