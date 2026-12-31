@@ -292,7 +292,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null;reference?:TaskReference;referenceCheck?:OfflineStatusRequest}|null>(null);
   const [statusCheck,setStatusCheck]=useState<{id:string;taskId:string;title:string;desired:'done'|'pending';day:string;zone:string;owner:string}|null>(null);
   const statusContext=useRef({ownerId,today,timeZone,active,tasks,ready:false});statusContext.current={ownerId,today,timeZone,active,tasks,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
-  const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
+  const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string;waitingForCalendar?:boolean}|null>(null);
   const carryoverScope=useRef({dailyReview,ownerId,today,timeZone,active,tasks,ready:false});
   carryoverScope.current={dailyReview,ownerId,today,timeZone,active,tasks,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
   const openCheckinDay=(mode:DailyReviewStage):boolean=>{
@@ -2602,6 +2602,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
+      // A new request immediately after midnight must not reopen yesterday's
+      // stale review while the regular calendar refresh is still pending.
+      const actualDay=profileDayKey(new Date(),timeZone);
+      if(daily!=='history'&&actualDay!==today){
+        if(!onRefreshRestPlan||!actualDay){say('The profile day changed. Refresh Agenda and open a new check-in. Nothing was saved.');return;}
+        setDailyReview({mode:daily,day:actualDay,waitingForCalendar:true});
+        void onRefreshRestPlan().catch(()=>{});
+        say('It’s a new day. I’m checking the current calendar before you can save anything.');return;
+      }
       setDailyReview({mode:daily,day:today});
       say(daily==='morning'?'Let’s check the real plan before we choose anything. How much energy do you have?':daily==='evening'?'Let’s see what actually got done today. We don’t have to finish everything.':'Here are your private saved check-ins.');
       return;
@@ -3903,7 +3912,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           surface while one personal check-in is being reviewed. */}
       {dailyReview&&<View style={styles.focusedReviewSurface}>
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
-          timeZone={timeZone} now={now} tasks={tasks} projects={projects} historyProjects={historyProjects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
+          timeZone={timeZone} now={now} tasks={tasks} projects={projects} historyProjects={historyProjects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError&&(!dailyReview.waitingForCalendar||weekCalendarReady)}
           examCueAllowed={restAllowedNow()&&protectedReady&&!offlineAgenda&&isAppForeground()&&!(restOfferEnds!==null&&restOfferEnds>now.getTime())&&!(restFollowUp&&restFollowUp.restEndsAt>now.getTime())&&!(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')&&!protectedBlocks.some(row=>Date.parse(row.starts_at)<=now.getTime()&&Date.parse(row.ends_at)>now.getTime())}
           verifyCards={onVerifyCards} onReviewCard={(id,overview)=>onCards(id,true,overview)}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}

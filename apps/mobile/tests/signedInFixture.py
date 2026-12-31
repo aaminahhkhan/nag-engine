@@ -17,6 +17,7 @@ import re
 import threading
 import uuid
 from folderPeerFixture import folder_peer_reply
+from nativeQaClock import native_now, native_clock_offset
 
 PORT = 18765
 KEY = "local-signed-in-fixture-only"
@@ -63,18 +64,20 @@ LOCAL_CONVERSATION_REPLY="I tried to debug a duck, but it kept asking for more b
 LOCAL_CONVERSATION_POSTS=0
 
 
-# Optional frozen time for the whole-day browser fixture only. Existing
-# tests use the real loopback clock unless explicitly configured.
+# Optional frozen time for the whole-day browser fixture only. Native QA
+# uses the device-aligned, normally ticking calendar; never freeze that run.
 _FROZEN_CLOCK = os.environ.get("LIFEQUEST_QA_FIXED_NOW")
 if _FROZEN_CLOCK:
     _FROZEN_CLOCK = datetime.fromisoformat(_FROZEN_CLOCK.replace("Z", "+00:00"))
     if _FROZEN_CLOCK.utcoffset() is None:
         raise ValueError("Synthetic QA clock requires an explicit timezone")
     _FROZEN_CLOCK = _FROZEN_CLOCK.astimezone(timezone.utc)
+    if native_clock_offset():
+        raise ValueError("A fixed browser clock cannot be combined with native device alignment")
 
 
 def now():
-    return _FROZEN_CLOCK or datetime.now(timezone.utc)
+    return _FROZEN_CLOCK or native_now()
 
 
 def account(email, name=None):

@@ -12,6 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
+from nativeQaClock import native_now, native_epoch, native_clock_offset
 from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, PROMISE_PROGRESS_USER, PROMISE_ARCHIVE_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT, LOCAL_CONVERSATION_MODEL, LOCAL_CONVERSATION_MESSAGE, LOCAL_CONVERSATION_REPLY
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
@@ -314,7 +315,7 @@ def profile_settings_peer():
 
 
 def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar notes", allow_rollover_retry=True):
-    captured_day=datetime.now(timezone.utc).date()
+    captured_day=native_now().date()
     def confirm_offline_draft():
         button("Review and add selected tasks",scroll=True)
         result=ui.wait_scrolled_either(["Tasks confirmed in Agenda. No reminders were created.","Keep and add selected tasks"],max_swipes=10)
@@ -349,7 +350,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
         ui.scroll_find(task_title)
         assert not ui.matching_node(ui.ui_tree(), task_title, exact=False, checkable=True), "Cached task is read-only"
         ui.capture("offline-confirmed-agenda")
-        move_day=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+        move_day=(native_now().date()+timedelta(days=1)).isoformat()
         button("Record edit note for "+task_title,scroll=True)
         fill("Proposed task date",move_day,clear=True)
         button("Change task details",scroll=True)
@@ -368,7 +369,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
         ui.capture("offline-task-drafts-jump")
         button("New task draft")
         fill("Task 1 title", draft_title, clear=True)
-        fill("Task 1 date", datetime.now(timezone.utc).date().isoformat(), clear=True)
+        fill("Task 1 date", native_now().date().isoformat(), clear=True)
         fill("Task 1 minutes", "20", clear=True)
         button("Save drafts on this device", scroll=True)
         ui.scroll_find("Saved on this device. Nothing was sent, scheduled or rewarded.")
@@ -393,9 +394,9 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
     # A genuine midnight may occur while the installed process is offline
     # (9cfc8d9 artifact). Old notes must not enter an actionable new-day
     # editor. Exercise the refusal and a freshly captured positive journey.
-    if datetime.now(timezone.utc).date()!=captured_day:
+    if native_now().date()!=captured_day:
         assert allow_rollover_retry,"Unexpected second calendar change during one QA stage"
-        current_day=datetime.now(timezone.utc).date()
+        current_day=native_now().date()
         # Require the installed app's own verified new profile calendar,
         # not just the runner's UTC clock (subsecond device skew exists).
         ui.scroll_find("Current calendar: "+str(current_day.day)+" "+current_day.strftime("%b %Y")+" · UTC",exact=False)
@@ -411,7 +412,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
         button("Discard intention for "+task_title,scroll=True)
         # The unsent draft is editable, unlike the exact saved old check.
         draft_date=ui.editable_input("Task 1 date").get("text")
-        current_day=datetime.now(timezone.utc).date().isoformat()
+        current_day=native_now().date().isoformat()
         if draft_date!=current_day:
             button("Review and add selected tasks",scroll=True)
             ui.scroll_find("Review each date in the current profile calendar.",exact=False)
@@ -515,14 +516,14 @@ def reviewed_agenda_schedule(include_exceptions=True):
     ui.scroll_find("Before the saved routine start date.");ui.capture("native-X-routine-upcoming")
     button("Routine history",scroll=True);ui.scroll_find("0 checked");ui.capture("native-X-routine-history")
     button("Back to Chat");ui.find("Message X")
-    rest_anchor=datetime.now(timezone.utc).date()
+    rest_anchor=native_now().date()
     fill("Message X","Protect time for rest tomorrow at 8 pm for 30 minutes",clear=True);button("Send message")
     ui.scroll_find("Review personal time")
     assert ui.editable_input("Window start").get("text")=="20:00"
     rest_date=ui.editable_input("Window date").get("text")
     # Relative language must resolve to the actual date at authoring. The
     # same exact saved date is used throughout the subsequent filter test.
-    assert rest_date in {(rest_anchor+timedelta(days=1)).isoformat(),(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()}
+    assert rest_date in {(rest_anchor+timedelta(days=1)).isoformat(),(native_now().date()+timedelta(days=1)).isoformat()}
     ui.capture("protected-time-fixed-action");button("Save window");button("Chat",scroll=True);ui.find("Message X")
     fill("Message X","Change protected time: Rest to 8:30 pm",clear=True);button("Send message")
     ui.scroll_find("Edit window");assert ui.editable_input("Window start").get("text")=="20:30"
@@ -537,7 +538,7 @@ def reviewed_agenda_schedule(include_exceptions=True):
     ui.scroll_find("Saved “Rest”. I’ll use the updated protected window when planning.")
     ui.capture("chat-protected-window-saved")
     # Open the actual selected day from the recap, not a full week then scroll.
-    timeline_day=datetime.now(timezone.utc).date()
+    timeline_day=native_now().date()
     tomorrow_label=datetime.fromisoformat(rest_date).strftime("%-d %b %Y")
     # Keep the date that was really saved even if relative "tomorrow"
     # changes during the long domain phase.
@@ -546,7 +547,7 @@ def reviewed_agenda_schedule(include_exceptions=True):
     ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("chat-exact-agenda-date")
     def reopen_timeline_if_day_changed():
         nonlocal timeline_day
-        current_day=datetime.now(timezone.utc).date()
+        current_day=native_now().date()
         if current_day==timeline_day:return
         assert current_day>timeline_day and current_day<=datetime.fromisoformat(rest_date).date(),"Unexpected profile day change"
         ui.scroll_find("Your profile calendar changed.")
@@ -574,7 +575,7 @@ def reviewed_agenda_schedule(include_exceptions=True):
     button("← Chat");ui.scroll_find("Your plan for "+tomorrow_label);button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed exact selected date -> Agenda filter -> all dates -> return to recap.",flush=True)
     print("PASS: installed direct protected-time edit from X, explicit cancel, exactly preserved duration and confirmed save.",flush=True)
-    active_now=datetime.now(timezone.utc);active_clock=active_now.strftime("%H:%M");active_day=active_now.date().isoformat()
+    active_now=native_now();active_clock=active_now.strftime("%H:%M");active_day=active_now.date().isoformat()
     fill("Message X",f"Protect time for university today at {active_clock} for 90 minutes",clear=True);button("Send message")
     ui.scroll_find("Review personal time");button("Save window",scroll=True);button("Chat",scroll=True);ui.find("Message X")
     fill_chat_command("I am leaving uni right now. 10 minutes travel and 15 minutes rest and 25 minutes free after rest");button("Send message")
@@ -603,7 +604,7 @@ def reviewed_agenda_schedule(include_exceptions=True):
     fill("Message X",text,clear=True);button("Send message");ui.scroll_find("Review your schedule")
     ui.scroll_find("09:00 – 10:00 · 60 min");ui.capture("native-protected-batch-review")
     button("Cancel review");ui.find("Message X")
-    batch_date=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    batch_date=(native_now().date()+timedelta(days=1)).isoformat()
     batch_label=datetime.fromisoformat(batch_date).strftime("%-d %b %Y")
     exact_batch="I have class on "+batch_date+" from 9 am to 10 am; work on "+batch_date+" from 4 pm to 5 pm"
     fill("Message X",exact_batch,clear=True);button("Send message");ui.scroll_find("Review your schedule")
@@ -622,7 +623,7 @@ def reviewed_agenda_schedule(include_exceptions=True):
     print("PASS: installed X natural fixed windows, cancel, atomic save and actual Agenda readback; temporary QA windows removed.",flush=True)
     if include_exceptions:
         reviewed_protected_exceptions()
-    today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
+    today=native_now().date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
     first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
     fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")
     ui.scroll_find("2 dates selected")
@@ -677,12 +678,12 @@ def reviewed_agenda_schedule(include_exceptions=True):
     button("Past 30 days",scroll=True);button("Search saved tasks",scroll=True)
     ui.scroll_find("Birch archived history");ui.scroll_find("Checked off · One-off · Archived")
     ui.capture("native-agenda-partial-task-finder")
-    old_date=datetime.now(timezone.utc).date()-timedelta(days=12)
+    old_date=native_now().date()-timedelta(days=12)
     button("Open "+str(old_date.day)+old_date.strftime(" %b %Y"),scroll=True)
     ui.find("Day history");ui.scroll_find("Birch archived history")
     ui.capture("native-agenda-finder-open-actual-day");button("← Find task")
     ui.find("Find a task");button("Agenda");button("← Home");button("Chat with X",scroll=True)
-    routine_date=(datetime.now(timezone.utc).date()+timedelta(days=31)).strftime("%b %d, %Y")
+    routine_date=(native_now().date()+timedelta(days=31)).strftime("%b %d, %Y")
     fill("Message X","What do I have on "+routine_date,clear=True);button("Send message")
     button("Jump to plan section");button("Go to Routine plans");ui.find("Routine plans");ui.scroll_find("Birch future routine");ui.scroll_find("19:15",exact=False);ui.capture("native-later-routine-plan")
     button("Chat");button("Home");ui.find("0 Coins");button("Agenda");button("Coming up");button("Routines")
@@ -707,12 +708,12 @@ def reviewed_protected_exceptions():
     of server task and routine changes; all original assertions are retained."""
     # Actual recurring tuition retains every other day while one future
     # occurrence is cancelled. No task/reward or alarm is created.
-    term_end=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
+    term_end=(native_now().date()+timedelta(days=2)).isoformat()
     fill_chat_command("I have tuition from 4 pm to 5 pm every day until "+term_end,dismiss_fallback=False);button("Send message")
     ui.scroll_find("Review personal time");ui.scroll_find("Last repeat date (optional)")
     assert ui.editable_input("Last repeat date").get("text")==term_end
     ui.capture("native-tuition-term-review");button("Save window",scroll=True);button("Chat");ui.find("Message X")
-    exception_tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")
+    exception_tomorrow_label=(native_now().date()+timedelta(days=1)).strftime("%-d %b %Y")
     fill_chat_command("Tuition is cancelled tomorrow",dismiss_fallback=False);button("Send message");ui.scroll_find("Cancel one date")
     ui.capture("native-tuition-date-review");button("Keep schedule unchanged");ui.find("Message X")
     fill_chat_command("Tuition is cancelled tomorrow",dismiss_fallback=False);button("Send message");button("Confirm cancel date");ui.scroll_find("Date cancelled")
@@ -758,7 +759,7 @@ def reviewed_protected_exceptions():
     # A fixed exam sitting is authored separately from a card's date; no
     # recurring task, reminder or completion can be created here.
     fill_chat_command("Protect time for exam sitting tomorrow from 1 pm to 3 pm",dismiss_fallback=False);button("Send message")
-    ui.scroll_find("One fixed exam sitting");assert ui.editable_input("Window date").get("text")== (datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    ui.scroll_find("One fixed exam sitting");assert ui.editable_input("Window date").get("text")== (native_now().date()+timedelta(days=1)).isoformat()
     assert ui.editable_input("Window start").get("text")=="13:00" and ui.editable_input("Window minutes").get("text")=="120"
     ui.capture("native-exam-sitting-review");button("Save window")
     ui.scroll_find("Saved “Exam sitting”. X will keep that time free.",exact=False);ui.capture("native-exam-sitting-saved")
@@ -770,7 +771,7 @@ def reviewed_protected_exceptions():
     print("PASS: installed exact exam sitting review, one date, Agenda readback and reviewed removal.",flush=True)
     # A future overnight protected window must appear on both dates right
     # now; opening its continuation edits the single original saved window.
-    overnight_start=datetime.now(timezone.utc).date()+timedelta(days=1)
+    overnight_start=native_now().date()+timedelta(days=1)
     overnight_end=overnight_start+timedelta(days=1)
     fill_chat_command("Protect time for sleep tomorrow at 10 pm for 8 hours",dismiss_fallback=False);button("Send message")
     ui.scroll_find("Ends on a different date");assert ui.editable_input("Window date").get("text")==overnight_start.isoformat()
@@ -799,7 +800,7 @@ def historical_repeating_promise():
     button("Promises",scroll=True);ui.scroll_find("Willow daily work")
     button("Check older completed promise periods",scroll=True)
     ui.scroll_find("Older work, still worth remembering")
-    source=(datetime.now(timezone.utc).date()-timedelta(days=4)).isoformat()
+    source=(native_now().date()-timedelta(days=4)).isoformat()
     button("Review period ending "+source,scroll=True)
     ui.scroll_find("Past reading");ui.scroll_find("Past notes")
     ui.capture("older-repeat-promise-reviewed")
@@ -880,7 +881,7 @@ def prayer_break():
     button("Save changes",scroll=True);ui.find("Prayer Willow")
     prayer_categories()
     ui.scroll_find("allowed today",exact=False)
-    instant=datetime.now(timezone.utc)
+    instant=native_now()
     upcoming=[datetime.fromisoformat(r["window_start"]) for r in prayer_day_rows("qa-owner",instant.date())
               if datetime.fromisoformat(r["window_start"])>instant+timedelta(minutes=3)]
     def prayer_pending(at,dump):
@@ -949,7 +950,7 @@ def prayer_break():
     ui.find("Prayer Willow");ui.find("0 Coins")
     button("Agenda")
     button("Timeline")
-    now = datetime.now(timezone.utc)
+    now = native_now()
     # Use the fictional fixture window, never infer a real prayer time.
     earliest = now.replace(second=0,microsecond=0)+timedelta(minutes=3)
     chosen = None
@@ -978,7 +979,7 @@ def prayer_break():
     ui.find("0 Coins")
     # The saved calendar window must be visible on Home without revealing
     # the private protected title or treating it as a checkable task.
-    if start.date()==datetime.now(timezone.utc).date():
+    if start.date()==native_now().date():
         ui.wait_either(["Next saved window","Time set aside"]);ui.scroll_find("Prayer break",exact=False);ui.capture("native-home-saved-window")
         button("Open today's timeline",scroll=True);ui.scroll_find(name+" prayer break");button("← Home");ui.find("0 Coins")
     # Without an extra swipe, the explicit Home shortcut must bring Cards
@@ -1113,7 +1114,7 @@ def quick_chat_tools():
     fill("Message X","Add task: Cedar native tea tomorrow at 3 pm for an hour",clear=True);button("Send message")
     # Real typed natural time opens the canonical reviewed editor, not a
     # guess or a date-only task. The user can inspect and cancel first.
-    for label,value in [("Task title","Cedar native tea"),("Task date",(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()),("Schedule time","15:00"),("Work time in minutes","60")]:
+    for label,value in [("Task title","Cedar native tea"),("Task date",(native_now().date()+timedelta(days=1)).isoformat()),("Schedule time","15:00"),("Work time in minutes","60")]:
         node=ui.editable_input(label)
         assert node.get("text")==value,f"Natural clock review {label}: {node.get('text')!r}"
     ui.capture("chat-natural-time-reviewed")
@@ -1121,7 +1122,7 @@ def quick_chat_tools():
     fill_chat_command("Add task: Cedar clock choice tomorrow at 7 for 25 minutes");button("Send message")
     ui.scroll_find("Which time did you mean?");ui.scroll_find("Use 7:00 AM");ui.capture("native-clock-choice")
     button("Use 7:00 PM",scroll=True)
-    for label,value in [("Task title","Cedar clock choice"),("Task date",(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()),("Schedule time","19:00"),("Work time in minutes","25")]:
+    for label,value in [("Task title","Cedar clock choice"),("Task date",(native_now().date()+timedelta(days=1)).isoformat()),("Schedule time","19:00"),("Work time in minutes","25")]:
         assert ui.editable_input(label).get("text")==value
     ui.capture("native-clock-choice-reviewed");button("Close");ui.find("Message X")
     fill_chat_command("Practice Native Kotlin 20 minutes a day");button("Send message")
@@ -1257,7 +1258,7 @@ def quick_chat_tools():
 def multi_day_study(review_free_study=False,study_only=False):
     # Genuine installed local card/session authoring followed by one exact
     # synthetic remote snapshot of two days; no fixture-injected local plan.
-    current=datetime.now(timezone.utc).date()
+    current=native_now().date()
     dates=[(current+timedelta(days=i)).isoformat() for i in (1,2)]
     button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("New card");ui.find("Card name");ui.find("Deadline");button("Tomorrow",scroll=True)
@@ -1272,9 +1273,9 @@ def multi_day_study(review_free_study=False,study_only=False):
     ui.scroll_find("Marked important by you");ui.scroll_find("Open card: Cedar study week")
     ui.capture("native-important-card-filter");button("Open card: Cedar study week",scroll=True)
     ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
-    study_anchor=datetime.now(timezone.utc).date();button("Study tomorrow",scroll=True)
+    study_anchor=native_now().date();button("Study tomorrow",scroll=True)
     first_study_day=ui.editable_input("Study day").get("text")
-    assert first_study_day in {(study_anchor+timedelta(days=1)).isoformat(),(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()}
+    assert first_study_day in {(study_anchor+timedelta(days=1)).isoformat(),(native_now().date()+timedelta(days=1)).isoformat()}
     dates=[first_study_day,(datetime.fromisoformat(first_study_day).date()+timedelta(days=1)).isoformat()]
     fill("Study topic","Cedar arrays",clear=True);button("Show in Agenda",scroll=True);button("Add study session",scroll=True)
     button("Add another session",scroll=True);fill("Study day",dates[1],clear=True);fill("Study topic","Cedar graphs",clear=True)
@@ -1579,13 +1580,13 @@ def readonly_task_title(expected):
 def learning_roadmap_recall(review_free_study=True,current=None):
     # This roadmap creates its project and all its practice records through
     # the real screens. It does not need an already-authored study card.
-    current=current if current is not None else datetime.now(timezone.utc).date()
+    current=current if current is not None else native_now().date()
     # The normal signed-in route must prefill the existing project roadmap,
     # not just a fixture panel. No step is checked or written before review.
     button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("New card");button("Project",scroll=True);fill("Card name","Cedar roadmap",clear=True);button("Save card",scroll=True)
     ui.scroll_find("Cedar roadmap");button("Home");button("Chat with X",scroll=True)
-    roadmap_day=datetime.now(timezone.utc).date()
+    roadmap_day=native_now().date()
     arrays_target=(roadmap_day+timedelta(days=2)).isoformat()
     lists_target=(roadmap_day+timedelta(days=4)).isoformat()
     arrays_target_label=datetime.fromisoformat(arrays_target).strftime("%-d %b %Y")
@@ -1693,7 +1694,7 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     def open_learning_date():
         fill_chat_command("Plan my next learning task for Cedar roadmap tomorrow");button("Send message")
         ui.scroll_find("X · LEARNING PLAN");ui.scroll_find("Cedar roadmap")
-        assert ui.editable_input("Task date").get("text")==((datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat())
+        assert ui.editable_input("Task date").get("text")==((native_now().date()+timedelta(days=1)).isoformat())
         ui.scroll_find("Arrays")
     open_learning_date();ui.capture("native-learning-date-review");button("Close",scroll=True)
     ui.find("Message X");open_learning_date();button("Add task",scroll=True)
@@ -1720,7 +1721,7 @@ def learning_roadmap_recall(review_free_study=True,current=None):
         fill("Message X","Add recall cards to Cedar roadmap: "+recall,clear=True);button("Send message")
         result=ui.wait_scrolled_either(["Recall cards from X","I can’t verify your saved cards or calendar right now. Open Cards or try again when it loads."])
         if result!="Recall cards from X":
-            assert datetime.now(timezone.utc).date()!=current and not recall_rollover_recovered, "Unexpected refusal without a genuine day rollover"
+            assert native_now().date()!=current and not recall_rollover_recovered, "Unexpected refusal without a genuine day rollover"
             ui.capture("native-recall-midnight-refused")
             recall_rollover_recovered=True
             ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
@@ -1786,7 +1787,7 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     fill("Message X","What should I revise this week?",clear=True);button("Send message")
     ui.scroll_find("Nothing due today. One recall question is coming up",exact=False);button("Open recall week",scroll=True)
     ui.scroll_find("Recall over the next 7 days")
-    tomorrow=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    tomorrow=(native_now().date()+timedelta(days=1)).isoformat()
     button(tomorrow+": 1 question",scroll=True);ui.scroll_find("Cedar roadmap")
     ui.capture("recall-week-tomorrow")
     button("Practise early 1: Cedar roadmap",scroll=True);ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True)
@@ -1821,7 +1822,7 @@ def learning_roadmap_recall(review_free_study=True,current=None):
 def named_chapter_revision():
     # Author a separate exam with real chapter-linked recall; revision
     # reservation uses the same quiet planner, not the recall grading flow.
-    deadline=(datetime.now(timezone.utc).date()+timedelta(days=4)).isoformat()
+    deadline=(native_now().date()+timedelta(days=4)).isoformat()
     button("Chat with X",scroll=True)
     fill_exact("Message X","I have Cedar revision exam on "+deadline);button("Send message")
     ui.scroll_find("Review what’s on your plate");button("Save selected cards",scroll=True)
@@ -1929,7 +1930,7 @@ def rhythm_checkin():
 def relative_exam_review():
     # A named day with two plausible weeks must show exact candidates and
     # save only the one the person selects, with no task/notification/reward.
-    now_day=datetime.now(timezone.utc).date()
+    now_day=native_now().date()
     delta=(3-now_day.weekday())%7 or 7
     chosen=now_day+timedelta(days=delta+7)
     button("Chat with X",scroll=True)
@@ -1949,7 +1950,7 @@ def relative_exam_review():
 def project_chat_capture():
     # Explicit project details belong in a reviewed card, not in Agenda or
     # an alarm. Fresh Cedar's verified profile calendar is UTC.
-    due_day=datetime.now(timezone.utc).date()+timedelta(days=3)
+    due_day=native_now().date()+timedelta(days=3)
     due=due_day.isoformat()
     button("Chat with X",scroll=True)
     fill("Message X","Add project: Cedar QA due "+due_day.strftime("%b %d, %Y")+"; next: Review",clear=True);button("Send message")
@@ -1961,14 +1962,14 @@ def project_chat_capture():
     ui.scroll_find("Saved 1 new card.",exact=False);button("Open project cards",scroll=True)
     button("Open card: Cedar QA",scroll=True);ui.scroll_find("Next: Review")
     ui.capture("native-project-chat-saved");button("Home");ui.find("0 Coins")
-    revised=(datetime.now(timezone.utc).date()+timedelta(days=5))
+    revised=(native_now().date()+timedelta(days=5))
     button("Chat with X",scroll=True)
     fill("Message X","Move project Cedar QA to "+revised.strftime("%d %b %Y"),clear=True);button("Send message")
     ui.scroll_find("Review project date from Chat");ui.scroll_find("Next: Review")
     assert ui.editable_input("Deadline").get("text")==revised.isoformat()
     ui.capture("native-project-date-review");button("Save project date",scroll=True)
     ui.scroll_find("Deadline: "+str(revised.day)+" "+revised.strftime("%b %Y"),exact=False)
-    remaining=(revised-datetime.now(timezone.utc).date()).days
+    remaining=(revised-native_now().date()).days
     assert remaining>0
     ui.scroll_find(str(remaining)+(" day" if remaining==1 else " days")+" left")
     ui.capture("native-project-date-saved");button("Chat")
@@ -2129,7 +2130,7 @@ def project_chat_capture():
 
     # Multi-date tasks use the same canonical Agenda receipt, not the card
     # store. Check the exact two dates in the real editor and after save.
-    tomorrow=datetime.now(timezone.utc).date()+timedelta(days=1)
+    tomorrow=native_now().date()+timedelta(days=1)
     later=tomorrow+timedelta(days=1)
     button("Chat with X",scroll=True)
     # Exact bfc735c artifact exposed the actual parser refusal: the first
@@ -2988,6 +2989,16 @@ process.stdout.write(JSON.stringify(Buffer.concat([iv,cipher.update(JSON.stringi
     print("PASS: installed paired-device password refusal preserved exact key/list after cold restart; confirmed disposable account deletion removed local data, rejected old sessions and preserved independent owner.",flush=True)
 
 
+def verify_native_clock_alignment(stage):
+    if os.environ.get("LIFEQUEST_QA_NATIVE_CLOCK_ANCHOR")!="1":
+        if native_clock_offset():raise AssertionError("A native fixture offset requires the isolated emulator preflight")
+        return
+    before=native_epoch();device=int(ui.adb("shell","date","+%s").decode().strip());after=native_epoch()
+    if not before-3<=device<=after+3:
+        raise AssertionError(f"Installed device clock lost alignment with the isolated fixture at {stage}")
+    print(f"Verified ticking emulator/fixture clock at {stage}: {datetime.fromtimestamp(device,timezone.utc).isoformat()}",flush=True)
+
+
 def setup_native():
     ui.adb("install", "-r", sys.argv[1])
     cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
@@ -2995,6 +3006,7 @@ def setup_native():
     ui.adb("reverse", "tcp:18765", "tcp:18765")
     ui.launch_clean_qa()
     ui.find("Sign in")
+    verify_native_clock_alignment("startup")
 
 
 def submit_fresh_signup():
@@ -3169,7 +3181,7 @@ def native_agenda_estimate_repair():
     assert datetime.fromisoformat(review_day).date().isoformat()==review_day
     button("Save reviewed changes",scroll=True)
     confirm_native_estimate_edit("River private task",review_day,18)
-    current_clock=datetime.now(timezone.utc)
+    current_clock=native_now()
     remaining_minutes=1440-current_clock.hour*60-current_clock.minute
     # Rest-of-day suggestions include a five-minute start buffer. The ece
     # native case ran at 23:54: a repaired 18-minute task cannot fit anymore.
@@ -3238,12 +3250,12 @@ def account_phase():
     button("Chat with X",scroll=True);fill_chat_command("Wrap up my day",dismiss_fallback=False);button("Send message")
     ui.find("Evening wrap-up")
     button("Open tomorrow’s saved Agenda",scroll=True)
-    tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")
+    tomorrow_label=(native_now().date()+timedelta(days=1)).strftime("%-d %b %Y")
     ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("native-evening-tomorrow-timeline")
     button("← Chat");ui.find("Evening wrap-up");button("Review unfinished tasks",scroll=True)
     button("Review tomorrow: River private task · Any time · item 1",scroll=True)
     assert ui.editable_input("Task title").get("text")=="River private task"
-    assert ui.editable_input("Task date").get("text")== (datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    assert ui.editable_input("Task date").get("text")== (native_now().date()+timedelta(days=1)).isoformat()
     assert ui.editable_input("Schedule time").get("text") in ("","HH:MM or leave blank")
     ui.capture("native-evening-carryover-preview");button("Close")
     button("Close check-in");button("Home");ui.find("River private task",exact=False)
@@ -3316,7 +3328,7 @@ def account_phase():
     ui.capture("future-task-overlap-confirmed")
     button("Add task")
     fill("Task title","Cedar later clock")
-    fill("Task date",(datetime.now(timezone.utc).date()+timedelta(days=8)).isoformat(),clear=True)
+    fill("Task date",(native_now().date()+timedelta(days=8)).isoformat(),clear=True)
     fill("Schedule time","11:15",clear=True)
     button("Add task",scroll=True)
     button("See later dates",scroll=True)
@@ -3325,7 +3337,7 @@ def account_phase():
     ui.capture("later-task-saved")
     button("Review task Cedar later clock",scroll=True)
     fill("Task title","Cedar later revised",clear=True)
-    exact_later_date=datetime.now(timezone.utc).date()+timedelta(days=10)
+    exact_later_date=native_now().date()+timedelta(days=10)
     fill("Task date",exact_later_date.isoformat(),clear=True)
     fill("Schedule time","11:45",clear=True)
     ui.capture("later-task-reviewed-edit")
@@ -3618,7 +3630,7 @@ def focused_plan_checkin():
     # The fixture chooses a legal IANA fixed offset to put the real device at
     # 16:xx. Near the very end of that hour, wait before login rather than
     # weakening the exact 16:00-17:00 production window assertion.
-    while datetime.now(timezone.utc).minute>=57:time.sleep(2)
+    while native_now().minute>=57:time.sleep(2)
     credentials(PLAN_USER,"fixturepass123");ui.find("Planning Maple");ui.find("0 Coins")
     def result():
         req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":PLAN_USER}).encode(),
@@ -3655,8 +3667,8 @@ def focused_late_completion_checkin():
     button("Agenda")
     ui.touch(checked_scrolled("Night notes",False));checked_scrolled("Night notes",True)
     # Diagnose device/server skew without altering either clock or the eligibility window.
-    before_clock=time.time();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=time.time()
-    print(f"D6 fictional device-host clock delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
+    before_clock=native_epoch();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=native_epoch()
+    print(f"D6 fictional device/fixture clock delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
     deadline=time.monotonic()+35
     while time.monotonic()<deadline:
         state=result()
@@ -3816,8 +3828,8 @@ def focused_timed_completion_checkin():
         other="Scheduled notes" if email==EARLY_USER else "Early notes"
         absent(other)
         ui.touch(checked(label,False));checked_scrolled(label,True)
-        before_clock=time.time();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=time.time()
-        print(f"Timed fictional device-host delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
+        before_clock=native_epoch();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=native_epoch()
+        print(f"Timed fictional device/fixture delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
         deadline=time.monotonic()+35
         while time.monotonic()<deadline:
             state=result()
@@ -3845,7 +3857,7 @@ def focused_timed_completion_checkin():
 
 
 def focused_task_plan_advice():
-    initial_day=datetime.now(timezone.utc).date()
+    initial_day=native_now().date()
     name="Advice Rowan";report_title="Write report"
     credentials("advice@example.invalid","fixturepass123");ui.find(name)
     def finish_advice_capacity_only(expected_minutes,title,day,minutes):
@@ -3859,7 +3871,7 @@ def focused_task_plan_advice():
         if outcome in (name,"Check task save"):
             if outcome=="Check task save":confirm_native_single_task_receipt(name,title,day,minutes=minutes)
             ui.find("0 Coins");return
-        now=datetime.now(timezone.utc)
+        now=native_now()
         remaining=((now.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1))-now).total_seconds()/60
         assert remaining<expected_minutes+2,"Unexpected capacity review when known work fits"
         ui.scroll_find("The known estimates for today add up to",exact=False)
@@ -3876,7 +3888,7 @@ def focused_task_plan_advice():
         # Actual midnight refusal was seen on 1b97d3b. No task has been saved.
         # Use the independently authored second *fictional* owner's fresh
         # relative history, not a reset of the prior account or an auto-save.
-        assert datetime.now(timezone.utc).date()!=initial_day,"Calendar refusal without genuine day change"
+        assert native_now().date()!=initial_day,"Calendar refusal without genuine day change"
         ui.capture("native-advice-midnight-refused");button("Close",scroll=True);ui.find(name);ui.find("0 Coins")
         sign_out();name="Advice Willow";report_title="Other report"
         credentials("advice-other@example.invalid","fixturepass123");ui.find(name)
@@ -3925,7 +3937,7 @@ def focused_task_plan_advice():
     # A separate actual future date now checks its saved calendar rather
     # than applying today's remaining minutes or pretending the date is free.
     button("Chat with X",scroll=True)
-    future_capacity_day=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
+    future_capacity_day=(native_now().date()+timedelta(days=2)).isoformat()
     fill_chat_command("Set aside time for class on "+future_capacity_day+" at 08:00 for 480 min");button("Send message")
     ui.scroll_find("Review personal time");assert ui.editable_input("Window date").get("text")==future_capacity_day;button("Save window",scroll=True);ui.scroll_find("Saved “Class”. X will keep that time free.",exact=True)
     button("Chat",scroll=True);ui.find("Message X");button("Home");ui.find(name)
@@ -3936,7 +3948,7 @@ def focused_task_plan_advice():
     ui.scroll_find("Unreserved time is not confirmed availability",exact=False);ui.capture("native-future-capacity")
     button("Close",scroll=True);ui.find(name);ui.find("0 Coins")
     print("PASS: installed future-date plan capacity from saved class window; draft canceled without reward.",flush=True)
-    future_later_day=(datetime.now(timezone.utc).date()+timedelta(days=15)).isoformat()
+    future_later_day=(native_now().date()+timedelta(days=15)).isoformat()
     button("Chat with X",scroll=True)
     fill_chat_command("Set aside time for class on "+future_later_day+" at 08:00 for 480 min");button("Send message")
     ui.scroll_find("Review personal time");assert ui.editable_input("Window date").get("text")==future_later_day
@@ -3951,7 +3963,7 @@ def focused_task_plan_advice():
     # independent engagement scenario reuses the existing fictional owner.
     button("Cards",scroll=True)
     for attempt in range(2):
-        entered_day=datetime.now(timezone.utc).date()
+        entered_day=native_now().date()
         button("New card");button("Project",scroll=True)
         fill_exact("Card name","Focus guard QA");button("Today",scroll=True)
         try:
@@ -3960,12 +3972,12 @@ def focused_task_plan_advice():
             # ece0750 showed the editor correctly became stale at UTC
             # midnight, with disabled fields but an offscreen explanation.
             # The real native profile-day change is the only valid retry.
-            assert datetime.now(timezone.utc).date()!=entered_day,"Deadline became unreadable without a real calendar change"
+            assert native_now().date()!=entered_day,"Deadline became unreadable without a real calendar change"
             ui.find("The profile day or time zone changed. Cancel this draft and start again.")
             ui.capture("native-card-midnight-visible-cancel");button("Cancel")
             continue
-        if saved_deadline!=datetime.now(timezone.utc).date():
-            assert datetime.now(timezone.utc).date()!=entered_day,"Unexpected date without a calendar change"
+        if saved_deadline!=native_now().date():
+            assert native_now().date()!=entered_day,"Unexpected date without a calendar change"
             ui.find("The profile day or time zone changed. Cancel this draft and start again.")
             ui.capture("native-card-midnight-visible-cancel");button("Cancel")
             continue
@@ -3981,7 +3993,7 @@ def focused_task_plan_advice():
     finally:
         os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
     ui.find("0 Coins")
-    deadline_label="Project · Due today" if saved_deadline==datetime.now(timezone.utc).date() else "Project · Date passed"
+    deadline_label="Project · Due today" if saved_deadline==native_now().date() else "Project · Date passed"
     ui.scroll_find(deadline_label);ui.scroll_find("Open saved deadline: Focus guard QA");ui.capture("native-home-deadline-quick-action")
     button("Agenda");button("Plan or rest");button("Suggest work for 25 minutes",scroll=True)
     guard="Your focus timer for “Focus guard QA” is still running. I won’t suggest another task until it ends or you pause it."
@@ -4341,7 +4353,7 @@ def planning_review_phase(existing=False):
     command="Plan next step for project Cedar review extra tomorrow for 20 minutes"
     fill_chat_command(command);button("Send message")
     ui.scroll_find("X · CARD TO AGENDA");ui.scroll_find("Draft Cedar handoff")
-    assert ui.editable_input("Task date").get("text")==((datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat())
+    assert ui.editable_input("Task date").get("text")==((native_now().date()+timedelta(days=1)).isoformat())
     assert ui.editable_input("Work time in minutes").get("text")=="20"
     ui.capture("native-card-next-task-review");button("Add task",scroll=True)
     ui.scroll_find("Your card is unchanged.",exact=False)
@@ -4493,7 +4505,7 @@ def private_reminder_chat():
     ui.capture("private-reminder-redacted-chat-receipt")
     # Actual owner creates a distinct far-dated reminder, then explicitly
     # discloses only its time inside the future Saved Plan.
-    future=(datetime.now(timezone.utc).date()+timedelta(days=10))
+    future=(native_now().date()+timedelta(days=10))
     fill_care_command("Private reminder: Synthetic future private label on "+future.isoformat()+" at 8:15 am");button("Send message")
     ui.scroll_find("Private review from X.",exact=False)
     assert ui.editable_input("Medication reminder time").get("text")=="08:15"
@@ -4543,7 +4555,7 @@ def private_reminder_chat():
     assert not ui.editable_input("Medication reminder time").get("text"),"Replacement must not infer a clock"
     fill("Medication name","Synthetic replacement reminder",clear=True)
     fill("Medication reminder time","18:10",clear=True)
-    replacement_day=(datetime.now(timezone.utc).date()+timedelta(days=2)).isoformat()
+    replacement_day=(native_now().date()+timedelta(days=2)).isoformat()
     fill("Medication start date",replacement_day,clear=True)
     button("Selected days",scroll=True)
     replacement_weekday=datetime.fromisoformat(replacement_day).strftime("%A")
@@ -4599,7 +4611,7 @@ def private_reminder_chat():
         # Today is intentionally the real new day on a cold/help entry.
         # If the run crossed midnight, prove today is empty and explicitly
         # select the original record day rather than assuming "Today".
-        if datetime.now(timezone.utc).date().isoformat()!=water_day:
+        if native_now().date().isoformat()!=water_day:
             if new_route:ui.scroll_find("0 mL")
             button("Choose record date",scroll=True)
             fill("View date",water_day,clear=True,verify_focus=True)
@@ -4891,7 +4903,7 @@ def focused_first_plan():
     ui.find("Day history");ui.scroll_find("Birch archived history");ui.scroll_find("Older saved records")
     ui.capture("native-exact-older-history")
     button("Jump to date",scroll=True)
-    assert ui.editable_input("History date").get("text")== (datetime.now(timezone.utc).date()-timedelta(days=12)).isoformat()
+    assert ui.editable_input("History date").get("text")== (native_now().date()-timedelta(days=12)).isoformat()
     button("Cancel date jump",scroll=True);button("← Chat");ui.find("Message X")
     # Returning after a gap does not load missed records until the user chooses.
     fill_chat_command("I missed three days",dismiss_fallback=False);button("Send message")
@@ -4941,7 +4953,7 @@ def focused_first_plan():
     button("← Journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
     ui.scroll_find("1 checked, 0 left open, 0 skipped")
     ui.scroll_find("Agenda records");ui.scroll_find("Checked");ui.capture("native-progress-exact-period")
-    button("Day by day");date=datetime.now(timezone.utc).date()-timedelta(days=12)
+    button("Day by day");date=native_now().date()-timedelta(days=12)
     label="View saved tasks for "+date.strftime("%d %b %Y").lstrip("0")
     button(label,scroll=True);ui.scroll_find("Birch archived history")
     button("← Journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
@@ -4990,7 +5002,7 @@ def focused_first_plan():
     button("Home");ui.find("Agenda Birch");open_plan()
     assert ui.editable_input("First task").get("text")=="First plan Native QA"
     button("Routine");fill("Routine name","Native first plan habit",clear=True)
-    day=(datetime.now(timezone.utc)+timedelta(hours=5)).strftime("%A")
+    day=(native_now()+timedelta(hours=5)).strftime("%A")
     button("Routine "+day,scroll=True)
     button("Task");assert ui.editable_input("First task").get("text")=="First plan Native QA"
     ui.capture("native-first-plan-focused-task")
@@ -5279,14 +5291,14 @@ def planner_reminders_phase():
     # separate row and must never be selected from the tray.
     button("Add task");fill_exact("Task title","River tray review")
     at=future_clock(240)
-    if at.date()!=datetime.now(timezone.utc).date():
+    if at.date()!=native_now().date():
         fill("Task date",at.date().isoformat(),clear=True,verify_focus=True)
     fill("Schedule time",at.strftime("%H:%M"),clear=True,verify_focus=True)
     assert ui.editable_input("Schedule time").get("text")==at.strftime("%H:%M")
     button("Add task",scroll=True)
     confirm_native_single_task_receipt("Returning River","River tray review",at.date().isoformat(),at.strftime("%H:%M"))
     button("Agenda")
-    if at.date()!=datetime.now(timezone.utc).date():button("Coming up")
+    if at.date()!=native_now().date():button("Coming up")
     ui.scroll_find("River tray review",exact=False)
     tasks=read_fixture("/rest/v1/tasks",token)
     task=next(t for t in tasks if t["title"]=="River tray review")
@@ -5331,7 +5343,7 @@ def planner_reminders_phase():
     fill("Study topic","River tray graphs",clear=True)
     button("Show in Agenda",scroll=True);button("Set a reminder",scroll=True)
     study_at=future_clock()
-    if study_at.date()!=datetime.now(timezone.utc).date():
+    if study_at.date()!=native_now().date():
         fill("Study day",study_at.date().isoformat(),clear=True,verify_focus=True)
     fill("Study reminder time",study_at.strftime("%H:%M"),clear=True,verify_focus=True)
     button("Add study session",scroll=True);ui.scroll_find("Study session saved")
@@ -5362,7 +5374,7 @@ def planner_reminders_phase():
     def future_session(topic,at):
         button("Weekly study plan",scroll=True)
         fill("Study topic",topic,clear=True);button("Show in Agenda",scroll=True);button("Set a reminder",scroll=True)
-        if at.date()!=datetime.now(timezone.utc).date():fill("Study day",at.date().isoformat(),clear=True,verify_focus=True)
+        if at.date()!=native_now().date():fill("Study day",at.date().isoformat(),clear=True,verify_focus=True)
         fill("Study reminder time",at.strftime("%H:%M"),clear=True,verify_focus=True)
         assert ui.editable_input("Study reminder time").get("text")==at.strftime("%H:%M")
         button("Add study session",scroll=True);ui.scroll_find("Study session saved")
@@ -5378,11 +5390,11 @@ def planner_reminders_phase():
     # choices cannot cancel another category's future OS alarms.
     button("Agenda");button("Timeline");button("Manage protected time",scroll=True)
     button("Add window");button("Water break",scroll=True);fill("Window name","River category water",clear=True)
-    care_at=(datetime.now(timezone.utc)+timedelta(days=1)).replace(hour=12,minute=0,second=0,microsecond=0)
+    care_at=(native_now()+timedelta(days=1)).replace(hour=12,minute=0,second=0,microsecond=0)
     care_next=care_at+timedelta(days=1)
     care_moved=care_at+timedelta(minutes=20)
     assert care_at not in (paused_at,other_at)
-    if care_at.date()!=datetime.now(timezone.utc).date():fill("Window date",care_at.date().isoformat(),clear=True,verify_focus=True)
+    if care_at.date()!=native_now().date():fill("Window date",care_at.date().isoformat(),clear=True,verify_focus=True)
     fill("Window start",care_at.strftime("%H:%M"),clear=True);fill("Window minutes","5",clear=True)
     ui.study_tap("Every day");button("Remind me when this window starts",scroll=True);button("Save window")
     ui.scroll_find("River category water");button("Agenda");button("← Home")
@@ -5442,9 +5454,54 @@ def planner_reminders_phase():
     print("PASS: exact real Android scheduled archive alarm removed, independent future alarm retained, restore did not register old alarm.",flush=True)
 
 
+def native_calendar_rollover_phase():
+    """An actual running, normally ticking emulator crosses UTC midnight.
+
+    Unlike a long unrelated journey, this phase intentionally holds one
+    review open and verifies the real refusal and new-day recovery. No saved
+    check-in is authored before the boundary or inferred from the clock.
+    """
+    assert os.environ.get("LIFEQUEST_QA_NATIVE_CLOCK_ROLLOVER")=="1", "Rollover phase requires the dedicated disposable device calendar preflight"
+    initial=native_now();day=initial.date();assert initial.hour==23, "Expected the verified pre-midnight device origin"
+    device_day=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    assert device_day==day, "Fixture and installed emulator must start on the same UTC day"
+    # The isolated device should stay available while real elapsed time passes.
+    ui.adb("shell","settings","put","system","screen_off_timeout","1800000")
+    credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
+    button("Chat with X",scroll=True);fill_chat_command("Morning check-in");button("Send message")
+    ui.find("Morning check-in");ui.scroll_find(day.isoformat()+" · UTC");ui.find("Save private check-in")
+    fill("Private check-in note","Unconfirmed old-day draft",clear=True)
+    assert ui.editable_input("Private check-in note").get("text")=="Unconfirmed old-day draft"
+    assert native_now().date()==day, "Review must be open and drafted before the actual boundary"
+    ui.capture("native-before-real-midnight-review")
+    start=time.monotonic();start_device=int(ui.adb("shell","date","+%s").decode().strip())
+    deadline=start+18*60
+    while time.monotonic()<deadline:
+        device_seconds=int(ui.adb("shell","date","+%s").decode().strip())
+        if datetime.fromtimestamp(device_seconds,timezone.utc).date()!=day:break
+        time.sleep(3)
+    else:raise AssertionError("Actual installed clock never reached UTC midnight")
+    elapsed=time.monotonic()-start
+    # No simulated speed-up, jump or mere fixture date change can pass.
+    assert abs((device_seconds-start_device)-elapsed)<5, "Real elapsed device clock must remain aligned through midnight"
+    next_day=day+timedelta(days=1)
+    aligned=time.monotonic()+5
+    while native_now().date()!=next_day and time.monotonic()<aligned:time.sleep(.2)
+    assert native_now().date()==next_day and datetime.fromtimestamp(device_seconds,timezone.utc).date()==next_day
+    ui.find("Your profile day changed. Close this review and open the new day.",timeout=100);absent("Save private check-in")
+    ui.capture("native-real-midnight-stale-refusal")
+    button("Close check-in");ui.find("Leave this unfinished check-in?");button("Discard changes and close");ui.find("Message X")
+    fill_chat_command("Daily review history");button("Send message");ui.find("Your check-in history");ui.scroll_find("No check-ins saved yet.")
+    absent("Unconfirmed old-day draft");button("Close check-in");ui.find("Message X")
+    fill_chat_command("Morning check-in");button("Send message");ui.find("Morning check-in");ui.scroll_find(next_day.isoformat()+" · UTC");ui.find("Save private check-in")
+    assert ui.editable_input("Private check-in note").get("text","") in ("",ui.editable_input("Private check-in note").get("hint",""))
+    ui.capture("native-new-day-private-review");button("Close check-in");button("Home");ui.find("0 Coins");sign_out()
+    print(f"PASS: actual installed UTC rollover after {elapsed:.1f}s, stale previous-day save unavailable, discarded unsaved note absent and exact new day opened with unchanged wallet.",flush=True)
+
+
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-protected","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"):
+    if phase not in ("all","account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-protected","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer","calendar-rollover"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -5482,6 +5539,9 @@ def run():
         reactions_phase()
     if phase in ("all","reminders"):
         planner_reminders_phase()
+    if phase=="calendar-rollover":
+        native_calendar_rollover_phase()
+    verify_native_clock_alignment("phase completion")
     print("PASS: signed-in native QA phase "+phase,flush=True)
 
 

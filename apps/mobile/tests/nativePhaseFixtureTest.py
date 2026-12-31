@@ -1,5 +1,6 @@
 """Pure native QA partition check; no emulator or production service access."""
 import ast
+from contextlib import ExitStack
 from xml.etree import ElementTree as ET
 import os
 import re
@@ -415,6 +416,15 @@ class NativePhaseFixture(unittest.TestCase):
             repair.assert_called_once_with();button.assert_called_once_with("Retry saved plan")
             find.assert_any_call("Saved plan unavailable");find.assert_any_call("River tray graphs")
 
+    def test_ticking_clock_alignment_is_explicit_not_a_hidden_app_override(self):
+        with patch.dict(os.environ,{"LIFEQUEST_QA_NATIVE_CLOCK_ANCHOR":"1"}),patch.object(smoke,"native_epoch",side_effect=[100.0,100.3]),patch.object(smoke.ui,"adb",return_value=b"100") as adb:
+            smoke.verify_native_clock_alignment("unit-start")
+            adb.assert_called_once_with("shell","date","+%s")
+        with patch.dict(os.environ,{"LIFEQUEST_QA_NATIVE_CLOCK_ANCHOR":"1"}),patch.object(smoke,"native_epoch",side_effect=[100.0,100.3]),patch.object(smoke.ui,"adb",return_value=b"500"):
+            with self.assertRaisesRegex(AssertionError,"lost alignment"):smoke.verify_native_clock_alignment("unit-end")
+        with patch.dict(os.environ,{"LIFEQUEST_QA_NATIVE_CLOCK_ANCHOR":"0"}),patch.object(smoke.ui,"adb") as adb:
+            smoke.verify_native_clock_alignment("local");adb.assert_not_called()
+
     def test_all_phase_routes(self):
         for phase,expected in [
             ("all",["setup_native","account_phase","chat_tools_phase","learning_phase","evidence_phase","word_evidence_phase","native_durable_folder_peer","engagement_phase","planning_review_phase","domain_phase","domain_outcomes_phase","care_phase","personal_history_phase","reactions_phase","planner_reminders_phase"]),
@@ -435,10 +445,13 @@ class NativePhaseFixture(unittest.TestCase):
             ("reactions",["setup_native","reactions_phase"]),
             ("reminders",["setup_native","planner_reminders_phase"]),
             ("planning-review",["setup_native","planning_review_phase"]),
+            ("calendar-rollover",["setup_native","native_calendar_rollover_phase"]),
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"chat_tools_phase",calls.chat_tools_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"learning_recall_phase",calls.learning_recall_phase),patch.object(smoke,"chapter_revision_phase",calls.chapter_revision_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"domain_protected_phase",calls.domain_protected_phase),patch.object(smoke,"domain_outcomes_phase",calls.domain_outcomes_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"word_evidence_phase",calls.word_evidence_phase),patch.object(smoke,"native_durable_folder_peer",calls.native_durable_folder_peer),patch.object(smoke,"engagement_phase",calls.engagement_phase),patch.object(smoke,"planning_review_phase",calls.planning_review_phase),patch.object(smoke,"care_phase",calls.care_phase),patch.object(smoke,"personal_history_phase",calls.personal_history_phase),patch.object(smoke,"reactions_phase",calls.reactions_phase),patch.object(smoke,"planner_reminders_phase",calls.planner_reminders_phase):
+                with ExitStack() as patches:
+                    for name in ('setup_native', 'account_phase', 'chat_tools_phase', 'learning_phase', 'learning_recall_phase', 'chapter_revision_phase', 'domain_phase', 'domain_protected_phase', 'domain_outcomes_phase', 'evidence_phase', 'word_evidence_phase', 'native_durable_folder_peer', 'engagement_phase', 'planning_review_phase', 'care_phase', 'personal_history_phase', 'reactions_phase', 'planner_reminders_phase', 'native_calendar_rollover_phase'):
+                        patches.enter_context(patch.object(smoke,name,getattr(calls,name)))
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
                     if phase in ("all","domain"):
@@ -496,7 +509,7 @@ class NativePhaseFixture(unittest.TestCase):
         match=re.search(r"^\s+phase: \[([^\]]+)\]$",workflow,re.M)
         self.assertIsNotNone(match)
         phases=[name.strip() for name in match.group(1).split(",")]
-        self.assertEqual(phases,["account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-protected","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer"])
+        self.assertEqual(phases,["account","chat-tools","learning","learning-recall","chapter-revision","domain","domain-protected","domain-outcomes","evidence","word-evidence","engagement","care","personal-history","reactions","reminders","planning-review","folder-peer","calendar-rollover"])
         self.assertIn("fail-fast: false",workflow)
         self.assertIn("needs: [android-build, android-phase]",workflow)
         self.assertIn("needs['android-phase'].result",workflow)

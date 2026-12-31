@@ -235,7 +235,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
       {visibleCount>8&&button('Show recent reviews',()=>setVisibleCount(8))}
     </>}
     {mode!=='history'&&opened&&history!==null&&<>
-      {!current?<Text style={styles.note}>{(day!==today||profileDayKey(new Date(),timeZone)!==day)?'Your profile day changed. Close this review and open the new day.':'Your plan is still loading. Nothing can be saved until it is ready.'}</Text>:<>
+      {!current?<Text style={styles.note}>{(profileDayKey(new Date(),timeZone)!==day)?'Your profile day changed. Close this review and open the new day.':'Your plan is still loading. Nothing can be saved until it is ready.'}</Text>:<>
         {calendarChanged&&<View style={styles.historyFilter} testID="checkin-calendar-replacement">
           <Text style={styles.workTitle}>Review saved calendar</Text>
           <Text style={styles.workNote}>{savedEntry?.timeZone?'This '+savedEntry.stage+' snapshot was saved in '+savedEntry.timeZone+'.':'The original timezone of this saved snapshot was not recorded.'} Your current calendar uses {timeZone}. Saving again replaces only this private snapshot.</Text>

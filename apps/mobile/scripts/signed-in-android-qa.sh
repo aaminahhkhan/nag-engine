@@ -5,6 +5,18 @@ if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "domain-outcomes" || "${LIFEQUEST_N
   export LIFEQUEST_QA_TOMORROW_PRAYER=1
 fi
 mkdir -p /tmp/lifequest-signed-in-android
+# A long installed campaign must not accidentally switch its fixture day.
+# Only the isolated GitHub emulator may set a safe initial UTC origin; its wall
+# clock ticks normally. Local/physical runs retain their real system clock.
+if [[ "${LIFEQUEST_QA_NATIVE_CLOCK_ANCHOR:-0}" == 1 ]]; then
+  unset LIFEQUEST_QA_FIXED_NOW
+  if ! LIFEQUEST_QA_NATIVE_CLOCK_OFFSET_SECONDS=$(python3 apps/mobile/tests/prepareNativeQaClock.py 2>/tmp/lifequest-signed-in-android/native-clock-preflight.log); then
+    cat /tmp/lifequest-signed-in-android/native-clock-preflight.log >&2
+    exit 1
+  fi
+  export LIFEQUEST_QA_NATIVE_CLOCK_OFFSET_SECONDS
+  cat /tmp/lifequest-signed-in-android/native-clock-preflight.log
+fi
 if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == reminders || "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == all ]]; then
   export LIFEQUEST_QA_PLANNER_ALERTS=1
 fi
