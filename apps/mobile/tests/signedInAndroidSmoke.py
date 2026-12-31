@@ -2175,7 +2175,19 @@ def project_chat_capture():
     # while a real saved commitment or profile-day edge blocks it.
     button("Chat with X",scroll=True);fill_chat_command("Focus for 15 minutes on project Cedar batch project");button("Send message")
     ui.find("Card focus");ui.scroll_find("Project · Cedar batch project");ui.scroll_find("15 min · Local timer")
-    ui.capture("native-named-focus-preview");button("Back to Chat");ui.find("Message X")
+    ui.capture("native-named-focus-preview")
+    # Return to the same existing activity via the launcher, without
+    # force-stop or a new task. No timer starts on returning to the preview.
+    before_pid=ui.adb("shell","pidof",ui.PACKAGE).decode().strip()
+    assert before_pid,"Expected an actual foreground LifeQuest process"
+    ui.adb("shell","input","keyevent","KEYCODE_HOME")
+    time.sleep(.4)
+    output=ui.adb("shell","am","start","-W","-n",f"{ui.PACKAGE}/.MainActivity").decode(errors="replace")
+    assert not ui.launch_error(output),output
+    assert ui.adb("shell","pidof",ui.PACKAGE).decode().strip()==before_pid,"Warm focus return must not restart the process"
+    ui.find("Card focus");ui.scroll_find("Project · Cedar batch project");ui.scroll_find("Start 15 minute focus")
+    assert not ui.matching_node(ui.ui_tree(),"Pause focus",exact=True,checkable=False),"Returning cannot start the timer"
+    ui.capture("native-named-focus-warm-return");button("Back to Chat");ui.find("Message X")
     fill_chat_command("Focus for 15 minutes on project Cedar batch project");button("Send message")
     ui.find("Card focus");ui.scroll_find("Project · Cedar batch project")
     # The clock may land on a real midnight boundary while hosted runners

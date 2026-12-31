@@ -1,7 +1,7 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useLayoutEffect,useRef,useState} from 'react';
-import {Animated,Easing,StyleSheet,Text,View} from 'react-native';
-import {useBlueHourMotion} from './BlueHourMotion';
+import {Animated,StyleSheet,Text,View} from 'react-native';
+import {animateBlueHourValue,useBlueHourMotion} from './BlueHourMotion';
 import { computeTrustCeiling, getTrustTier } from '@foundation/core';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -33,10 +33,9 @@ export default function TrustMeter({trust,level,history,streakCurrent=null,strea
     setDelta(clamped-before);
     if(!allowed)fill.setValue(clamped);
     else fill.setValue(before);
-    const tween=allowed?Animated.timing(fill,{toValue:clamped,duration:520,easing:Easing.out(Easing.cubic),useNativeDriver:false}):null;
-    tween?.start();
+    const stop=allowed?animateBlueHourValue(fill,clamped,520,false):undefined;
     const clear=setTimeout(()=>setDelta(null),1800);
-    return()=>{clearTimeout(clear);tween?.stop();};
+    return()=>{clearTimeout(clear);stop?.();};
   },[allowed,clamped,history,fill]);
   return (
     <View
@@ -63,7 +62,7 @@ export default function TrustMeter({trust,level,history,streakCurrent=null,strea
       </View>
 
       <View style={styles.barTrack} testID="trust-meter-track">
-        {clamped!==null&&<Animated.View testID="trust-meter-fill" style={[styles.barFill,{width:allowed?fill.interpolate({inputRange:[0,100],outputRange:['0%','100%']}):`${clamped}%`},delta!==null&&delta<0&&styles.lossFill]}/>}
+        {clamped!==null&&<Animated.View testID="trust-meter-fill" style={[styles.barFill,{width:allowed?fill.interpolate({inputRange:[0,100],outputRange:['0%','100%'],extrapolate:'clamp'}):`${clamped}%`},delta!==null&&delta<0&&styles.lossFill]}/>}
         {ceiling!==null&&ceiling<100&&<View accessible={false} testID="trust-meter-cap" style={[styles.cap,{left:`${ceiling}%`}]}/>}
       </View>
 
