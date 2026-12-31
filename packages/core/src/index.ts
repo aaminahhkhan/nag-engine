@@ -310,6 +310,7 @@ export * from './promises/promiseArchive';
 export * from "./planner/routineHistory";
 
 export * from './game/levelProgress';
+export * from './game/chatRewardExplanation';
 
 export * from './planner/weeklyPlanCopy';
 

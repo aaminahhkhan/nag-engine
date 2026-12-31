@@ -1,3 +1,4 @@
+import {chatRewardRead,chatRewardExplanation,type ProgressionRules} from '@foundation/core';
 import MonthPlanPanel from './MonthPlanPanel';
 import {monthPlanIntent} from '@foundation/core';
 import {chatModeQuestion,chatModeReply} from '@foundation/core';
@@ -161,6 +162,8 @@ type ChatProps = {
   onProgress?:(window?:ProgressRange)=>void;
   onPrayerHistory?:(window:ProgressWindow,anchor?:string)=>void;
   onFocusEarn?:()=>void;
+  rewardRules?:ProgressionRules|null;
+  onCoinHistory?:()=>boolean;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
   onAvailability?:(offset:PlanningDayOffset,window?:{start:string;end:string},weeklyConflicts?:boolean)=>void;
   onLaterAgenda?:(date?:string,includeCards?:boolean)=>void;
@@ -190,7 +193,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,rewardRules,onCoinHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -1750,6 +1753,20 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       say('Take your time. You can choose or end a quiet break here. Your phone alerts and saved plans stay as they are.');
       return;
     }
+    const rewardRead=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?chatRewardRead(trimmed):null;
+    if(rewardRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(rewardRead==='explain'){
+        const current=active&&!!ownerId&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError&&profileDayKey(new Date(),timeZone)===today;
+        say(chatRewardExplanation(current?rewardRules:null));return;
+      }
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close the current review first. Nothing changed.');return;}
+      if(!active||!ownerId||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today||!onCoinHistory?.()){
+        say('I can’t open your saved Coin history right now. Refresh Home and ask again. Nothing changed.');return;
+      }
+      if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+      say('Here are your saved Coin receipts. Nothing was claimed or changed.');return;
+    }
     const countToday=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic&&conversationIntent(trimmed)==='today_count';
     if(countToday){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -2261,7 +2278,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(offlineAgenda||busy){say('I can’t verify the saved calendar right now. Nothing changed.');return;}
       say('Pick a day and a free window. We can review the times together before saving anything.');onAgendaBatch(batchPlanRequest[1]?.toLowerCase()==='tomorrow'?1:0);return;
     }
-    if(/^(?:(?:open|show|view) (?:my |the )?focus(?: and earn| & earn| reward(?:s| session)?)?|(?:start|do) (?:a )?focus reward session|how (?:can|do) i earn coins)[.?!]?$/i.test(trimmed)){
+    if(/^(?:(?:open|show|view) (?:my |the )?focus(?: and earn| & earn| reward(?:s| session)?)?|(?:start|do) (?:a )?focus reward session)[.?!]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Finish or close your current review first. Nothing changed.');return;}
       if(!onFocusEarn){say('Open Focus & earn from Home when you are ready.');return;}
@@ -3503,6 +3520,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       ...(onCaptureLearningStatus?[{section:'learning',label:'Record a learning step',keywords:["skill lesson practice milestone progress"],disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Mark learning step: ','Enter the exact saved learning step. Add | Project name if needed, or use Undo learning step: followed by its name.')}]:[]),
       ...(onCaptureStudyStatus?[{section:'work',label:'Record a study check',keywords:["mark done studied undo"],disabled:!studyStatusScope.current.ready||projectsSaving||busy||!!liveStudyStatus,action:()=>fillComposer('Mark study session: ','Enter the exact saved topic. Add | Exam name | yesterday if needed. To undo a check recorded today, use Undo study session: followed by the topic.')}]:[]),
       ...(onFocusEarn?[{section:'work',label:'Focus & earn',keywords:["timer XP Coins reward"],action:()=>quickSubmit('Open focus & earn')}]:[]),
+      {section:'work',label:'How task rewards work',keywords:['coins XP reward checkmarks earning'],action:()=>quickSubmit('How do task rewards work?')},
       ...(onStudySlots?[{section:'work',label:'Plan quiet study time',keywords:["schedule exam preparation"],action:()=>quickSubmit('Plan quiet study time')},{section:'work',label:'Study delayed',keywords:["reschedule missed move study"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!protectedReady||!!taskError,action:()=>quickSubmit('Reschedule my delayed study session')}]:[]),
       ...(onCaptureSyllabus?[{section:'recall',label:'Draft exam chapters',keywords:["syllabus subjects topics"],action:()=>fillComposer('Add chapters: ')}]:[]),
       {section:'cards',label:'Show my exams',keywords:["upcoming due exams deadlines"],action:()=>quickSubmit('What exams do I have?')},
