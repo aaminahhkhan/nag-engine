@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import {AppState,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,monthPlanDays,MONTH_PLAN_PAGE_LIMIT,parseLaterAgendaPage,profileDayKey,projectHorizonRange,type HomeTaskItem,type LaterAgendaCursor,type LaterAgendaRow,type MonthPlanDay,type ProjectCard,type ProtectedTime} from '@foundation/core';
+import {formatProjectDate,monthPlanDays,MONTH_PLAN_PAGE_LIMIT,parseLaterAgendaPage,parseMonthRoutineSummary,profileDayKey,projectHorizonRange,type EditableTask,type HomeTaskItem,type LaterAgendaCursor,type LaterAgendaRow,type MonthPlanDay,type MonthRoutineDay,type ProjectCard,type ProtectedTime} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import {isAppForeground} from '../lib/notifications';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -8,8 +8,8 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-type Props={active:boolean;owner:string;today:string;zone:string;ready:boolean;tasks:readonly HomeTaskItem[];cards:readonly ProjectCard[];protectedRows:readonly ProtectedTime[];revision?:number;verify:()=>Promise<boolean>;onOpen:(date:string)=>void};
-type Result={key:string;rows:MonthPlanDay[];laterVerified:boolean};
+type Props={active:boolean;owner:string;today:string;zone:string;ready:boolean;tasks:readonly HomeTaskItem[];routines:readonly EditableTask[];cards:readonly ProjectCard[];protectedRows:readonly ProtectedTime[];revision?:number;verify:()=>Promise<boolean>;onOpen:(date:string)=>void};
+type Result={key:string;rows:MonthPlanDay[];laterVerified:boolean;routineVerified:boolean};
 const dayLabel=(day:string)=>formatProjectDate(day);
 const visibleApp=()=>isAppForeground()&&(typeof document==='undefined'||document.visibilityState!=='hidden');
 /** No monthly write or guessed recurring attendance. Reuse the existing
@@ -18,7 +18,7 @@ export default function MonthPlanPanel(props:Props){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const [week,setWeek]=useState(0),[reload,setReload]=useState(0),[foreground,setForeground]=useState(visibleApp);
  const [result,setResult]=useState<Result|null>(null),[failed,setFailed]=useState(false),[opening,setOpening]=useState(false);
- const sourceBytes=useMemo(()=>JSON.stringify([props.tasks,props.cards,props.protectedRows,props.revision]),[props.tasks,props.cards,props.protectedRows,props.revision]);
+ const sourceBytes=useMemo(()=>JSON.stringify([props.tasks,props.routines,props.cards,props.protectedRows,props.revision]),[props.tasks,props.routines,props.cards,props.protectedRows,props.revision]);
  const key=JSON.stringify([props.owner,props.today,props.zone,sourceBytes,reload,props.active,props.ready,foreground]);
  const live=useRef({props,key});live.current={props,key};
  const generation=useRef(0),openLock=useRef(false);
@@ -58,6 +58,15 @@ export default function MonthPlanPanel(props:Props){
    return valid()&&!signal.aborted&&!auth.error&&auth.data.session?.user.id===props.owner&&second&&JSON.stringify(first)===JSON.stringify(second)?second:null;
   }catch{return null;}
  };
+ const readRoutines=async(signal:AbortSignal,valid:()=>boolean):Promise<MonthRoutineDay[]|null>=>{
+  const client=supabase;if(!client||!valid()||signal.aborted)return null;
+  try{
+   const before=await client.auth.getSession();if(!valid()||signal.aborted||before.error||before.data.session?.user.id!==props.owner)return null;
+   const {data,error}=await client.rpc('month_routine_summary',{expected_owner:props.owner,expected_today:props.today,expected_zone:props.zone}).abortSignal(signal);
+   const after=await client.auth.getSession();
+   return valid()&&!signal.aborted&&!error&&!after.error&&after.data.session?.user.id===props.owner?parseMonthRoutineSummary(data,props.owner,props.today,props.zone):null;
+  }catch{return null;}
+ };
  useEffect(()=>{
   const g=++generation.current,controller=new AbortController();
   setResult(null);setFailed(false);setOpening(false);openLock.current=false;
@@ -67,11 +76,11 @@ export default function MonthPlanPanel(props:Props){
    void (async()=>{
     try{
      if(!await live.current.props.verify()||!valid()){if(valid())setFailed(true);return;}
-     const later=await readLater(controller.signal,valid);
+     const [later,routineSummary]=await Promise.all([readLater(controller.signal,valid),readRoutines(controller.signal,valid)]);
      if(!valid())return;
      if(!await live.current.props.verify()||!valid()){if(valid())setFailed(true);return;}
-     const rows=monthPlanDays(props.today,props.zone,props.tasks,later,props.cards,props.protectedRows);
-     if(!rows){setFailed(true);return;}setResult({key,rows,laterVerified:later!==null});
+     const rows=monthPlanDays(props.today,props.zone,props.tasks,later,props.cards,props.protectedRows,routineSummary);
+     if(!rows){setFailed(true);return;}setResult({key,rows,laterVerified:later!==null,routineVerified:routineSummary!==null});
     }catch{if(valid())setFailed(true);}finally{clearTimeout(timer);}
    })();
   }else clearTimeout(timer);
@@ -105,24 +114,33 @@ export default function MonthPlanPanel(props:Props){
   </View>
   {!shown?<View style={s.paper}><Text accessibilityLiveRegion="polite" style={s.copy}>{failed||!props.ready||!foreground?'Saved dates could not be verified. Reload when ready.':'Checking your saved dates…'}</Text>{button('Refresh saved dates',()=>setReload(n=>n+1),!props.ready||!foreground,true)}</View>:<>
    <View style={s.paper}>
-    <Text accessibilityLiveRegion="polite" style={s.status}>{shown.laterVerified?'Verified saved dates':'Later task starts could not be verified.'}</Text>
-    <Text style={s.copy}>First seven dates: saved task entries. Later dates: one-off starts only. Active-card study, deadlines, check-ins and protected windows count separately. These are saved records, not remaining workload or free time. Refresh to check changes. Open a date for routines, earlier windows, private reminders and prayer times.</Text>
-    {button('Refresh saved dates',()=>setReload(n=>n+1),opening,!shown.laterVerified)}
+    {shown.laterVerified&&shown.routineVerified?<Text accessibilityLiveRegion="polite" style={s.status}>Verified saved dates</Text>:<>
+      {!shown.laterVerified&&<Text accessibilityLiveRegion="polite" style={s.status}>Later task starts could not be verified.</Text>}
+      {!shown.routineVerified&&<Text accessibilityLiveRegion="polite" style={s.status}>Later routine starts could not be verified.</Text>}
+    </>}
+    <Text style={s.copy}>First seven dates: saved task entries. Later dates separate one-off starts, repeating plans and saved routine entries (all statuses). Plans are not new occurrences. Active-card dates and protected windows count separately. Open the date for earlier windows, private reminders and prayer times. This is not remaining workload or free time; refresh to check changes.</Text>
+    {button('Refresh saved dates',()=>setReload(n=>n+1),opening,!shown.laterVerified||!shown.routineVerified)}
    </View>
    {shown.rows.slice(week*7,week*7+7).map(row=>{
-    const hasOther=!!(row.study||row.deadlines||row.protected||row.checkIns||row.unresolvedProtected);
+    const routine=row.routine;
+    const hasOther=!!(row.study||row.deadlines||row.protected||row.checkIns||row.unresolvedProtected||routine?.planned||routine?.saved||routine?.unresolved);
+    const unknown=row.tasks===null||!row.near&&routine==null;
     const hasKnown=!!row.tasks||hasOther;
-    return <View key={row.day} testID={'month-day-'+row.day} style={[s.paper,!hasKnown&&row.tasks!==null&&s.quietDay]}>
+    return <View key={row.day} testID={'month-day-'+row.day} style={[s.paper,!hasKnown&&!unknown&&s.quietDay]}>
     <Text accessibilityRole="header" style={s.day}>{dayLabel(row.day)}{row.day===props.today?' · Today':''}</Text>
     <View style={s.chips}>
      {(row.tasks===null||row.tasks>0)&&<View style={[s.chip,s.task]}><Text style={s.taskText}>{row.tasks===null?'Task starts unavailable':count(row.tasks,row.near?'saved task entry':'one-off task start',row.near?'saved task entries':'one-off task starts')}</Text></View>}
+     {!row.near&&routine==null&&<View style={[s.chip,s.deadline]}><Text style={s.deadlineText}>Routine starts unavailable</Text></View>}
+     {!!routine?.planned&&<View style={[s.chip,s.routine]}><Text style={s.routineText}>{count(routine.planned,'repeating plan')}</Text></View>}
+     {!!routine?.saved&&<View style={[s.chip,s.task]}><Text style={s.taskText}>{count(routine.saved,'saved routine entry','saved routine entries')}{routine.exceptions?' · '+count(routine.exceptions,'exception'):''}</Text></View>}
+     {!!routine?.unresolved&&<View style={[s.chip,s.deadline]}><Text style={s.deadlineText}>{count(routine.unresolved,'routine needs review','routines need review')}</Text></View>}
      {!!row.study&&<View style={[s.chip,s.study]}><Text style={s.studyText}>{count(row.study,'study session')}</Text></View>}
      {!!row.deadlines&&<View style={[s.chip,s.deadline]}><Text style={s.deadlineText}>{count(row.deadlines,'deadline')}</Text></View>}
      {!!row.protected&&<View style={[s.chip,s.care]}><Text style={s.careText}>{count(row.protected,'protected window')}</Text></View>}
      {!!row.checkIns&&<View style={[s.chip,s.care]}><Text style={s.careText}>{count(row.checkIns,'check-in')}</Text></View>}
      {!!row.unresolvedProtected&&<View style={[s.chip,s.deadline]}><Text style={s.deadlineText}>{count(row.unresolvedProtected,'protected clock needs review','protected clocks need review')}</Text></View>}
     </View>
-    {!hasKnown&&<Text style={s.quietCopy}>{row.tasks===null?'No other counted records.':'No records in the counted sources.'}</Text>}
+    {!hasKnown&&<Text style={s.quietCopy}>{unknown?'No other counted records.':'No records in the counted sources.'}</Text>}
     <Pressable accessibilityRole="button" accessibilityLabel={'Open saved date '+dayLabel(row.day)} accessibilityState={{disabled:opening}} disabled={opening} onPress={()=>void open(row.day)} style={[s.open,opening&&s.disabled]}><Text style={s.openText}>Open saved date →</Text></Pressable>
    </View>;})}
   </>}
@@ -134,6 +152,7 @@ const styles=StyleSheet.create({
  copy:{fontSize:13,lineHeight:19,color:blue.ink},paper:{padding:12,borderRadius:12,gap:8,backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1},
  status:{fontSize:14,fontWeight:'800',color:blue.ink},day:{fontSize:16,fontWeight:'800',color:blue.ink},chips:{flexDirection:'row',flexWrap:'wrap',gap:6},chip:{borderWidth:1,borderRadius:7,padding:6},
  task:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},taskText:{color:semantic.muted.ink,fontSize:12,fontWeight:'700'},
+ routine:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},routineText:{color:semantic.plan.ink,fontSize:12,fontWeight:'700'},
  study:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},studyText:{color:semantic.plan.ink,fontSize:12,fontWeight:'700'},
  deadline:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},deadlineText:{color:semantic.pending.ink,fontSize:12,fontWeight:'700'},
  care:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},careText:{color:semantic.care.ink,fontSize:12,fontWeight:'700'},

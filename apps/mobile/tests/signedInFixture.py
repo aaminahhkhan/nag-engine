@@ -1904,6 +1904,29 @@ class Handler(BaseHTTPRequestHandler):
                 "outcome":"too_many" if len(rows)>24 else "found","rows":rows if len(rows)<=24 else []}
             if action=="agenda_saved_task_search":result["match"]=match
             return self.respond(result)
+        if action=="month_routine_summary":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date()
+            if set(b)!={"expected_owner","expected_zone","expected_today"} or b["expected_owner"]!=owner:
+                return self.reject("Exact month routine owner required",403)
+            if b["expected_zone"]!=zone or b["expected_today"]!=today.isoformat():
+                return self.reject("Month routine calendar changed",409)
+            counts=[]
+            for offset in range(7,30):
+                selected=today+timedelta(days=offset);day=selected.isoformat()
+                count={"day":day,"planned":0,"saved":0,"exceptions":0,"unresolved":0}
+                for tid,task in a["tasks"].items():
+                    if task.get("kind")!="routine" or task.get("archived_at"):continue
+                    row=next((o for o in a["occurrences"].values() if o["task_id"]==tid and o["occurrence_date"]==day),None)
+                    if row:
+                        count["saved"]+=1
+                        if row.get("clock_override"):count["exceptions"]+=1
+                        continue
+                    days=(task.get("recurrence") or {}).get("days");start=task.get("routine_start_date")
+                    valid=isinstance(days,list) and 1<=len(days)<=7 and all(type(n) is int and 1<=n<=7 for n in days)
+                    if not start or not valid:count["unresolved"]+=1
+                    elif start<=day and selected.isoweekday() in days and day not in a["closures"]:count["planned"]+=1
+                counts.append(count)
+            return self.respond({"owner_id":owner,"zone":zone,"today":today.isoformat(),"start_day":counts[0]["day"],"end_day":counts[-1]["day"],"days":counts})
         if action in ("later_routine_day","later_routine_continuations","later_one_off_continuations"):
             owner=a["user"]["id"];zone=a["profile"]["timezone"];carry=action!="later_routine_day";one_off=action=="later_one_off_continuations"
             fields={"expected_owner","expected_today","expected_zone","selected_day","after_id","expected_fingerprint"}
@@ -1937,7 +1960,7 @@ class Handler(BaseHTTPRequestHandler):
                     o=next((o for o in a["occurrences"].values() if o["task_id"]==tid and o["occurrence_date"]==source_day),None)
                     if one_off and not o:continue
                     days=(t.get("recurrence") or {}).get("days");start=t.get("routine_start_date")
-                    valid_days=isinstance(days,list) and bool(days) and all(type(n) is int and 1<=n<=7 for n in days)
+                    valid_days=isinstance(days,list) and 1<=len(days)<=7 and all(type(n) is int and 1<=n<=7 for n in days)
                     if not o and (not start or not valid_days):
                         if not carry or source_day not in a["closures"]:legacy.add(tid)
                         continue

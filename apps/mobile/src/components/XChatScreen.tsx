@@ -4001,7 +4001,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {monthContext&&<View style={[styles.focusedReviewSurface,!active&&styles.threadHidden]} accessibilityViewIsModal>
         <BlueHourHeader title="30-day overview" back={{label:'Close 30-day overview',visibleLabel:'Chat',onPress:closeMonth}}/>
         {monthScopeCurrent?<MonthPlanPanel active={active} owner={monthContext.owner} today={monthContext.day} zone={monthContext.zone} ready={dueReadReady&&weekCalendarReady}
-          tasks={monthTasks} cards={projects} protectedRows={protectedTimes} revision={laterAdviceRevision} verify={onVerifyStudyOffer??(async()=>false)}
+          tasks={monthTasks} routines={routines} cards={projects} protectedRows={protectedTimes} revision={laterAdviceRevision} verify={onVerifyStudyOffer??(async()=>false)}
           onOpen={date=>{if(!monthScopeCurrent||!dueReadCurrent(true))return;if(weeklyOverviewContainsDate(today,date))onWeeklyTimeline?.(date);else if(laterAgendaOffset(today,date)!==null)onLaterAgenda?.(date,true);}}/>:
           <Text style={styles.draftInfo}>Your calendar changed. Close this overview and ask again for the current 30 dates.</Text>}
       </View>}
