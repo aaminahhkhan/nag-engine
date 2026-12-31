@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {searchChatTools} from '../src';
+import {partitionChatTools,searchChatTools} from '../src';
 const action=()=>{throw Error('Search must not execute an action');};
 const groups=[
  {id:'today',label:'Today',tools:[
@@ -34,5 +34,22 @@ describe('search the actions actually offered by X',()=>{
   expect(result.tool).toMatchObject({disabled:true});
   expect(searchChatTools(groups.filter(g=>g.id!=='tasks'),'alarm')).toEqual([]);
   expect(searchChatTools(groups,'Nora private name')).toEqual([]);
+ });
+});
+
+describe('authored action sections',()=>{
+ it('preserves object identity, stable order and every available action, including future unclassified tools',()=>{
+  const a={label:'Today',section:'day',action:()=>1},b={label:'Sleep',section:'care',action:()=>2,disabled:true};
+  const c={label:'Meals',section:'care',action:()=>3},d={label:'Unknown',section:'new',action:()=>4},e={label:'No section',action:()=>5};
+  const rows=partitionChatTools([b,d,a,c,e],['day','care','empty','day','other']);
+  expect(rows.map(row=>row.id)).toEqual(['day','care','other']);
+  expect(rows.flatMap(row=>row.tools)).toEqual([a,b,c,d,e]);
+  expect(rows[1].tools[0]).toBe(b);
+  expect(rows[2].tools[0]).toBe(d);
+  expect(partitionChatTools([],['day'])).toEqual([]);
+ });
+ it('keeps search global and independent of the optional grouping metadata',()=>{
+   const groups=[{id:'today',label:'Today',tools:[{label:'Water log',section:'care'},{label:'Private reminder history',section:'medication'}]}];
+   expect(searchChatTools(groups,'reminder').map(x=>x.tool.label)).toEqual(['Private reminder history']);
  });
 });

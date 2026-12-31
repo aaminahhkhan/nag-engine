@@ -1,6 +1,6 @@
 /** Discover only the actions the current UI actually offers. The query is
  * ephemeral text about action labels, never a search of the owner's data. */
-export type ChatSearchableTool={label:string;hint?:string;keywords?:readonly string[];disabled?:boolean};
+export type ChatSearchableTool={label:string;hint?:string;keywords?:readonly string[];disabled?:boolean;section?:string};
 export type ChatSearchableGroup<T extends ChatSearchableTool>={id:string;label:string;tools:readonly T[]};
 export type ChatToolSearchResult<T extends ChatSearchableTool>={groupId:string;groupLabel:string;tool:T};
 const normalize=(text:string)=>text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
@@ -24,4 +24,20 @@ export function searchChatTools<T extends ChatSearchableTool>(groups:readonly Ch
    rows.push({groupId:group.id,groupLabel:group.label,tool,rank,order:position});
  }
  return rows.sort((a,b)=>a.rank-b.rank||a.order-b.order).map(({groupId,groupLabel,tool})=>({groupId,groupLabel,tool}));
+}
+
+/** Group the current, actually offered action objects by their authored
+ * purpose. Never invent, duplicate or drop an action if its optional route
+ * is unavailable or a future action has not yet been classified. */
+export type ChatActionSection<T extends ChatSearchableTool>={id:string;tools:readonly T[]};
+export function partitionChatTools<T extends ChatSearchableTool>(tools:readonly T[],sectionOrder:readonly string[]):ChatActionSection<T>[] {
+ const ordered=[...new Set(sectionOrder)].filter(id=>id&&id!=='other');
+ const known=new Set(ordered);
+ const buckets=new Map(ordered.map(id=>[id,[] as T[]]));
+ const other:T[]=[];
+ for(const tool of tools){
+  if(tool.section&&known.has(tool.section))buckets.get(tool.section)!.push(tool);
+  else other.push(tool);
+ }
+ return [...ordered.map(id=>({id,tools:buckets.get(id)!})).filter(row=>row.tools.length),...(other.length?[{id:'other',tools:other}]:[])];
 }

@@ -61,6 +61,43 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await tab('Today').focus();await page.keyboard.press('ArrowRight');
    await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='tab'&&document.activeElement.textContent.trim()==='Tasks');
    await b('Draft timed task').waitFor();assert.equal(await tab('Tasks').getAttribute('aria-selected'),'true');assert.notEqual((await paint(tab('Tasks'))).bg,(await paint(tab('Today'))).bg);assert(ratio(await paint(tab('Tasks')))>=4.5);
+   // The current action objects are grouped by authored purpose, not
+   // replaced by examples. A local narrow filter is optional; selecting it
+   // never sends a message, writes a task or changes a pending composer.
+   const sectionList=tray.getByTestId('chat-action-sections'),purpose=tray.getByRole('button',{name:'Filter actions by purpose',exact:true});
+   const actionLabels=()=>sectionList.getByRole('button').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label')));
+   const allTasks=await actionLabels();assert.equal(allTasks.length,20,'Same 20 offered task actions as the parent fixture');assert.equal(new Set(allTasks).size,allTasks.length);
+   assert.equal(await sectionList.getByTestId('chat-action-section-other').count(),0);
+   await sectionList.getByRole('heading',{name:'Everyday tasks',exact:true}).waitFor();
+   await sectionList.getByRole('heading',{name:'Protected time',exact:true}).waitFor();
+   await utilityFeed.evaluate(el=>el.scrollTop=0);
+   await page.screenshot({path:out+'/purpose-tasks-overview-'+w+'.png'});
+   await purpose.tap();const purposeOptions=tray.getByTestId('chat-action-purpose-options');await purposeOptions.waitFor();
+   assert.equal(await purpose.getAttribute('aria-expanded'),'true');
+   await purposeOptions.getByRole('button',{name:'Show Repeat routines actions',exact:true}).tap();
+   await purposeOptions.waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Filter actions by purpose');
+   const narrowed=await actionLabels();assert(narrowed.includes('Draft routine')&&narrowed.includes('Review routine history'));
+   assert(narrowed.every(label=>allTasks.includes(label)));assert(narrowed.length<allTasks.length);
+   assert.equal(await b('Draft a task').count(),0);assert.equal(await input.inputValue(),'Unsent idea');assert.deepEqual(writes,[]);
+   await utilityFeed.evaluate(el=>el.scrollTop=0);await page.screenshot({path:out+'/purpose-routines-'+w+'.png'});
+   // Search stays global even from a filtered subset; clearing it restores
+   // that same subset, and the visible All button restores the full list.
+   const purposeSearch=tray.getByRole('textbox',{name:'Search X actions',exact:true});
+   await purposeSearch.fill('medicine');await tray.getByTestId('chat-action-results').getByRole('button',{name:'Private reminders',exact:true}).waitFor();
+   await b('Clear action search').tap();await sectionList.waitFor();assert.deepEqual(await actionLabels(),narrowed);
+   await b('Show all category actions').tap();assert.deepEqual(await actionLabels(),allTasks);
+   for(const [name,id,expected,count] of [['Today','care','Record water',19],['Study','recall','Review due recall',43],['Check-ins','reflect','Morning check-in',6],['X & me','memories','Browse written memories',null]]){
+    await tab(name).tap();await sectionList.waitFor();const actions=await actionLabels();if(count!==null)assert.equal(actions.length,count,'Same offered '+name+' actions as the parent fixture');else assert([10,13].includes(actions.length),'Optional local AI actions must follow the current configuration');assert.equal(new Set(actions).size,actions.length);
+    assert.equal(await sectionList.getByTestId('chat-action-section-other').count(),0);
+    await sectionList.getByTestId('chat-action-section-'+id).getByRole('button',{name:expected,exact:true}).waitFor();
+    if(name==='Study'){await utilityFeed.evaluate(el=>el.scrollTop=0);await page.screenshot({path:out+'/purpose-study-overview-'+w+'.png'});
+      await purpose.tap();await purposeOptions.getByRole('button',{name:'Show Revision & recall actions',exact:true}).tap();
+      assert.equal(await sectionList.getByTestId('chat-action-section-recall').count(),1);assert.equal(await sectionList.getByTestId('chat-action-section-work').count(),0);
+      assert.equal(await input.inputValue(),'Unsent idea');await utilityFeed.evaluate(el=>el.scrollTop=0);
+      await page.screenshot({path:out+'/purpose-study-recall-'+w+'.png'});}
+   }
+   await tab('Tasks').tap();assert.deepEqual(await actionLabels(),allTasks);assert.deepEqual(writes,[]);
+   assert((await b('Draft timed task').count())===1);
    await b('Draft timed task').scrollIntoViewIfNeeded();assert((await visible(b('Draft timed task'))).height>=44);
    await page.screenshot({path:out+'/chat-tools-tasks-'+w+'.png'});
    const search=tray.getByRole('textbox',{name:'Search X actions',exact:true}),results=tray.getByTestId('chat-action-results');

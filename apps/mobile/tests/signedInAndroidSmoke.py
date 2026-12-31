@@ -1039,6 +1039,17 @@ def quick_chat_tools():
     button("Quick actions");ui.find("Quick actions")
     button("Tasks");ui.scroll_find("Draft a task")
     ui.capture("chat-quick-tools-tasks")
+    # The large action catalogue has one optional purpose filter. A native
+    # choice must actually restrict the visible list, not send a command.
+    fill("Message X","Native unsent idea",clear=True,dismiss=True,verify_focus=True)
+    button("Filter actions by purpose",scroll=True)
+    button("Show Repeat routines actions",scroll=True)
+    ui.scroll_find("Draft routine");ui.scroll_find("Review routine history")
+    absent("Draft a task")
+    assert ui.editable_input("Message X").get("text")=="Native unsent idea"
+    ui.capture("native-action-purpose-routines")
+    button("Show all category actions",scroll=True);ui.scroll_find("Draft a task")
+    fill("Message X","",clear=True,dismiss=True,verify_focus=True)
     # Search is a separate local field: use an ordinary synonym across
     # categories, verify the exact results, then select the real task template.
     fill("Search X actions","medicine",clear=True,dismiss=False,verify_focus=True)

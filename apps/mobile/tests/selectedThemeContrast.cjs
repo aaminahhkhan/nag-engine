@@ -42,6 +42,22 @@ async function verifyThemeControls(page,out,w,name){
  await selectedContrast(page,t('Day by day'),name+' days');await r('14 days').tap();assert.equal(await r('14 days').getAttribute('aria-checked'),'true');await selectedContrast(page,r('14 days'),name+' 14 days');
  await b('Home').tap();await b('Chat with X').tap();await b('Quick actions').tap();await settle();
  assert.equal(await b('Close quick actions').getAttribute('aria-expanded'),'true');await selectedContrast(page,b('Close quick actions'),name+' expanded Chat');
+ const purpose=b('Filter actions by purpose'),tray=page.getByTestId('chat-quick-tools');
+ await purpose.waitFor();await purpose.scrollIntoViewIfNeeded();
+ const labelPaint=async locator=>locator.evaluate(el=>{
+  const rgb=s=>s.match(/[\d.]+/g).map(Number),mix=(fg,bg,opacity)=>fg.map((n,i)=>n*opacity+bg[i]*(1-opacity));
+  const nodes=[];for(let p=el;p;p=p.parentElement)nodes.unshift(p);
+  let bg=[255,255,255];for(const node of nodes){const paint=rgb(getComputedStyle(node).backgroundColor);if(paint.length>=3)bg=mix(paint.slice(0,3),bg,paint[3]??1);}
+  return {bg,fg:rgb(getComputedStyle(el).color).slice(0,3)};
+ });
+ const readable=async(locator,label)=>{const paint=await labelPaint(locator);assert(ratio(paint.bg,paint.fg)>=4.5,name+' '+label+' contrast '+ratio(paint.bg,paint.fg));return paint.bg.join(',');};
+ await readable(purpose.getByText('Browse by purpose',{exact:true}),'purpose caption');
+ await readable(purpose.getByText(/All actions ·/),'purpose value');
+ const headers=tray.getByTestId('chat-action-sections').getByRole('heading');
+ const tones=[];for(let i=0;i<await headers.count();i++)tones.push(await readable(headers.nth(i),'purpose group '+i));
+ assert(new Set(tones).size>=3,name+' distinct planning, care and records section tones');
+ await purpose.tap();await b('Show Daily care actions').tap();await readable(purpose.getByText(/Daily care ·/),'selected purpose');await selectedContrast(page,b('Show all category actions'),name+' purpose reset');
+ await page.screenshot({path:out+'/'+name+'-purpose-'+w+'.png'});await b('Show all category actions').tap();
  await page.screenshot({path:out+'/'+name+'-quick-'+w+'.png'});
 }
 module.exports={verifyThemeControls,selectedContrast,ratio};
