@@ -95,12 +95,12 @@ export function datedProjectBriefIntent(text:string,today:string):DatedProjectBr
  return {kind:'review',request:{kind,date:{day:date.day,scope}}};
 }
 
-export type ProjectBriefDateItems={deadline:boolean;study:{id:string;topic:string;minutes:number;clock:string|null;clockNeedsReview:boolean;complete:boolean}[]};
+export type ProjectBriefDateItems={deadline:boolean;study:{id:string;topic:string;minutes:number;clock:string|null;clockNeedsReview:boolean;complete:boolean;linkedToAgenda:boolean}[]};
 function dateItems(card:ProjectCard,query:ProjectBriefDate,timeZone:string):ProjectBriefDateItems{
  const deadline=query.scope!=='study'&&card.dueDate===query.day;
  const study=query.scope==='deadlines'?[]:(card.studyPlan?.sessions??[]).filter(session=>session.day===query.day).map(session=>{
   const needs=studyClockNeedsReview(session,timeZone);
-  return {id:session.id,topic:session.topic||card.title,minutes:session.minutes,clock:needs?null:studySessionClock(session),clockNeedsReview:needs,complete:session.complete};
+  return {id:session.id,topic:session.topic||card.title,minutes:session.minutes,clock:needs?null:studySessionClock(session),clockNeedsReview:needs,complete:session.complete,linkedToAgenda:session.onAgenda===true};
  }).sort((a,b)=>(a.clock??'99:99').localeCompare(b.clock??'99:99')||a.id.localeCompare(b.id));
  return {deadline,study};
 }
@@ -210,7 +210,7 @@ export function projectHorizon(cards:readonly ProjectCard[],request:ProjectHoriz
    if(!within(session.day))continue;
    studySessions++;if(session.complete)checkedSessions++;else uncheckedMinutes+=session.minutes;
    const needs=studyClockNeedsReview(session,timeZone);
-   append({...base,day:session.day,type:'study',session:{id:session.id,topic:session.topic||card.title,minutes:session.minutes,clock:needs?null:studySessionClock(session),clockNeedsReview:needs,complete:session.complete}});
+   append({...base,day:session.day,type:'study',session:{id:session.id,topic:session.topic||card.title,minutes:session.minutes,clock:needs?null:studySessionClock(session),clockNeedsReview:needs,complete:session.complete,linkedToAgenda:session.onAgenda===true}});
   }
  }
  const clock=(entry:ProjectHorizonEntry)=>entry.type==='study'?entry.session.clock??'99:99':'00:00';

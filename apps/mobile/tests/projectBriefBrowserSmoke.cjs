@@ -90,7 +90,7 @@ const data=[
    await page.goto(site+'#/chat');
    await ask('Show my study and deadlines on January 3, 2027');
    await panel.getByRole('heading',{name:'Saved study and deadlines · 3 Jan 2027',exact:true}).waitFor();
-   await ptext('Far saved revision').waitFor();await ptext('35 min · at 14:00 · Scheduled').waitFor();await ptext('Project deadline').waitFor();
+   await ptext('Far saved revision').waitFor();await ptext('In Cards only · not linked to Agenda').waitFor();await ptext('35 min · at 14:00 · Unchecked').waitFor();await ptext('Project deadline').waitFor();
    await ptext('Only your saved card dates. This is not your full schedule. Nothing is added, moved or marked.').waitFor();
    assert.equal(await panel.getByText('Do not show other date',{exact:true}).count(),0);
    assert.equal(await panel.getByText('Equivalence partitions',{exact:true}).count(),0);
@@ -105,7 +105,7 @@ const data=[
    await ask('What deadlines do I have on 3 January 2027?');await panel.getByRole('heading',{name:'Saved deadlines · 3 Jan 2027',exact:true}).waitFor();
    await ptext('Project deadline').waitFor();assert.equal(await panel.getByText('Far saved revision',{exact:true}).count(),0);
    await ask('Show my study on January 3, 2027');await panel.getByRole('heading',{name:'Saved study · 3 Jan 2027',exact:true}).waitFor();
-   await ptext('Far saved revision').waitFor();assert.equal(await panel.getByText('FYP',{exact:true}).count(),0);
+   await ptext('Far saved revision').waitFor();await ptext('In Cards only · not linked to Agenda').waitFor();assert.equal(await panel.getByText('FYP',{exact:true}).count(),0);
    await ask('Show my study on January 29');await page.getByText('Tell me the exact date for your saved study or deadlines. Nothing changed.',{exact:true}).waitFor();assert.equal(await panel.count(),0);
    await ask('Show my study on January 29, 2028');await page.getByText('That date is beyond the next 365 days I can show here. Open Cards for your saved plans.',{exact:true}).waitFor();assert.equal(await panel.count(),0);
    await ask('Show my study on January 5, 2027');await ptext('No saved study sessions on this date.').waitFor();
@@ -138,7 +138,7 @@ const data=[
    await ptext('Your saved cards or profile changed. Ask again when they are ready.').waitFor();
    assert.equal(await b('Open FYP · card 2').count(),0);assert.deepEqual(await local(),newer);
    await page.reload();await ask('Show project: FYP');await ptext('Next step: Changed in another window').waitFor();
-   await ask('Show my study on January 3, 2027');await ptext('Far saved revision').waitFor();
+   await ask('Show my study on January 3, 2027');await ptext('Far saved revision').waitFor();await ptext('In Cards only · not linked to Agenda').waitFor();
    const latest=newer.map(c=>c.id==='exam'?{...c,studyPlan:{...c.studyPlan,sessions:c.studyPlan.sessions.map(s=>s.id==='s3'?{...s,topic:'Changed saved revision'}:s)}}:c);
    await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:key(A),v:latest});
    await b('Open Software quality · card 1').tap();

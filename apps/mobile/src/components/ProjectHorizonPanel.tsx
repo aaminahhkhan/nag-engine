@@ -22,6 +22,7 @@ export default function ProjectHorizonPanel({range,summary,stale,onOpen,onClose,
    {includeCheckIns&&<View style={[s.stat,s.sage]}><Text style={s.sageNumber}>{summary.checkIns??0}</Text><Text style={s.sageLabel}>{range.scope==='all-dates'?'Check-ins':'X check-ins'}</Text></View>}
    </View>
    {includeStudy&&(range.scope!=='all-dates'||summary.studySessions>0)&&<Text style={s.copy}>{summary.uncheckedMinutes} min in unchecked sessions · {summary.checkedSessions} marked complete</Text>}
+   {includeStudy&&summary.studySessions>0&&<Text style={s.copy}>Linked and card-only study are shown separately. These are saved records, not a confirmation of time reserved or alerts.</Text>}
    {includeCheckIns&&<Text style={s.copy}>Check-ins are chosen follow-up days, not deadlines or reserved work time.</Text>}
    {includeDeadlines&&summary.undatedCards>0&&<Text style={s.note}>{includeCheckIns?summary.undatedCards+' without a verified deadline; other saved dates may still appear.':summary.undatedCards+' active '+(summary.undatedCards===1?'card has':'cards have')+' no verified deadline; not placed on a date.'}</Text>}
    {!summary.days.length&&<Text style={s.copy}>No matching saved card dates in this period.</Text>}
@@ -29,7 +30,7 @@ export default function ProjectHorizonPanel({range,summary,stale,onOpen,onClose,
     <View style={s.dayBar}><Text accessibilityRole="header" style={s.day}>{formatProjectDate(group.day)}</Text><Text style={s.dayCount}>{group.entries.length} {group.entries.length===1?'item':'items'}</Text></View>
     {group.entries.slice(0,rowLimits[group.day]??4).map(entry=>{
      const isDeadline=entry.type==='deadline',isCheckIn=entry.type==='check-in',done=entry.type==='study'&&entry.session.complete;
-     const tone=isDeadline?semantic.pending:isCheckIn||done?semantic.care:semantic.plan;
+     const tone=isDeadline?semantic.pending:isCheckIn||done?semantic.care:entry.type==='study'&&!entry.session.linkedToAgenda?semantic.muted:semantic.plan;
      const nameKey=(title:string)=>title.trim().replace(/\s+/g,' ').toLocaleLowerCase();
      // Same-name, same-kind chosen check-ins on one day still open distinct
      // exact IDs, even if neither has a next step to distinguish the rows.
@@ -38,7 +39,7 @@ export default function ProjectHorizonPanel({range,summary,stale,onOpen,onClose,
      return <View key={JSON.stringify([entry.cardId,entry.type,entry.type==='study'?entry.session.id:'deadline'])} style={[s.entry,{backgroundColor:tone.surface,borderColor:tone.border}]}>
       <Text style={[s.entryKind,{color:tone.ink}]}>{isDeadline?(entry.cardKind==='exam'?'Exam deadline':'Project deadline'):isCheckIn?'X check-in · '+(entry.cardKind==='exam'?'Exam':'Project'):done?'Study · Marked complete':'Study · Unchecked'}</Text>
       <Text style={[s.entryTitle,{color:tone.ink}]}>{title}</Text>
-      {entry.type==='study'&&<><Text style={[s.entryCopy,{color:tone.ink}]}>{entry.session.topic}</Text><Text style={[s.entryCopy,{color:tone.ink}]}>{entry.session.minutes} min · {entry.session.clockNeedsReview?'Clock needs review · no alarm':entry.session.clock?'at '+entry.session.clock:'No clock saved'}</Text></>}
+      {entry.type==='study'&&<><Text style={[s.entryCopy,{color:tone.ink}]}>{entry.session.topic}</Text><Text style={[s.entryCopy,{color:tone.ink}]}>{entry.session.minutes} min · {entry.session.clockNeedsReview?'Clock needs review · no alarm':entry.session.clock?'at '+entry.session.clock:'No clock saved'}</Text><Text style={[s.entryKind,{color:tone.ink}]}>{entry.session.linkedToAgenda?'Linked to Agenda':'In Cards only · not linked to Agenda'}</Text></>}
       {entry.type==='check-in'&&<>{!!entry.nextStep&&<Text style={[s.entryCopy,{color:tone.ink}]}>Next: {entry.nextStep}</Text>}<Text style={[s.entryCopy,{color:tone.ink}]}>No time reserved · No phone alert</Text></>}
       <Pressable accessibilityRole="button" accessibilityLabel={'Open '+title+' · '+(entry.type==='deadline'?'deadline':entry.type==='check-in'?entry.cardKind+' check-in':entry.session.topic)+' · '+formatProjectDate(group.day)} onPress={()=>onOpen(entry.cardId,entry.type)} style={({pressed})=>[s.link,pressed&&art.pressed]}><Text style={s.linkText}>Open card →</Text></Pressable>
      </View>;

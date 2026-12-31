@@ -39,10 +39,14 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose}:{r
       {rows.length>1&&!!row.nextStep&&<Text style={s.copy}>Next step: {row.nextStep}</Text>}
     </View>:request.relatedTasks?<View style={s.related}><Text style={s.relatedTitle}>{row.taskLinkCount??0} related Agenda {(row.taskLinkCount??0)===1?'task':'tasks'}</Text><Text style={s.relatedCopy}>Status has not been checked here.</Text></View>:date&&row.dateItems?<View style={s.dateItems}>
       {row.dateItems.deadline&&<View style={s.deadlineRow}><Text style={s.deadlineLabel}>{row.kind==='exam'?'Exam deadline':'Project deadline'}</Text><Text style={s.deadlineCopy}>{formatProjectDate(date.day)}</Text></View>}
-      {row.dateItems.study.slice(0,expanded===row.id?row.dateItems.study.length:8).map(session=><View key={session.id} style={[s.studyRow,session.complete&&s.studyDone]}>
-        <Text style={session.complete?s.doneLabel:s.studyLabel}>{session.topic}</Text>
-        <Text style={session.complete?s.doneLabel:s.studyCopy}>{session.minutes} min · {session.clockNeedsReview?'Clock needs review · no alarm':session.clock?'at '+session.clock:'No clock saved'} · {session.complete?'Marked complete':'Scheduled'}</Text>
-      </View>)}
+      {row.dateItems.study.slice(0,expanded===row.id?row.dateItems.study.length:8).map(session=>{
+        const tone=session.complete?semantic.care:session.linkedToAgenda?semantic.plan:semantic.muted;
+        return <View key={session.id} style={[s.studyRow,{backgroundColor:tone.surface,borderColor:tone.border}]}>
+          <Text style={[s.studyLabel,{color:tone.ink}]}>{session.topic}</Text>
+          <Text style={[s.studyCopy,{color:tone.ink}]}>{session.minutes} min · {session.clockNeedsReview?'Clock needs review · no alarm':session.clock?'at '+session.clock:'No clock saved'} · {session.complete?'Marked complete':session.linkedToAgenda?'Scheduled':'Unchecked'}</Text>
+          <Text style={[s.studySource,{color:tone.ink}]}>{session.linkedToAgenda?'Linked to Agenda':'In Cards only · not linked to Agenda'}</Text>
+        </View>;
+      })}
       {row.dateItems.study.length>8&&action(expanded===row.id?'Show fewer sessions for '+row.title:'Show more sessions for '+row.title,()=>setExpanded(v=>v===row.id?null:row.id))}
     </View>:<>
     <Text style={deadlineReview?s.reviewDate:s.copy}>{row.dueLabel}</Text>
@@ -73,7 +77,7 @@ const styles=StyleSheet.create({
  dateKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:1},dateHeading:{color:semantic.plan.ink,fontSize:17,fontWeight:'800'},dateCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:19},
  dateItems:{gap:6},deadlineRow:{padding:8,gap:3,borderRadius:6,borderWidth:1,borderColor:semantic.pending.border,backgroundColor:semantic.pending.surface},
  deadlineLabel:{color:semantic.pending.ink,fontSize:14,fontWeight:'800'},deadlineCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:18},
- studyRow:{padding:8,gap:3,borderRadius:6,borderWidth:1,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},
+ studySource:{fontSize:12,lineHeight:18,fontWeight:'800'},studyRow:{padding:8,gap:3,borderRadius:6,borderWidth:1,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},
  studyDone:{borderColor:semantic.care.border,backgroundColor:semantic.care.surface},studyLabel:{color:semantic.plan.ink,fontSize:14,fontWeight:'800'},studyCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:18},doneLabel:{color:semantic.care.ink,fontSize:13,lineHeight:18,fontWeight:'700'},
  panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},
  heading:{fontSize:18,fontWeight:'800',color:blue.ink},name:{fontSize:15,fontWeight:'800',color:blue.ink},

@@ -10,6 +10,23 @@ from unittest.mock import Mock,patch
 import signedInAndroidSmoke as smoke
 
 class NativePhaseFixture(unittest.TestCase):
+    def test_named_focus_timer_uses_real_live_reader_only_while_running(self):
+        phases=[]
+        def observe(label,*args,**kwargs):
+            phases.append((label,os.environ.get("LIFEQUEST_QA_LIVE_SNAPSHOT")))
+        with patch.dict(os.environ,{},clear=True),patch.object(smoke,"focus_live_enabled","1"),patch.object(smoke.ui,"_live_snapshot_until",0.0),patch.object(smoke,"button",side_effect=observe),patch.object(smoke.ui,"scroll_find",side_effect=observe),patch.object(smoke.ui,"capture",side_effect=observe),patch.object(smoke.ui,"find",side_effect=observe):
+            smoke.exercise_named_focus_timer()
+            self.assertEqual(phases,[("Start 15 minute focus","1"),("Pause focus","1"),("native-named-focus-running","1"),("Pause focus","1"),("Resume focus","1"),("native-named-focus-paused","1"),("Resume focus",None),("Discard session",None),("Confirm discard",None),("Focus discarded",None),("Return to Chat",None)])
+            self.assertNotIn("LIFEQUEST_QA_LIVE_SNAPSHOT",os.environ)
+            self.assertEqual(smoke.ui._live_snapshot_until,0.0)
+
+    def test_named_focus_snapshot_failure_does_not_fake_completion_or_leak_scope(self):
+        with patch.dict(os.environ,{},clear=True),patch.object(smoke,"focus_live_enabled","1"),patch.object(smoke.ui,"_live_snapshot_until",0.0),patch.object(smoke,"button") as button,patch.object(smoke.ui,"scroll_find",side_effect=ET.ParseError("no fresh hierarchy")),patch.object(smoke.ui,"capture") as capture:
+            with self.assertRaisesRegex(ET.ParseError,"no fresh hierarchy"):smoke.exercise_named_focus_timer()
+            button.assert_called_once_with("Start 15 minute focus",scroll=True)
+            capture.assert_not_called();self.assertNotIn("LIFEQUEST_QA_LIVE_SNAPSHOT",os.environ)
+            self.assertEqual(smoke.ui._live_snapshot_until,0.0)
+
     def test_chat_command_verifies_actual_text_without_back_or_submit(self):
         value="Plan my next learning task for Cedar roadmap tomorrow"
         focus=ET.Element("node",{"text":value})

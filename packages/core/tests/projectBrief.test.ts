@@ -49,7 +49,7 @@ describe('exact future saved card dates',()=>{
  it('shows only saved exact date, excludes completed cards, preserves real clock and status',()=>{
   const examLater={...exam,dueDate:date,studyPlan:{targetMinutes:60,sessions:[
    {id:'other',day:'2027-01-28',topic:'Other day',minutes:10,complete:false},
-   {id:'a',day:date,topic:'Testing',minutes:35,complete:false,plannedTime:'09:00'},
+   {id:'a',day:date,topic:'Testing',minutes:35,complete:false,plannedTime:'09:00',onAgenda:true},
    {id:'b',day:date,topic:'Already checked',minutes:15,complete:true},
   ]}};
   const projectLater={...base,dueDate:date};
@@ -57,7 +57,7 @@ describe('exact future saved card dates',()=>{
   const cards=[examLater,projectLater,done],before=JSON.stringify(cards);
   const rows=projectBrief(cards,{kind:'all',date:{day:date,scope:'both'}},today,'Asia/Karachi');
   expect(rows.map(r=>r.id).sort()).toEqual(['a','b']);
-  expect(rows.find(r=>r.id==='b')?.dateItems).toEqual({deadline:true,study:[{id:'a',topic:'Testing',minutes:35,clock:'09:00',clockNeedsReview:false,complete:false},{id:'b',topic:'Already checked',minutes:15,clock:null,clockNeedsReview:false,complete:true}]});
+  expect(rows.find(r=>r.id==='b')?.dateItems).toEqual({deadline:true,study:[{id:'a',topic:'Testing',minutes:35,clock:'09:00',clockNeedsReview:false,complete:false,linkedToAgenda:true},{id:'b',topic:'Already checked',minutes:15,clock:null,clockNeedsReview:false,complete:true,linkedToAgenda:false}]});
   expect(projectBrief(cards,{kind:'all',date:{day:date,scope:'study'}},today,'Asia/Karachi').map(r=>r.id)).toEqual(['b']);
   expect(projectBrief(cards,{kind:'project',date:{day:date,scope:'deadlines'}},today,'Asia/Karachi').map(r=>r.id)).toEqual(['a']);
   expect(projectBrief(cards,{kind:'all',date:{day:'2027-02-05',scope:'both'}},today,'Asia/Karachi')).toEqual([]);
@@ -65,7 +65,7 @@ describe('exact future saved card dates',()=>{
  });
  it('keeps invalid or repeated wall clocks unverified in exact saved-date recap',()=>{
   const ambiguous={...exam,dueDate:'2027-11-07',studyPlan:{targetMinutes:30,sessions:[{id:'fold',day:'2027-11-07',topic:'Uncertain clock',minutes:30,complete:false,plannedTime:'01:30'}]}};
-  expect(projectBrief([ambiguous],{kind:'all',date:{day:'2027-11-07',scope:'both'}},'2027-11-06','America/New_York')[0].dateItems?.study).toEqual([{id:'fold',topic:'Uncertain clock',minutes:30,clock:null,clockNeedsReview:true,complete:false}]);
+  expect(projectBrief([ambiguous],{kind:'all',date:{day:'2027-11-07',scope:'both'}},'2027-11-06','America/New_York')[0].dateItems?.study).toEqual([{id:'fold',topic:'Uncertain clock',minutes:30,clock:null,clockNeedsReview:true,complete:false,linkedToAgenda:false}]);
  });
 });
 
@@ -114,6 +114,21 @@ describe('bounded saved card horizon',()=>{
   expect(original.checkIns).toBeUndefined();expect(original.days[0].entries.map(e=>e.type)).toEqual(['deadline','study']);
   expect(projectHorizon([only,examWith],projectHorizonIntent('Show my project check-ins next 30 days',date)!,date,'UTC')?.checkIns).toBe(1);
   expect(JSON.stringify(cards)).toBe(before);
+ });
+ it('retains actual Agenda visibility for linked, explicit private and legacy absent flags in both dated projections',()=>{
+  const day='2027-01-03';
+  const card={...exam,dueDate:'2027-01-30',studyPlan:{targetMinutes:75,sessions:[
+   {id:'a',day,topic:'Linked',minutes:25,complete:false,onAgenda:true},
+   {id:'b',day,topic:'Private',minutes:25,complete:false,onAgenda:false},
+   {id:'c',day,topic:'Old card-only',minutes:25,complete:false},
+  ]}};
+  const bytes=JSON.stringify(card);
+  const dated=projectBrief([card],{kind:'all',date:{day,scope:'study'}},date,'UTC')[0].dateItems!.study;
+  const horizon=projectHorizon([card],projectHorizonIntent('Show my study next 30 days',date)!,date,'UTC')!;
+  expect(dated.map(s=>[s.id,s.linkedToAgenda])).toEqual([['a',true],['b',false],['c',false]]);
+  expect(horizon.days[0].entries.flatMap(s=>s.type==='study'?[s.session]:[])).toEqual(dated);
+  expect(horizon.uncheckedMinutes).toBe(75);
+  expect(JSON.stringify(card)).toBe(bytes);
  });
  it('does not invent a clock for repeated DST wall time',()=>{
   const card={...exam,studyPlan:{targetMinutes:30,sessions:[{id:'fold',day:'2027-11-07',topic:'Uncertain',minutes:30,complete:false,plannedTime:'01:30'}]}};

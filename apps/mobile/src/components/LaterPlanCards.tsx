@@ -55,7 +55,7 @@ export default function LaterPlanCards({source,owner,day,today,zone,revision,rea
  const link=(id:string,title:string,overview=false)=><Pressable accessibilityRole="button" accessibilityLabel={(overview?'Open check-in ':'Open card ')+title} accessibilityState={{disabled:opening}} disabled={opening} onPress={()=>void open(id,overview)} style={[s.link,opening&&s.disabled]}><Text style={s.linkText}>{overview?"Open check-in →":"Open card →"}</Text></Pressable>;
  return <View testID="later-plan-cards" style={s.panel}>
   <Text accessibilityRole="header" style={s.heading}>{checkIns.length?'Saved card dates':'Study & deadlines'}</Text>
-  <Text style={s.copy}>Saved active cards on this device only.</Text>
+  <Text style={s.copy}>Saved active cards on this device only. Card-only study is read-only here; it is not linked to Agenda.</Text>
   {!verified?<><Text accessibilityLiveRegion="polite" style={s.copy}>{!available||failed?'Saved cards could not be verified. This section is not an empty result.':'Checking saved card dates…'}</Text>
    {(!available||failed)&&source&&source.owner===owner&&<Pressable accessibilityRole="button" onPress={source.retry} style={[s.reload,buttons.primary]}><Text style={buttons.label}>Reload saved cards</Text></Pressable>}</>:<>
    <View style={s.summary}><View style={s.studyCount}><Text style={s.studyNumber}>{study.length}</Text><Text style={s.studyText}>Study sessions</Text></View>
@@ -69,12 +69,16 @@ export default function LaterPlanCards({source,owner,day,today,zone,revision,rea
     return <View style={s.checkIn} key={'check-in-'+card.id}><Text style={s.checkInText}>X CHECK-IN · {card.kind==='exam'?'EXAM':'PROJECT'}</Text><Text style={s.checkInNumber}>{title}</Text>{!!card.nextStep&&<Text style={s.checkInText}>Next: {card.nextStep}</Text>}{onOpen&&link(card.id,title+' ('+card.kind+')',true)}</View>;
    })}
    {deadlines.slice(0,limit).map(row=><View style={s.deadline} key={row.id}><Text style={s.deadlineText}>{row.kind==='exam'?'EXAM DEADLINE':'PROJECT DEADLINE'}</Text><Text style={s.deadlineNumber}>{row.title}</Text>{onOpen&&link(row.id,row.title)}</View>)}
-   {study.slice(0,limit).map(({row,session})=><View style={[s.study,session.complete&&s.done]} key={row.id+'/'+session.id}>
-    <Text style={session.complete?s.doneText:s.studyText}>{row.title} · {session.complete?'Checked':'Study'}</Text>
-    <Text style={session.complete?s.doneTitle:s.studyNumber}>{session.topic}</Text>
-    <Text style={session.complete?s.doneText:s.studyText}>{session.minutes} min · {session.clockNeedsReview?'Clock needs review · no alarm':session.clock?'at '+session.clock:'No clock saved'}</Text>
-    {onOpen&&link(row.id,row.title)}
-   </View>)}
+   {study.slice(0,limit).map(({row,session})=>{
+    const tone=session.complete?semantic.done:session.linkedToAgenda?semantic.plan:semantic.muted;
+    return <View style={[s.study,{backgroundColor:tone.surface,borderColor:tone.border}]} key={row.id+'/'+session.id}>
+     <Text style={[s.studyText,{color:tone.ink}]}>{row.title} · {session.complete?'Checked':'Study'}</Text>
+     <Text style={[s.studyNumber,{color:tone.ink}]}>{session.topic}</Text>
+     <Text style={[s.studyText,{color:tone.ink}]}>{session.minutes} min · {session.clockNeedsReview?'Clock needs review · no alarm':session.clock?'at '+session.clock:'No clock saved'}</Text>
+     <Text style={[s.studySource,{color:tone.ink}]}>{session.linkedToAgenda?'Linked to Agenda':'In Cards only · not linked to Agenda'}</Text>
+     {onOpen&&link(row.id,row.title)}
+    </View>;
+   })}
    {(study.length>limit||deadlines.length>limit||checkIns.length>limit)&&<Pressable accessibilityRole="button" style={[s.reload,buttons.tile]} onPress={()=>setLimit(v=>v+6)}><Text style={buttons.label}>Show more saved card dates</Text></Pressable>}
   </>}
  </View>;
@@ -87,7 +91,7 @@ const styles=StyleSheet.create({
  checkInCount:{flex:1,minWidth:0},checkIn:{minWidth:0,padding:10,gap:4,borderRadius:8,backgroundColor:semantic.care.surface,borderWidth:1,borderColor:semantic.care.border},checkInNumber:{fontSize:16,fontWeight:'800',color:semantic.care.ink},checkInText:{fontSize:12,lineHeight:18,color:semantic.care.ink},
  studyNumber:{fontSize:16,fontWeight:'800',color:semantic.plan.ink},studyText:{fontSize:12,lineHeight:18,color:semantic.plan.ink},
  deadlineNumber:{fontSize:16,fontWeight:'800',color:semantic.pending.ink},deadlineText:{fontSize:12,lineHeight:18,color:semantic.pending.ink},
- study:{padding:10,gap:4,borderRadius:8,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border},
+ studySource:{fontSize:12,lineHeight:18,fontWeight:'800'},study:{padding:10,gap:4,borderRadius:8,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border},
  deadline:{padding:10,gap:4,borderRadius:8,backgroundColor:semantic.pending.surface,borderWidth:1,borderColor:semantic.pending.border},
  done:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},doneText:{fontSize:12,lineHeight:18,color:semantic.done.ink},doneTitle:{fontSize:16,fontWeight:'800',color:semantic.done.ink},
  link:{minHeight:44,justifyContent:'center',alignSelf:'flex-start'},linkText:{fontSize:13,fontWeight:'800',color:semantic.paperLink},

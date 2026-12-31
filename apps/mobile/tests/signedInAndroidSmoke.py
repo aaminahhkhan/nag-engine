@@ -2016,6 +2016,34 @@ def relative_exam_review():
     print("PASS: installed X ambiguous exam date choice, exact named card save, no reward.",flush=True)
 
 
+def exercise_named_focus_timer():
+    # Actual 6d9901b8 evidence shows a live countdown and visible Pause
+    # button, while six idle-only hierarchy dumps returned no fresh XML.
+    # Use the existing installed, owner-package-whitelisted native reader
+    # only while the explicitly started timer is changing. No clock edits,
+    # screenshot-coordinate fallback, or simulated success.
+    previous=os.environ.get("LIFEQUEST_QA_LIVE_SNAPSHOT")
+    previous_until=ui._live_snapshot_until
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1"
+        ui._live_snapshot_until=time.monotonic()+60
+    try:
+        button("Start 15 minute focus",scroll=True)
+        ui.scroll_find("Pause focus");ui.capture("native-named-focus-running")
+        button("Pause focus",scroll=True);ui.scroll_find("Resume focus")
+        ui.capture("native-named-focus-paused")
+    finally:
+        if previous is None:os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None)
+        else:os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]=previous
+        ui._live_snapshot_until=previous_until
+    # Once paused the normal native hierarchy must work again. Retain all
+    # original discard and return assertions, including the wallet readback
+    # in the caller. A missing live snapshot is still a hard test failure.
+    ui.scroll_find("Resume focus")
+    button("Discard session",scroll=True);button("Confirm discard",scroll=True);ui.find("Focus discarded")
+    button("Return to Chat",scroll=True)
+
+
 def project_chat_capture():
     # Explicit project details belong in a reviewed card, not in Agenda or
     # an alarm. Fresh Cedar's verified profile calendar is UTC.
@@ -2197,10 +2225,7 @@ def project_chat_capture():
     node=ui.matching_node(ui.ui_tree(),"Start 15 minute focus",exact=True,checkable=False)
     assert node is not None
     if node.attrib.get("enabled")=="true":
-        button("Start 15 minute focus",scroll=True);ui.scroll_find("Pause focus");ui.capture("native-named-focus-running")
-        button("Pause focus",scroll=True);ui.scroll_find("Resume focus")
-        button("Discard session",scroll=True);button("Confirm discard",scroll=True);ui.find("Focus discarded")
-        button("Return to Chat",scroll=True)
+        exercise_named_focus_timer()
         print("PASS: installed typed exact named focus preview, explicit start, pause and discard.",flush=True)
     else:
         assert any(ui.matching_node(ui.ui_tree(),reason,exact=False,checkable=False) for reason in ("cross the profile day","protected or planned study window","scheduled Agenda task","Agenda time needs review","private reminder needs its time checked","scheduled Agenda task needs an estimated end")), "Disabled named focus must explain the actual blocker"
@@ -4276,6 +4301,29 @@ def native_study_order():
     button("Back to Timeline",scroll=True);ui.scroll_find("Agenda for "+datetime.fromisoformat(day).strftime("%-d %b %Y"))
     button("← Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed authored card-only study, optional dated read-only Timeline, exact owning card and unchanged wallet.",flush=True)
+
+    # The same genuine card-only choice must remain distinct after the
+    # seven-day Agenda boundary and across the ordinary card calendar.
+    far=(native_now().date()+timedelta(days=8)).isoformat()
+    far_label=datetime.fromisoformat(far).strftime("%-d %b %Y")
+    button("Cards",scroll=True);button("Open card: Cedar later order",scroll=True)
+    ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
+    fill("Study day",far,clear=True);fill("Study topic","Cedar far private",clear=True)
+    assert ui.find("Show in Agenda",checkable=True).get("checked")=="false"
+    button("Add study session",scroll=True);ui.scroll_find("Study session saved")
+    button("Add another session",scroll=True);fill("Study topic","Cedar far linked",clear=True)
+    assert ui.editable_input("Study day").get("text")==far
+    button("Show in Agenda",scroll=True);button("Add study session",scroll=True);ui.scroll_find("Study session saved")
+    button("Home");button("Chat with X",scroll=True)
+    fill_chat_command("Show my study on "+far);button("Send message")
+    ui.scroll_find("Saved study · "+far_label);ui.scroll_find("Cedar far private");ui.scroll_find("In Cards only · not linked to Agenda")
+    ui.scroll_find("Cedar far linked");ui.scroll_find("Linked to Agenda");ui.capture("native-future-study-card-brief")
+    button("Close card overview",scroll=True)
+    fill_chat_command("What do I have on "+far+"?");button("Send message")
+    ui.find("Saved plan");ui.scroll_find("Cedar far private");ui.scroll_find("In Cards only · not linked to Agenda")
+    ui.scroll_find("Cedar far linked");ui.scroll_find("Linked to Agenda");ui.capture("native-future-study-saved-plan")
+    button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed linked and card-only future study retains its exact date and separate readable labels in X and Saved plan; no reward.",flush=True)
 
 
 def native_deadline_review():

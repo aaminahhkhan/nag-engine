@@ -13,7 +13,7 @@ const privateRows=[privateItem('utc','11:15','UTC','2027-01-01','2027-01-01'),pr
 const protectedKey=id=>'@lifequest/protected-time/v1/'+id;
 const protectedRows=[{id:'class',kind:'class',title:'Friday class',day:'2026-12-25',time:'09:00',minutes:90,days:[5]},{id:'overnight',kind:'sleep',title:'New year sleep',day:'2026-12-31',time:'23:00',minutes:480},{id:'sat',kind:'rest',title:'Saturday rest',day:'2027-01-02',time:'16:00',minutes:45}];
 const bCards=[
- {id:'birch-study',kind:'exam',title:'Networks',dueDate:'2027-01-20',nextStep:'Practise examples',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'one',day:'2027-01-01',topic:'Subnet practice',minutes:25,plannedTime:'14:00',complete:false},{id:'two',day:'2027-01-02',topic:'Other date study',minutes:20,complete:false}]}},
+ {id:'birch-study',kind:'exam',title:'Networks',dueDate:'2027-01-20',nextStep:'Practise examples',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'one',day:'2027-01-01',topic:'Subnet practice',minutes:25,plannedTime:'14:00',complete:false},{id:'two',day:'2027-01-02',topic:'Other date study',minutes:20,complete:false,onAgenda:true}]}},
  {id:'birch-deadline',kind:'project',title:'Submit prototype',dueDate:'2027-01-01',nextStep:'Check export',progress:[]},
  {id:'old',kind:'project',title:'Old finished card',dueDate:'2027-01-01',completed:true,nextStep:'',progress:[]}
 ];
@@ -335,7 +335,8 @@ async function check(browser,width,height){
    const box=await target.boundingBox();assert(box&&box.width>=44&&box.height>=44,'Saved plan touch target must be at least 44px: '+JSON.stringify({box,label:await target.getAttribute('aria-label')}));
   }
   const bg=locator=>locator.evaluate(el=>{for(let i=0;i<8&&el;i++,el=el.parentElement){const c=getComputedStyle(el).backgroundColor;if(c!=='rgba(0, 0, 0, 0)'&&c!=='transparent')return c;}return null;});
-  assert.equal(await bg(cards.getByText('Subnet practice',{exact:true})),'rgb(224, 234, 241)');
+  assert.equal(await bg(cards.getByText('Subnet practice',{exact:true})),'rgb(233, 225, 239)');
+  await cards.getByText('In Cards only · not linked to Agenda',{exact:true}).waitFor();
   assert.equal(await bg(cards.getByText('Submit prototype',{exact:true})),'rgb(247, 228, 186)');
   const firstCard=await cards.boundingBox();assert(firstCard&&firstCard.y<height-120,'Combined content must begin in the first viewport');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -350,6 +351,8 @@ async function check(browser,width,height){
   await screen.getByRole('radio',{name:'Saved plan',exact:true}).tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
   await showPrivate.tap();await privateTimes.getByText('17:15',{exact:true}).waitFor();await navToggle.tap();await menu.waitFor();await b('Next day').tap();await menu.waitFor({state:'hidden'});await showPrivate.waitFor();assert.equal(await privateTimes.getByText('17:15',{exact:true}).count(),0);await showPrivate.tap();await privateTimes.getByText('17:25',{exact:true}).waitFor();await hidePrivate.tap();await routines.getByText('Saturday review',{exact:true}).waitFor();assert.equal(await routines.getByText('Updated Friday practice',{exact:true}).count(),0);await protectedTime.getByText('Saturday rest',{exact:true}).waitFor();assert.equal(await protectedTime.getByText('Friday class',{exact:true}).count(),0);await cards.getByText('Other date study',{exact:true}).waitFor();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
   assert.equal(await cards.getByText('Subnet practice',{exact:true}).count(),0);
+  await cards.getByText('Linked to Agenda',{exact:true}).waitFor();assert.equal(await bg(cards.getByText('Other date study',{exact:true})),'rgb(224, 234, 241)');
+  assert.equal(await cards.getByText('In Cards only · not linked to Agenda',{exact:true}).count(),0);
   await b('Previous day').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
   if(process.env.LIFEQUEST_QA_SHOTS){await protectedTime.getByText('Friday class',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-protected-'+width+'.png'});}
   const peer=await ctx.newPage();await peer.goto(site+'#/agenda-later');
