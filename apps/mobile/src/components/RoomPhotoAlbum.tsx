@@ -39,7 +39,8 @@ function Photo({id,thumbnail=false}:{id:RoomPhotoId;thumbnail?:boolean}){
 export default function RoomPhotoAlbum({photos,onBack,backLabel='Back to drawer',selected,onSelect}:{photos:ReturnType<typeof useRoomPhotos>;
   onBack:()=>void;backLabel?:string;selected:RoomPhotoId|null;onSelect:(id:RoomPhotoId|null)=>void;
 }){
-  const [first,setFirst]=useState(false);
+  const [first,setFirst]=useState<boolean|null>(null);
+  const inspection=useRef(0);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const pending=useRef(false);
@@ -51,12 +52,18 @@ export default function RoomPhotoAlbum({photos,onBack,backLabel='Back to drawer'
   const open=async(id:RoomPhotoId)=>{
     if(pending.current)return;
     pending.current=true;setBusy(true);setError('');
+    const request=++inspection.current;
     try{
-      const newView=await photos.view(id);
-      if(mounted.current){setFirst(newView);onSelect(id);}
+      const {reaction}=await photos.view(id);
+      if(!mounted.current)return;
+      setFirst(null);
+      onSelect(id);
+      void reaction.then(isFirst=>{
+        if(mounted.current&&inspection.current===request)setFirst(isFirst);
+      });
     }
-    catch{setError('Could not open this saved photo. Try again.');}
-    finally{pending.current=false;setBusy(false);}
+    catch{if(mounted.current)setError('Could not open this saved photo. Try again.');}
+    finally{pending.current=false;if(mounted.current)setBusy(false);}
   };
   const control=(label:string,onPress:()=>void,disabled=false,testID?:string)=><Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label}
     onPress={onPress} disabled={disabled} style={[s.button,disabled&&s.disabled]}><Text style={s.buttonText}>{label}</Text></Pressable>;
@@ -67,9 +74,9 @@ export default function RoomPhotoAlbum({photos,onBack,backLabel='Back to drawer'
       <Photo key={photo.id} id={photo.id}/>
       <View style={s.reaction}>
         <Image accessible={false} source={angry} resizeMode="contain" style={s.portrait}/>
-        <Text accessibilityLiveRegion="polite" style={s.line}>{first?'X: “why did you see them?!”':'X: “again? really?”'}</Text>
+        <Text accessibilityLiveRegion="polite" style={s.line}>{first===null?'X looks away.':first?'X: “why did you see them?!”':'X: “again? really?”'}</Text>
       </View>
-      {control('Return photo to album',()=>onSelect(null),false,'room-photo-return')}
+      {control('Return photo to album',()=>{inspection.current++;onSelect(null);},false,'room-photo-return')}
     </>:<>
       <Text accessibilityRole="header" style={s.heading}>X’s photo album</Text>
       {!photos.ready?<><Text style={s.meta} accessibilityLiveRegion="polite">{photos.error||'Opening saved photos…'}</Text>

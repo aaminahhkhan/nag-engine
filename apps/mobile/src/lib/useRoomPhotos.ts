@@ -69,24 +69,31 @@ export function useRoomPhotos(owner:string,level:number|null,trust:number|null){
   return()=>{active=false;};
  },[key,owner,level,trust,retry]);
  const ready=!!key&&loaded?.key===key&&failure!==key;
+ const confirmFirstView=async(ownerKey:string,id:RoomPhotoId)=>{
+  const active=()=>current(ownerKey);
+  try{
+   const remote=await accountProgress(owner,id,active);
+   if(remote&&active()){
+    const {after:merged}=await update(ownerKey,album=>mergeRoomPhotoAlbums(album,remote.album),active);
+    if(active()){
+     publish(ownerKey,merged);
+     syncMessage(ownerKey,merged,remote.album);
+     if(remote.outcome==='viewed')return remote.firstView;
+    }
+   }
+  }catch{if(active())setSync({key:ownerKey,info:'Account photo sync could not be confirmed. Your saved photos stay available on this device.'});}
+  return true;
+ };
  const view=async(id:RoomPhotoId)=>{
   if(!key||!ready||!current(key))throw Error('Photo album is not ready');
   const active=()=>current(key);
   const {before,after}=await update(key,album=>viewRoomPhoto(album,id),active);
   if(!active())throw Error('Account changed');
-  const localFirst=!before.viewed.includes(id);
   publish(key,after);
-  try{
-   const remote=await accountProgress(owner,id,active);
-   if(remote&&active()){
-    const {after:merged}=await update(key,album=>mergeRoomPhotoAlbums(album,remote.album),active);
-    if(!active())throw Error('Account changed');
-    publish(key,merged);
-    syncMessage(key,merged,remote.album);
-    if(remote.outcome==='viewed')return localFirst&&remote.firstView;
-   }
-  }catch{if(current(key))setSync({key,info:'Account photo sync could not be confirmed. Your saved photos stay available on this device.'});}
-  if(!current(key))throw Error('Account changed');return localFirst;
+  // The earned photo opens after the local receipt. Only X's first-view reaction
+  // needs to wait for the account receipt, and a repeat view has no new write.
+  const reaction=before.viewed.includes(id)?Promise.resolve(false):confirmFirstView(key,id);
+  return {reaction};
  };
  return {ready,album:ready?loaded!.album:emptyRoomPhotoAlbum(),error:failure===key&&key?'Could not read saved photos. Your existing album has not been reset.':'',syncInfo:sync?.key===key?sync.info:'',retry:()=>setRetry(n=>n+1),view};
 }
