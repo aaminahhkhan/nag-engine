@@ -5,8 +5,9 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.en
 fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true});
- try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
-  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
+ try{for(const [w,h,motion] of [[320,700,"no-preference"],[390,844,"no-preference"],[430,900,"no-preference"],[320,700,"reduce"]]){
+  const label=w+(motion==="reduce"?"-reduced":"");
+  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true,reducedMotion:motion});
   try{
    const page=await ctx.newPage(),errors=[],writes=[],exactReads=[];
    page.on('pageerror',e=>errors.push(e.message));
@@ -123,13 +124,41 @@ fs.mkdirSync(out,{recursive:true});
    });
    await page.waitForTimeout(150);assert(await feed.evaluate(el=>el.scrollTop)<3,'A late Latest correction must not override the next reading movement');
    await jump.waitFor();await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});await jump.waitFor({state:'hidden'});
-   // Chromium's first instant command can merely cancel an ongoing smooth
-   // scroll halfway through. Latest must reach the bottom without timers
-   // that could override the user's next reading movement.
-   await feed.evaluate(el=>{el.dispatchEvent(new WheelEvent('wheel',{deltaY:-1000,bubbles:true}));el.scrollTo({top:0,behavior:'smooth'});});
-   await jump.waitFor();await jump.tap();
-   await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
-   await jump.waitFor({state:'hidden'});
+   // Chromium can report the instant target synchronously, then roll
+   // back to an intermediate compositor position on the next frame.
+   // Exercise variable interruption timings, including immediate repeats.
+   // Both the real end geometry and the control state must settle.
+   for(let i=0;i<(w===320?10:1);i++){
+     await feed.evaluate(el=>{el.dispatchEvent(new WheelEvent('wheel',{deltaY:-1000,bubbles:true}));el.scrollTo({top:0,behavior:'smooth'});});
+     await jump.waitFor();
+     if(i%5)await page.waitForTimeout([0,16,45,90,160][i%5]);
+     await jump.tap();
+     await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
+     await jump.waitFor({state:'hidden'});
+   }
+   // A new wheel input intent during that same interruption must retire
+   // every delayed command, not just one issued after a settled jump.
+   if(w===320){
+     await feed.evaluate(el=>{el.dispatchEvent(new WheelEvent('wheel',{deltaY:-1000,bubbles:true}));el.scrollTo({top:0,behavior:'smooth'});});
+     await jump.waitFor();
+     await jump.evaluate(element=>{
+       const node=document.querySelector('[data-testid="chat-conversation-feed"]'),original=node.scrollTo;
+       let following=false;window.__lateLatestCalls=0;
+       node.scrollTo=function(...args){if(following)window.__lateLatestCalls++;return original.apply(this,args);};
+       element.click();
+       node.dispatchEvent(new WheelEvent('wheel',{deltaY:-1000,bubbles:true}));
+       // This separate target represents the new reader's movement; a
+       // synthetic WheelEvent alone does not drive Chromium's scrollbar.
+       original.call(node,{top:0,behavior:'instant'});original.call(node,{top:0,behavior:'instant'});node.scrollTop=0;following=true;
+       requestAnimationFrame(()=>{if(node.scrollTop>2){original.call(node,{top:0,behavior:'instant'});node.scrollTop=0;}});
+       window.__restoreLatestTrace=()=>{node.scrollTo=original;};
+     });
+     await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);
+     await page.waitForTimeout(600);
+     assert(await feed.evaluate(el=>el.scrollTop)<3,'New reading gesture during Latest settlement must own the feed');
+     assert.equal(await page.evaluate(()=>{window.__restoreLatestTrace();return window.__lateLatestCalls;}),0,'No delayed scroll command after a newer reading gesture');
+     await jump.waitFor();await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});await jump.waitFor({state:'hidden'});
+   }
    // A real new wheel intent cancels the bounded compositor correction even
    // when the subsequent reading movement is only a few lines.
    await away();await jump.waitFor();
@@ -160,8 +189,8 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await selected.getAttribute('aria-checked'),'true');assert.equal(await confirm.isEnabled(),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await review.getByRole('heading',{name:'Review task completion',exact:true}).scrollIntoViewIfNeeded();
-   await page.screenshot({path:out+'/status-'+w+'.png'});
-   await confirm.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/status-decision-'+w+'.png'});
+   await page.screenshot({path:out+'/status-'+label+'.png'});
+   await confirm.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/status-decision-'+label+'.png'});
    await confirm.tap();
    await confirmedReply('done','Check tests');
    assert.equal(writes.at(-1)[0],'complete_occurrence');assert.equal(writes.at(-1)[1],'c');
@@ -199,7 +228,7 @@ fs.mkdirSync(out,{recursive:true});
      assert.equal(writes.length,4);assert.equal(await change.count(),0);assert.equal(await review.getByRole('radio').first().isEnabled(),false);
    }
    assert.deepEqual(errors,[]);
-   console.log('X task status '+w+'px: explicit review, no yes shortcut, canonical complete/undo, duplicate selection, future exclusion, cancel/error PASS');
-  }catch(e){console.error('X task status QA failure',w,await ctx.pages()[0]?.locator('body').innerText().catch(()=>''));await ctx.pages()[0]?.screenshot({path:out+'/status-failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
+   console.log('X task status '+label+'px: explicit review, no yes shortcut, canonical complete/undo, duplicate selection, future exclusion, cancel/error PASS');
+  }catch(e){console.error('X task status QA failure',label,await ctx.pages()[0]?.locator('body').innerText().catch(()=>''));await ctx.pages()[0]?.screenshot({path:out+'/status-failure-'+label+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1});

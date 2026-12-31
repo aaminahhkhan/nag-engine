@@ -1,0 +1,28 @@
+# X Chat: Latest must reach the actual end without defeating the reader
+
+## Reproduced rather than retried away
+
+Predecessor: `64273ccc683c43f822331b8c377ad145b9080475`. The exact synthetic web build SHA256 was `3b68db286fff3e1377b34b80152e48f690bba10b3ca4526b80414dc8220d02ba`. The prior two feature campaigns had intermittent Latest timeouts on a 320px open duplicate-task review. This run reproduced on an otherwise idle browser: normal-motion trial 0 failed; reduced-motion trial 1 failed. A diagnostic instance-only scroll observer (not shipped) recorded:
+
+- Real feed extent 1,395px. An active smooth scroll was at 1,037px when Latest was tapped.
+- Multiple same-event instant commands reported the old position; the next compositor event settled at 1,237px, not 1,395px. The 158px remaining gap exceeded the existing viewport-relative residual guard. The Latest button stayed visible and the confirm/unchanged buttons were below the viewport.
+- A first candidate that retried only when immediate arrival failed improved some trials but still failed repeat 5 in both motion settings. Instrumentation established why: synchronous geometry had reported 1,395px after the command, then the compositor rolled back to 1,237px. That was still movement **toward** the target from 1,037px, not a new trip back to read old messages.
+
+## Behavior
+
+The bounded explicit Latest receipt now distinguishes real non-arrival, provisional synchronous arrival with subsequent forward residual movement, and a new reading gesture. It retries only an unresolved receipt with the same attempt, mounted active feed, and original destination context, with a small bounded command budget/time window. A new wheel, touch, pointer, keyboard scroll, route/utility transition or newer request invalidates it. A large return to the original reading position after arrival is not treated as partial forward motion. The actual scroll and scroll-end events reconcile geometry; the final timer only reads it. The normal immediate path has no unconditional delayed scroll writes. Native immediate scroll and existing bounded native layout behavior are unchanged. No task, data, reward, API, memory, dialogue, or room logic changes.
+
+Keep the existing tests for direct movement before delayed scroll events, a new small wheel movement, suppressed animation frames, fixed feed height, exact chosen task, no generic confirmation, canonical completion/undo and cancellation. Add repeated real Chromium smooth-scroll interruptions at 320px with normal and reduced motion (ten each), and 390/430px (one each); add wheel-intent cancellation during an interrupted jump. Synthetic wheel intent alone doesn't move a real scrollbar, so the test separately drives the new reading position using the native DOM scroll method and observes that the app issues no further delayed commands. The actual signed-in fixture independently tests six genuine compositor interruptions per width, selected duplicate task retention, return to older conversation, no late command, cancel and zero task/reward writes. New credential group 165 appended without modifying the previous 164 groups.
+
+## Exact evidence (1 Jan PKT)
+
+- Final synthetic web SHA256 `37d5960ba53f9e80bf9b2c2cb6989487dff05b13567e70f4b6de7f53dc5d2c1d`.
+- Final real fictional-credential web SHA256 `e83c1073f751cc5bc67c75e04dd95336dca290f6826354650f9742fe3e7319c9`.
+- Final signed-in Android Hermes export SHA256 `c246b02728ceaa4affe551342ecafeffd6b65b7f3c91c25251a13554201f74d2`; installed QA and physical phone remain separate.
+- Exact final recovery diagnostic: 30/30 normal and 30/30 reduced at 320px with varied timings, full old flow after each stress series; original single status 320/390/430 passed unchanged; strengthened single status 320/390/430 + 320 reduced passed. The first attempt at the new wheel test used only a synthetic wheel followed by a smooth programmatic command that the compositor ignored; the actual independent reading target driver was corrected, not the assertion about absence of delayed app commands.
+- Adjacent synthetic Quick Tools (keyboard, review and history reading restoration), project capture and timed task creation at three widths passed. Credential group 165 at 320/390/430 passed. Actual screenshots of the baseline stuck decision, final selected duplicate decision and old reading position visually inspected; no layout shift or loss of selected review. Original core 1,609 tests/268 files, notification 49/4, fixture Python 168, both typechecks, structural credential manifest plan and all three exports passed.
+- Artifacts in isolated QA output including baseline-repeat/reduced logs/screens, candidate2-repeat/reduced logs, final2-status log/screens, credential latest and adjacent regression logs/screens, bundle hashes. Local checks do not establish hosted or physical-device acceptance; all 62 groups remain open for full release.
+
+Newly observed unrelated gap for a later slice: the authentic chat answered "What is still pending today?" with a generic clarification rather than an actual current Agenda summary. This scroll fix deliberately does not change the intent parser.
+
+The same exact final credential bundle also passed the existing multiple current task status and dated historical status suites at 320/390/430. Total final primary/adjacent width-specific journeys: 22 (13 synthetic, nine fictional credential), excluding the separate 60 diagnostic interruption trials and the original three-width repeat. New credential manifest 165 SHA256 `9974bbad793e3b7eefcc93bd477217a1f801a7e883d9131f5b239e2b4dc9249e`; preceding 164 groups are structurally identical.

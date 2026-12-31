@@ -851,7 +851,8 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const scrollY=useRef(0),beforeTools=useRef({y:0,latest:true}),stickToLatest=useRef(true);
   const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
   const latestScrollAttempt=useRef(0),reviewReturnGesture=useRef(0);
-  const webJump=useRef<{attempt:number;until:number;remaining:number}|null>(null);
+  type WebLatestJump={attempt:number;until:number;remaining:number;awaitingArrival:boolean;origin:number};
+  const webJump=useRef<WebLatestJump|null>(null);
   // A content-follow intent is separate from the explicit Latest jump. A send
   // or a confirmed action can land before the browser/native layout catches
   // up. Never interpret that transient old content range as a reading gesture.
@@ -892,15 +893,26 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(pulse.remaining>0){pulse.remaining--;scrollLatestNow(true,true);pulse.anchor=node.scrollTop;}
       return;
     }
-    // The compositor can deliver a final small residual scroll from the
-    // previous smooth movement after Latest synchronously reached bottom.
-    // A real new wheel/touch/key/scrollbar gesture clears this receipt before
-    // scroll. A large new reading movement clears it by geometry as well.
+    // A bounded explicit Latest receipt distinguishes an unacknowledged
+    // compositor cancellation from residual motion after confirmed arrival.
+    // Real wheel/touch/key/scrollbar input retires either receipt immediately.
     const jump=webJump.current,remaining=maxScroll(node)-node.scrollTop;
     if(jump){
-      if(jump.attempt!==latestScrollAttempt.current||performance.now()>jump.until||remaining>Math.min(160,node.clientHeight/3))webJump.current=null;
+      if(jump.attempt!==latestScrollAttempt.current||performance.now()>jump.until)webJump.current=null;
+      else if(jump.awaitingArrival){
+        // An instant command can only cancel the compositor animation;
+        // the first reported position then remains far from the requested
+        // end. Until arrival is observed, that is not evidence of a second
+        // reading gesture. The input listeners still invalidate immediately.
+        settleWebLatest(node,jump);return;
+      }else if(remaining>Math.min(160,node.clientHeight/3)&&node.scrollTop<=jump.origin+2)webJump.current=null;
       else if(remaining>=10&&jump.remaining>0){
-        jump.remaining--;scrollLatestNow(true);return;
+        // Chromium can report the instant target synchronously, then emit
+        // an intermediate position still *toward* the target from the old
+        // position. That is an incomplete arrival, even when the gap is
+        // large. A new trip back to the origin is not that movement.
+        jump.awaitingArrival=true;
+        settleWebLatest(node,jump);return;
       }
     }
     // A grow-only layout notification leaves scrollTop unchanged. Do not
@@ -1060,6 +1072,21 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       requestAnimationFrame(align);setTimeout(align,180);
     }
   }
+  function settleWebLatest(node:HTMLElement,jump:WebLatestJump){
+    if(webJump.current!==jump||latestScrollAttempt.current!==jump.attempt||!scrollActive.current||
+       auxiliaryLive.current||pendingScrollRestore.current||webFeed()!==node||performance.now()>jump.until)return;
+    if(maxScroll(node)-node.scrollTop>=10&&jump.awaitingArrival&&jump.remaining>0){
+      jump.remaining--;scrollLatestNow(true,true);
+    }
+    if(maxScroll(node)-node.scrollTop<10){
+      jump.awaitingArrival=false;trackWebPosition(node);
+      // After confirmed arrival preserve the existing short residual guard;
+      // never allow pending-arrival retries to pull a later reader back.
+      jump.until=Math.min(jump.until,performance.now()+150);
+    }else{
+      scrollY.current=node.scrollTop;setAtLatest(false);
+    }
+  }
   function latestMessage(){
     const node=webFeed();
     if(node&&typeof document!=='undefined'){
@@ -1070,25 +1097,30 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     }
     startFollowing();
     if(auxiliaryLive.current){pendingScrollRestore.current={y:0,latest:true};return;}
-    // Scroll immediately. A late timer must not yank a user who has already
-    // scrolled away, even before React Native Web's throttled event arrives.
-    if(node)webJump.current={attempt:latestScrollAttempt.current,until:performance.now()+150,remaining:2};
-    scrollLatestNow(true);
-    // A real browser scroll container has synchronous geometry even when
-    // requestAnimationFrame is suppressed. No delayed follow-up is needed:
-    // it can collide with a subsequent user scroll in a fast browser.
-    // Native retains bounded settling because its layout is asynchronous.
+    // Scroll immediately and settle only if the compositor has not yet
+    // acknowledged arrival. A new reading gesture invalidates the receipt.
     if(node){
       const exactAttempt=latestScrollAttempt.current;
-      // A browser can coalesce/suppress the only scroll event for a later
-      // reading movement. Re-read geometry once after that event window;
-      // this never sets scrollTop or follows the feed.
+      const jump:WebLatestJump={attempt:exactAttempt,until:performance.now()+520,remaining:5,awaitingArrival:true,origin:node.scrollTop};
+      webJump.current=jump;
+      scrollLatestNow(true,true);
+      const reached=maxScroll(node)-node.scrollTop<10;
+      if(reached){jump.awaitingArrival=false;jump.until=performance.now()+150;jump.remaining=2;trackWebPosition(node);}
+      else{
+        // Only a failed immediate arrival needs another command. A normal
+        // instant jump has no delayed writes. Retry after compositor/layout
+        // has had a chance to acknowledge cancellation, not in a tight loop.
+        setAtLatest(false);
+      }
+      const retry=()=>{if(jump.awaitingArrival)settleWebLatest(node,jump);};
+      requestAnimationFrame(retry);setTimeout(retry,60);setTimeout(retry,160);if(!reached)setTimeout(retry,320);
       setTimeout(()=>{
         if(latestScrollAttempt.current!==exactAttempt||auxiliaryLive.current||pendingScrollRestore.current||webFeed()!==node)return;
         webJump.current=null;trackWebPosition(node);
-      },180);
+      },reached?180:540);
       return;
     }
+    scrollLatestNow(true);
     beginAutoFollow();
   }
   useLayoutEffect(()=>{
@@ -1128,8 +1160,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const sync=()=>reconcileWebScroll(node);
     const oldAnchor=node.style.overflowAnchor;node.style.overflowAnchor='none';
     node.addEventListener('scroll',sync,{passive:true});
+    node.addEventListener('scrollend',sync,{passive:true});
     node.addEventListener('wheel',gesture,{passive:true});node.addEventListener('pointerdown',gesture,{passive:true});node.addEventListener('touchmove',gesture,{passive:true});node.addEventListener('keydown',keyboard);
-    return()=>{node.style.overflowAnchor=oldAnchor;node.removeEventListener('scroll',sync);node.removeEventListener('wheel',gesture);node.removeEventListener('pointerdown',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
+    return()=>{node.style.overflowAnchor=oldAnchor;node.removeEventListener('scroll',sync);node.removeEventListener('scrollend',sync);node.removeEventListener('wheel',gesture);node.removeEventListener('pointerdown',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
   },[active]);
   useEffect(()=>{scrollActive.current=active;if(!active){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}return()=>{scrollActive.current=false;autoFollow.current=null;++latestScrollAttempt.current;};},[active]);
   useEffect(()=>{
