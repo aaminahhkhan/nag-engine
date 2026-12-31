@@ -4,6 +4,62 @@ const {join} = require('node:path');
 const { chromium } = require('playwright');
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
 
+async function checkCurtainConsent(browser,width,height) {
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+  const page=await context.newPage(), peer=await context.newPage();
+  const button=(surface,name)=>surface.getByRole('button',{name,exact:true});
+  const key='@lifequest/room-living/v1/offline-room-preview';
+  const saved=()=>page.evaluate(key=>localStorage.getItem(key),key);
+  const play=async()=>{
+    await button(page,'More room actions').tap();
+    await button(page,'Play with X').tap();
+  };
+  try {
+    await Promise.all([page.goto(url),peer.goto(url)]);
+    await button(page,'Window curtains, Open').waitFor();
+    await play();
+    await button(page,'Draw on the rainy window').waitFor();
+    await button(peer,'Window curtains, Open').tap();
+    await button(peer,'Window curtains, Closed').waitFor();
+    const closed=await saved();
+    assert.equal(JSON.parse(closed).curtainsOpen,false);
+
+    await button(page,'Draw on the rainy window').tap();
+    await page.getByText('The curtains were closed. Choose whether to open them.',{exact:true}).waitFor();
+    assert.equal(await button(page,'Zoom window').count(),0);
+    assert.equal(await saved(),closed,'A stale activity entry must not move the curtains');
+    await button(page,'✕').tap();
+    await button(page,'Window curtains, Closed').waitFor();
+    assert.equal(await saved(),closed,'Leaving the activity menu makes no change');
+
+    await play();
+    const draw=button(page,'Open curtains to draw');
+    const hit=await draw.boundingBox();
+    assert.ok(hit&&hit.width>=44&&hit.height>=44,'The explicit open-and-draw action is touchable');
+    await draw.tap();
+    await button(page,'Zoom window').waitFor();
+    const opened=await saved();
+    assert.deepEqual(JSON.parse(opened),{...JSON.parse(closed),curtainsOpen:true});
+    await button(page,'‹ Back').tap();
+    await button(page,'Watch for falling stars').tap();
+    await button(page,'Start catching').waitFor();
+    assert.equal(await saved(),opened,'An already open window requires only a read');
+    await button(page,'‹ Back').tap();
+    await button(page,'✕').tap();
+    await button(page,'Window curtains, Open').tap();
+    await button(page,'Window curtains, Closed').waitFor();
+    await play();
+    await button(page,'Open curtains to watch falling stars').tap();
+    await button(page,'Start catching').waitFor();
+    assert.deepEqual(JSON.parse(await saved()),JSON.parse(opened));
+    await page.reload();
+    await button(page,'Window curtains, Open').waitFor();
+    console.log('PASS: '+width+'px stale window refusal, explicit drawing and stargazing, exact curtain persistence');
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkSharedStarBest(browser,width,height) {
   const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
   const key='@lifequest/falling-stars/v1/offline-room-preview';
@@ -1559,6 +1615,7 @@ async function checkRainZoomLayout(browser,width,height) {
         console.log('PASS: ' + width + '×' + height + ' rain trace, plane flight/retrieval, and caught star stay in their scene');
         await checkLetterSaves(browser,width,height);
         await checkSharedStarBest(browser,width,height);
+        await checkCurtainConsent(browser,width,height);
         await checkPaperStarJar(browser,width,height);
         await checkSharedTea(browser,width,height);
       } finally {

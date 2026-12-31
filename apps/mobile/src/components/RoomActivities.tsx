@@ -135,7 +135,7 @@ export async function recordRoomAirplaneLanding(ownerKey: string, score: number)
     ? previous : {...previous,airplaneBest:safeScore});
 }
 
-export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea, onStartHideSeek, onModalVisibility, presentDuel, reduceMotion, xPresent, xPose }: {
+export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea, onStartHideSeek, onModalVisibility, presentDuel, reduceMotion, xPresent, xPose, curtainsOpen, onEnterWindow }: {
   ownerKey: string;
   side: Side;
   initialGame?: 'hunt';
@@ -147,6 +147,8 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   reduceMotion:boolean;
   xPresent:boolean;
   xPose?:'chair'|'rug';
+  curtainsOpen?:boolean;
+  onEnterWindow?: (openCurtains:boolean) => Promise<'open'|'closed'|'unavailable'>;
   onChangeSide: (resume?: 'hunt') => void;
 }) {
   const [game, setGame] = useState<Game>(initialGame ?? 'menu');
@@ -157,6 +159,9 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   const [error, setError] = useState('');
   const [loadingRetry,setLoadingRetry]=useState(0);
   const [discovery, setDiscovery] = useState('');
+  const [windowPending,setWindowPending]=useState(false);
+  const [windowNotice,setWindowNotice]=useState('');
+  const windowRequest=useRef(false);
   const key = '@lifequest/room-activities/v1/' + ownerKey;
   const loaded = loadedKey === key;
   const seed = useMemo(() => {
@@ -215,7 +220,25 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
       ? discovered.map(clue => clue.hint).join(' ')
       : 'You have already checked this place.');
   }
-  function chooseGame(next:Game){if(next==='tea'&&onOpenTea)onOpenTea();else setGame(next);}
+  async function chooseGame(next:Game){
+    if(windowRequest.current)return;
+    if((next==='rain'||next==='falling-stars')&&onEnterWindow){
+      windowRequest.current=true;
+      setWindowPending(true);
+      setWindowNotice('');
+      try{
+        const result=await onEnterWindow(curtainsOpen===false);
+        if(result==='open')setGame(next);
+        else setWindowNotice(result==='closed'
+          ? 'The curtains were closed. Choose whether to open them.'
+          : 'Could not check the window. Try again.');
+      }finally{
+        windowRequest.current=false;
+        setWindowPending(false);
+      }
+    }else if(next==='tea'&&onOpenTea)onOpenTea();
+    else setGame(next);
+  }
   const changeSide = () => onChangeSide(game === 'hunt' ? 'hunt' : undefined);
   const progress = huntProgress(data.hunt);
   const album = useMemo(()=>roomActivityAlbum(data),[data]);
@@ -251,13 +274,18 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
 
   return <View style={styles.overlay} pointerEvents="box-none" accessibilityLabel="Activities inside X’s room">
     {loaded && game === 'menu' && propsBySide[side].map(item=>item.game==='hands'&&side==='chair'&&xPose==='rug'
-      ? {...item,left:'37%' as const,top:'67%' as const,hint:'Challenge X on the rug'} : item).map(item =>
-      <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':item.game==='puzzle'?'room-puzzle-opener':item.game==='hunt'?'room-hunt-opener':item.game==='falling-stars'?'room-stars-opener':item.game==='rain'?'room-rain-opener':undefined} accessibilityRole="button" accessibilityLabel={item.hint}
-        onPress={() => { chooseGame(item.game); setDiscovery(''); }}
+      ? {...item,left:'37%' as const,top:'67%' as const,hint:'Challenge X on the rug'} : item).map(item => {
+      const actionLabel=curtainsOpen===false&&item.game==='rain'
+        ? 'Open curtains to draw'
+        : curtainsOpen===false&&item.game==='falling-stars'
+          ? 'Open curtains to watch falling stars' : item.hint;
+      return <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':item.game==='puzzle'?'room-puzzle-opener':item.game==='hunt'?'room-hunt-opener':item.game==='falling-stars'?'room-stars-opener':item.game==='rain'?'room-rain-opener':undefined} accessibilityRole="button" accessibilityLabel={actionLabel} disabled={windowPending}
+        onPress={() => { void chooseGame(item.game); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>
-        <Text accessible={false} pointerEvents="none" style={styles.worldLabel}>{worldNames[item.game]}</Text>
-      </Pressable>)}
+        <Text accessible={false} pointerEvents="none" style={styles.worldLabel}>{actionLabel===item.hint?worldNames[item.game]:item.game==='rain'?'Open & draw':'Open & watch'}</Text>
+      </Pressable>;
+    })}
     <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>{game === 'menu' ? 'Play in the room' : names[game]}</Text>
@@ -273,11 +301,12 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
           {game !== 'menu' && action('‹ Back to room objects', () => {
             setGame('menu'); setDiscovery('');
           })}
+          {game==='menu'&&!!windowNotice&&<Text accessibilityLiveRegion="polite" style={styles.error}>{windowNotice}</Text>}
           {game === 'menu' && <View style={styles.menuRow}>
             <Text style={[styles.helper, styles.flex]}>Choose a labeled object in the room.</Text>
-            {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
+            {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide, windowPending)}
           </View>}
-          {game==='menu'&&onStartHideSeek&&action('Hide and seek with X',onStartHideSeek,!xPresent)}
+          {game==='menu'&&onStartHideSeek&&action('Hide and seek with X',onStartHideSeek,!xPresent||windowPending)}
           {game === 'keepsakes' && <>
             <Text style={styles.score}>{keepsakeProgress(album).total} / 4 found</Text>
             <Text style={styles.helper}>These are memories from playing with X, not shop purchases.</Text>

@@ -44,6 +44,7 @@ export function roomFurnitureStatus(action:RoomLivingAction,result:RoomLivingRes
  switch(action){
   case 'lamp':return s.lampOn?'Wall lamp lit.':'Wall lamp off.';
   case 'candle':return s.candleOn?'Candle lit.':'Candle out.';
+  case 'view-window':case 'open-curtains':return '';
   case 'curtains':return s.curtainsOpen?'Curtains open.':'Curtains closed.';
   case 'water-plant':return result.changed?'Plant watered.':'Already watered today.';
   case 'read-book':return 'Page turned.';

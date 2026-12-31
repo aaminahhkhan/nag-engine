@@ -28,6 +28,7 @@ const cupboardActions = [
   { title: 'Blanket', action: 'make-bed' as const },
   { title: 'Read by the rug', action: 'read-book' as const },
 ];
+type FurnitureAction=(typeof chairActions[number]|typeof cupboardActions[number])['action'];
 /** Accessibility fallback for room objects. The illustration stays on screen:
  * choosing an action updates a physical object, then closes this tiny sheet.
  * Never build a second fake room or a separate furniture currency here.
@@ -48,7 +49,7 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
     return ()=>{mounted.current=false;};
   },[]);
   const entries = side === 'chair' ? chairActions : cupboardActions;
-  const status: Record<RoomLivingAction,string> = {
+  const status: Record<FurnitureAction,string> = {
     lamp: state.lampOn ? 'Lit' : 'Unlit',
     candle: state.candleOn ? 'Lit' : 'Unlit',
     curtains: state.curtainsOpen ? 'Open' : 'Closed',
@@ -56,12 +57,9 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
     'read-book': state.bookPage === 1 ? '1 page read' : state.bookPage + ' pages read',
     'make-bed': state.bedMade ? 'Folded' : 'Unfolded',
     'tidy-desk': state.tidyDesk ? 'Tidy' : 'Untidy',
-    mirror: String(state.mirrorChecks) + ' visits',
     wardrobe: !state.cupboardUnlocked?'Locked':state.wardrobeOpened?'Open':'Closed',
-    'arrive-cupboard': '',
-    visit: '',
   };
-  async function perform(action: RoomLivingAction) {
+  async function perform(action: FurnitureAction) {
     if (!ready || (action === 'water-plant' && watered)) return;
     if(await onAction(action)&&mounted.current)onClose();
   }

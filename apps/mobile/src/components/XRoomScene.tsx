@@ -202,6 +202,11 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
     }
     return true;
   }
+  async function enterWindowActivity(openCurtains:boolean):Promise<'open'|'closed'|'unavailable'>{
+    const result=await roomLiving.interact(openCurtains?'open-curtains':'view-window',false);
+    if(!result)return 'unavailable';
+    return result.state.curtainsOpen?'open':'closed';
+  }
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
   const [exitLine, setExitLine] = useState('');
@@ -979,6 +984,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
       </View>}
     </View>}</>}
     {open && !crossing && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
+      curtainsOpen={roomLiving.state.curtainsOpen} onEnterWindow={enterWindowActivity}
       onModalVisibility={setActivityModalOpen}
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={!sulking&&!leaving&&!focusPresent&&!hasNote} xPose={spot}
       onStartHideSeek={()=>startHideSeek('chair')}

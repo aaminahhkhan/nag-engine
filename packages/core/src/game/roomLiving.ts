@@ -17,7 +17,7 @@ export type RoomLivingState = Readonly<{
   visits: number;
 }>;
 export type RoomLivingAction =
-  | 'lamp' | 'candle' | 'curtains' | 'water-plant' | 'read-book' | 'make-bed'
+  | 'lamp' | 'candle' | 'curtains' | 'view-window' | 'open-curtains' | 'water-plant' | 'read-book' | 'make-bed'
   | 'tidy-desk' | 'mirror' | 'wardrobe' | 'arrive-cupboard' | 'visit';
 export type RoomLivingResult = Readonly<{
   state: RoomLivingState;
@@ -97,6 +97,12 @@ export function interactWithRoom(
         ? 'X: “The candle’s enough for me.”'
         : 'X: “I’ll light it again when it gets darker.”',changed:true};
     }
+    case 'view-window':
+      return {state,line:'',changed:false};
+    case 'open-curtains':
+      return state.curtainsOpen
+        ? {state,line:'',changed:false}
+        : {state:{...state,curtainsOpen:true},line:'',changed:true};
     case 'curtains': {
       const curtainsOpen = !state.curtainsOpen;
       return {state:{...state,curtainsOpen},line:curtainsOpen

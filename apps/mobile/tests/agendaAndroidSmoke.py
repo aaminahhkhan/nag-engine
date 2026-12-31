@@ -997,9 +997,12 @@ def room_animated_plane_interruption(opener, pickup, far_x):
 
 
 def weather_activity_back_smoke():
+    tap("Window curtains, Open")
+    find("Window curtains, Closed")
     tap("More room actions")
     tap("Play with X")
-    tap("Draw on the rainy window")
+    find("Open curtains to watch falling stars")
+    tap("Open curtains to draw")
     tap("Zoom window")
     glass = find("Rain on X’s window. Draw with a finger.")
     left, top, right, bottom = visible_bounds(glass)

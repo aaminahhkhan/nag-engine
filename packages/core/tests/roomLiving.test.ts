@@ -61,3 +61,16 @@ describe('living room furniture and atmosphere',()=>{
   expect(()=>interactWithRoom(ROOM_LIVING_DEFAULT,'visit','2026-02-30')).toThrow();
  });
 });
+
+
+it('checks the saved window without writing and opens curtains idempotently', () => {
+  const closed=interactWithRoom(ROOM_LIVING_DEFAULT,'curtains','2026-12-31').state;
+  expect(interactWithRoom(closed,'view-window','2026-12-31')).toEqual({
+    state:closed,line:'',changed:false,
+  });
+  const opened=interactWithRoom(closed,'open-curtains','2026-12-31');
+  expect(opened).toEqual({state:{...closed,curtainsOpen:true},line:'',changed:true});
+  expect(interactWithRoom(opened.state,'open-curtains','2026-12-31')).toEqual({
+    state:opened.state,line:'',changed:false,
+  });
+});
