@@ -4842,7 +4842,7 @@ def private_reminder_chat():
     # history review must preserve the original scheduled date and correction,
     # with no assumption from an empty date or model-generated instructions.
     button("Chat");ui.find("Message X")
-    fill_care_command("Private reminder: Synthetic history label today at 12:01 am");button("Send message")
+    fill_care_command("Remind me to take my medicine called Synthetic history label today at 12:01 am");button("Send message")
     ui.scroll_find("Private review from X.",exact=False)
     history_day=ui.editable_input("Medication start date").get("text")
     fill("Dose as written","sample value",clear=True);fill("Dose unit","sample unit",clear=True)

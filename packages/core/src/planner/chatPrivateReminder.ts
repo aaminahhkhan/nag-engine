@@ -53,10 +53,24 @@ export function parseChatPrivateReminder(message:string,today:string):ChatPrivat
  const history=parseReminderHistory(text,today);if(history)return history;
  if(new RegExp('^(?:please\\s+)?(?:open|show|view)\\s+(?:(?:my|the)\\s+)?'+marker+'$','i').test(text)||new RegExp('^'+marker+'$','i').test(text))return {kind:'open'};
  if(new RegExp('^(?:please\\s+)?(?:add|create|draft|set up)\\s+(?:(?:my|a|the)\\s+)?'+marker+'$','i').test(text))return {kind:'add'};
- if(natural.test(text))return {kind:'add'};
+ // Explicitly named first-person requests can reuse the same reviewed
+ // schedule grammar. A generic medicine/pill request is still a blank
+ // editor: never infer a drug, dose, cadence or time from conversation.
+ const naturalMatch=natural.exec(text);
+ const named=naturalMatch&&/^\s+(?:called|named)\b/i.exec(text.slice(naturalMatch[0].length));
+ if(naturalMatch&&!named)return {kind:'add'};
  if(!validProjectDate(today)||/[;\r\n]/.test(text))return {kind:'clarify'};
- const body=new RegExp('^(?:please\\s+)?(?:add\\s+(?:a\\s+)?)?'+marker+'\\s*:\\s*(.+)$','i').exec(text)?.[1];
+ let body=named?text.slice(naturalMatch![0].length+named[0].length).trim():new RegExp('^(?:please\\s+)?(?:add\\s+(?:a\\s+)?)?'+marker+'\\s*:\\s*(.+)$','i').exec(text)?.[1];
  if(!body)return {kind:'clarify'};
+ if(named){
+  // Accept the two common clock-before-cadence/clock-before-date
+  // word orders, by normalizing only the explicit whole clause.
+  const clockDaily=/^(.*?)\s+at\s+(.+?)\s+(every day|daily)(?:\s+starting\s+(today|tomorrow|\d{4}-\d{2}-\d{2}))?$/i.exec(body);
+  const clockDate=/^(.*?)\s+at\s+(.+?)\s+(today|tomorrow|on \d{4}-\d{2}-\d{2})$/i.exec(body);
+  const exactClocks=(value:string)=>value.split(/\s+and\s+/i).every(clock=>normalizeChatClock(clock)!==null);
+  if(clockDaily&&exactClocks(clockDaily[2]))body=clockDaily[1]+' '+clockDaily[3]+' at '+clockDaily[2]+(clockDaily[4]?' starting '+clockDaily[4]:'');
+  else if(clockDate&&exactClocks(clockDate[2]))body=clockDate[1]+' '+clockDate[3]+' at '+clockDate[2];
+ }
  // A known daily cadence or an exact single date must be provided. Keep
  // labels verbatim; users enter the dose/unit/instruction source privately.
  const daily=/^(.*?)\s+(?:every day|daily)\s+at\s+(.+?)(?:\s+starting\s+(today|tomorrow|\d{4}-\d{2}-\d{2}))?$/i.exec(body);
@@ -66,6 +80,7 @@ export function parseChatPrivateReminder(message:string,today:string):ChatPrivat
  if(!daily&&!single&&!weekly)return {kind:'clarify'};
  const rawName=(weekly?.[1]??daily?.[1]??single?.[1]??'').trim(),name=rawName.replace(/^["“]([^"”]+)["”]$/,'$1');
  if(!name||name.length>100||/[\r\n;]/.test(name))return {kind:'clarify'};
+ if(named&&!/^["“][^"”]+["”]$/.test(rawName)&&/\b(?:at|starting|every day|daily|today|tomorrow)\b/i.test(name))return {kind:'clarify'};
  const rawClocks=weekly?.[3]??daily?.[2]??single?.[3]??'';
  const clocks=rawClocks.split(/\s+and\s+/i);if(!clocks.length||clocks.length>8)return {kind:'clarify'};
  const times=clocks.map(normalizeChatClock);if(times.some(time=>time===null)||new Set(times).size!==times.length)return {kind:'clarify'};

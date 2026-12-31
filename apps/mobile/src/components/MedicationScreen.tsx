@@ -62,7 +62,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const historyScopeValid=!historySeed||historySeed.owner===owner&&historySeed.day===today&&historySeed.zone===timeZone&&profileDayKey(new Date(),timeZone)===today&&(initialFilter.kind==='all'||!!medicationHistoryRange(initialFilter));
   const chooseHistoryFilter=(filter:MedicationHistoryFilter)=>{if(JSON.stringify(filter)===JSON.stringify(historyFilter)){setDateEntry(false);setHistoryError('');return;}setHistoryFilter(filter);setHistoryLimit(20);setDateEntry(false);setHistoryError('');};
   const applyHistoryDate=()=>{const filter:MedicationHistoryFilter={kind:'date',date:historyDate.trim()};if(!medicationHistoryRange(filter)){setHistoryError('Enter a valid date as YYYY-MM-DD.');return;}chooseHistoryFilter(filter);};
-  const [form,setForm]=useState<MedicationInput>(()=>({...blank(today),...(chatSeed?.intent.kind==='draft'?chatSeed.intent.prefill:{})}));
+  const [form,setForm]=useState<MedicationInput>(()=>chatSeed?.intent.kind==='clarify'?{...blank(''),days:[]}:{...blank(today),...(chatSeed?.intent.kind==='draft'?chatSeed.intent.prefill:{})});
   const [formZone,setFormZone]=useState(chatSeed?.zone??timeZone);
   const [replacement,setReplacement]=useState<{source:MedicationReminder;store:MedicationStore;owner:string;day:string;zone:string}|null>(null);
   const [replacementPreview,setReplacementPreview]=useState<MedicationReminder|null>(null);
@@ -262,11 +262,11 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       {focused&&profileReady&&!replacementPreview&&<View testID="medication-reminder-editor" style={styles.formGroup}>
         <View style={styles.card}>
           <Text accessibilityRole="header" style={styles.heading}>Schedule</Text>
-          <Text style={styles.copy}>{chatSeed?'Private review from X. Nothing is saved yet.':replacement?'Enter the new written schedule. Nothing is saved yet.':'Enter the schedule from instructions you already have.'}</Text>
+          <Text style={styles.copy}>{chatSeed?.intent.kind==='clarify'?'The schedule was unclear. Enter the exact written date, times and repeat days. Nothing is saved yet.':chatSeed?'Private review from X. Nothing is saved yet.':replacement?'Enter the new written schedule. Nothing is saved yet.':'Enter the schedule from instructions you already have.'}</Text>
           <Text style={styles.label}>Name</Text>
           <TextInput editable={!formBusy} accessibilityLabel="Medication name" value={form.name} onChangeText={name=>update({name})} style={styles.input}/>
           <Text style={styles.label}>Reminder times</Text>
-          <TextInput editable={!formBusy} accessibilityLabel="Medication reminder time" value={form.times.join(', ')} onChangeText={value=>update({times:value.split(',').map(time=>time.trim())})} placeholder={replacement?undefined:"09:00, 21:00"} style={styles.input}/>
+          <TextInput editable={!formBusy} accessibilityLabel="Medication reminder time" value={form.times.join(', ')} onChangeText={value=>update({times:value.split(',').map(time=>time.trim())})} placeholder={replacement?undefined:chatSeed?.intent.kind==='clarify'?"HH:MM":"09:00, 21:00"} style={styles.input}/>
           {replacement&&<Text style={styles.cardMeta}>Enter the written time in 24-hour HH:MM format. Separate multiple times with a comma.</Text>}
           <View style={styles.row}>
             <View style={styles.field}><Text style={styles.label}>Start date</Text><TextInput editable={!formBusy} accessibilityLabel="Medication start date" value={form.startDate} onChangeText={startDate=>update({startDate})} placeholder="YYYY-MM-DD" style={styles.input}/></View>

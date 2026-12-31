@@ -48,3 +48,21 @@ describe('private recorded date history',()=>{
   expect(rows.map(r=>r.id)).toEqual(['a','b','c','d']);
  });
 });
+
+it('reviews explicitly named natural private schedules, without guessing doses, labels, cadence or times',()=>{
+ const weekly='Remind me to take my supplement called Fictional-Cedar on Mondays and Fridays at 7 pm starting today.';
+ const daily='Remind me to take my medicine called Fictional-Quartz at 8 am every day starting tomorrow.';
+ const single='Remind me to take my medicine named Fictional-Larch tomorrow at 9 pm.';
+ expect(parseChatPrivateReminder(weekly,today)).toEqual({kind:'draft',prefill:{name:'Fictional-Cedar',times:['19:00'],days:[1,5],startDate:today,endDate:null}});
+ expect(parseChatPrivateReminder(daily,today)).toEqual({kind:'draft',prefill:{name:'Fictional-Quartz',times:['08:00'],startDate:'2026-12-25',endDate:null}});
+ expect(parseChatPrivateReminder(single,today)).toEqual({kind:'draft',prefill:{name:'Fictional-Larch',times:['21:00'],startDate:'2026-12-25',endDate:'2026-12-25'}});
+ expect(parseChatPrivateReminder('Please remind me about my medication named “Fictional A” every day at 7 am and 7 pm',today)).toEqual({kind:'draft',prefill:{name:'Fictional A',times:['07:00','19:00'],startDate:today,endDate:null}});
+ expect(parseChatPrivateReminder('Remind me to take my pill named Sample at 9 pm tomorrow',today)).toEqual({kind:'draft',prefill:{name:'Sample',times:['21:00'],startDate:'2026-12-25',endDate:'2026-12-25'}});
+ for(const text of ['Remind me to take my medicine named Sample at 7 pm','Remind me to take my medicine called Fictional-Ambiguous daily at 7.','Remind me to take my medicine named Sample at 7 pm every day starting 2026-12-20','Remind me to take my medicine named Sample daily at 7 pm; add task','Remind me to take my medicine named Sample at 7 pm and 19:00 every day','Remind me to take my medicine named Sample on Mondays at 7 pm']){
+  expect(parseChatPrivateReminder(text,today),text).toEqual({kind:'clarify'});expect(privateReminderHistoryDraft(text)).toBe('');
+ }
+ for(const text of [weekly,daily,single])expect(privateReminderHistoryDraft(text)).toBe('');
+ expect(parseChatPrivateReminder('Remind me to take my medicine at 7 pm',today)).toEqual({kind:'add'});
+ expect(parseChatPrivateReminder('Remind me to take my medicine named',today)).toEqual({kind:'clarify'});
+ expect(parseChatPrivateReminder('Remind me to take my laptop tomorrow at 7 pm',today)).toBeNull();
+});
