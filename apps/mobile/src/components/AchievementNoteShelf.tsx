@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react';
 import {ActivityIndicator,Keyboard,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {ACHIEVEMENT_NOTES_MAX,validateAchievementNoteDraft,type AchievementNote,type AchievementNoteReview,type AchievementNotes,type AchievementNoteDraft} from '@foundation/core';
+import {ACHIEVEMENT_NOTES_MAX,validateAchievementNoteDraft,type AchievementNote,type AchievementNoteReview,type AchievementNotes,type AchievementNoteDraft,type ChatAchievementMemoryIntent} from '@foundation/core';
 import {useAchievementNotes} from '../lib/useAchievementNotes';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -12,13 +12,22 @@ import type {AchievementLeaveGuard} from './AchievementsScreen';
 
 type Draft={mode:'create'|'edit';id:string;original:AchievementNotes;initial:AchievementNoteDraft;values:AchievementNoteDraft};
 const blank=()=>({title:'',note:''});
-export default function AchievementNoteShelf({owner,onBack,registerLeave,onBusyChange}:{owner:string;onBack:()=>void;registerLeave:(guard:AchievementLeaveGuard|null)=>void;onBusyChange:(busy:boolean)=>void}){
+export default function AchievementNoteShelf({owner,onBack,registerLeave,onBusyChange,initialIntent,backLabel='Back to photo memories',onSaved}:{owner:string;onBack:()=>void;registerLeave:(guard:AchievementLeaveGuard|null)=>void;onBusyChange:(busy:boolean)=>void;initialIntent?:Exclude<ChatAchievementMemoryIntent,{kind:'clarify'}>;backLabel?:string;onSaved?:(mode:AchievementNoteReview['mode'])=>void}){
  const s=usePaletteStyles(styles),art=usePaletteStyles(buttons),archive=useAchievementNotes(owner);
- const [draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<AchievementNoteReview|null>(null),[selected,setSelected]=useState<string|null>(null),[message,setMessage]=useState(''),[search,setSearch]=useState(''),[leave,setLeave]=useState<(()=>void)|null>(null);
- const scroll=useRef<ComponentRef<typeof ScrollView>>(null),alive=useRef(true);
+ const [draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<AchievementNoteReview|null>(null),[selected,setSelected]=useState<string|null>(null),[message,setMessage]=useState(''),[search,setSearch]=useState(initialIntent?.kind==='search'?initialIntent.term:''),[leave,setLeave]=useState<(()=>void)|null>(null);
+ const scroll=useRef<ComponentRef<typeof ScrollView>>(null),alive=useRef(true),initialConsumed=useRef(false);
  const leavePanel=usePanelKeyboard(leave?'written-memory-leave':null,()=>setLeave(null));
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useLayoutEffect(()=>{onBusyChange(archive.busy);return()=>onBusyChange(false);},[onBusyChange,archive.busy]);
+ useEffect(()=>{
+   if(initialConsumed.current||!archive.book||archive.busy)return;
+   initialConsumed.current=true;
+   if(initialIntent?.kind!=='draft')return;
+   if(archive.book.notes.length>=ACHIEVEMENT_NOTES_MAX){setMessage('Your written shelf is full. Export or remove a memory before adding another.');return;}
+   // The authored seed is not saved. A non-empty seed counts as unsaved
+   // content even when the user has not yet edited either field.
+   setDraft({mode:'create',id:Crypto.randomUUID(),original:archive.book,initial:blank(),values:initialIntent.draft});
+ },[archive.book,archive.busy,initialIntent]);
  const mode=review?(review.mode==='remove'?'remove':'review'):draft?'draft':selected?'detail':'library';
  useLayoutEffect(()=>{scroll.current?.scrollTo({y:0,animated:false});},[mode]);
  const dirty=!!review||!!draft&&(draft.values.title!==draft.initial.title||draft.values.note!==draft.initial.note);
@@ -45,7 +54,7 @@ export default function AchievementNoteShelf({owner,onBack,registerLeave,onBusyC
    const result=await archive.save(review);if(!alive.current)return;
    if(!result.ok){setMessage(result.error);return;}
    setSelected(review.mode==='remove'?null:review.id);setDraft(null);setReview(null);
-   setMessage(review.mode==='remove'?'Written memory removed from this device.':review.mode==='edit'?'Written memory updated.':'Written memory saved. Nothing was awarded.');
+   setMessage(review.mode==='remove'?'Written memory removed from this device.':review.mode==='edit'?'Written memory updated.':'Written memory saved. Nothing was awarded.');onSaved?.(review.mode);
  };
  const reload=()=>request(()=>{clear();void archive.reload();});
  const query=search.trim().toLocaleLowerCase();
@@ -77,7 +86,7 @@ export default function AchievementNoteShelf({owner,onBack,registerLeave,onBusyC
    {mode==='detail'&&!current?<View style={s.warning}><Text style={s.warningInk}>That note is no longer available. Reload your written memories.</Text></View>:null}
   </ScrollView>
   <View style={s.dock}>
-   {mode==='library'?button('Back to photo memories',()=>request(onBack)):
+   {mode==='library'?button(backLabel,()=>request(onBack)):
     mode==='draft'?<>{button('Review written memory',checkDraft,true,archive.busy||!archive.book)}{button('Discard draft',backLibrary,false,archive.busy,true)}</>:
     mode==='review'?<>{button('Keep written memory',()=>void confirm(),true,archive.busy||!archive.book)}{button('Edit draft',()=>{setReview(null);setMessage('');})}{button('Discard draft',backLibrary,false,archive.busy,true)}</>:
     mode==='remove'?<>{button('Confirm remove written memory',()=>void confirm(),true,archive.busy||!archive.book,true)}{button('Keep written memory',()=>{setReview(null);setMessage('');})}</>:

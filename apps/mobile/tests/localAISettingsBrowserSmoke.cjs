@@ -57,6 +57,13 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   await b('Enable local AI on this device').tap();await t('Local AI configured. Each message still needs approval.').waitFor();
   assert.deepEqual(await saved(A),{version:1,enabled:true,origin,model});assert.deepEqual(await saved(B),{version:1,enabled:false});
   await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · Local AI optional').waitFor();
+  // Private written keepsakes cannot be smuggled into an enabled model
+  // using any of the explicit conversation/education wrappers.
+  const beforePrivate=network.slice();for(const [i,prefix] of ['Talk with local AI: ','Explain with local AI: ','Quiz me with local AI: '].entries()){
+   const secret='Private written achievement QA '+i;
+   await f('Message X').fill(prefix+'Keep a written memory: '+secret+' | Keep these words private');await b('Send message').tap();
+   await t('That belongs in your private written memories. Nothing was sent to AI.').last().waitFor();assert.equal(await page.getByText(new RegExp(secret)).count(),0);assert.equal(await b('Ask local AI').count(),0);
+  }assert.deepEqual(network,beforePrivate);assert.equal(await page.evaluate(id=>localStorage.getItem('@lifequest/achievement-notes/v1/'+id),A),null);
   await b('Quick actions').tap();await page.getByRole('tab',{name:'X & me',exact:true}).tap();
   const hint=page.getByText(/Local AI is optional. X asks before sending only your current message/);await hint.waitFor();
   const hintPaint=await hint.evaluate(e=>{let p=e;while(p&&['rgba(0, 0, 0, 0)','transparent'].includes(getComputedStyle(p).backgroundColor))p=p.parentElement;return {ink:getComputedStyle(e).color,surface:getComputedStyle(p).backgroundColor};});

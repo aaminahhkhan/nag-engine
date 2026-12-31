@@ -4825,8 +4825,20 @@ def focused_achievements():
     button("Remove written memory",scroll=True);ui.scroll_find("Remove this note?",exact=False)
     button("Keep written memory",scroll=True);button("Remove written memory",scroll=True);button("Confirm remove written memory",scroll=True)
     ui.scroll_find("Written memory removed from this device.");button("Back to photo memories",scroll=True)
-    ui.scroll_find("Personal achievements");button("Home");ui.find("0 Coins");sign_out()
-    print("PASS: installed focused achievement sections, exact private draft leave/keep, explicit written memory review/save/remove without photo or reward.",flush=True)
+    ui.scroll_find("Personal achievements");button("Home");ui.find("0 Coins")
+    button("Chat",scroll=True);fill_chat_command("Keep a written memory: Native private moment | The demo worked.",dismiss_fallback=False);button("Send message")
+    ui.find("Private notes");ui.scroll_find("New written memory")
+    assert ui.editable_input("Written memory title").get("text")=="Native private moment"
+    assert ui.editable_input("Written memory note").get("text")=="The demo worked."
+    button("Chat");ui.find("Leave this written memory?");button("Keep writing")
+    button("Review written memory",scroll=True);ui.scroll_find("Review your written memory");ui.capture("native-chat-written-memory-review")
+    button("Keep written memory",scroll=True);ui.scroll_find("Written memory saved. Nothing was awarded.");button("Chat")
+    ui.scroll_find("Written memory saved privately. No task or reward changed.")
+    fill_chat_command("Show my written memories",dismiss_fallback=False);button("Send message")
+    button("Open written memory: Native private moment",scroll=True);ui.scroll_find("The demo worked.")
+    button("Remove written memory",scroll=True);button("Confirm remove written memory",scroll=True);ui.scroll_find("Written memory removed from this device.")
+    button("Chat");button("Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed focused achievements and X written memory review, authored seed, guarded cancel, private return, exact removal and unchanged wallet.",flush=True)
 
 
 
