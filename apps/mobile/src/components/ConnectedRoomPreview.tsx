@@ -267,7 +267,8 @@ export default function ConnectedRoomPreview({ companion, companionProgress, sta
         onOpened={setDoorsOpened}/>
       <RoomDusk state={living} daylight={daylight}/>
       <View pointerEvents="none" style={{position:'absolute',left:0,top:0,width:W,height:H}}>
-        <RoomAtmosphereOverlay side="chair" state={living} daylight={daylight} wateredToday={wateredToday} includeDusk={false}/>
+        <RoomAtmosphereOverlay side="chair" state={living} daylight={daylight} wateredToday={wateredToday} includeDusk={false}
+          roomWidth={W} reduceMotion={reduceMotion}/>
         {chairSideProps}
       </View>
       {scene==='rising'&&!reduceMotion&&<Animated.View testID="room-crossing-rise"

@@ -388,7 +388,41 @@ async function checkDaylight(browser,width,height,reducedMotion) {
     await opacity('room-world-dusk',.012);
     await capture('day');
 
-    await button('Window curtains').tap();
+    const curtainWidths=()=>page.getByTestId('room-window-curtains').evaluate(node=>
+      Array.from(node.querySelectorAll('[data-testid^="room-curtain-"]'),layer=>layer.getBoundingClientRect().width));
+    assert.deepEqual(await curtainWidths(),[0,0],'Open curtains show the original window art');
+    await page.evaluate(()=>{
+      window.curtainWidths=[];
+      const sample=()=>{
+        if(!window.curtainWidths)return;
+        window.curtainWidths.push(Array.from(document.querySelectorAll('[data-testid^="room-curtain-"]'),
+          node=>node.getBoundingClientRect().width));
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    const curtainButton=button('Window curtains, Open');
+    const hit=await curtainButton.boundingBox();
+    assert.ok(hit&&hit.height>=44&&hit.width>=44,'Window curtains have a 44px hit area');
+    await curtainButton.tap();
+    await button('Window curtains, Closed').waitFor();
+    await page.waitForFunction(()=>{
+      const layers=[...document.querySelectorAll('[data-testid^="room-curtain-"]')];
+      return layers.length===2&&layers.every(node=>node.getBoundingClientRect().width>30&&
+        Math.abs(node.getBoundingClientRect().width-node.parentElement.getBoundingClientRect().width)<.05&&
+        [...node.querySelectorAll('img')].every(img=>img.complete&&img.naturalWidth>0));
+    });
+    const shut=await curtainWidths();
+    const frames=await page.evaluate(()=>{
+      const samples=window.curtainWidths;
+      window.curtainWidths=null;
+      return samples;
+    });
+    const intermediate=frames.filter(frame=>frame.length===2&&frame.every((n,i)=>n>1&&n<shut[i]-1));
+    if(reducedMotion==='reduce')assert.equal(intermediate.length,0,'Reduced motion switches the fabric without a sweep');
+    else assert.ok(intermediate.length>=3,'Both curtains unfold through multiple visible positions');
+    assert.equal(await page.getByTestId('room-window-curtains').evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+    await capture('curtains-closed');
     await opacity('room-window-daylight',.045);
     await button('Wall lamp, Lit').tap();
     await button('Candle, Lit').tap();
@@ -410,7 +444,19 @@ async function checkDaylight(browser,width,height,reducedMotion) {
     await opacity('room-world-dusk',.23);
     await capture('night');
     assert.equal(await savedSettings(),lastFurnitureWrite,'Ambient light must not write furniture state');
-    console.log(width+' px ('+reducedMotion+'): window and room brighten by day, respond to curtains, and darken through dusk without a furniture write');
+    await page.reload();
+    const closed=button('Window curtains, Closed');
+    await closed.waitFor();
+    await page.waitForFunction(()=>{
+      const layers=[...document.querySelectorAll('[data-testid^="room-curtain-"]')];
+      return layers.length===2&&layers.every(layer=>layer.getBoundingClientRect().width>30);
+    });
+    assert.deepEqual(await curtainWidths(),shut,'Reload restores the same closed fabric pose');
+    await closed.tap();
+    await button('Window curtains, Open').waitFor();
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-testid^="room-curtain-"]'))
+      .every(layer=>layer.getBoundingClientRect().width===0));
+    console.log(width+' px ('+reducedMotion+'): physical curtains, reload and reopen, daylight and dusk, no ambient storage write');
   } finally {
     await page.close();
   }
@@ -675,6 +721,7 @@ async function checkNaturalWindow(browser) {
       await checkSharedFurniture(browser,width,height);
       await checkDaylight(browser,width,height,width===390?'no-preference':'reduce');
     }
+    await checkDaylight(browser,320,720,'no-preference');
     await checkCupboard(browser,390,844,'no-preference');
   } finally {
     await browser.close();

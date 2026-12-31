@@ -792,7 +792,8 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
     {!closeUp && <><View ref={chairPropsRef} style={StyleSheet.absoluteFill} pointerEvents={hideWorldControls ? 'none' : 'box-none'}
       accessibilityElementsHidden={hideWorldControls} importantForAccessibility={hideWorldControls ? 'no-hide-descendants' : 'auto'}
       aria-hidden={hideWorldControls}><Image source={roomPanorama} testID="room-chair-art" resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
-      <RoomAtmosphereOverlay side="chair" state={roomLiving.state} daylight={daylight} wateredToday={roomLiving.wateredToday}/>
+      <RoomAtmosphereOverlay side="chair" state={roomLiving.state} daylight={daylight} wateredToday={roomLiving.wateredToday}
+        roomWidth={idleRoomSize.width} reduceMotion={reduceMotion}/>
       {plantPour>0&&!reduceMotion&&<PlantWatering pour={plantPour}/>}
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
@@ -840,7 +841,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
           {point('Candle',{left:'0%',top:'46%',width:'13%',height:'10%'},()=>touchFurniture('candle'),roomLiving.state.candleOn?'Lit':'Unlit')}
           {point('Wall lamp',{left:'75%',top:'13%',width:'15%',height:'11%'},()=>touchFurniture('lamp'),roomLiving.state.lampOn?'Lit':'Unlit')}
           {point('Window plant',{left:'10%',top:'33%',width:'15%',height:'10%'},()=>touchFurniture('water-plant'),roomLiving.wateredToday?'Watered today':'Needs water')}
-          {point('Window curtains',{left:'15%',top:'15%',width:'18%',height:'17%'},()=>touchFurniture('curtains'))}
+          {point('Window curtains',{left:'15%',top:'15%',width:'18%',height:'17%'},()=>touchFurniture('curtains'),roomLiving.state.curtainsOpen?'Open':'Closed')}
           {point('Read book',{left:'14.6%',top:'50.5%',width:'13.5%',height:'7%'},()=>touchFurniture('read-book'))}
         </>}
       {canFoldPlane && !momentPlaying && !planeActive &&

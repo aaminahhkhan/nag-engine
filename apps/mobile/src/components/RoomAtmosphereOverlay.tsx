@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Image, StyleSheet, View } from 'react-native';
 import { type RoomLivingState } from '@foundation/core';
 
 export const roomDuskColor='#09101f';
@@ -14,9 +14,49 @@ export function RoomDusk({state,daylight}:{state:RoomLivingState;daylight:number
     style={[styles.dusk,{opacity:roomDuskOpacity(state,daylight)}]}/>;
 }
 
+// Paint and occlusion masks use the chair half of the 1464 × 1040 panorama.
+const curtainPanels = [
+  {side:'left',x:68,width:123,source:require('../../assets/room-props/window-curtain-left.png')},
+  {side:'right',x:181,width:135,source:require('../../assets/room-props/window-curtain-right.png')},
+] as const;
+
+function RoomCurtains({open,roomWidth,reduceMotion,shade}:{
+  open:boolean;roomWidth:number;reduceMotion:boolean;shade:number;
+}) {
+  const [coverage]=useState(()=>new Animated.Value(open?0:1));
+  useEffect(()=>{
+    const animation=Animated.timing(coverage,{
+      toValue:open?0:1,
+      duration:reduceMotion?0:360,
+      easing:Easing.inOut(Easing.cubic),
+      useNativeDriver:false,
+      isInteraction:false,
+    });
+    animation.start();
+    return ()=>animation.stop();
+  },[coverage,open,reduceMotion]);
+
+  return <View pointerEvents="none" accessible={false} testID="room-window-curtains"
+    style={styles.curtains}>
+    {curtainPanels.map(({side,x,width,source})=>{
+      const panelWidth=width/780*roomWidth;
+      const artPosition=[styles.curtainArt,{width:panelWidth,[side]:0}];
+      return <View key={side} style={[styles.curtainSlot,{left:x/780*roomWidth,width:panelWidth}]}>
+        <Animated.View testID={'room-curtain-'+side} style={[styles.curtainClip,{[side]:0,
+          width:coverage.interpolate({inputRange:[0,1],outputRange:[0,panelWidth]})}]}>
+          <Image source={source} accessible={false} resizeMode="stretch" style={artPosition}/>
+          <Image source={source} accessible={false} resizeMode="stretch"
+            style={[artPosition,{opacity:shade,tintColor:roomDuskColor}]}/>
+        </Animated.View>
+      </View>;
+    })}
+  </View>;
+}
+
 /** Subtle world effects behind X and furniture. Touches pass through. */
-export default function RoomAtmosphereOverlay({state,side,daylight,wateredToday=false,includeDusk=true}:{
+export default function RoomAtmosphereOverlay({state,side,daylight,wateredToday=false,includeDusk=true,roomWidth,reduceMotion}:{
   state:RoomLivingState;daylight:number;wateredToday?:boolean;includeDusk?:boolean;side:'chair'|'cupboard';
+  roomWidth:number;reduceMotion:boolean;
 }) {
   return <View style={styles.cover} pointerEvents="none" accessible={false}>
     {includeDusk&&<RoomDusk state={state} daylight={daylight}/>}
@@ -30,8 +70,8 @@ export default function RoomAtmosphereOverlay({state,side,daylight,wateredToday=
         ? <View testID="room-candle-lit" style={styles.candleGlow}/>
         : <View testID="room-candle-unlit" style={styles.darkCandle}/>}
     </>}
-    {side==='chair'&&!state.curtainsOpen &&
-      <View style={styles.curtainDim}/>}
+    {side==='chair'&&roomWidth>0&&<RoomCurtains open={state.curtainsOpen}
+      roomWidth={roomWidth} reduceMotion={reduceMotion} shade={roomDuskOpacity(state,daylight)}/>}
     {side==='chair'&&wateredToday&&<View testID="window-plant-wet-soil" style={styles.wetSoil}>
       <View style={styles.soilGlint}/>
     </View>}
@@ -50,8 +90,10 @@ const styles=StyleSheet.create({
     borderTopLeftRadius:5,borderBottomRightRadius:4,backgroundColor:'rgba(113,70,38,0.93)'},
   windowLight:{position:'absolute',left:'10%',top:'16%',width:'24%',height:'25%',
     borderTopLeftRadius:12,borderTopRightRadius:12,backgroundColor:'#f4d8a5'},
-  curtainDim:{position:'absolute',left:'7%',top:'15%',height:'29%',width:'30%',
-    backgroundColor:'rgba(32,30,51,0.18)'},
+  curtains:{position:'absolute',left:0,right:0,top:'10.9615%',height:'30.1923%'},
+  curtainSlot:{position:'absolute',top:0,bottom:0},
+  curtainClip:{position:'absolute',top:0,bottom:0,overflow:'hidden'},
+  curtainArt:{position:'absolute',top:0,height:'100%'},
   wetSoil:{position:'absolute',left:'16.65%',top:'36.75%',width:'3.1%',height:'0.45%',
     backgroundColor:'#292a20'},
   soilGlint:{position:'absolute',left:'36%',top:0,width:'31%',height:1,backgroundColor:'#808770'},
