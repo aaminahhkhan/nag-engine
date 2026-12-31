@@ -5,6 +5,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {usePaletteStyles} from '../theme/PlayerPalette';
+import CompleteClashDetails from './CompleteClashDetails';
 
 type Props={review:WeeklyAgendaConflictReview|null;stale:boolean;busy:boolean;ready:boolean;zone:string;today:string;check:()=>void;back:()=>void;openDate:(day:string)=>void};
 const plural=(n:number,s:string)=>n+' '+s+(n===1?'':'s');
@@ -45,13 +46,13 @@ export default function WeeklyAgendaConflicts({review,stale,busy,ready,zone,toda
       </Pressable>
       {isOpen&&<View style={styles.detail}>
        {r?<><Text style={styles.copy}>{plural(r.timedCount,'timed commitment')} checked for this date.</Text>
-        {r.conflicts.map(pair=><View key={JSON.stringify([pair.first.id,pair.second.id])} style={styles.pair}>
+        {r.pairCount<=r.conflicts.length&&r.conflicts.map(pair=><View key={JSON.stringify([pair.first.id,pair.second.id])} style={styles.pair}>
           <Text style={styles.issueInk}>{range(pair.startAt,pair.endAt,entry.day,zone)} · same time</Text>
           <Text style={styles.date}>{pair.first.title}</Text>{pair.first.source!=='private'&&<Text style={styles.copy}>{sourceLabel(pair.first.source)}</Text>}
           <Text style={styles.date}>{pair.second.title}</Text>{pair.second.source!=='private'&&<Text style={styles.copy}>{sourceLabel(pair.second.source)}</Text>}
         </View>)}
-        {r.pairCount>r.conflicts.length&&<Text style={styles.copy}>Showing the first {r.conflicts.length} pairs. Check the full saved date in Agenda.</Text>}
-        {!!r.needsDetails.length&&<View style={styles.warning}><Text style={styles.warningText}>Missing time or length</Text>{r.needsDetails.slice(0,10).map(item=><Text key={item.id} style={styles.copy}>{item.title}</Text>)}{r.needsDetails.length>10&&<Text style={styles.copy}>And {r.needsDetails.length-10} more.</Text>}</View>}
+        {r.pairCount>r.conflicts.length&&<CompleteClashDetails key={r.checkedAt+entry.day+'pairs'} review={r} mode="pairs"/>}
+        {r.needsDetails.length>10?<CompleteClashDetails key={r.checkedAt+entry.day+'missing'} review={r} mode="missing"/>:!!r.needsDetails.length&&<View style={styles.warning}><Text style={styles.warningText}>Missing time or length</Text>{r.needsDetails.slice(0,10).map(item=><Text key={item.id} style={styles.copy}>{item.title}</Text>)}{r.needsDetails.length>10&&<Text style={styles.copy}>And {r.needsDetails.length-10} more.</Text>}</View>}
        </>:<Text style={styles.warningText}>{'error'in entry?entry.error:''}</Text>}
        {action('Open '+formatProjectDate(entry.day)+' in Agenda',()=>openDate(entry.day),true,!ready)}
       </View>}

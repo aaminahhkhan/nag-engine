@@ -9,6 +9,7 @@ import BlueHourHeader from './BlueHourHeader';
 import MixedDayReview,{MixedDayReviewActions} from './MixedDayReview';
 import MixedWeekReview from './MixedWeekReview';
 import WeeklyAgendaConflicts from './WeeklyAgendaConflicts';
+import CompleteClashDetails from './CompleteClashDetails';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -484,15 +485,15 @@ export default function AgendaBatchPlannerScreen(props:Props){
       <Text accessibilityRole="header" style={[styles.availabilityCount,(conflictReview.result.pairCount>0||conflictReview.result.needsDetails.length>0)&&styles.availabilityUnknownInk]}>{conflictReview.result.pairCount?conflictReview.result.pairCount+' overlapping '+(conflictReview.result.pairCount===1?'pair':'pairs'):conflictReview.result.needsDetails.length?'Cannot rule out overlaps':'No known overlaps'}</Text>
       <Text style={styles.copy}>{conflictReview.result.timedCount} timed commitment{conflictReview.result.timedCount===1?'':'s'} checked. Some overlaps may be intentional. Nothing is moved.</Text>
      </View>
-     {conflictReview.result.conflicts.map(pair=><View key={JSON.stringify([pair.first.id,pair.second.id])} style={styles.conflictPair}>
+     {conflictReview.result.pairCount<=conflictReview.result.conflicts.length&&conflictReview.result.conflicts.map(pair=><View key={JSON.stringify([pair.first.id,pair.second.id])} style={styles.conflictPair}>
       <Text style={styles.conflictClock}>{timeRange(pair.startAt,pair.endAt)}{profileDayKey(new Date(pair.endAt),props.zone)!==conflictReview.result.day?' next day':''} · same time</Text>
       <Text style={styles.heading}>{pair.first.title}</Text>
       <Text style={styles.copy}>{conflictSource(pair.first)} · {conflictTime(pair.first,conflictReview.result.day)}</Text>
       <Text style={styles.heading}>{pair.second.title}</Text>
       <Text style={styles.copy}>{conflictSource(pair.second)} · {conflictTime(pair.second,conflictReview.result.day)}</Text>
      </View>)}
-     {conflictReview.result.pairCount>conflictReview.result.conflicts.length&&<Text style={styles.copy}>Showing the first {conflictReview.result.conflicts.length} pairs. Review the full date in Agenda.</Text>}
-     {conflictReview.result.needsDetails.length>0&&<View style={styles.group}><Text accessibilityRole="header" style={styles.heading}>Missing time or length</Text><Text style={styles.copy}>I can’t check these exactly. Other overlaps may exist.</Text>{conflictReview.result.needsDetails.slice(0,10).map(row=><Text key={row.id} style={styles.copy}>{row.title}</Text>)}{conflictReview.result.needsDetails.length>10&&<Text style={styles.copy}>And {conflictReview.result.needsDetails.length-10} more.</Text>}</View>}
+     {conflictReview.result.pairCount>conflictReview.result.conflicts.length&&<CompleteClashDetails key={conflictReview.verifiedAtMs+'pairs'} review={conflictReview.result} mode="pairs"/>}
+     {conflictReview.result.needsDetails.length>10?<CompleteClashDetails key={conflictReview.verifiedAtMs+'missing'} review={conflictReview.result} mode="missing"/>:conflictReview.result.needsDetails.length>0&&<View style={styles.group}><Text accessibilityRole="header" style={styles.heading}>Missing time or length</Text><Text style={styles.copy}>I can’t check these exactly. Other overlaps may exist.</Text>{conflictReview.result.needsDetails.slice(0,10).map(row=><Text key={row.id} style={styles.copy}>{row.title}</Text>)}{conflictReview.result.needsDetails.length>10&&<Text style={styles.copy}>And {conflictReview.result.needsDetails.length-10} more.</Text>}</View>}
      <Text style={styles.copy}>Date-only and untimed work are not time conflicts. Private reminder minutes are not treatment duration or evidence that you took anything. Checked at {shortClock(conflictReview.result.checkedAt,props.zone)}.</Text>
      {props.onOpenConflictDate?button('Open saved date in Agenda',()=>props.onOpenConflictDate?.(conflictReview.result.day),!props.ready,true):button('Open Agenda',()=>props.onBack(conflictReview.result.day,true),!props.ready,true)}
     </>}

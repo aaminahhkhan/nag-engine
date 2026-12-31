@@ -8,7 +8,25 @@ import {validProjectDate} from './projects';
 type Source='task'|'routine'|'study'|'protected'|'private';
 type Commitment={id:string;title:string;source:Source;startAt:string;endAt:string};
 export type AgendaConflict={first:Commitment;second:Commitment;startAt:string;endAt:string};
-export type AgendaConflictReview={day:string;zone:string;checkedAt:string;timedCount:number;pairCount:number;conflicts:AgendaConflict[];needsDetails:{id:string;title:string}[]};
+export type ConflictParticipant=Commitment&{overlapCount:number;windowStartAt:string;windowEndAt:string};
+export type AgendaConflictReview={day:string;zone:string;checkedAt:string;timedCount:number;pairCount:number;conflicts:AgendaConflict[];participants:ConflictParticipant[];needsDetails:{id:string;title:string}[]};
+// Count endpoints without materializing a potentially quadratic list of pairs.
+function bound(values:readonly number[],target:number,inclusive:boolean):number{
+ let lo=0,hi=values.length;
+ while(lo<hi){const mid=(lo+hi)>>>1;if(values[mid]<target||(inclusive&&values[mid]===target))lo=mid+1;else hi=mid;}
+ return lo;
+}
+/** For an explicitly selected saved participant, derive every exact related
+ * overlap from the same immutable redacted snapshot. No fresh read or writes. */
+export function relatedAgendaConflicts(review:AgendaConflictReview,id:string):AgendaConflict[]{
+ const selected=review.participants.find(p=>p.id===id);if(!selected)return [];
+ const start=Date.parse(selected.windowStartAt),end=Date.parse(selected.windowEndAt);
+ return review.participants.flatMap(other=>{
+  if(other.id===id)return [];
+  const from=Math.max(start,Date.parse(other.windowStartAt)),until=Math.min(end,Date.parse(other.windowEndAt));
+  return from<until?[{first:selected,second:other,startAt:new Date(from).toISOString(),endAt:new Date(until).toISOString()}]:[];
+ });
+}
 const minute=60000;
 /** Read-only check of actual pending timed commitments in the remaining selected
  * profile date. Unknown durations are never treated as free time. A conflict
@@ -46,18 +64,28 @@ export function inspectAgendaConflicts(snapshot:AgendaPlanSnapshot,now:Date,bloc
   if(!add(source==='private'?'redacted-reminder:'+block.starts_at:block.id,source==='private'?'Private reminder':block.title,source,Date.parse(block.starts_at),Date.parse(block.ends_at)))return {error:'A saved private commitment could not be checked.'};
  }
  rows.sort((a,b)=>a.from-b.from||a.id.localeCompare(b.id));
- const result:AgendaConflictReview={day,zone,checkedAt:snapshot.at,timedCount:rows.length,pairCount:0,conflicts:[],needsDetails};
+ const result:AgendaConflictReview={day,zone,checkedAt:snapshot.at,timedCount:rows.length,pairCount:0,conflicts:[],participants:[],needsDetails};
+ const starts=rows.map(r=>r.from),ends=rows.map(r=>r.until).sort((a,b)=>a-b);
+ let degreeSum=0;
+ for(const {from,until,...row} of rows){
+  const overlapCount=bound(starts,until,false)-bound(ends,from,true)-1;
+  if(overlapCount>0){
+   degreeSum+=overlapCount;
+   result.participants.push({...row,overlapCount,windowStartAt:new Date(Math.max(lower,from)).toISOString(),windowEndAt:new Date(Math.min(upper,until)).toISOString()});
+  }
+ }
+ result.pairCount=degreeSum/2;
  let active:typeof rows=[];
  for(const row of rows){
   const from=Math.max(lower,row.from),until=Math.min(upper,row.until);
   active=active.filter(a=>a.until>from);
-  result.pairCount+=active.length;
-  // Every active row has a previous/equal start and an end after this start.
-  // Count all intersections, materialize only the first twenty.
+  // Preserve the original first-twenty ordering for compact reviews.
+  // The complete bounded participant index above avoids pair expansion.
   for(const other of active.slice(0,Math.max(0,20-result.conflicts.length))){
    const overlapEnd=Math.min(until,other.until);
    result.conflicts.push({first:other,second:row,startAt:new Date(from).toISOString(),endAt:new Date(overlapEnd).toISOString()});
   }
+  if(result.conflicts.length===20)break;
   active.push(row);
  }
  return result;

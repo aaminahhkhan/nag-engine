@@ -297,6 +297,16 @@ def agenda_account():
             a["tasks"][tid]["schedule_time"]=clock
             row=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
             row.update(planned_clock=clock,scheduled_at=dated+"T"+clock+":00+00:00")
+    if os.environ.get("LIFEQUEST_QA_DENSE_CLASHES")=="1":
+        for title,clock,minutes in (
+            [(f"Workshop commitment {i:02d}","11:00",30) for i in range(1,31)]
+            + [("Late studio session","15:00",60),("Late courier visit","15:30",30)]
+            + [(f"Unestimated item {i:02d}","17:00",None) for i in range(1,14)]
+        ):
+            tid=add_task(a,title,day,duration=minutes)
+            a["tasks"][tid]["schedule_time"]=clock
+            row=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
+            row.update(planned_clock=clock,scheduled_at=day+"T"+clock+":00+00:00")
     if os.environ.get("LIFEQUEST_QA_TASK_SPOTLIGHT")=="1":
         current=now().date().isoformat()
         # Opt-in independent fixture: exact today status/priority/estimate
