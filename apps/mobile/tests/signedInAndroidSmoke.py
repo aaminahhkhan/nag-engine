@@ -5178,8 +5178,21 @@ def focused_achievements():
     fill_chat_command("Show my written memories",dismiss_fallback=False);button("Send message")
     button("Open written memory: Native private moment",scroll=True);ui.scroll_find("The demo worked.")
     button("Remove written memory",scroll=True);button("Confirm remove written memory",scroll=True);ui.scroll_find("Written memory removed from this device.")
-    button("Chat");button("Home");ui.find("0 Coins");sign_out()
-    print("PASS: installed focused achievements and X written memory review, authored seed, guarded cancel, private return, exact removal and unchanged wallet.",flush=True)
+    button("Chat");button("Home");ui.find("0 Coins")
+    # The installed fictional account has no photo memory. The ordinary
+    # work-card evidence route must not invent one from written memories or
+    # milestones, and closing the focused shelf restores the Records tools.
+    deadline=(native_now().date()+timedelta(days=4)).isoformat()
+    button("Chat with X",scroll=True);fill_exact("Message X","I have Native memory evidence exam on "+deadline);button("Send message")
+    ui.scroll_find("Review what’s on your plate");button("Save selected cards",scroll=True)
+    ui.scroll_find("Saved 1 new card.",exact=False);button("Open project cards",scroll=True)
+    button("Open card: Native memory evidence exam",scroll=True);ui.study_card_section("Records")
+    button("Open achievement evidence",scroll=True);ui.scroll_find("No achievement references on this card yet.")
+    button("Choose an achievement memory",scroll=True);ui.scroll_find("No matching unlinked photo memories.")
+    ui.capture("native-achievement-reference-empty")
+    button("Back to achievement references",scroll=True);button("Hide achievement evidence",scroll=True)
+    ui.scroll_find("Progress history");button("Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed focused achievements and X written memory review, authored seed, guarded cancel, private return, exact removal, empty work-card photo reference and unchanged wallet.",flush=True)
 
 
 

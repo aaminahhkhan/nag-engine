@@ -1,3 +1,4 @@
+import type {ExactAccountSource} from '@foundation/core/src/planner/accountLocalStorage';
 import AsyncStorage from './accountStorage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
@@ -95,10 +96,11 @@ export function useAchievementProof(owner:string) {
     }finally{lock.current=false;if(current())setBusy(false);}
   }
 
-  /** An upload review may hold an old in-memory image after another tab deletes
+  /** A reviewed reference or upload may hold an old in-memory image after another tab deletes
    * or changes the saved original. Permission to share that reviewed copy is
-   * contingent on the exact local record still being present. */
-  async function transferCurrent<T>(card:AchievementProofCard,transfer:(current:()=>boolean,verifyLocal:()=>Promise<boolean>)=>Promise<T>):Promise<{ok:true;value:T}|{ok:false}>{
+   * contingent on the exact local record still being present. Local references
+   * also receive the exact source bytes for the account-queue CAS. */
+  async function transferCurrent<T>(card:AchievementProofCard,transfer:(current:()=>boolean,verifyLocal:()=>Promise<boolean>,source:ExactAccountSource)=>Promise<T>):Promise<{ok:true;value:T}|{ok:false}>{
     if(lock.current||snapshot.owner!==owner||!snapshot.ready)return {ok:false};
     const local=snapshot.cards.find(c=>c.id===card.id),expected=bytes.current.get(card.id);
     if(!local||expected===undefined||!sameAchievementCard(local,card))return {ok:false};
@@ -117,14 +119,14 @@ export function useAchievementProof(owner:string) {
       return await recordLock(key,async()=>{
         if(!await verifyLocal())return {ok:false} as const;
         try{
-          const value=await transfer(current,verifyLocal);
+          const value=await transfer(current,verifyLocal,{key,expected});
           return current()?{ok:true,value} as const:{ok:false} as const;
         }catch(e){if(stale||!current())return {ok:false} as const;throw e;}
       });
     }finally{
       lock.current=false;
       if(current()){
-        if(stale)setSnapshot(s=>({...s,error:'The saved memory changed or was removed. Reload before sharing; no old image was sent.'}));
+        if(stale)setSnapshot(s=>({...s,error:'The saved memory changed or was removed. Reload before using it; nothing was changed or sent.'}));
         setBusy(false);
       }
     }

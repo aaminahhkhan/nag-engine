@@ -37,6 +37,8 @@ import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isReca
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
+import ProjectAchievementEvidence from './ProjectAchievementEvidence';
+import {applyProjectAchievementLinkChange} from '@foundation/core';
 import SelectedTextEvidence,{selectedTextPickerAvailable} from './SelectedTextEvidence';
 import ProjectProgressHistory from './ProjectProgressHistory';
 import ProjectReferenceLinks from './ProjectReferenceLinks';
@@ -102,6 +104,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [archiveReview,setArchiveReview]=useState<(ChatArchiveSeed&{fromChat?:boolean})|null>(()=>initialArchiveValid&&initialArchiveSeed?{...initialArchiveSeed,fromChat:true}:null);
   const archivedCard=focusCard?projects.allCards.find(c=>c.id===focusCard&&c.archived):undefined;
   const [recordReviewActive,setRecordReviewActive]=useState(false);
+  const [achievementEvidenceOpen,setAchievementEvidenceOpen]=useState(false);
   const [detailSection,setDetailSection]=useState<CardSection>(initialArchiveSeed||initialCardOverview||initialDeadlineSeed&&'completionAction'in initialDeadlineSeed?'overview':initialLearningPath?'plan':cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
   const [practiceNotice,setPracticeNotice]=useState('');
   useLayoutEffect(()=>setPracticeNotice(''),[focusCard]);
@@ -504,6 +507,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   },[]);
 
   useLayoutEffect(()=>{if(deadlineReview)scroll.current?.scrollTo({y:0,animated:false});},[deadlineReview]);
+  useEffect(()=>{setAchievementEvidenceOpen(false);},[focusCard,detailSection,projects.ownerId]);
+  useLayoutEffect(()=>{if(achievementEvidenceOpen)scroll.current?.scrollTo({y:0,animated:false});},[achievementEvidenceOpen]);
   const viewKey=calendarVisible?'calendar':libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:archiveReview?'archive-review:'+archiveReview.original.id:archivedCard?'archived:'+archivedCard.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
   useLayoutEffect(()=>{
     const offset=libraryOpen?libraryOffset.current:0;restoringOffset.current=offset;
@@ -942,7 +947,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         {!!card.focusSession&&renderRevisionPractice(card)}
         </>}
         {detailSection==='records'&&<>
-        {!recordReviewActive&&<>
+        {!recordReviewActive&&!achievementEvidenceOpen&&<>
         <View style={styles.studyRecordEntry}><View><Text style={styles.heading}>Study record</Text><Text style={styles.copy}>Checked time, focus timers and personal estimates stay separate.</Text></View>
           <View style={styles.studyRecordActions}><View style={styles.studyRecordAction}><Action label="Open study record" visibleLabel="View record" comfortable primary disabled={openingStudy||saving||!ready||!profileReady} onPress={()=>openStudyRecord(card,'records')}/></View>
           <View style={styles.studyRecordAction}><Action label="Log study outside the planner" visibleLabel="Log study time" secondary comfortable disabled={saving||!ready||!profileReady} onPress={()=>beginProgress(card,true)}/></View></View>
@@ -962,6 +967,22 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             },guard);
             return ok&&changed;
           }}/>
+        </>}
+        {!recordReviewActive&&<ProjectAchievementEvidence key={projects.ownerId+':'+card.id+'-achievement-links'} owner={projects.ownerId} day={today} zone={projects.timeZone} original={card} disabled={saving||!ready||!profileReady} open={achievementEvidenceOpen} onOpenChange={setAchievementEvidenceOpen}
+          verifyCard={()=>projects.verifyCurrent(cards)}
+          onChange={async(review,source,sourceCurrent)=>{
+            const expectedOwner=review.owner,expectedDay=review.day,expectedZone=review.zone;
+            const guard=()=>focusScope.current.profileReady&&focusScope.current.owner===expectedOwner&&focusScope.current.today===expectedDay&&focusScope.current.zone===expectedZone&&profileDayKey(new Date(),expectedZone)===expectedDay&&(!sourceCurrent||sourceCurrent());
+            if(!guard()||review.original.id!==card.id||review.action==='add'&&!source)return {ok:false,error:'This card or calendar changed. Reopen the review.'};
+            let changed=false,blocker='';
+            const ok=await write(existing=>{
+              const result=applyProjectAchievementLinkChange(existing,review.original,expectedOwner,review.link,review.action);
+              if('error'in result){blocker=result.error;return existing;}
+              changed=true;return result.cards;
+            },guard,source);
+            return {ok:ok&&changed,error:blocker||(!ok?'The saved card or source memory changed. Reload before retrying; nothing was overwritten.':undefined)};
+          }}/>}
+        {!recordReviewActive&&!achievementEvidenceOpen&&<>
         <ProjectReferenceLinks key={card.id+'-refs'} saved={card.references} disabled={saving}
           scope={JSON.stringify([projects.ownerId,card.id,card.title,card.references??[]])}
           onChange={async(next,prior,scope)=>{
@@ -979,7 +1000,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             return ok&&changed;
           }}/>
         </>}
-        <ProjectProgressHistory key={card.id+'-history'} entries={card.progress} ready={ready&&profileReady} saving={saving} scope={JSON.stringify([projects.ownerId,today,projects.timeZone,card.id])} otherDraftActive={childDrafts.size>0&&!recordReviewActive} onReviewActive={setRecordReviewActive} onAdd={()=>beginProgress(card)}
+        {!achievementEvidenceOpen&&<ProjectProgressHistory key={card.id+'-history'} entries={card.progress} ready={ready&&profileReady} saving={saving} scope={JSON.stringify([projects.ownerId,today,projects.timeZone,card.id])} otherDraftActive={childDrafts.size>0&&!recordReviewActive} onReviewActive={setRecordReviewActive} onAdd={()=>beginProgress(card)}
           onChange={async change=>{
             const owner=projects.ownerId,day=today,zone=projects.timeZone,guard=()=>focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&focusScope.current.profileReady&&profileDayKey(new Date(),zone)===day;
             let found=false,blocker='';
@@ -991,7 +1012,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
               found=true;return result.card===matches[0]?existing:existing.map(item=>item.id===card.id?result.card:item);
             },guard);
             return {ok:ok&&found,error:blocker||undefined};
-          }}/>
+          }}/>}
         </>}
       </View>)}
     </ScrollView>}

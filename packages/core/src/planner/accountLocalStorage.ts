@@ -37,6 +37,7 @@ export type AccountStorageAdapter={
  getItem(key:string):Promise<string|null>;setItem(key:string,value:string):Promise<void>;
  removeItem(key:string):Promise<void>;getAllKeys():Promise<readonly string[]>;
 };
+export type ExactAccountSource=Readonly<{key:string;expected:string}>;
 export type DeletionCleanup={receiptSaved:boolean;removed:number;remaining:number;failed:boolean};
 
 /** One write queue per account, including deletion. A verified remote deletion
@@ -75,13 +76,16 @@ export class AccountLocalStorage {
   });
  }
  /** Compare inside the same account queue as normal writes/deletion. No
-  * stale project-card snapshot can overwrite a newer write in this runtime. */
- async compareAndSetItem(key:string,expected:string|null,value:string,isCurrent:()=>boolean=()=>true):Promise<boolean>{
+  * stale project-card snapshot can overwrite a newer write in this runtime.
+  * An optional exact same-owner source is checked inside that same queue. */
+ async compareAndSetItem(key:string,expected:string|null,value:string,isCurrent:()=>boolean=()=>true,source?:ExactAccountSource):Promise<boolean>{
   const owner=accountOwnerForStorageKey(key);
+  if(source&&(!owner||source.key===key||accountOwnerForStorageKey(source.key)!==owner||typeof source.expected!=='string'))return false;
   if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
   return this.serial(owner??'unowned:'+key,async()=>{
    if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
    if(!isCurrent()||await this.raw.getItem(key)!==expected)return false;
+   if(source&&await this.raw.getItem(source.key)!==source.expected)return false;
    if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
    if(!isCurrent())return false;
    await this.raw.setItem(key,value);return true;

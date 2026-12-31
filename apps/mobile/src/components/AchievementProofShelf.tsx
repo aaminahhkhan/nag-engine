@@ -78,7 +78,8 @@ export default function AchievementProofShelf({owner,registerLeave,onBusyChange}
     const photo=await normalizeAchievementPhoto(result.assets[0].uri);
     if(!live.current)return;
     if(!photo){setMessage('Could not fit this photo in the memory archive. Try another photo.');return;}
-    if(draft.photo?.base64!==photo.base64){setPhotoReady(false);setPhotoRevision(n=>n+1);}
+    // A repeated selection of the same image must get a fresh load receipt.
+    setPhotoReady(false);setPhotoRevision(n=>n+1);
     setDraft(old=>old?{...old,photo}:old);
    }catch{if(live.current)setMessage('Could not open a photo. Try again.');}
    finally{picker.current=false;if(live.current)setPicking(false);}
@@ -150,7 +151,7 @@ export default function AchievementProofShelf({owner,registerLeave,onBusyChange}
         <Text style={s.label}>Tell X about it</Text>
         <TextInput accessibilityLabel="Achievement note" value={draft.note} maxLength={500} multiline editable={!blocked}
           onChangeText={note=>setDraft(old=>old?{...old,note}:old)} style={[s.input,s.note]} placeholder="What happened, and why was it important?" placeholderTextColor={blue.secondary}/>
-        {draft.photo?photoFrame(draft.photo,'Selected achievement proof',true):<View style={[s.photoFrame,s.emptyPhoto]}><Text style={s.label}>No photo attached</Text><Text style={s.copy}>Choose a photo or take one on your phone.</Text></View>}
+        {draft.photo?<>{photoFrame(draft.photo,'Selected achievement proof',true)}<Text accessibilityLiveRegion="polite" style={s.privacy}>{photoReady?'Photo ready to review.':'Checking selected photo…'}</Text></>:<View style={[s.photoFrame,s.emptyPhoto]}><Text style={s.label}>No photo attached</Text><Text style={s.copy}>Choose a photo or take one on your phone.</Text></View>}
         <View style={s.row}>{action(picking?'Opening photo picker…':'Choose photo',()=>void choosePhoto())}
           {Platform.OS!=='web'&&action('Take photo',()=>void choosePhoto(true))}
           {draft.photo&&action('Remove photo',()=>{setPhotoReady(false);setPhotoRevision(n=>n+1);setDraft(old=>old?{...old,photo:null}:old);})}</View>
@@ -173,7 +174,7 @@ export default function AchievementProofShelf({owner,registerLeave,onBusyChange}
     </>}
    </ScrollView>
    {archive.ready&&mode!=='library'&&mode!=='backup'&&<View style={s.dock} testID="achievement-memory-dock">
-     {mode==='draft'?<View style={s.twoActions}>{action('Discard achievement',goLibrary,blocked,'danger')}{action('Review achievement',reviewDraft,blocked,'primary')}</View>
+     {mode==='draft'?<View style={s.twoActions}>{action('Discard achievement',goLibrary,blocked,'danger')}{action('Review achievement',reviewDraft,blocked||!!draft?.photo&&!photoReady,'primary')}</View>
      :mode==='review'?<><View style={s.twoActions}>{action('Edit achievement',()=>{setReview(null);setMessage('');})}{action('Keep as memory',()=>void save(),blocked,'primary')}</View>{action('Discard achievement',goLibrary,blocked,'danger')}</>
      :mode==='remove'&&current?<View style={s.twoActions}>{action('Keep memory',()=>setRemoving(false))}{action('Confirm remove memory',()=>void remove(current.id),blocked,'danger')}</View>
      :<View style={s.twoActions}>{action('Back to memories',goLibrary,blocked)}{current&&action('Remove memory',()=>setRemoving(true),blocked,'danger')}</View>}

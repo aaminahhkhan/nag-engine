@@ -248,3 +248,23 @@ describe('explicit unfinished onboarding recovery',()=>{
   expect((await deletion).failed).toBe(false);expect(values.has(backup)).toBe(false);expect(values.has(source)).toBe(false);expect(values.get(other)).toBe('other original');
  });
 });
+
+describe('exact owner-local evidence source guard',()=>{
+ it('requires current same-owner source and destination bytes without altering source',async()=>{
+  const {storage,values}=fixture(),target=key('project-cards',A),source=key('achievement-proof',A)+'/exact';
+  values.set(source,'reviewed photo');
+  expect(await storage.compareAndSetItem(target,'private A','linked A',()=>true,{key:source,expected:'reviewed photo'})).toBe(true);
+  expect(values.get(source)).toBe('reviewed photo');expect(values.get(target)).toBe('linked A');
+  expect(await storage.compareAndSetItem(target,'linked A','stale',()=>true,{key:source,expected:'old photo'})).toBe(false);
+  expect(await storage.compareAndSetItem(target,'linked A','foreign',()=>true,{key:key('project-cards',B),expected:'private B'})).toBe(false);
+  expect(await storage.compareAndSetItem(target,'linked A','same',()=>true,{key:target,expected:'linked A'})).toBe(false);
+  expect(values.get(target)).toBe('linked A');
+ });
+ it('does not link a source removed earlier in the same owner queue',async()=>{
+  const {storage,values}=fixture(),target=key('project-cards',A),source=key('achievement-proof',A)+'/exact';
+  values.set(source,'reviewed photo');
+  const remove=storage.removeItem(source);
+  const add=storage.compareAndSetItem(target,'private A','linked A',()=>true,{key:source,expected:'reviewed photo'});
+  await remove;expect(await add).toBe(false);expect(values.get(target)).toBe('private A');
+ });
+});

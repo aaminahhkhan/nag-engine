@@ -1,3 +1,4 @@
+import type {ExactAccountSource} from '@foundation/core/src/planner/accountLocalStorage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
 import {Platform} from 'react-native';
@@ -52,7 +53,7 @@ export function useProjectCards(userId: string, timeZone: string) {
     return () => { active = false; ++generation.current;openedKey.current=null; };
   }, [key,backupKey,userId,retry,publish,updateRecovery,updateCopy]);
 
-  const writeAll = useCallback(async (change: (before: ProjectCard[]) => ProjectCard[], guard:()=>boolean=()=>true) => {
+  const writeAll = useCallback(async (change: (before: ProjectCard[]) => ProjectCard[], guard:()=>boolean=()=>true,source?:ExactAccountSource) => {
     if (!ready || locked.current || openedKey.current!==key || !guard()) return false;
     const version=generation.current;
     const current=()=>generation.current===version&&openedKey.current===key&&guard();
@@ -63,7 +64,7 @@ export function useProjectCards(userId: string, timeZone: string) {
       const next = change(latest.current);
       if(next===latest.current)return true;
       const bytes=JSON.stringify(next);
-      const commit=()=>AsyncStorage.compareAndSetItem(key,savedBytes.current,bytes,current);
+      const commit=()=>AsyncStorage.compareAndSetItem(key,savedBytes.current,bytes,current,source);
       // Compatible LifeQuest browser tabs cooperate on the same document lock;
       // native uses the shared account-storage queue, not a separate writer.
       const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
@@ -87,7 +88,7 @@ export function useProjectCards(userId: string, timeZone: string) {
       if(mounted.current)setSaving(false);
     }
   }, [key, ready,publish]);
-  const write=useCallback((change:(before:ProjectCard[])=>ProjectCard[],guard:()=>boolean=()=>true)=>writeAll(all=>{const before=activeLatest.current,next=change(before);return next===before?all:mergeActiveProjectCards(all,next);},guard),[writeAll]);
+  const write=useCallback((change:(before:ProjectCard[])=>ProjectCard[],guard:()=>boolean=()=>true,source?:ExactAccountSource)=>writeAll(all=>{const before=activeLatest.current,next=change(before);return next===before?all:mergeActiveProjectCards(all,next);},guard,source),[writeAll]);
   const changeArchive=useCallback(async(expected:ProjectCard,action:'archive'|'restore',scope:ProjectArchive,guard:()=>boolean)=>{let blocker='',changed=false;const ok=await writeAll(all=>{const result=applyProjectArchiveChange(all,expected,action,scope);if('error'in result){blocker=result.error;return all;}changed=true;return result.cards;},guard);return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the exact saved card. Reload before trying again.':undefined)};},[writeAll]);
   const verifyCurrent=useCallback(async(expected:ProjectCard[])=>{
     const version=generation.current;
