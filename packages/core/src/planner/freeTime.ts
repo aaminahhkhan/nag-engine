@@ -34,7 +34,10 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
   const today=options.timeZone?profileDayKey(now,options.timeZone):null;
   const startOf = (task: PlannerTask) => task.scheduled_at ? new Date(task.scheduled_at).getTime() : NaN;
   const pending = tasks.filter(task=>task.status==='pending'&&(!today||!task.occurrence_date||task.occurrence_date===today));
-  const fixed=pending.filter(task=>!!(task.scheduled_at||task.schedule_time));
+  const yesterday=today?new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10):null;
+  const carryover=tasks.filter(task=>!!yesterday&&task.status==='pending'&&task.occurrence_date===yesterday&&
+    (!task.scheduled_at||profileDayKey(task.scheduled_at!,options.timeZone!)===yesterday));
+  const fixed=[...pending,...carryover].filter(task=>!!(task.scheduled_at||task.schedule_time));
   const unknownTime=fixed.find(task=>!Number.isFinite(startOf(task)));
   const unknownEnd=fixed.find(task=>startOf(task)<=current&&taskMissingPlanDetails(task).duration);
   const blocks = (options.commitments ?? []).flatMap(({starts_at, ends_at}) => {

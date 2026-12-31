@@ -97,7 +97,7 @@ import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,ty
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice,sameFreeTimeLearning, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyCreditRead, studyCreditRecap, studyCreditReply, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
-import {checkInAdviceMatches,type CheckInAdviceSeed} from '@foundation/core';
+import {checkInAdviceMatches,makeDirectTaskAdvice,type CheckInAdviceSeed} from '@foundation/core';
 import EarlyDepartureReview from './EarlyDepartureReview';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
@@ -1327,7 +1327,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     finally{clearTimeout(timer);if(serial===routineSerial.current){routineLock.current=false;setRoutineOpening(false);}}
   };
   const suggestWork = (until: number,skipPreference=false) => {
-    keepStudyOffer(null);setRestOfferUntil(null);setRestOfferEnds(null);
+    keepStudyOffer(null);keepCheckInAdvice(null);setRestOfferUntil(null);setRestOfferEnds(null);
     const current = new Date();
     if (until <= current.getTime()) {
       say('That window has passed. How much time do you have now?');
@@ -1349,7 +1349,14 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(choice.kind==='task'||choice.kind==='study'||choice.kind==='learning')setRestOfferEnds(current.getTime()+choice.reservedRestMinutes*60000);
     }
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
-    else if (choice.kind === 'task') sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
+    else if (choice.kind === 'task') {
+      sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
+      const advice=makeDirectTaskAdvice(choice,tasks,{at:current.getTime(),until,restEndsAt:current.getTime()+(choice.reservedRestMinutes??0)*60000,zone:timeZone});
+      if(advice&&onOpenCheckInAdvice){
+        if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();startFollowing(true);}
+        keepCheckInAdvice({owner:ownerId,day:today,zone:timeZone,advice});
+      }
+    }
     else if(choice.kind==='study'){
       // The actionable result owns the viewport, not the input keyboard.
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();startFollowing(true);}
@@ -1382,6 +1389,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(restOfferUntil===null||restOfferEnds===null||!restAllowedNow()||!active)return;
     const next=makeRestFollowUp(ownerId,today,timeZone,Date.now(),restOfferUntil,restOfferEnds);
     if(!next){setRestOfferUntil(null);setRestOfferEnds(null);say('That little window is already ending. Let’s leave it free.');return;}
+    if(adviceRef.current?.advice.mode==='direct-gap')keepCheckInAdvice(null);
     restFollowRef.current=next;setRestFollowUp(next);setRestFollowUpReady(null);setRestOfferUntil(null);setRestOfferEnds(null);
     say('Alright, I’ll check in when that bit of rest is over, if you keep this chat open. No phone alarm, and nothing gets scheduled.');
   };
@@ -1436,6 +1444,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   };
 
   const openBreak=(kind:BreakGameKind)=>{
+    if(adviceRef.current?.advice.mode==='direct-gap')keepCheckInAdvice(null);
     setBreakMenu(false);keepBreak(startBreakGame(kind,breakStarts.current[kind]++));setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
     say(kind==='riddles'?'Right. No pressure, just a few riddles.':'Alright, I’ll give you three statements. Find the one that’s false.');
   };
@@ -3702,12 +3711,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           const {target,startsAt,endsAt}=checkInAdvice.advice,format=(at:number)=>new Date(at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',timeZone});
           const label=target.kind==='task'?'Open saved task':target.kind==='study'?'Open saved study block':'Open saved learning step';
           return <View testID="chat-checkin-advice" style={styles.freeStudyOffer}>
-            <Text style={styles.freeStudyKicker}>AFTER YOUR ESTIMATED REST</Text>
+            <Text style={styles.freeStudyKicker}>{checkInAdvice.advice.mode==='direct-gap'?'ONE TASK THAT FITS':'AFTER YOUR ESTIMATED REST'}</Text>
             <Text accessibilityRole="header" style={styles.freeStudyTitle}>{target.kind==='task'?'One possible task':target.kind==='study'?target.exam:target.project}</Text>
             <Text style={styles.freeStudyCopy}>{target.kind==='task'?target.title+' · '+target.minutes:target.kind==='study'?(target.session.topic||target.exam)+' · '+target.session.minutes:target.step.title+' · '+target.step.minutes} min</Text>
-            <Text style={styles.freeStudyCopy}>{format(startsAt)} – {format(endsAt)} · estimated only. Open the saved entry to review it; nothing starts or gets added.</Text>
+            <Text style={styles.freeStudyCopy}>{checkInAdvice.advice.mode==='direct-gap'?'Within your chosen gap (until '+format(endsAt)+').':format(startsAt)+' – '+format(endsAt)+' · estimated only.'} Open the saved entry to review it; nothing starts or gets added.</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={checkInAdviceOpening||busy} accessibilityState={{disabled:checkInAdviceOpening||busy}} style={styles.primary} onPress={()=>void openCheckInAdvice(checkInAdvice)}><Text style={styles.primaryText}>{checkInAdviceOpening?'Checking saved plan…':label}</Text></Pressable>
-            <Pressable accessibilityRole="button" style={[styles.freeChoiceButton,styles.freeChoiceLeave]} disabled={checkInAdviceOpening} onPress={()=>{keepCheckInAdvice(null);say('Okay. Leave that time for yourself. Nothing changed.');}}><Text style={styles.freeChoiceLeaveLabel}>Keep time free</Text></Pressable>
+            <Pressable accessibilityRole="button" style={[styles.freeChoiceButton,styles.freeChoiceLeave]} disabled={checkInAdviceOpening} onPress={()=>{keepCheckInAdvice(null);setRestOfferUntil(null);setRestOfferEnds(null);say('Okay. Leave that time for yourself. Nothing changed.');}}><Text style={styles.freeChoiceLeaveLabel}>Keep time free</Text></Pressable>
           </View>;
         })()}
         {studyOffer?.kind==='study'&&offerIsCurrent(studyOffer)&&<View testID="chat-free-study-offer" style={styles.freeStudyOffer}>

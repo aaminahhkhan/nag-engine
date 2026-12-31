@@ -646,8 +646,8 @@ function SignedInShell({
     const remote=checkInSnapshotTasks(snapshot.rows,checkInAdviceLive.current.tasks);
     return checkInAdviceMatches(seed,origin.owner,origin.day,origin.zone,new Date(Math.max(Date.now(),Date.parse(snapshot.at))),remote.tasks,origin.cards,checkInAdviceLive.current.blocks,remote.excluded)&&current();
   };
-  const openCheckInAdvice=async(seed:CheckInAdviceSeed,guard:()=>boolean)=>{
-    const stillCurrent=()=>routeRef.current==='chat'&&guard();
+  const openCheckInAdvice=async(seed:CheckInAdviceSeed,guard:()=>boolean,from:'chat'|'agenda'='chat')=>{
+    const stillCurrent=()=>routeRef.current===from&&guard();
     if(!await verifyCheckInAdviceSource(seed,stillCurrent)||!stillCurrent())return false;
     const target=seed.advice.target;
     if(target.kind==='learning'){
@@ -660,7 +660,7 @@ function SignedInShell({
     if(!entry)return false;
     return guardedRoute('agenda',()=>{
       setHomeWindowFocus({owner:seed.owner,day:seed.day,zone:seed.zone,checkIn:seed,entry});
-      setReturnToTimeline(true);setReturnToStudy(false);setReturnToUpcoming(false);setTimelineChatFocus(undefined);setInitialRecovery(false);setRecoveryOrigin('chat');setAgendaAlert(null);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setSelectedPrayerId(undefined);setAgendaEntryVersion(n=>n+1);setRouteRaw('agenda');
+      setReturnToTimeline(true);setReturnToStudy(false);setReturnToUpcoming(false);setTimelineChatFocus(undefined);setInitialRecovery(false);setRecoveryOrigin(from==='chat'?'chat':null);setAgendaAlert(null);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setSelectedPrayerId(undefined);setAgendaEntryVersion(n=>n+1);setRouteRaw('agenda');
     });
   };
   const scopeMatches=homeWindowFocus&&homeWindowReady&&homeWindowFocus.owner===session.user.id&&homeWindowFocus.day===data.todayDate&&homeWindowFocus.zone===data.timezone&&profileDayKey(new Date(),data.timezone)===data.todayDate;
@@ -1212,7 +1212,7 @@ function SignedInShell({
           onOpenRecall={seed=>{if(!verifyStudyRecallSeed(seed,session.user.id,data.todayDate,data.timezone,projects.cards)||!projects.ready||projects.saving||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;setStudyRecallSeed(seed);setStudyRecallReturn({owner:seed.owner,day:seed.day,zone:seed.zone,cardId:seed.original.id,sessionId:seed.session.id});setReturnToTimeline(false);setReturnToStudy(true);setRoute('study-recall');}}
           reminderFocus={agendaAlert?{key:JSON.stringify(agendaAlert),taskId:alertFocus?.kind==='task'?alertFocus.task.id:null,checking:data.loading}:undefined} onClearReminderFocus={()=>setAgendaAlert(null)}
           timelineFocus={returnToTimeline&&timelineChatFocus?.date?{date:timelineChatFocus.date,calendarReady:data.calendarSnapshotReady,valid:timelineChatFocus.owner===session.user.id&&timelineChatFocus.today===data.todayDate&&timelineChatFocus.zone===data.timezone&&!data.calendarChanging&&profileDayKey(new Date(),data.timezone)===data.todayDate&&weeklyOverviewContainsDate(data.todayDate,timelineChatFocus.date)}:undefined}
-          homeWindowFocus={returnToTimeline?homeFocusedTimeline:undefined} onClearHomeWindowFocus={()=>setHomeWindowFocus(undefined)} onVerifyHomeWindowFocus={verifyHomeFocusedEntry}
+          homeWindowFocus={returnToTimeline?homeFocusedTimeline:undefined} onClearHomeWindowFocus={()=>setHomeWindowFocus(undefined)} onVerifyHomeWindowFocus={verifyHomeFocusedEntry} onOpenFreeTask={(seed,guard)=>openCheckInAdvice(seed,guard,'agenda')}
           onClearTimelineFocus={()=>{setTimelineChatFocus(current=>current?{...current,date:undefined}:undefined);setAgendaDateTaskNotice(undefined);}}
           onReopenTimelineFocus={timelineReopen?reopenTimelineDate:undefined}
           dateCreationNotice={agendaDateTaskNotice&&agendaDateTaskNotice.owner===session.user.id&&agendaDateTaskNotice.day===data.todayDate&&agendaDateTaskNotice.zone===data.timezone?{message:agendaDateTaskNotice.message,date:agendaDateTaskNotice.date,canOpen:weeklyOverviewContainsDate(data.todayDate,agendaDateTaskNotice.date)}:undefined}

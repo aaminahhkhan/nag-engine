@@ -4,6 +4,7 @@ import type { HomeTaskItem } from '../home/taskOrdering';
 import { chooseFreeTimeActivity,type FreeTimeActivityChoice } from './freeTime';
 import {agendaTimeline,type TimelineEntry} from './agendaTimeline';
 import type {AgendaPlanSource} from './agendaBatchSchedule';
+import {remainingReservedRest} from './restFollowUp';
 import { nextLocalDayBoundary } from './agendaDayPreview';
 import {activeStudyBlocks,type NamedStudyBlock} from './taskMove';
 import type {ProjectCard} from './projects';
@@ -135,7 +136,9 @@ export type CheckInAdviceTarget =
   | {kind:'task';id:string;taskId:string;title:string;minutes:number;important:boolean}
   | {kind:'study';cardId:string;exam:string;deadline:string;session:Extract<FreeTimeActivityChoice,{kind:'study'}>['session']}
   | {kind:'learning';cardId:string;project:string;deadline:string;step:Extract<FreeTimeActivityChoice,{kind:'learning'}>['step']};
-export type CheckInAdvice={at:number;travel:number;rest:number;window:number;startsAt:number;endsAt:number;excluded:string[];target:CheckInAdviceTarget};
+type EstimatedCheckInAdvice={mode?:'check-in';at:number;travel:number;rest:number;window:number;startsAt:number;endsAt:number;excluded:string[];target:CheckInAdviceTarget};
+type DirectTaskAdvice={mode:'direct-gap';at:number;restEndsAt:number;until:number;startsAt:number;endsAt:number;target:Extract<CheckInAdviceTarget,{kind:'task'}>};
+export type CheckInAdvice=EstimatedCheckInAdvice|DirectTaskAdvice;
 export type CheckInAdviceSeed={owner:string;day:string;zone:string;advice:CheckInAdvice};
 type CheckInPlan=ReturnType<typeof planDayCheckIn>;
 
@@ -155,12 +158,27 @@ export function makeCheckInAdvice(plan:CheckInPlan,tasks:readonly Task[],input:{
  const target=checkInAdviceTarget(plan.choice,tasks);
  return target?{at:input.at,travel:input.travel,rest:input.rest,window:input.window,startsAt:plan.startsAt.getTime(),endsAt:plan.endsAt.getTime(),excluded:[...input.excluded],target}:null;
 }
+// Direct free-time advice represents only a user-chosen gap. No fictional
+// arrival, appointment or after-travel window is introduced.
+export function makeDirectTaskAdvice(choice:FreeTimeActivityChoice,tasks:readonly Task[],input:{at:number;until:number;restEndsAt:number;zone:string}):DirectTaskAdvice|null{
+ const {at,until,restEndsAt,zone}=input;
+ if(choice.kind!=='task'||![at,until,restEndsAt].every(Number.isFinite)||until<=at||until-at>240*MINUTE||restEndsAt>until)return null;
+ let endsAt:number;try{endsAt=Math.min(until,nextLocalDayBoundary(new Date(at),zone));}catch{return null;}
+ const target=checkInAdviceTarget(choice,tasks),startsAt=Math.max(at,restEndsAt);
+ return target?.kind==='task'&&startsAt<endsAt?{mode:'direct-gap',at,until,restEndsAt,startsAt,endsAt,target}:null;
+}
 /** Retain the chosen interval boundary and prior suggestion exclusions. An
  * elapsed estimate cannot turn into a new or longer gap, even if it fits. */
 export function checkInAdviceMatches(seed:CheckInAdviceSeed,owner:string,day:string,zone:string,now:Date,tasks:readonly Task[],cards:readonly ProjectCard[],blocks:readonly NamedStudyBlock[],additionalExclusions:readonly string[]=[]):boolean{
  const a=seed.advice,ms=now.getTime();
  if(!owner||seed.owner!==owner||seed.day!==day||seed.zone!==zone||profileDayKey(now,zone)!==day||
     !Number.isFinite(ms)||ms>=a.endsAt||profileDayKey(new Date(a.at),zone)!==day)return false;
+ if(a.mode==='direct-gap'){
+  if(ms<a.at||!Number.isFinite(a.until)||!Number.isFinite(a.restEndsAt)||a.endsAt>a.until)return false;
+  const choice=chooseFreeTimeActivity(tasks,cards,now,new Date(a.endsAt),{timeZone:zone,commitments:blocks,reserveFirstMinutes:remainingReservedRest(a.restEndsAt,ms),excludedIds:new Set(additionalExclusions)});
+  const target=checkInAdviceTarget(choice,tasks);
+  return !!target&&JSON.stringify(target)===JSON.stringify(a.target);
+ }
  const plan=planDayCheckIn(tasks,{checkedInAt:new Date(a.at),now,travel:a.travel,rest:a.rest,window:a.window,exclude:new Set([...a.excluded,...additionalExclusions]),timeZone:zone,studyBlocks:blocks,cards});
  if(plan.kind!=='proposal'||plan.startsAt.getTime()<a.startsAt||plan.endsAt.getTime()!==a.endsAt)return false;
  const target=checkInAdviceTarget(plan.choice,tasks);

@@ -245,3 +245,33 @@ describe('exact after-rest review',()=>{
   expect(interpretPlannerMessage('What should I do with 25 minutes tomorrow?')).toEqual({kind:'clarify',reason:'free_window'});
  });
 });
+
+import {chooseFreeTimeActivity,makeDirectTaskAdvice} from '../src';
+describe('direct free-time exact task review',()=>{
+ const owner='owner',day='2026-12-23',zone='UTC',now=new Date(day+'T11:00:00Z'),at=+now,until=at+25*60000,restEndsAt=at+5*60000;
+ const task:HomeTaskItem={id:'one',task_id:'task-one',title:'Cedar worksheet',kind:'one_off',effort:2,important:false,duration_min:10,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0};
+ const choice=chooseFreeTimeActivity([task],[],now,new Date(until),{timeZone:zone,reserveFirstMinutes:5});
+ const seed:CheckInAdviceSeed={owner,day,zone,advice:makeDirectTaskAdvice(choice,[task],{at,until,restEndsAt,zone})!};
+ const match=(tasks:HomeTaskItem[]=[task],time=now,excluded:string[]=[])=>checkInAdviceMatches(seed,owner,day,zone,time,tasks,[],[],excluded);
+ it('keeps the original gap and shrinking rest buffer, no invented journey',()=>{
+  expect(seed.advice).toMatchObject({mode:'direct-gap',startsAt:restEndsAt,endsAt:until,target:{kind:'task',id:'one'}});
+  expect(seed.advice).not.toHaveProperty('travel');
+  expect(match()).toBe(true);
+  expect(match([task],new Date(at+12*60000))).toBe(true);
+  expect(match([task],new Date(at+14*60000))).toBe(false);
+  expect(match([task],new Date(until))).toBe(false);
+  expect(checkInAdviceTimelineEntry(seed,[task],[])).toMatchObject({taskId:'one',status:'pending'});
+ });
+ it('refuses a different identity, edited duration, completed target or locked target',()=>{
+  for(const row of [{...task,task_id:'other'},{...task,title:'Changed'},{...task,duration_min:12},{...task,status:'done' as const}])expect(match([row])).toBe(false);
+  expect(match([task],now,['one'])).toBe(false);
+  expect(checkInAdviceMatches(seed,'other',day,zone,now,[task],[],[])).toBe(false);
+ });
+ it('refuses a peer fixed task or still-active previous-day timed entry',()=>{
+  const fixed={...task,id:'fixed',task_id:'fixed-task',schedule_time:'11:10',scheduled_at:day+'T11:10:00Z',duration_min:20};
+  expect(match([task,fixed])).toBe(false);
+  const previous={...fixed,occurrence_date:'2026-12-22',schedule_time:'23:30',scheduled_at:'2026-12-22T23:30:00Z',duration_min:720};
+  expect(match([task,previous])).toBe(false);
+  expect(match([task,{...previous,duration_min:60}])).toBe(true);
+ });
+});

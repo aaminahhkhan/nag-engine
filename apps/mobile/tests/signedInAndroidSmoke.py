@@ -3658,6 +3658,29 @@ def native_free_learning_path():
     # Separate existing fictional owner: no dated study and one saved task
     # with no estimate. Author the actual learning path through the real app.
     credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
+    # Author one ordinary untimed task on the installed app. Both entry
+    # points must show the same exact read-only row, not complete it.
+    button("Chat with X",scroll=True);fill_chat_command("Add: River worksheet review");button("Send message")
+    ui.scroll_find("Task draft");fill("Draft task minutes","10",clear=True);button("Add to Agenda",scroll=True)
+    ui.scroll_find("Added “River worksheet review” to today’s Agenda. No reminder set.")
+    fill_chat_command("What should I do with 25 minutes?");button("Send message");assert_result_keyboard_closed()
+    ui.scroll_find("River worksheet review · 10 min");button("Open saved task",scroll=True)
+    ui.scroll_find("Suggested saved entry");node=ui.scroll_find("Open River worksheet review · Task",exact=False)
+    assert not ui.matching_node(ui.ui_tree(),"Complete task: River worksheet review",exact=True,checkable=True)
+    ui.capture("native-spare-task-x-exact");button(node.get("content-desc"),scroll=True)
+    ui.scroll_find("Review saved task");assert ui.editable_input("Task title").get("text")=="River worksheet review"
+    button("Close");button("← Chat");button("Home");button("Agenda")
+    button("Plan or rest",scroll=True);button("Suggest work for 25 minutes",scroll=True)
+    ui.scroll_find("River worksheet review · about 10 min");button("Open saved task",scroll=True)
+    ui.scroll_find("Suggested saved entry");ui.scroll_find("Open River worksheet review · Task",exact=False)
+    ui.capture("native-spare-task-agenda-exact");button("← Home");ui.find("0 Coins")
+    # Remove this fictional pending task by the ordinary explicit archive
+    # flow, so the existing genuine learning checks retain their scope.
+    button("Chat with X",scroll=True);fill_chat_command("Archive task River worksheet review");button("Send message")
+    ui.scroll_find("Archive this task?");button("Confirm archive task",scroll=True)
+    assert_result_keyboard_closed();ui.find("“River worksheet review” was archived.",exact=False)
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed exact direct free-time task in Chat and Agenda, explicit editor review, no check or rewards.",flush=True)
     button("Cards",scroll=True);button("New card");button("Project",scroll=True)
     fill("Card name","River spare-time learning",clear=True);button("Save card",scroll=True)
     ui.scroll_find("River spare-time learning");button("Home");button("Chat with X",scroll=True)
