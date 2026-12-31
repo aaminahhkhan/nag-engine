@@ -17,9 +17,10 @@ const filterOptions:TimelineSourceFilter[]=['all',...timelineSources];
 const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,'check-in':semantic.care,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus,onReopenFocus,onOpenWeek,onCancelCardOnlyOpen}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,homeWindowFocus,onClearHomeWindowFocus,onClearFocus,onReopenFocus,onOpenWeek,onCancelCardOnlyOpen}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
+  homeWindowFocus?:{entry:TimelineEntry|null;checking:boolean};onClearHomeWindowFocus?:()=>void;
   focus?:{date:string;valid:boolean;calendarReady?:boolean};onClearFocus?:()=>void;onReopenFocus?:()=>void;onOpenWeek?:()=>void;onCancelCardOnlyOpen?:()=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
   projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
@@ -30,19 +31,26 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
 
   const [source,setSource]=useState<TimelineSourceFilter>('all');
   const [filterOpen,setFilterOpen]=useState(false);
-  const canFilter=!focus||focus.valid;
+  const canFilter=!homeWindowFocus&&(!focus||focus.valid);
   const [cardOnlyScope,setCardOnlyScope]=useState<string|null>(null);
   const scope=JSON.stringify([today,timeZone,focus?.date,focus?.valid]);
-  const allEntries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders,ready&&canFilter);
+  const allEntries=homeWindowFocus?[]:agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders,ready&&canFilter);
   const datedEntries=focus?(focus.valid?allEntries.filter(row=>row.day===focus.date):[]):allEntries;
   const cardOnlyCount=datedEntries.filter(row=>row.cardOnlyStudy).length;
   const cardOnlyVisible=ready&&canFilter&&cardOnlyScope===scope&&cardOnlyCount>0;
   useEffect(()=>{if(!ready||!canFilter||!cardOnlyCount||(cardOnlyScope!==null&&cardOnlyScope!==scope))setCardOnlyScope(null);},[ready,canFilter,cardOnlyCount,cardOnlyScope,scope]);
-  const {visible:entries,counts}=filterAgendaTimeline(cardOnlyVisible?datedEntries:datedEntries.filter(row=>!row.cardOnlyStudy),source);
+  const {visible:filtered,counts}=filterAgendaTimeline(cardOnlyVisible?datedEntries:datedEntries.filter(row=>!row.cardOnlyStudy),source);
+  // The selected window uses the very same row and optional normal toggle as
+  // the full Timeline. Nothing is duplicated or re-ordered in the full day.
+  const entries=homeWindowFocus?(ready&&homeWindowFocus.entry?[homeWindowFocus.entry]:[]):filtered;
   const rendered=useLargeAgendaRows(JSON.stringify([today,timeZone,source,focus?.date,focus?.valid,cardOnlyVisible]),entries);
   const selectSource=(next:TimelineSourceFilter)=>{onCancelCardOnlyOpen?.();setSource(next);setFilterOpen(false);};
   return <View testID="agenda-timeline" style={styles.root}>
-    <View style={styles.intro}>
+    {homeWindowFocus?<View testID="timeline-home-window-focus" style={styles.windowFocus}>
+      <Text accessibilityRole="header" style={styles.windowFocusTitle}>Selected saved window</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.windowFocusCopy}>{homeWindowFocus.checking?'Checking the saved window…':ready&&homeWindowFocus.entry?'Open the saved entry for details. Opening it does not change your plan.':'The selected window or calendar no longer matches. No other entry was selected.'}</Text>
+      <Pressable accessibilityRole="button" onPress={onClearHomeWindowFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show full timeline</Text></Pressable>
+    </View>:<View style={styles.intro}>
       <Text accessibilityRole="header" style={styles.introHeading}>{focus?'Agenda for '+formatProjectDate(focus.date):'Today and ahead'}</Text>
       <Text style={styles.introCopy}>{focus?(focus.valid?(cardOnlyCount?'Showing this saved date. Card-only study is optional.':'Showing this saved calendar date.'):'The selected date has not changed. The earlier calendar is no longer current.'):'Open a row for details. Only today’s tasks and Agenda-linked study can be checked here.'}</Text>
       {focus&&!focus.valid?<View testID="timeline-stale-date" style={styles.stalePanel}>
@@ -51,12 +59,12 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
         {!!onReopenFocus&&<Pressable accessibilityRole="button" accessibilityLabel={'Reopen '+formatProjectDate(focus.date)} onPress={onReopenFocus} style={[buttons.primary,styles.reopenButton]}><Text style={buttons.label}>{'Reopen '+formatProjectDate(focus.date)}</Text></Pressable>}
         <Pressable accessibilityRole="button" onPress={onClearFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show all dates</Text></Pressable>
       </View>:focus&&<Pressable accessibilityRole="button" onPress={onClearFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show all dates</Text></Pressable>}
-    </View>
-    {!focus&&!!onOpenWeek&&<Pressable accessibilityRole="button" accessibilityLabel="Week at a glance" onPress={onOpenWeek} style={({pressed})=>[styles.weekEntry,pressed&&buttons.pressed]}>
+    </View>}
+    {!homeWindowFocus&&!focus&&!!onOpenWeek&&<Pressable accessibilityRole="button" accessibilityLabel="Week at a glance" onPress={onOpenWeek} style={({pressed})=>[styles.weekEntry,pressed&&buttons.pressed]}>
       <View style={styles.weekLabel}><Text style={styles.weekTitle}>Week at a glance</Text><Text style={styles.weekCopy}>Compare task & study estimates for seven days.</Text></View>
       <Text accessible={false} style={styles.weekArrow}>›</Text>
     </Pressable>}
-    {(!focus||focus.valid)&&<View style={styles.actions}>
+    {!homeWindowFocus&&(!focus||focus.valid)&&<View style={styles.actions}>
     {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.managementAction,styles.careAction]}><Text style={[review.actionText,styles.managementText,styles.careActionText]}>Manage protected time</Text></Pressable>}
     {!!onPrivateReminders&&<Pressable accessibilityRole="button" onPress={onPrivateReminders} style={[review.lightButton,styles.managementAction,styles.privateAction]}><Text style={[review.actionText,styles.managementText,styles.privateActionText]}>Private reminders</Text></Pressable>}
     </View>}
@@ -97,7 +105,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
         <Text style={review.actionText}>Reload study plans</Text></Pressable>}
     </View>}
     {!ready && <Text accessibilityLiveRegion="polite" style={review.streamMeta}>Some plans are still loading or unavailable. This is not the complete timeline yet.</Text>}
-    {ready && (!focus||focus.valid) && !entries.length && <View style={review.panel}>
+    {!homeWindowFocus&&ready && (!focus||focus.valid) && !entries.length && <View style={review.panel}>
       <Text accessibilityRole="header" style={review.heading}>{source!=='all'?'No matching entries':focus?'No saved Agenda entries on this date':'No scheduled items'}</Text>
       <Text style={review.body}>{source!=='all'?'Choose another source or clear the filter. Nothing was changed.':'Add a task or link a study session from Cards.'}</Text>
     </View>}
@@ -130,6 +138,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
   </View>;
 }
 const styles=StyleSheet.create({
+  windowFocus:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:10,gap:5},windowFocusTitle:{fontSize:17,fontWeight:'800',color:semantic.plan.ink},windowFocusCopy:{fontSize:13,lineHeight:18,color:semantic.plan.ink},
  weekEntry:{minHeight:64,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:10,flexDirection:'row',alignItems:'center',gap:8},
  weekLabel:{flex:1,minWidth:0,gap:3},weekTitle:{fontSize:15,fontWeight:'800',color:semantic.plan.ink},weekCopy:{fontSize:12,lineHeight:17,color:semantic.plan.ink},weekArrow:{fontSize:25,color:semantic.plan.ink,fontWeight:'700'},
 

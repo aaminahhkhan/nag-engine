@@ -26,3 +26,51 @@ describe('Home saved non-task schedule',()=>{
   expect(homeSchedulePreview([], [{...overnight,ends_at:'bad'}],now,zone,true)).toEqual({kind:'unverified'});
  });
 });
+
+import {activeStudyBlocks,protectedTimeBlocks,homeScheduleSelection,homeWindowTimelineEntry,sameHomeWindowTarget,sameHomeWindowEntry,type HomePublicWindowTarget,type ProjectCard,type ProtectedTime} from '../src';
+const day='2026-12-23';
+describe('Home exact saved window entry',()=>{
+ const sleep:ProtectedTime={id:'overnight',title:'Personal sleep name',kind:'rest',day:'2026-12-22',time:'23:30',minutes:180};
+ const tuition:ProtectedTime={id:'class',title:'Private custom teaching name',kind:'work',day,time:'17:00',minutes:60};
+ const other:ProtectedTime={...tuition,id:'other',title:'Another same-time commitment'};
+ const at=new Date('2026-12-23T11:00:00Z');
+ const choose=(rows:ProtectedTime[],clock=at)=>homeScheduleSelection([],protectedTimeBlocks(rows,clock,zone),clock,zone,true,rows);
+ it('picks the exact protected source despite identical clock and keeps authored titles only in Agenda',()=>{
+  const selected=choose([tuition,other]);
+  expect(selected.preview).toEqual({kind:'upcoming',label:'Work / tuition',clock:'17:00 – 18:00',overlaps:0});
+  const target=selected.target as HomePublicWindowTarget;
+  expect(target.id).toBe('protected:class:'+day);
+  const row=homeWindowTimelineEntry(target,[],[tuition,other],day,zone);
+  expect(row).toMatchObject({source:'personal',protectedId:'class',title:tuition.title,day,time:'17:00'});
+  expect(homeWindowTimelineEntry(target,[],[other],day,zone)).toBeNull();
+  expect(homeWindowTimelineEntry(target,[],[{...tuition,time:'17:01'}],day,zone)).toBeNull();
+  expect(homeWindowTimelineEntry(target,[],[tuition,tuition],day,zone)).toBeNull();
+  expect(homeWindowTimelineEntry(target,[],[tuition],day,'UTC')).toBeNull();
+  expect(sameHomeWindowTarget(choose([other]).target,target)).toBe(false);
+ });
+ it('opens the real continuation slice, not the original or following day and never a private reminder identity',()=>{
+  const clock=new Date('2026-12-22T20:30:00Z'),selection=choose([sleep],clock);
+  expect(selection.preview).toMatchObject({label:'Rest',clock:'From yesterday – 02:30'});
+  const target=selection.target as HomePublicWindowTarget;
+  expect(homeWindowTimelineEntry(target,[],[sleep],day,zone)).toMatchObject({key:'personal:overnight:2026-12-22:on:'+day,day,time:'00:00',endTime:'02:30'});
+  expect(homeWindowTimelineEntry(target,[],[sleep],'2026-12-24',zone)).toBeNull();
+  const privateBlock=block('private-identity','10:59:00','11:01:00','medication','Secret label');
+  expect(homeScheduleSelection([],[privateBlock],at,zone,true)).toEqual({preview:{kind:'active',label:'Private time',overlaps:0},target:{source:'private'}});
+ });
+ it('distinguishes linked, card-only and previous-day study, accepts only ordinary completion status changes',()=>{
+  const card:ProjectCard={id:'card',title:'Exam',kind:'exam',dueDate:'2026-12-28',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[{id:'s',day:'2026-12-22',minutes:90,topic:'Topic',complete:false,onAgenda:false,plannedTime:'23:30'}]}};
+  const clock=new Date('2026-12-22T19:30:00Z');
+  const selection=homeScheduleSelection(activeStudyBlocks([card],clock,zone),[],clock,zone,true);
+  const target=selection.target as HomePublicWindowTarget;
+  expect(selection.preview).toMatchObject({label:'Study',clock:'From yesterday – 01:00'});
+  const row=homeWindowTimelineEntry(target,[card],[],day,zone)!;
+  expect(row).toMatchObject({source:'study',cardOnlyStudy:true,day:'2026-12-22',studyRef:{cardId:'card',sessionId:'s'}});
+  expect(homeWindowTimelineEntry(target,[card,card],[],day,zone)).toBeNull();
+  const update=(change:Partial<NonNullable<ProjectCard['studyPlan']>['sessions'][number]>):ProjectCard=>({...card,studyPlan:{...card.studyPlan!,sessions:[{...card.studyPlan!.sessions[0],...change}]}});
+  expect(homeWindowTimelineEntry(target,[update({minutes:85})],[],day,zone)).toBeNull();
+  expect(homeWindowTimelineEntry(target,[card],[],day,'Not/AZone')).toBeNull();
+  expect(sameHomeWindowEntry(row,homeWindowTimelineEntry(target,[update({topic:'Renamed'})],[],day,zone))).toBe(false);
+  expect(sameHomeWindowEntry(row,homeWindowTimelineEntry(target,[update({complete:true})],[],day,zone))).toBe(true);
+  expect(homeWindowTimelineEntry(target,[update({onAgenda:true})],[],day,zone)?.cardOnlyStudy).toBeUndefined();
+ });
+});

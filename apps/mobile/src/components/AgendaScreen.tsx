@@ -51,6 +51,7 @@ type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;initialRecoveryOverview?:import('@foundation/core').RecentRecoveryScope;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
+  homeWindowFocus?:{entry:import('@foundation/core').TimelineEntry|null;checking:boolean};onClearHomeWindowFocus?:()=>void;onVerifyHomeWindowFocus?:(entry:TimelineEntry)=>Promise<boolean>;
   initialSection?: AgendaSection;initialTaskFilter?:{view:AgendaTaskView;work:AgendaWorkFilter};initialSelectedStudy?:StudySessionRef;onOpenRecall?:(seed:StudyRecallSeed)=>void;timelineFocus?:{date:string;valid:boolean;calendarReady?:boolean};onClearTimelineFocus?:()=>void;onReopenTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string;revision?:NamedRevisionSeed};onStudySlotsActive?:(active:boolean)=>void;
@@ -110,7 +111,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
+  initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,homeWindowFocus,onClearHomeWindowFocus,onVerifyHomeWindowFocus,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onOpenWeek,onFindSavedTask,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,reminderReviewSource,onReminderSettings,
@@ -151,8 +152,8 @@ export default function AgendaScreen({
   const [incomingWindow,setIncomingWindow]=useState(initialDayWindow);
   const [moveNotice,setMoveNotice] = useState(initialRoutineStop&&!initialStopCurrent?'That routine or calendar changed. Return to X or reopen the exact routine in Agenda. Nothing stopped.':'');
   const checkInSerial=useRef(0);
-  const checkInLive=useRef({projects,todayDate,timeZone,section,loading,busy,error,timelineFocus});
-  checkInLive.current={projects,todayDate,timeZone,section,loading,busy,error,timelineFocus};
+  const checkInLive=useRef({projects,todayDate,timeZone,section,loading,busy,error,timelineFocus,homeWindowFocus});
+  checkInLive.current={projects,todayDate,timeZone,section,loading,busy,error,timelineFocus,homeWindowFocus};
   useEffect(()=>()=>{++checkInSerial.current;},[]);
   async function openChosenCheckIn(id:string,day:string,serial:number){
     const start=checkInLive.current, cards=start.projects.cards;
@@ -170,8 +171,9 @@ export default function AgendaScreen({
       current.section==='Timeline'&&current.timelineFocus?.date===start.timelineFocus?.date&&current.timelineFocus?.valid===start.timelineFocus?.valid&&
       (!current.timelineFocus||(current.timelineFocus.valid&&current.timelineFocus.date===entry.day))&&!current.loading&&!current.busy&&!current.error&&
       current.projects.ready&&!current.projects.error&&!current.projects.saving&&current.projects.ownerId===start.projects.ownerId&&current.projects.cards===cards&&
-      current.todayDate===start.todayDate&&current.timeZone===start.timeZone&&profileDayKey(new Date(),current.timeZone)===current.todayDate&&entry.day>=current.todayDate&&
-      currentCardOnlyStudyEntry(cards,entry,current.todayDate,current.timeZone);};
+      current.todayDate===start.todayDate&&current.timeZone===start.timeZone&&profileDayKey(new Date(),current.timeZone)===current.todayDate&&
+      (entry.day>=current.todayDate||!!current.homeWindowFocus?.entry&&JSON.stringify(current.homeWindowFocus.entry)===JSON.stringify(entry))&&
+      currentCardOnlyStudyEntry(cards,entry,entry.day<current.todayDate?entry.day:current.todayDate,current.timeZone);};
     const stale=()=>setMoveNotice('That card-only study block or calendar changed. Reload before opening its card. Nothing changed.');
     if(!exact()){stale();return;}
     const valid=await start.projects.verifyCurrent(cards).catch(()=>false);
@@ -386,7 +388,7 @@ export default function AgendaScreen({
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{if(stopping.current)return;onClearReminderFocus?.();setSection(item);setSelectedStudy(null);setStudySaveNotice(false);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
+          accessibilityState={{selected:section===item}} onPress={()=>{if(stopping.current)return;onClearReminderFocus?.();onClearHomeWindowFocus?.();setSection(item);setSelectedStudy(null);setStudySaveNotice(false);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
@@ -539,7 +541,7 @@ export default function AgendaScreen({
             </View>
           </View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline key={JSON.stringify([projects.ownerId,timelineFocus?.date??'all'])}
-            tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers} focus={timelineFocus} onClearFocus={onClearTimelineFocus} onReopenFocus={onReopenTimelineFocus} onOpenWeek={onOpenWeek} onCancelCardOnlyOpen={()=>{++checkInSerial.current;}}
+            tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers} homeWindowFocus={homeWindowFocus} onClearHomeWindowFocus={()=>{++checkInSerial.current;onClearHomeWindowFocus?.();}} focus={timelineFocus} onClearFocus={onClearTimelineFocus} onReopenFocus={onReopenTimelineFocus} onOpenWeek={onOpenWeek} onCancelCardOnlyOpen={()=>{++checkInSerial.current;}}
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
             projectError={projects.error} onRetryProjects={projects.retryLoad} onPlanPrayer={onPlanPrayer} canPlanPrayer={canPlanPrayer}
             getToggle={entry=>{
@@ -551,12 +553,15 @@ export default function AgendaScreen({
               }
               if(entry.source==='study'&&entry.studyRef){
                 const ref=entry.studyRef;
-                return {disabled:!projects.ready||projects.saving||!!projects.error,onPress:()=>{void projects.changeStudy(ref,{kind:'complete',complete:entry.status!=='done'},todayDate);}};
+                return {disabled:!projects.ready||projects.saving||!!projects.error,onPress:()=>{if(!homeWindowFocus){void projects.changeStudy(ref,{kind:'complete',complete:entry.status!=='done'},todayDate);return;}const serial=++checkInSerial.current;void (async()=>{if(!await onVerifyHomeWindowFocus?.(entry).catch(()=>false)||checkInSerial.current!==serial)return;await projects.changeStudy(ref,{kind:'complete',complete:entry.status!=='done'},todayDate);})();}};
               }
               return null;
             }}
-            onOpen={entry=>{
-              const serial=++checkInSerial.current;setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setTaskActionsId(null);
+            onOpen={async entry=>{
+              const serial=++checkInSerial.current;setMoveNotice('');
+              if(homeWindowFocus&&(!await onVerifyHomeWindowFocus?.(entry).catch(()=>false)||checkInSerial.current!==serial))return;
+              setPlannerOpen(false);setIncomingWindow(undefined);setTaskActionsId(null);
+              if(!entry.cardOnlyStudy)onClearHomeWindowFocus?.();
               if(entry.source==='study'&&entry.studyRef){if(entry.cardOnlyStudy)void openCardOnlyStudy(entry,serial);else{setSelectedStudy(entry.studyRef);setSection('Study');}}
               else if(entry.source==='deadline'&&entry.cardId)onOpenCards(entry.cardId);
               else if(entry.source==='check-in'&&entry.cardId)void openChosenCheckIn(entry.cardId,entry.day,serial);

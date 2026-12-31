@@ -986,7 +986,7 @@ def prayer_break():
     # the private protected title or treating it as a checkable task.
     if start.date()==native_now().date():
         ui.wait_either(["Next saved window","Time set aside"]);ui.scroll_find("Prayer break",exact=False);ui.capture("native-home-saved-window")
-        button("Open today's timeline",scroll=True);ui.scroll_find(name+" prayer break");button("← Home");ui.find("0 Coins")
+        button("Open today's timeline",scroll=True);ui.find("Selected saved window");ui.scroll_find(name+" prayer break");ui.capture("native-home-focused-window");button("Show full timeline");ui.scroll_find(name+" prayer break");button("← Home");ui.find("0 Coins")
     # Without an extra swipe, the explicit Home shortcut must bring Cards
     # into view above the fixed X and dock, even with the prayer strip.
     button("Home shortcuts");ui.find("Cards");ui.capture("native-home-shortcuts");button("Cards");ui.find("Your cards");button("Home");ui.find("0 Coins")

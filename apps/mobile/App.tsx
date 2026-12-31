@@ -4,7 +4,7 @@ import AgendaWeekScreen from './src/components/AgendaWeekScreen';
 import {useInAppQuietPause} from './src/lib/useInAppQuietPause';
 import {InAppQuietPauseStrip,type QuietPauseEntry} from './src/components/InAppQuietPauseControls';
 import {taskSpotlightRows,taskSpotlightScopeCurrent,taskSpotlightSelection,type TaskSpotlightSeed} from '@foundation/core';
-import {homeCardDatePreview,sameHomeCardDate,type HomeCardDatePreview} from '@foundation/core';
+import {homeCardDatePreview,sameHomeCardDate,type HomeCardDatePreview,homeScheduleSelection,homeWindowTimelineEntry,sameHomeWindowTarget,sameHomeWindowEntry,type HomeWindowTarget,type HomePublicWindowTarget,type TimelineEntry} from '@foundation/core';
 import {type MemoryManagementSeed} from '@foundation/core';
 import MemoryManagementReview from './src/components/MemoryManagementReview';
 import {type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
@@ -325,6 +325,8 @@ function SignedInShell({
   useEffect(()=>{if(route!=='cards'){setCardArchiveSeed(undefined);archiveChatReply.current=null;setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);}},[route]);
   const [returnToTimeline,setReturnToTimeline] = useState(false);
   const [timelineChatFocus,setTimelineChatFocus]=useState<DatedTimelineFocus>();
+  const [homeWindowFocus,setHomeWindowFocus]=useState<{owner:string;day:string;zone:string;target:HomePublicWindowTarget;entry:TimelineEntry}>();
+  useEffect(()=>{if(route!=='agenda'||!returnToTimeline)setHomeWindowFocus(undefined);},[route,returnToTimeline]);
   useEffect(()=>{if(!returnToTimeline)setTimelineChatFocus(undefined);},[returnToTimeline]);
   const [returnToProofPromise,setReturnToProofPromise]=useState(false);
   const [helpRecordOrigin,setHelpRecordOrigin]=useState<'memory'|'written-memories'|null>(null);
@@ -600,6 +602,41 @@ function SignedInShell({
   const protectedUnresolved=useMemo(()=>unresolvedProtectedTimes(protectedPlan.rows,data.todayDate,data.timezone),[protectedPlan.rows,data.todayDate,data.timezone]);
   const studyClockIssues=useMemo(()=>unresolvedStudySessions(projects.cards,data.todayDate,data.timezone),[projects.cards,data.todayDate,data.timezone]);
   const protectedReady=protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&!protectedUnresolved.length&&!studyClockIssues.length&&!data.calendarChanging&&medicationPlanReady;
+  const homeWindowReady=protectedReady&&projects.ready&&!projects.saving&&!projects.error&&!data.agendaUnavailable&&!data.loading&&!data.error&&profileDayKey(data.now,data.timezone)===data.todayDate;
+  const homeWindowSelection=useMemo(()=>homeScheduleSelection(activeStudyBlocks(projects.cards,data.now,data.timezone),protectedBlocks,data.now,data.timezone,homeWindowReady,protectedPlan.rows),[projects.cards,protectedBlocks,data.now,data.timezone,homeWindowReady,protectedPlan.rows]);
+  const homeWindowLive=useRef({ready:homeWindowReady,epoch:deadlineRouteEpoch.current.epoch});
+  homeWindowLive.current={ready:homeWindowReady&&!data.busy&&!settingsOpen&&!addModalOpen&&!prayerLocationOpen&&!appLocked,epoch:deadlineRouteEpoch.current.epoch};
+  const openHomeWindow=async(expected:HomeWindowTarget)=>{
+    const origin=currentPlan.current,epoch=homeWindowLive.current.epoch;
+    const current=()=>{
+      const fresh=currentPlan.current,at=new Date();
+      if(routeRef.current!=='home'||!homeWindowLive.current.ready||homeWindowLive.current.epoch!==epoch||!samePlanSnapshot(origin)||profileDayKey(at,fresh.zone)!==fresh.day)return false;
+      const privatePlan=privateReminderPlanning(fresh.store,fresh.day,fresh.zone);
+      if(privatePlan.needsReview)return false;
+      const selection=homeScheduleSelection(activeStudyBlocks(fresh.cards,at,fresh.zone),[...protectedTimeBlocks(fresh.protectedPlan,at,fresh.zone),...upcomingPrivateReminderBlocks(privatePlan.points,at)],at,fresh.zone,true,fresh.protectedPlan);
+      return sameHomeWindowTarget(selection.target,expected);
+    };
+    if(!current()||!await verifyPlanSnapshot()||!current())return false;
+    if(expected.source==='private'){
+      setMedicationTarget(undefined);setMedicationFromAgenda(false);setMedicationFromChat(false);setMedicationChatSeed(undefined);setHomeWindowFocus(undefined);return setRoute('medications');
+    }
+    const entry=homeWindowTimelineEntry(expected,origin.cards,origin.protectedPlan,origin.day,origin.zone);
+    if(!entry)return false;
+    return guardedRoute('agenda',()=>{
+      setHomeWindowFocus({owner:origin.owner,day:origin.day,zone:origin.zone,target:expected,entry});
+      setReturnToTimeline(true);setReturnToStudy(false);setReturnToUpcoming(false);setTimelineChatFocus(undefined);setInitialRecovery(false);setRecoveryOrigin(null);setAgendaAlert(null);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setSelectedPrayerId(undefined);setRouteRaw('agenda');
+    });
+  };
+  const openWindowEntry=homeWindowFocus&&homeWindowReady&&homeWindowFocus.owner===session.user.id&&homeWindowFocus.day===data.todayDate&&homeWindowFocus.zone===data.timezone&&profileDayKey(new Date(),data.timezone)===data.todayDate
+    ?homeWindowTimelineEntry(homeWindowFocus.target,projects.cards,protectedPlan.rows,data.todayDate,data.timezone):null;
+  const homeFocusedTimeline=homeWindowFocus?{entry:sameHomeWindowEntry(homeWindowFocus.entry,openWindowEntry)?openWindowEntry:null,checking:!homeWindowReady&&!data.error&&!protectedPlan.error&&!projects.error}:undefined;
+  const activeHomeFocus=useRef({focus:homeWindowFocus,entry:homeFocusedTimeline?.entry});
+  activeHomeFocus.current={focus:homeWindowFocus,entry:homeFocusedTimeline?.entry};
+  const verifyHomeFocusedEntry=async(entry:TimelineEntry)=>{
+    const before=activeHomeFocus.current,origin=currentPlan.current;
+    const current=()=>{const live=activeHomeFocus.current;return routeRef.current==='agenda'&&live.focus===before.focus&&!!live.focus&&live.focus.owner===origin.owner&&live.focus.day===origin.day&&live.focus.zone===origin.zone&&profileDayKey(new Date(),origin.zone)===origin.day&&samePlanSnapshot(origin)&&!!live.entry&&JSON.stringify(live.entry)===JSON.stringify(entry);};
+    return current()&&await verifyPlanSnapshot()&&current();
+  };
   const namedFocusLive=useRef({ready:false,tasks:weekTasks});
   namedFocusLive.current={ready:!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable&&protectedReady&&!projects.error,tasks:weekTasks};
   const checkNamedFocusWindow=(seed:NamedFocusSeed)=>{
@@ -1135,6 +1172,7 @@ function SignedInShell({
           onOpenRecall={seed=>{if(!verifyStudyRecallSeed(seed,session.user.id,data.todayDate,data.timezone,projects.cards)||!projects.ready||projects.saving||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;setStudyRecallSeed(seed);setStudyRecallReturn({owner:seed.owner,day:seed.day,zone:seed.zone,cardId:seed.original.id,sessionId:seed.session.id});setReturnToTimeline(false);setReturnToStudy(true);setRoute('study-recall');}}
           reminderFocus={agendaAlert?{key:JSON.stringify(agendaAlert),taskId:alertFocus?.kind==='task'?alertFocus.task.id:null,checking:data.loading}:undefined} onClearReminderFocus={()=>setAgendaAlert(null)}
           timelineFocus={returnToTimeline&&timelineChatFocus?.date?{date:timelineChatFocus.date,calendarReady:data.calendarSnapshotReady,valid:timelineChatFocus.owner===session.user.id&&timelineChatFocus.today===data.todayDate&&timelineChatFocus.zone===data.timezone&&!data.calendarChanging&&profileDayKey(new Date(),data.timezone)===data.todayDate&&weeklyOverviewContainsDate(data.todayDate,timelineChatFocus.date)}:undefined}
+          homeWindowFocus={returnToTimeline?homeFocusedTimeline:undefined} onClearHomeWindowFocus={()=>setHomeWindowFocus(undefined)} onVerifyHomeWindowFocus={verifyHomeFocusedEntry}
           onClearTimelineFocus={()=>{setTimelineChatFocus(current=>current?{...current,date:undefined}:undefined);setAgendaDateTaskNotice(undefined);}}
           onReopenTimelineFocus={timelineReopen?reopenTimelineDate:undefined}
           dateCreationNotice={agendaDateTaskNotice&&agendaDateTaskNotice.owner===session.user.id&&agendaDateTaskNotice.day===data.todayDate&&agendaDateTaskNotice.zone===data.timezone?{message:agendaDateTaskNotice.message,date:agendaDateTaskNotice.date,canOpen:weeklyOverviewContainsDate(data.todayDate,agendaDateTaskNotice.date)}:undefined}
@@ -1227,7 +1265,7 @@ function SignedInShell({
           displayName={data.displayName}
           userState={data.userState}
           occurrences={data.occurrences}
-          protectedBlocks={protectedBlocks} studyBlocks={activeStudyBlocks(projects.cards,data.now,data.timezone)} protectedReady={protectedReady&&projects.ready&&!projects.saving&&!projects.error&&!data.agendaUnavailable}
+          savedWindow={homeWindowSelection}
           cardDate={homeCardDate} onOpenCardDate={openHomeCardDate}
           prayerOccurrences={data.prayerOccurrences}
           prayerTimeZone={data.timezone}
@@ -1250,7 +1288,7 @@ function SignedInShell({
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onTogglePrayer={(item) => void data.togglePrayer(item)}
           onOpenAgenda={() => {setReturnToTimeline(!!selectedPrayerId);setReturnToStudy(false);setSelectedPrayerId(undefined);setRoute('agenda');}}
-          onOpenTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setReturnToUpcoming(false);setTimelineChatFocus(undefined);setInitialRecovery(false);setRecoveryOrigin(null);setAgendaAlert(null);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setSelectedPrayerId(undefined);setRoute('agenda');}}
+          onOpenTimeline={openHomeWindow}
           onOpenChat={() => setRoute('chat')}
           onOpenCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onOpenHelp={() => setRoute('help')}

@@ -20,8 +20,7 @@ import {
 } from 'react-native';
 import {
   selectHomeTasks,validPlayerProgressState,
-  homePriorityState,homeSchedulePreview,formatProjectDate,type HomeCardDatePreview,
-  type NamedStudyBlock,
+  homePriorityState,formatProjectDate,type HomeCardDatePreview,type HomeScheduleSelection,type HomeWindowTarget,
   equippedPlayerTitle,
   equippedPlayerCharacter,
   equippedPlayerCompanion,
@@ -44,9 +43,7 @@ type HomeScreenProps = {
   displayName: string;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
-  protectedBlocks:NamedStudyBlock[];
-  studyBlocks:NamedStudyBlock[];
-  protectedReady:boolean;
+  savedWindow:HomeScheduleSelection;
   cardDate?:HomeCardDatePreview|null;
   onOpenCardDate?:(expected:HomeCardDatePreview)=>Promise<boolean>;
   prayerOccurrences: PrayerOccurrenceItem[];
@@ -70,7 +67,7 @@ type HomeScreenProps = {
   onToggleTask: (task: HomeTaskItem) => void;
   onTogglePrayer: (item: PrayerOccurrenceItem) => void;
   onOpenAgenda: () => void;
-  onOpenTimeline: () => void;
+  onOpenTimeline: (target:HomeWindowTarget) => Promise<boolean>;
   onOpenChat: () => void;
   onOpenCards: () => void;
   onOpenHelp: () => void;
@@ -136,7 +133,7 @@ const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
 export default function HomeScreen({
   displayName,
   userState,
-  occurrences,protectedBlocks,studyBlocks,protectedReady,cardDate,onOpenCardDate,
+  occurrences,savedWindow,cardDate,onOpenCardDate,
   prayerOccurrences,
   prayerTimeZone,
   selectedPrayerId,
@@ -243,7 +240,16 @@ export default function HomeScreen({
     finally{cardDateLock.current=false;setCardDateOpening(false);finishDestinations();}
   };
   const homeTasks = selectHomeTasks(occurrences, now, 5);
-  const schedule=homeSchedulePreview(studyBlocks,protectedBlocks,now,prayerTimeZone,protectedReady&&!loading&&!error);
+  const schedule=savedWindow.preview;
+  const [windowOpening,setWindowOpening]=useState(false),[windowNotice,setWindowNotice]=useState('');
+  const windowLock=useRef(false);
+  const openWindow=async()=>{
+    if(!savedWindow.target||windowLock.current||busy)return;
+    windowLock.current=true;setWindowOpening(true);setWindowNotice('');
+    try{if(!await onOpenTimeline(savedWindow.target))setWindowNotice('Saved time changed or could not be checked. Open Agenda to review it.');}
+    catch{setWindowNotice('Could not open that saved window. Open Agenda to review it.');}
+    finally{windowLock.current=false;setWindowOpening(false);}
+  };
   const activeProtected=schedule.kind==='active';
   const scheduleKnown=schedule.kind!=='unverified';
   const priority=homePriorityState(homeTasks,now,{planning:activeProtected?'protected':scheduleKnown?'ready':'unverified',
@@ -370,8 +376,9 @@ export default function HomeScreen({
 
             {!loading&&actionableCount>0&&<BlueHourProgress count={completedCount} total={actionableCount} fillTestID="home-progress-fill"/>}
             {(schedule.kind==='active'||schedule.kind==='upcoming')&&<Pressable
-              testID="home-saved-window" accessibilityRole="button" accessibilityLabel="Open today's timeline"
-              onPress={onOpenTimeline} style={({pressed})=>[styles.savedWindow,schedule.kind==='active'?styles.savedActive:styles.savedUpcoming,pressed&&buttonArt.pressed]}>
+              testID="home-saved-window" accessibilityRole="button" accessibilityLabel={savedWindow.target?.source==='private'?'Open private reminders':"Open today's timeline"}
+              accessibilityHint={savedWindow.target?.source==='private'?undefined:'Open the selected saved window in Agenda'}
+              disabled={windowOpening||busy} accessibilityState={{disabled:windowOpening||busy}} onPress={()=>void openWindow()} style={({pressed})=>[styles.savedWindow,schedule.kind==='active'?styles.savedActive:styles.savedUpcoming,pressed&&buttonArt.pressed]}>
               <View style={styles.savedEmblem}><HomeQuestGlyph id={schedule.label==='Study'?'cards':'rest'} size={28}/></View>
               <View style={styles.savedCopy}>
                 <Text style={[styles.savedTitle,{color:schedule.kind==='active'?meaning.care.ink:meaning.plan.ink}]}>{schedule.kind==='active'?(schedule.label==='Study'?'Study time set aside':'Time set aside'):'Next saved window'}</Text>
@@ -379,6 +386,7 @@ export default function HomeScreen({
               </View>
               <Text accessible={false} importantForAccessibility="no" style={styles.savedChevron}>›</Text>
             </Pressable>}
+            {!!windowNotice&&<Text accessibilityRole="alert" style={styles.attentionCopy}>{windowNotice}</Text>}
             {loading ? (
               <View style={styles.stateBox}>
                 <ActivityIndicator color={theme.colors.primary} />
