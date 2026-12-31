@@ -1176,6 +1176,15 @@ def quick_chat_tools():
     time_field=ui.editable_input("Schedule time")
     assert time_field.get("text","") in ("","No fixed time")
     ui.capture("native-practice-routine");button("Close");ui.find("Message X")
+    # A deliverable title includes a cadence word, but the explicit
+    # recurring days/clock stay in the canonical review. No new timed
+    # routine save is attempted in the untimed-only credential fixture.
+    fill_chat_command("Add routine: Cedar weekend review every Sunday and Monday starting tomorrow at 8 am for 15 minutes");button("Send message")
+    for label,value in [("Task title","Cedar weekend review"),("Task date",(native_now().date()+timedelta(days=1)).isoformat()),("Schedule time","08:00"),("Work time in minutes","15")]:
+        assert ui.editable_input(label).get("text")==value
+    for day in ("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"):
+        ui.scroll_find(day);assert ui.find(day,checkable=True).get("checked")==str(day in ("Monday","Sunday")).lower()
+    ui.capture("native-named-routine-reviewed");button("Close");ui.find("Message X")
     fill("Message X","Remind me about Cedar native tea",clear=True);button("Send message")
     ui.scroll_find("When should I remind you about that?",exact=False)
     fill("Message X","tomorrow at 3 pm",clear=True);button("Send message")

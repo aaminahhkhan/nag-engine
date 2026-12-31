@@ -1,6 +1,8 @@
 import {isPrivateReminderText} from './chatPrivateReminder';
 import {isProtectedReminderText} from './chatProtectedTime';
 import {parseChatTaskMetadata,type ChatTaskMetadata} from './chatTaskMetadata';
+import {separateChatTaskTitle,reviewedChatTaskTitle} from './chatTaskTitle';
+import {parseDatedChatTask} from './chatTaskBatch';
 import {validReviewedTaskDate} from './reviewedTaskCreation';
 import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_REPEAT_SOURCE,CHAT_DURATION_SOURCE,normalizeChatClock,resolveChatTaskDay,splitChatDuration,containsUnresolvedChatSchedule,containsChatTimingCue,normalizeChatRepeatDays} from './chatTimeWords';
 import type {CardNextTaskSeed} from './cardNextTask';
@@ -53,7 +55,9 @@ export function parseTimedChatCreation(message:string,today:string):ChatTaskCrea
  if(reminder&&!reminderBody)return {kind:'clarify'};
  const exact=/^(?:please )?(?:add(?: a)? (task|routine)\s*[:–-]\s*|add\s*:\s*|i need to |i have to )(.+)$/i.exec(reminderBody?'Add task: '+reminderBody:normalized);
  if(!exact)return null;
- const attributes=parseChatTaskMetadata(exact[2]);
+ const named=separateChatTaskTitle(exact[2]);
+ if(!named||reminder&&named.literal!==null)return {kind:'clarify'};
+ const attributes=parseChatTaskMetadata(named.body);
  if(!attributes)return {kind:'clarify'};
  const {body,metadata}=attributes;
  if(reminder&&ambiguousReminder.test(body))return {kind:'clarify'};
@@ -73,16 +77,19 @@ export function parseTimedChatCreation(message:string,today:string):ChatTaskCrea
  if(start)rest=rest.slice(0,start.index).trim();
  const routine=repeatSuffix.exec(rest);
  if(routine&&(explicitRoutine||!routine[2].toLowerCase().startsWith('on '))){
-  const title=routine[1].trim(),days=normalizeChatRepeatDays(routine[2]);if(!days||!safeTitle(title)||reminder&&!clock)return {kind:'clarify'};
+  const title=reviewedChatTaskTitle(routine[1].trim(),named.literal,true),days=normalizeChatRepeatDays(routine[2]);if(!days||!title||reminder&&!clock)return {kind:'clarify'};
   const startDay=resolveChatTaskDay(start?.[1]??'today',today);
   if(!startDay)return {kind:'clarify'};
   return {kind:'draft',draft:{title,kind:'routine',clock,durationMinutes:minutes,targetDay:startDay,routineDays:days,...metadata,...(reminder?{reminderRequested:true as const}:{})}};
  }
+ // A conventional name can contain a cadence word while the only actual
+ // schedule is a date. Let the canonical date-only review handle it.
+ if(!explicitRoutine&&!reminder&&!start&&!clock&&parseDatedChatTask(message,today)?.kind==='draft')return null;
  if(explicitRoutine||start||!clock)return {kind:'clarify'};
  const dated=dateSuffix.exec(rest);
- const title=(dated?.[1]??rest).trim(),when=dated?.[2].toLowerCase();
+ const title=reviewedChatTaskTitle((dated?.[1]??rest).trim(),named.literal,true),when=dated?.[2].toLowerCase();
  const day=resolveChatTaskDay(when??'today',today);
- if(!safeTitle(title)||!day)return {kind:'clarify'};
+ if(!title||!day)return {kind:'clarify'};
  return {kind:'draft',draft:{title,kind:'one_off',clock,durationMinutes:minutes,targetDay:day,routineDays:null,...metadata,...(reminder?{reminderRequested:true as const}:{})}};
 }
 
@@ -118,7 +125,10 @@ export function ambiguousTaskClockChoice(message:string,today:string):TaskClockC
  // clocks in that case; retain the existing exact user-entered review.
  if(/^(?:please )?remind me to take\b/i.test(message.trim()))return null;
  const clean=message.trim().replace(/\s+/g,' ');
- const matches=[...clean.matchAll(/\bat\s+(0?[1-9]|1[0-2])(?::([0-5]\d))?(?=$|\s|[,.!?])/gi)];
+ const prefix=/^(?:please )?(?:add(?: a)? (?:task|routine)\s*[:–-]\s*|add\s*:\s*|i need to |i have to |remind me (?:to|about)\s+)/i.exec(clean);
+ const literal=prefix?separateChatTaskTitle(clean.slice(prefix[0].length)):null;
+ const clockStart=prefix&&literal&&literal.literal!==null?prefix[0].length+literal.span:0;
+ const matches=[...clean.matchAll(/\bat\s+(0?[1-9]|1[0-2])(?::([0-5]\d))?(?=$|\s|[,.!?])/gi)].filter(m=>m.index!>=clockStart);
  if(matches.length!==1)return null;
  const m=matches[0],start=m.index!,end=start+m[0].length;
  if(/^\s*[ap]\.?m\.?\b/i.test(clean.slice(end)))return null;

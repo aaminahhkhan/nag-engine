@@ -2,6 +2,7 @@ import { validProjectDate } from './projects';
 import {validLifeQuestTimezone} from './onboarding';
 import {profileDayKey} from '../clock/profileDay';
 import {parseChatTaskMetadata} from './chatTaskMetadata';
+import {separateChatTaskTitle,reviewedChatTaskTitle} from './chatTaskTitle';
 import { normalizeRoutineDays } from './routineDays';
 import {CHAT_DAY_SOURCE,splitChatDuration,resolveChatTaskDay,containsUnresolvedChatSchedule,hasChatCalendarDateHint} from './chatTimeWords';
 
@@ -64,20 +65,23 @@ export function parseDatedChatTask(message:string,today:string):DatedChatTask|nu
  const n=message.trim().replace(/’/g,"'").replace(/\s+/g,' ').replace(/[.!?]+$/,'');
  const explicit=/^(?:please )?(?:add(?: a)? task\s*[:–-]\s*|add\s*:\s*|i need to |i have to )(.+)$/i.exec(n);
  if(!explicit||!validProjectDate(today))return null;
- const attributes=parseChatTaskMetadata(explicit[1]);
+ const named=separateChatTaskTitle(explicit[1]);
+ if(!named)return {kind:'clarify'};
+ const attributes=parseChatTaskMetadata(named.body);
  if(!attributes)return {kind:'clarify'};
  const {body,metadata}=attributes;
  const dateWords=/\b(?:today|tomorrow|tonight|(?:this|next) (?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i;
  if(!dateWords.test(body)&&!hasChatCalendarDateHint(body)){
-  if(!Object.keys(metadata).length)return null;
+  if(!Object.keys(metadata).length&&named.literal===null)return null;
   const plain=parsePlainTaskLine(body);
-  return plain&&!/[;\n]/.test(message)?{kind:'draft',row:{...plain,effort:2,important:false,day:today,...metadata}}:{kind:'clarify'};
+  const title=plain?reviewedChatTaskTitle(plain.title,named.literal,false):null;
+  return plain&&title&&!/[;\n]/.test(message)?{kind:'draft',row:{...plain,title,effort:2,important:false,day:today,...metadata}}:{kind:'clarify'};
  }
  const parsed=splitChatDuration(body),minutes=parsed.minutes;
  const match=new RegExp('^(.+?)\\s+('+CHAT_DAY_SOURCE+')$','i').exec(parsed.body);
  if(parsed.invalid||!match||/[;\n]/.test(message))return {kind:'clarify'};
- const title=match[1].trim(),day=resolveChatTaskDay(match[2],today);
- if(!title||title.length>120||containsUnresolvedChatSchedule(title)||!day)return {kind:'clarify'};
+ const title=reviewedChatTaskTitle(match[1].trim(),named.literal,true),day=resolveChatTaskDay(match[2],today);
+ if(!title||!day)return {kind:'clarify'};
  return {kind:'draft',row:{title,durationMinutes:minutes,effort:2,important:false,day,...metadata}};
 }
 export function validTaskBatchCalendar(value:unknown):value is TaskBatchCalendar{

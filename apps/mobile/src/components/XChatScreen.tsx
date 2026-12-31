@@ -2830,7 +2830,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           reminderContext.current={title:reminderTitle,owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()};
           say('When should I remind you about that? You can say “tomorrow at 6 pm”. I’ll open a review, not save it yet.');return;
         }
-        say(practiceCreation?'How often and for how long? Try “Practice Kotlin 20 minutes a day” or “Study Networks for 30 minutes every weekday starting tomorrow”. If you want a clock, give AM/PM. Nothing was added.':isTaskReminderRequest(trimmed)?'When should I remind you? Say “Remind me to submit the report tomorrow at 6 pm” or “Remind me to review notes every Monday at 7 pm”. Give an exact clock with AM or PM. Nothing was added.':'Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. You can also say “, important, effort: 4” (1–5). Nothing was added.');return;
+        say(practiceCreation?'How often and for how long? Try “Practice Kotlin 20 minutes a day” or “Study Networks for 30 minutes every weekday starting tomorrow”. If you want a clock, give AM/PM. Nothing was added.':isTaskReminderRequest(trimmed)?'When should I remind you? Say “Remind me to submit the report tomorrow at 6 pm” or “Remind me to review notes every Monday at 7 pm”. Give an exact clock with AM or PM. Nothing was added.':'Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. If the name itself contains a date or time, put just the name in double quotes. You can add “, important, effort: 4” (1–5). Nothing was added.');return;
       }
       if(!timedDraftReady()||!onTaskCreationDraft){say('I can’t check your saved calendar right now. Nothing was scheduled. Try again when Agenda is ready.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
@@ -2849,7 +2849,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(datedTask){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
-      if(datedTask.kind==='clarify'){say('Tell me one exact day, like “Add task: Review notes on Friday for an hour”. If Friday is today or you mean a different week, give the date. You can also say “, important, effort: 4” (1–5). Nothing was added.');return;}
+      if(datedTask.kind==='clarify'){say('Tell me one exact day, like “Add task: Review notes on Friday for an hour”. If Friday is today or you mean a different week, give the date. If the name itself contains a date or time, put just the name in double quotes. You can add “, important, effort: 4” (1–5). Nothing was added.');return;}
       if(!batchReady||agendaLoading||busy||taskError){say('I can’t verify your profile calendar yet. Refresh Agenda and ask again.');return;}
       const row=datedTask.row;revealNewTaskReview.current=Platform.OS!=='web';setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
