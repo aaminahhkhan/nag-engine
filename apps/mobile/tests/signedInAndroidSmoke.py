@@ -1285,6 +1285,13 @@ def quick_chat_tools():
     # that verified rules are unavailable; never invent focus-mode credit.
     fill_chat_command("Why didn't I get coins for finishing my tasks?");button("Send message")
     ui.scroll_find("I can’t verify your current reward rules right now.",exact=False);ui.capture("native-reward-rules-unavailable")
+    # The actual timed task above is already saved; X can now explain
+    # its current clock and disabled reminder plan without claiming delivery.
+    fill_chat_command("Why didn't you remind me about Cedar native tea?");button("Send message")
+    ui.scroll_find("Saved X reminders are off.",exact=False)
+    ui.scroll_find("not proof of phone registration or delivery.",exact=False);ui.capture("native-task-reminder-explanation")
+    fill_chat_command("Open reminder settings");button("Send message");ui.scroll_find("Saved X reminders: Off")
+    button("Close settings");ui.find("Message X")
     fill_chat_command("What is still pending today?");button("Send message")
     ui.scroll_find("Open tasks");ui.scroll_find("Open these in Agenda");ui.capture("native-task-natural-pending")
     button("Close task spotlight",scroll=True);ui.find("Message X")

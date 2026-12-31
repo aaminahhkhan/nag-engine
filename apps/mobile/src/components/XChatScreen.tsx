@@ -1,3 +1,4 @@
+import {chatTaskReminderRead,explainTaskReminder,isPrivateTaskReminderQuestion,type ChatTaskReminderSource} from '@foundation/core';
 import {chatRewardRead,chatRewardExplanation,type ProgressionRules} from '@foundation/core';
 import MonthPlanPanel from './MonthPlanPanel';
 import {monthPlanIntent} from '@foundation/core';
@@ -162,6 +163,8 @@ type ChatProps = {
   onProgress?:(window?:ProgressRange)=>void;
   onPrayerHistory?:(window:ProgressWindow,anchor?:string)=>void;
   onFocusEarn?:()=>void;
+  reminderReadSource?:ChatTaskReminderSource;
+  onTaskReminderSettings?:()=>boolean;
   rewardRules?:ProgressionRules|null;
   onCoinHistory?:()=>boolean;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
@@ -193,7 +196,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,rewardRules,onCoinHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,onTaskReminderSettings,rewardRules,onCoinHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -238,7 +241,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const listeningActive=!!listeningScope&&active&&listeningScope.owner===ownerId&&listeningScope.day===today&&listeningScope.zone===timeZone&&profileDayKey(new Date(),timeZone)===today;
   useEffect(()=>{if(listeningScope&&!listeningActive)setListeningScope(null);},[listeningScope,listeningActive]);
 
-  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateAchievementMemoryText(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||isPrivateCardCompletionText(input)||isPrivateNamedFocusText(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateTaskReminderQuestion(input)||isPrivateAchievementMemoryText(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||isPrivateCardCompletionText(input)||isPrivateNamedFocusText(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   // Only verified, owner-scoped metadata leaves the already-mounted history
@@ -1726,7 +1729,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const support = management?.kind==='review'?null:detectChatSupport(trimmed);
     if (support) {
       closeRoutineReview();cancelRestFollow();keepBreak(null);setBreakMenu(false);
-      setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent?'Private reminder request':memoryTopic?'Find a saved memory by topic':isMemoryCapture?'Review a memory':trimmed}]);
+      setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent||isPrivateTaskReminderQuestion(trimmed)?'Private reminder request':memoryTopic?'Find a saved memory by topic':isMemoryCapture?'Review a memory':trimmed}]);
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
@@ -1752,6 +1755,20 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       say('Take your time. You can choose or end a quiet break here. Your phone alerts and saved plans stay as they are.');
       return;
+    }
+    const reminderRead=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?chatTaskReminderRead(trimmed,today):null;
+    if(reminderRead){
+      setMessages(previous=>[...previous,{from:'you',text:reminderRead.kind==='private'?'Private reminder question':trimmed}]);
+      if(reminderRead.kind==='private'){say('Private reminders have their own saved schedules. Open private reminders to review them; I can’t verify phone delivery from this chat.');return;}
+      if(reminderRead.kind==='clarify'){say('Tell me one exact saved task title, like “Check reminder for Read notes on today”. Nothing changed.');return;}
+      if(reminderRead.kind==='settings'){
+        if(learningDraftLive.current.blocked||breakRef.current||liveStudyStatus||referenceContext||targetReview||protectedRead||taskLookup||historyConfirm||aiOffer||aiPending||localConversation||localQuiz){say('Finish or close the current review first. Nothing changed.');return;}
+        if(!active||!ownerId||!onTaskReminderSettings?.()){say('I can’t open reminder settings right now. Nothing changed.');return;}
+        if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+        say('Here are the reminder controls. Nothing was switched on or off.');return;
+      }
+      const source=active&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError?reminderReadSource:undefined;
+      say(explainTaskReminder(reminderRead,source,{owner:ownerId,today,zone:timeZone,now:new Date()}));return;
     }
     const rewardRead=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?chatRewardRead(trimmed):null;
     if(rewardRead){
@@ -3489,6 +3506,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       ...(onTaskSpotlight?[{section:'everyday',label:'Find tasks by status or priority',hint:'Read today’s matching saved tasks.',keywords:["important completed done skipped open light short task filter details"],disabled:!spotlightReady(),action:()=>fillComposer('Show important tasks today','Try “Show important tasks today”, “Show completed tasks”, “Show short tasks” or “Which tasks need details today?”. Nothing changes.') }]:[]),
       {section:'everyday',label:'Edit saved task',keywords:["change update title priority estimate duration"],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>fillComposer('Edit task: ','Type the exact unfinished one-off name. You can change its title, date, time, estimate or priority in the review.')},
       ...(onTaskCreationDraft?[{section:'everyday',label:'Draft timed task',keywords:["schedule date clock appointment"],disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
+        {section:'everyday',label:'Check a saved task reminder',hint:'Ask about the current plan without changing it.',keywords:['alarm notification alert status why'],action:()=>fillComposer('Check reminder for ','Enter the exact saved task name. Add on today or an exact date if needed.')},
         {section:'everyday',label:'Draft a task reminder',hint:'Review a task and its reminder time.',keywords:["alarm notification alert"],disabled:!timedDraftReady(),action:()=>fillComposer('Remind me to ','Try “Remind me to submit the report tomorrow at 6 pm”. Review the Agenda task and clock before saving.')},
         {section:'repeat',label:'Draft routine',keywords:["habit recurring repeat weekly everyday"],disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{section:'repeat',label:'Edit routine',keywords:["habit recurring repeat weekday"],disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
       ...(onPreviewRoutineStop?[{section:'repeat',label:'Review routine stop',keywords:['stop end routine future repeat habit'],disabled:!routineContext.current.ready,action:()=>fillComposer('Stop routine: ','Type the exact routine name. I’ll open the Agenda stop review; nothing stops until you confirm.')}]:[]),
@@ -4140,7 +4158,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setPendingTemplate(null);requestAnimationFrame(()=>composerRef.current?.focus());}}><Text style={styles.linkText}>Keep writing</Text></Pressable>
         </View>
       </View>}
-      {!(historyOpen&&historyBrowse)&&(isPrivateReminderText(input)||isPrivateCareText(input)||isPrivateAchievementMemoryText(input))&&<View style={styles.templateReview}><Text accessibilityLiveRegion="polite" style={styles.linkText}>Private request. Details stay out of the saved chat draft and open separately for review.</Text></View>}
+      {!(historyOpen&&historyBrowse)&&(isPrivateReminderText(input)||isPrivateTaskReminderQuestion(input)||isPrivateCareText(input)||isPrivateAchievementMemoryText(input))&&<View style={styles.templateReview}><Text accessibilityLiveRegion="polite" style={styles.linkText}>Private request. Details stay out of the saved chat draft and open separately for review.</Text></View>}
       {!(historyOpen&&historyBrowse)&&<View style={styles.composer}>
         <TextInput ref={composerRef} accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}

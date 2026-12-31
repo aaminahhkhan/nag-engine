@@ -306,6 +306,17 @@ def agenda_account():
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
     add_task(a,"Birch chat check",now().date().isoformat(),duration=5)
+    if os.environ.get("LIFEQUEST_QA_CHAT_TASK_REMINDERS")=="1":
+        # Distinct opt-in fictional rows for X's read-only reminder diagnosis.
+        for title,when,clock,minutes,verified in [
+            ("Earlier practice",now().date().isoformat(),"09:00",15,True),
+            ("Unverified planned task",now().date().isoformat(),"14:00",None,False),
+            ("Quiet evening check",day,"18:00",None,True),
+        ]:
+            tid=add_task(a,title,when,duration=minutes)
+            a["tasks"][tid]["schedule_time"]=clock
+            row=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
+            row.update(planned_clock=clock,scheduled_at=when+"T"+clock+":00+00:00" if verified else None)
     if os.environ.get("LIFEQUEST_QA_WEEKLY_OVERLAPS")=="1":
         # Independent fictional read-only weekly clash case: exact overnight
         # carry-in on day three, and another day with missing duration.

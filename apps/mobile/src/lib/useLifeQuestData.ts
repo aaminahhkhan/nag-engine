@@ -2654,7 +2654,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     editTask,
     moveTask,
     upcomingOccurrences,
-    taskReminderReviewSource:profile&&!agendaUnavailable&&!loading&&!busy&&!calendarChanging&&taskSnapshotReadyRef.current&&loadedAgendaDateRef.current===localDateForTimezone(profile.timezone,nowTick)&&localDateForTimezone(profile.timezone,new Date())===localDateForTimezone(profile.timezone,nowTick)&&!devClockOffsetMinutes?{tasks:toTaskContexts([...occurrences,...upcomingOccurrences]),state:accountStateForTaskPhoneAlerts({...toEngineState(profile,userState),user_id:session.user.id},taskPhoneAlert),deviceAlert:taskPhoneAlert}:undefined,
+    taskReminderReviewSource:profile&&!agendaUnavailable&&!loading&&!busy&&!calendarChanging&&taskSnapshotReadyRef.current&&loadedAgendaDateRef.current===localDateForTimezone(profile.timezone,nowTick)&&localDateForTimezone(profile.timezone,new Date())===localDateForTimezone(profile.timezone,nowTick)&&!devClockOffsetMinutes?{tasks:toTaskContexts([...occurrences,...upcomingOccurrences]),state:accountStateForTaskPhoneAlerts({...toEngineState(profile,userState),user_id:session.user.id},taskPhoneAlert),deviceAlert:taskPhoneAlert,accountEnabled:!!profile.onboarded_at&&profile.nags_enabled!==false}:undefined,
     routines,
     deleteTask,stopReviewedRoutine,
     createPromise,
