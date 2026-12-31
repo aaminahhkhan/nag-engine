@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
+import {Fragment,useCallback,useEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import StarlightIcon from './StarlightIcon';
 import HomeQuestGlyph from './HomeQuestGlyph';
 import BlueHourSkyline from './BlueHourSkyline';
@@ -19,7 +19,7 @@ import {
   View,
 } from 'react-native';
 import {
-  selectHomeTasks,validPlayerProgressState,
+  selectHomeTasks,validPlayerProgressState,agendaTaskDisplayLabels,taskMissingPlanDetails,
   homePriorityState,formatProjectDate,type HomeCardDatePreview,type HomeScheduleSelection,type HomeWindowTarget,
   equippedPlayerTitle,
   equippedPlayerCharacter,
@@ -240,6 +240,10 @@ export default function HomeScreen({
     finally{cardDateLock.current=false;setCardDateOpening(false);finishDestinations();}
   };
   const homeTasks = selectHomeTasks(occurrences, now, 5);
+  // Match Agenda's full-day, ID-stable labels even if only one of the
+  // duplicate entries makes it into this five-row preview.
+  const taskLabels=useMemo(()=>agendaTaskDisplayLabels(occurrences),[occurrences]);
+  const densePreview=occurrences.length>homeTasks.length&&homeTasks.length>0;
   const schedule=savedWindow.preview;
   const [windowOpening,setWindowOpening]=useState(false),[windowNotice,setWindowNotice]=useState('');
   const windowLock=useRef(false);
@@ -273,6 +277,23 @@ export default function HomeScreen({
   const character=equippedPlayerCharacter(progression?.equipped_character,progression?.title_level_reached,progression?.player_look_owned);
   const starIcons=!!equippedPlayerIconSkin(progression?.equipped_icon_skin,progression?.title_level_reached,progression?.player_style_owned);
   const playerTitle = equippedPlayerTitle(progression?.equipped_title,progression?.title_level_reached);
+
+  const agendaPreviewLink=(dense:boolean)=><Pressable
+    testID={dense?'home-dense-agenda-link':undefined}
+    accessibilityRole="button" accessibilityLabel={`See all in Agenda (${totalCount}) →`}
+    onPress={onOpenAgenda}
+    style={({pressed})=>[styles.agendaLink,dense&&styles.denseAgendaLink,pressed&&buttonArt.pressed]}>
+    <Text style={[styles.agendaLinkText,dense&&styles.denseAgendaLinkText]}>
+      {dense?`All ${totalCount} in Agenda →`:`See all in Agenda (${totalCount}) →`}
+    </Text>
+  </Pressable>;
+  const previewNavigation=()=> <View style={styles.previewNavigation} testID="home-preview-navigation">
+    <View style={styles.previewCopy}>
+      <Text style={styles.previewCaption}>{priority.kind==='priority'?'More from today':'Today’s preview'}</Text>
+      <Text style={styles.previewCount}>{homeTasks.length} of {totalCount} entries shown</Text>
+    </View>
+    {agendaPreviewLink(true)}
+  </View>;
 
   return (
     <View style={styles.root} testID="home-blue-hour">
@@ -404,17 +425,22 @@ export default function HomeScreen({
                 {priority.kind==='clock'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>Check the first task’s time</Text><Text style={styles.attentionCopy}>Review the saved clock in Agenda before treating it as due.</Text></View>}
                 {priority.kind==='locked'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>First task is temporarily locked</Text><Text style={styles.attentionCopy}>You can view the list while the lock clears.</Text></View>}
                 {priority.kind==='unverified'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>Schedule not verified</Text><Text style={styles.attentionCopy}>Open Agenda to review your plan. Nothing is suggested automatically.</Text></View>}
-                {homeTasks.map((task) => {
+                {homeTasks.map((task,index) => {
                   const locked = isTaskLocked(task.task_id);
                   const lockRemainingMs = locked ? getTaskLockRemainingMs(task.task_id) : 0;
                   const isDone = task.status === 'done',isPending=task.status==='pending',isSkipped=task.status==='skipped';
                   const isPrimary=priority.kind==='priority'&&priority.id===task.id;
+                  const displayTitle=taskLabels.get(task.id)??task.title;
+                  const duplicate=displayTitle!==task.title;
+                  const hasEstimate=!taskMissingPlanDetails(task).duration;
                   const phase=loading||error?null:taskPlannedPhase(task,now,prayerTimeZone,resolvePlanClock);
                   const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':phase==='review'?'Check saved time':formatScheduleLabel(task.schedule_time);
 
                   return (
+                    <Fragment key={task.id}>
+                    {densePreview&&index===(priority.kind==='priority'?1:0)&&previewNavigation()}
                     <Pressable
-                      key={task.id} testID={isPrimary?'home-priority-task':undefined}
+                      testID={isPrimary?'home-priority-task':undefined}
                       accessibilityRole="checkbox" aria-checked={isDone}
                       accessibilityState={{ checked: isDone, disabled: busy || task.status === 'skipped' }}
                       disabled={busy || task.status === 'skipped'}
@@ -437,13 +463,16 @@ export default function HomeScreen({
                         <Text
                           style={[styles.taskTitle, isDone && styles.taskTitleDone]}
                         >
-                          {task.title}
+                          {displayTitle}
                         </Text>
                         <View style={styles.metaRow}>
                           <TaskPlannedBadge phase={phase}/>
                           {isPending&&task.important && <Text style={styles.urgentTag}>Urgent</Text>}
                           {isSkipped&&<Text style={styles.skippedTag}>Skipped</Text>}
                           {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}
+                          {duplicate&&<Text style={styles.metaText}>Effort {task.effort}</Text>}
+                          {hasEstimate&&<Text style={styles.metaText}>{task.duration_min} min</Text>}
+                          {duplicate&&!hasEstimate&&<Text style={styles.metaText}>No estimate</Text>}
                           {locked && (
                             <Text style={styles.lockedTag}>
                               Locked · {formatLockRemaining(lockRemainingMs)}
@@ -457,20 +486,13 @@ export default function HomeScreen({
                         </View>
                       </View>
                     </Pressable>
+                    </Fragment>
                   );
                 })}
               </View>
             )}
 
-            {totalCount>0&&<Pressable
-              accessibilityRole="button"
-              onPress={onOpenAgenda}
-              style={({ pressed }) => [styles.agendaLink, pressed && buttonArt.pressed]}
-            >
-              <Text style={styles.agendaLinkText}>
-                See all in Agenda ({totalCount}) →
-              </Text>
-            </Pressable>}
+            {totalCount>0&&!densePreview&&agendaPreviewLink(false)}
             {!!cardDate&&!!onOpenCardDate&&<Pressable testID={cardDate.source==='deadline'?'home-card-deadline':'home-card-checkin'} accessibilityRole="button"
               accessibilityLabel={(cardDate.source==='deadline'?'Open saved deadline: ':'Open saved X check-in: ')+cardDate.title}
               accessibilityHint={(cardDate.kind==='exam'?'Exam':'Project')+' · '+(cardDate.source==='deadline'?formatProjectDate(cardDate.dueDate)+(cardDate.checkInToday?' · X check-in today':''):'Optional follow-up · '+formatProjectDate(cardDate.checkInOn))}
@@ -820,6 +842,12 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
+  previewNavigation:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingTop:2,paddingBottom:2,borderBottomWidth:1,borderBottomColor:blue.paperBorder},
+  previewCopy:{flex:1,minWidth:0},
+  previewCaption:{color:blue.ink,fontSize:12,lineHeight:16,fontWeight:'800'},
+  previewCount:{color:blue.secondary,fontSize:11,fontWeight:'500',lineHeight:16},
+  denseAgendaLink:{alignSelf:'center',minWidth:44,paddingHorizontal:4},
+  denseAgendaLinkText:{color:meaning.paperLink,fontSize:12,textAlign:'right'},
   agendaLink: {
     minHeight:44,justifyContent:"center",
     alignItems: 'center',
