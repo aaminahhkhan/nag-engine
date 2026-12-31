@@ -2287,6 +2287,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reject("Task differs from UTC unscheduled fixture review")
             return self.respond({"task_id": add_task(a, b["p_title"], date, b["p_effort"],
                                                        b["p_important"], b["p_duration_min"])})
+        if action == "reviewed_focus_reward_recovery":
+            if set(b)!={"expected_owner"} or b["expected_owner"]!=a["user"]["id"]:
+                return self.reject("Exact focus recovery owner required",403)
+            sessions=sorted(a["focus_sessions"].values(),key=lambda row:(row["starts"],row["id"]),reverse=True)
+            def read_row(r):
+                return {"id":r["id"],"duration_minutes":r["minutes"],"starts_at":r["starts"].isoformat(),
+                        "confirmed_at":r["confirmed"].isoformat() if r["confirmed"] else None,
+                        "closed_at":r["closed"].isoformat() if r.get("closed") else None,
+                        "status":r["status"],"xp_awarded":r["xp"],"coins_awarded":r["coins"]} if r else None
+            return self.respond({"owner_id":a["user"]["id"],"active":read_row(next((r for r in sessions if r["status"]=="active"),None)),
+                                 "latest":read_row(sessions[0] if sessions else None)})
         if action == "reviewed_focus_reward_history":
             if set(b)!={"expected_owner","p_limit"} or b["expected_owner"]!=a["user"]["id"]:
                 return self.reject("Exact focus history owner required",403)

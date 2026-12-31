@@ -1043,6 +1043,25 @@ def focus_earning():
     button("Show focus history",scroll=True);ui.scroll_find("15 minutes · Claimed")
     ui.scroll_find("Halfway check-in saved · +15 XP · +1 Coin");ui.capture("focus-reward-history")
     button("Close focus history",scroll=True);ui.scroll_find("Reward received")
+    # A separate fictional credential client starts another genuine server
+    # session. The installed app must discover it without starting or claiming.
+    from uuid import uuid4
+    def peer_call(path,body,token=None):
+        headers={"apikey":KEY,"Content-Type":"application/json"}
+        if token:headers["Authorization"]="Bearer "+token
+        request=Request(f"http://127.0.0.1:{PORT}"+path,json.dumps(body).encode(),headers)
+        with urlopen(request,timeout=5) as result:return json.load(result)
+    peer=peer_call("/auth/v1/token?grant_type=password",{"email":EXISTING,"password":"fixturepass123"})
+    owner=peer["user"]["id"];token=peer["access_token"];sid=str(uuid4())
+    path="/rest/v1/rpc/reviewed_focus_reward_action"
+    started=peer_call(path,{"expected_owner":owner,"p_action":"start","p_session_id":sid,"p_minutes":25},token)
+    assert started["outcome"]=="active" and started["id"]==sid
+    button("Check");ui.scroll_find("25-minute saved session");ui.capture("native-focus-peer-review")
+    button("Open saved session",scroll=True);ui.scroll_find("SERVER-TIMED SESSION · 25 MIN");ui.capture("native-focus-peer-resumed")
+    button("Cancel session",scroll=True);button("Confirm cancellation",scroll=True);ui.scroll_find("Session cancelled")
+    history=peer_call("/rest/v1/rpc/reviewed_focus_reward_history",{"expected_owner":owner,"p_limit":20},token)["rows"]
+    assert len(history)==2 and history[0]["id"]==sid and history[0]["status"]=="cancelled" and history[1]["status"]=="claimed"
+    assert sum(row["coins_awarded"] for row in history)==1
     button("Home");ui.find("1 Coins");os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0;sign_out();ui.find("Sign in")
 
 

@@ -91,7 +91,15 @@ try{
  assert.equal((await reward(A,'gift')).outcome,'gift_claimed');assert.equal((await reward(A,'gift')).outcome,'already_claimed');
  assert.equal((await reward(A,'buy','lamp')).outcome,'purchased');assert.equal((await reward(A,'buy','lamp')).outcome,'already_owned');
  const beforeCancel=await wallet(),cancel=uuid();await focus(A,'start',cancel,25);assert.equal((await focus(A,'cancel',cancel)).outcome,'cancelled');assert.equal((await focus(A,'claim',cancel)).outcome,'cancelled');
- const expired=uuid();await focus(A,'start',expired,15);await db.exec('reset role');await db.query("update focus_reward_sessions set starts_at=clock_timestamp()-interval '16 min' where id=$1",[expired]);await actor(A);
+ const expired=uuid();await focus(A,'start',expired,15);
+ // A client with the old terminal pointer still sees its exact receipt;
+ // the independent read discovers the peer session without starting another.
+ assert.equal((await focus(A,'view',cancel)).outcome,'cancelled');
+ const peerRecovery=await val('select reviewed_focus_reward_recovery($1)',[A]);
+ assert.equal(peerRecovery.active.id,expired);assert.equal(peerRecovery.active.status,'active');
+ assert.deepEqual(await val('select reviewed_focus_reward_recovery($1)',[A]),peerRecovery);
+ assert.equal((await focus(A,'view',expired)).id,expired);assert.deepEqual(await wallet(),beforeCancel);
+ await db.exec('reset role');await db.query("update focus_reward_sessions set starts_at=clock_timestamp()-interval '16 min' where id=$1",[expired]);await actor(A);
  const history=await val('select reviewed_focus_reward_history($1,20)',[A]);
  assert.equal(history.owner_id,A);assert.equal(history.rows.length,7);assert.equal(history.rows.find(r=>r.id===expired).status,'active','history does not expire a previously saved row');
  await assert.rejects(val('select reviewed_focus_reward_history($1,20)',[B]),/account_changed/);

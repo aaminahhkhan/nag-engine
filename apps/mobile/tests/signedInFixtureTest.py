@@ -621,6 +621,35 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(history,other_token,{"expected_owner":other,"p_limit":20})[1]["rows"],[])
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
 
+    def test_focus_peer_review_preserves_terminal_and_current_sessions(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.EXISTING)
+        peer,peer_owner=self.login(fixture.EXISTING)
+        self.assertEqual(peer_owner,owner)
+        foreign,foreign_owner=self.login(fixture.GIFT_USER)
+        first,second=str(uuid4()),str(uuid4())
+        path="/rest/v1/rpc/reviewed_focus_reward_action"
+        recovery="/rest/v1/rpc/reviewed_focus_reward_recovery"
+        def action(auth,kind,sid,minutes=None):
+            return self.call(path,auth,{"expected_owner":owner,"p_action":kind,"p_session_id":sid,"p_minutes":minutes})
+        self.assertEqual(action(token,"start",first,15)[1]["outcome"],"active")
+        self.assertEqual(action(token,"cancel",first)[1]["outcome"],"cancelled")
+        with fixture.LOCK:fixture.ACCOUNTS[fixture.EXISTING]["focus_offset"]+=1
+        self.assertEqual(action(peer,"start",second,25)[1]["outcome"],"active")
+        self.assertEqual(action(token,"view",first)[1]["outcome"],"cancelled")
+        snapshot=self.call(recovery,token,{"expected_owner":owner})
+        self.assertEqual(snapshot[0],200)
+        self.assertEqual(snapshot[1]["active"]["id"],second)
+        self.assertEqual(snapshot[1]["active"]["coins_awarded"],0)
+        self.assertEqual(self.call(recovery,token,{"expected_owner":owner}),snapshot)
+        self.assertEqual(self.call(recovery,foreign,{"expected_owner":owner})[0],403)
+        self.assertEqual(self.call(recovery,foreign,{"expected_owner":foreign_owner})[1]["active"],None)
+        self.assertEqual(action(token,"view",second)[1]["outcome"],"active")
+        self.assertEqual(len(fixture.ACCOUNTS[fixture.EXISTING]["focus_sessions"]),2)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+        self.assertEqual(action(peer,"cancel",second)[1]["outcome"],"cancelled")
+        self.assertIsNone(self.call(recovery,token,{"expected_owner":owner})[1]["active"])
+
     def test_late_completion_real_action_claim_contract(self):
         token,owner=self.login(fixture.LATE_USER)
         foreign,_=self.login(fixture.EXISTING)

@@ -12,7 +12,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 
-type Action='view'|'start'|'confirm'|'claim'|'cancel'|'review_recovery'|'apply_recovery';
+type Action='view'|'start'|'confirm'|'claim'|'cancel'|'review_recovery'|'apply_recovery'|'apply_peer';
 type Receipt=Extract<FocusRewardReceipt,{id:string}>;
 type Props={owner:string;coins?:number;level?:number;onBack:()=>void;backLabel?:string;onWalletChanged:()=>void};
 const isTerminal=(r:FocusRewardReceipt|null)=>!!r&&'id'in r&&['claimed','cancelled','expired'].includes(r.outcome);
@@ -30,6 +30,9 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  const [cancelReview,setCancelReview]=useState(false);
  const [damaged,setDamaged]=useState(false),[recovery,setRecovery]=useState<FocusRecoverySnapshot|null>(null);
  const recoveryRef=useRef<FocusRecoverySnapshot|null>(null);
+ const [peerReview,setPeerReview]=useState<FocusRecoverySnapshot|null>(null),[peerError,setPeerError]=useState('');
+ const peerRef=useRef<FocusRecoverySnapshot|null>(null);
+ const clearPeer=()=>{peerRef.current=null;setPeerReview(null);};
  const [historyOpen,setHistoryOpen]=useState(false);
  const [history,setHistory]=useState<FocusRewardHistory|null>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
  const historyLock=useRef(false);
@@ -40,7 +43,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
 
  const invalidate=useCallback(()=>{
   ++life.current;current.current.loaded=false;current.current.receipt=null;
-  locked.current=false;historyLock.current=false;setHistoryBusy(false);setHistory(null);setHistoryOpen(false);setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setDamaged(false);setRecovery(null);recoveryRef.current=null;setError('The saved session changed in another window. Check it again before acting.');
+  locked.current=false;historyLock.current=false;setHistoryBusy(false);setHistory(null);setHistoryOpen(false);setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setDamaged(false);setRecovery(null);recoveryRef.current=null;clearPeer();setPeerError('');setError('The saved session changed in another window. Check it again before acting.');
  },[]);
 
  const perform=useCallback(async(action:Action,minutes?:FocusRewardMinutes)=>{
@@ -48,7 +51,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
   const generation=life.current;
   const live=()=>valid(generation);
   locked.current=true;setBusy(true);setError('');setNotice('');setCancelReview(false);
-  setHistory(null);setHistoryError('');
+  setHistory(null);setHistoryError('');setPeerError('');if(action!=='apply_peer')clearPeer();
   const confirmOwner=async()=>{
    const session=await supabase?.auth.getSession();
    if(!session||session.error||session.data.session?.user.id!==owner||!live())throw Error('Account changed');
@@ -62,6 +65,30 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
      await navigator.locks.request('lifequest:'+key,commit):await commit();
    if(!ok||!live())throw Error('Saved session changed');
    current.current.bytes=bytes;current.current.journal=next;setJournal(next);
+  };
+  // This existing server contract is read-only. In particular it does not
+  // abandon an old retry pointer, expire a different session, or claim anything.
+  const readSaved=async()=>{
+   await confirmOwner();
+   const {data,error}=await supabase!.rpc('reviewed_focus_reward_recovery',{expected_owner:owner});
+   await confirmOwner();
+   const snapshot=!error?parseFocusRecoverySnapshot(data,owner):null;
+   if(!snapshot)throw Error('Unverified saved sessions');
+   return snapshot;
+  };
+  const reviewPeer=async(prior:FocusRewardJournal|null)=>{
+   try{
+    const snapshot=await readSaved();
+    if(!live())return false;
+    if(snapshot.active){
+     if(snapshot.active.id===prior?.id)throw Error('Saved session conflicts with its terminal receipt');
+     peerRef.current=snapshot;setPeerReview(snapshot);return false;
+    }
+    return true;
+   }catch{
+    if(live())setPeerError('Could not check for another saved session. Your previous receipt is kept.');
+    return false;
+   }
   };
   try{
    if(!supabase)throw Error('Offline');
@@ -80,10 +107,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
     if(action!=='review_recovery'&&action!=='apply_recovery'){
      setError('This device’s retry record could not be read. Review your saved server session before replacing it.');return;
     }
-    const {data,error:reviewError}=await supabase.rpc('reviewed_focus_reward_recovery',{expected_owner:owner});
-    await confirmOwner();
-    const snapshot=reviewError?null:parseFocusRecoverySnapshot(data,owner);
-    if(!snapshot)throw Error('Unverified recovery');
+    const snapshot=await readSaved();
     if(action==='review_recovery'){
      recoveryRef.current=snapshot;setRecovery(snapshot);return;
     }
@@ -97,11 +121,31 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
     action='view';
    }else if(action==='review_recovery'||action==='apply_recovery')throw Error('No damaged record');
    let prior=current.current.journal;
+   if(action==='apply_peer'){
+    const reviewed=peerRef.current;
+    if(!reviewed?.active||prior?.stage==='start_pending'||!isTerminal(current.current.receipt))throw Error('No reviewed peer session');
+    let fresh:FocusRecoverySnapshot;
+    try{fresh=await readSaved();}catch{
+     if(live()){clearPeer();setPeerError('Could not check for another saved session. Your previous receipt is kept.');}
+     return;
+    }
+    if(!live())return;
+    if(!fresh.active||JSON.stringify(fresh)!==JSON.stringify(reviewed)){
+     clearPeer();setPeerError('The saved session changed. Check again before opening it.');return;
+    }
+    // The previous completed receipt remains on the server/in history.
+    // Replace only this device's known retry pointer by explicit selection.
+    await persist({version:1,owner,id:fresh.active.id,minutes:fresh.active.minutes,stage:'known'});
+    clearPeer();prior=current.current.journal;action='view';
+   }
    if(action==='start'){
     if(prior?.stage==='start_pending'){
      if(minutes!==undefined&&minutes!==prior.minutes)throw Error('Check saved start first');
     }else{
      if(!minutes||current.current.receipt?.outcome==='disabled'||(current.current.receipt?.outcome!=='none'&&!isTerminal(current.current.receipt)))throw Error('Check your session first');
+     // A previously settled local receipt must not hide another device's
+     // ongoing session. Recheck before creating a fresh request identity.
+     if(isTerminal(current.current.receipt)&&!await reviewPeer(prior))return;
      prior={version:1,owner,id:Crypto.randomUUID(),minutes,stage:'start_pending'};
      // Persist the exact ID before any server mutation. A lost response is
      // checked/retried with this same ID, not a new session.
@@ -132,6 +176,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
    else if(next.outcome==='needs_confirmation')setNotice('Check in during the session before you can claim.');
    else if(next.outcome==='active_exists')setNotice('An existing session was found. No second session was started.');
    else if(next.outcome==='cancelled')setNotice('Session cancelled. Your other tasks and rewards are unchanged.');
+   if(isTerminal(next)&&current.current.journal?.stage==='known')await reviewPeer(current.current.journal);
   }catch{
    if(live()){
     // An uncertain action must be checked before any replacement is allowed.
@@ -143,12 +188,12 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
 
  useEffect(()=>{
   mounted.current=true;++life.current;current.current={journal:null,bytes:null,loaded:false,damaged:false,receipt:null};locked.current=false;
-  setReady(false);setReceipt(null);setJournal(null);setDamaged(false);setRecovery(null);setHistoryOpen(false);recoveryRef.current=null;void perform('view');
+  setReady(false);setReceipt(null);setJournal(null);setDamaged(false);setRecovery(null);setHistoryOpen(false);recoveryRef.current=null;clearPeer();setPeerError('');void perform('view');
   return()=>{mounted.current=false;++life.current;locked.current=false;};
  },[perform]);
  useEffect(()=>{
   const timer=setInterval(()=>setTick(elapsed()),1000);
-  const resume=()=>{if(current.current.loaded&&!locked.current)void perform('view');};
+  const resume=()=>{if(current.current.loaded&&!locked.current&&!peerRef.current&&!recoveryRef.current)void perform('view');};
   const native=AppState.addEventListener('change',s=>{if(s==='active')resume();});
   const visible=()=>{if(typeof document!=='undefined'&&document.visibilityState==='visible')resume();};
   const peer=(e:StorageEvent)=>{if(e.key===key||e.key===null)invalidate();};
@@ -175,7 +220,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  const active:Receipt|null=ready&&receipt&&'id'in receipt?receipt:null;
  const phase=active?focusRewardPhase(active,Math.max(0,tick-anchor)):null;
  const remaining=active?Math.max(0,active.endsAt-active.serverNow-Math.max(0,tick-anchor)):0;
- const safeStart=ready&&(receipt?.outcome==='none'||isTerminal(receipt))&&journal?.stage!=='start_pending';
+ const safeStart=ready&&(receipt?.outcome==='none'||isTerminal(receipt))&&journal?.stage!=='start_pending'&&!peerReview&&!peerError;
  const pending=ready&&receipt?.outcome==='none'&&journal?.stage==='start_pending';
  const running=!!active&&!isTerminal(active);
  // This is elapsed time estimated from the verified receipt's monotonic clock,
@@ -191,18 +236,27 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
    <View style={styles.hero}>
     <View style={styles.heroRow}><QuestArtBadge id="focus" tone={semantic.pending}/><View style={styles.heroText}>
      <Text style={styles.eyebrow}>{historyOpen?'YOUR FOCUS RECORD':'A MOMENT WITH X'}</Text>
-     <Text accessibilityRole="header" style={styles.title}>{historyOpen?'Focus history':running?'One thing at a time.':'Make time for yourself.'}</Text>
+     <Text accessibilityRole="header" style={styles.title}>{historyOpen?'Focus history':running?'One thing at a time.':peerReview?'Resume your focus.':peerError?'Check your session.':'Make time for yourself.'}</Text>
     </View></View>
     <Text numberOfLines={1} style={styles.wallet}>{coins!==undefined&&level!==undefined?'Lv. '+level+' · '+coins+' Coins':'Wallet not loaded'}</Text>
    </View>
    {!historyOpen&&<View style={styles.panel} testID="focus-session-panel">
-    <Text accessibilityRole="header" style={styles.heading}>{damaged?'Your saved session':running?'Your focus session':'Choose your time'}</Text>
-    {!!active&&isTerminal(active)&&<View style={[styles.result,active.outcome==='claimed'?styles.earned:styles.neutral]}><Text accessibilityRole="header" style={styles.heading}>{active.outcome==='claimed'?'Reward received':active.outcome==='cancelled'?'Session cancelled':'Session expired'}</Text>
-     {active.outcome==='claimed'?<Text style={styles.reward}>+{active.xp} XP · +{coinText(active.coins)}</Text>:<Text style={styles.copy}>No reward was earned. Your task list and prior balance stay intact.</Text>}</View>}
-    {!running&&!damaged&&<Text style={styles.copy}>Set aside a little time. Check in in the second half, then claim when time is up.</Text>}
+    <Text accessibilityRole="header" style={styles.heading}>{damaged||peerReview||peerError?'Your saved session':running?'Your focus session':'Choose your time'}</Text>
+    {!running&&!damaged&&!peerReview&&!peerError&&<Text style={styles.copy}>Set aside a little time. Check in in the second half, then claim when time is up.</Text>}
     {!ready&&!error&&!damaged&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Checking the saved session…</Text>}
     {receipt?.outcome==='disabled'&&<Text style={styles.copy}>This earning model is not available on this build yet. Your existing task and wallet history stays intact.</Text>}
     {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+    {!!peerError&&<View style={[styles.result,styles.neutral]}><Text accessibilityLiveRegion="polite" style={styles.error}>{peerError}</Text>
+      {button('Check saved sessions',()=>void perform('view'),false,true)}</View>}
+    {!!peerReview?.active&&<View testID="focus-peer-review" style={[styles.result,styles.medium]}>
+      <Text style={styles.peerKicker}>ANOTHER SAVED SESSION</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{peerReview.active.minutes}-minute saved session</Text>
+      <Text style={styles.copy}>Saved as active on your account. Open to check its current time. Your previous result stays in history.</Text>
+      {button('Open saved session',()=>void perform('apply_peer'),false,true)}
+      {button('Keep previous receipt',()=>{clearPeer();setPeerError('Previous receipt kept. Check saved sessions before starting again.');})}
+    </View>}
+    {!!active&&isTerminal(active)&&<View style={[styles.result,active.outcome==='claimed'?styles.earned:styles.neutral]}><Text accessibilityRole="header" style={styles.heading}>{active.outcome==='claimed'?'Reward received':active.outcome==='cancelled'?'Session cancelled':'Session expired'}</Text>
+     {active.outcome==='claimed'?<Text style={styles.reward}>+{active.xp} XP · +{coinText(active.coins)}</Text>:<Text style={styles.copy}>No reward was earned. Your task list and prior balance stay intact.</Text>}</View>}
     {damaged&&<View style={styles.result}>
       <Text style={styles.heading}>Recover your saved session</Text>
       <Text style={styles.copy}>Only this device’s retry copy is unreadable. Reviewing will not change the server, claim a reward or start a new session.</Text>
@@ -235,7 +289,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
      {!cancelReview?button('Cancel session',()=>setCancelReview(true)):<><Text style={styles.copy}>Cancel this session? You will not earn its reward, and no other progress is affected.</Text>{button('Keep session',()=>setCancelReview(false))}{button('Confirm cancellation',()=>void perform('cancel'))}</>}
      <Text style={styles.copy}>X isn’t monitoring your work. You can leave and return; the server never claims automatically.</Text>
     </>}
-    {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
+    {!!notice&&!peerReview&&!peerError&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
    </View>}
    {!historyOpen?<Pressable accessibilityRole="button" accessibilityLabel="Show focus history" disabled={busy||historyBusy} accessibilityState={{disabled:busy||historyBusy}}
     onPress={()=>{setHistoryOpen(true);void loadHistory();}} style={({pressed})=>[styles.historyEntry,pressed&&buttons.pressed]}>
@@ -259,4 +313,4 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
   </ScrollView>
  </View>;
 }
-const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:10,paddingBottom:24},hero:{gap:8,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,borderRadius:12,padding:12},heroRow:{flexDirection:'row',alignItems:'center',gap:9},heroText:{flex:1,minWidth:0,gap:2},eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},title:{fontSize:23,lineHeight:29,color:blue.cream,fontWeight:'800'},wallet:{fontSize:14,lineHeight:20,minHeight:20,color:blue.gold,fontWeight:'700'},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:12,borderWidth:1,padding:12,gap:12},heading:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},error:{fontSize:14,lineHeight:20,color:'#943f45'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:8,justifyContent:'center',alignItems:'center'},disabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},disabledLabel:{color:semantic.muted.ink},choices:{flexDirection:'row',gap:6},duration:{flex:1,minWidth:0,minHeight:132,borderWidth:1,borderBottomWidth:3,borderRadius:8,paddingHorizontal:5,paddingVertical:8,alignItems:'center',gap:3},short:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},medium:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},long:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},durationSelected:{borderColor:blue.ember,borderWidth:2,borderBottomWidth:3},durationMinutes:{color:blue.ink,fontSize:30,lineHeight:34,fontWeight:'800',fontVariant:['tabular-nums']},durationUnit:{fontSize:10,fontWeight:'800',letterSpacing:1,color:blue.secondary},durationLabel:{color:blue.ink,fontSize:11,fontWeight:'700',textAlign:'center'},durationReward:{alignItems:'center',paddingVertical:4},durationXP:{fontSize:12,color:blue.ink,fontWeight:'700'},durationCoin:{fontSize:12,color:semantic.pending.ink,fontWeight:'800'},durationStatus:{fontSize:11,color:blue.secondary,fontWeight:'600'},durationStatusSelected:{color:blue.ember,fontWeight:'800'},policy:{borderLeftWidth:3,borderLeftColor:semantic.care.ink,backgroundColor:semantic.care.surface,borderRadius:6,padding:9,gap:3},policyTitle:{color:semantic.care.ink,fontSize:13,fontWeight:'800'},earned:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},neutral:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},historyEntry:{minHeight:62,borderRadius:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderBottomWidth:3,flexDirection:'row',alignItems:'center',gap:9,padding:10},historyEntryCopy:{flex:1,minWidth:0,gap:3},historyTitle:{color:semantic.plan.ink,fontSize:15,fontWeight:'800'},historyHint:{color:semantic.plan.ink,fontSize:12,lineHeight:16},chevron:{width:9,height:9,borderTopWidth:2,borderRightWidth:2,borderColor:semantic.plan.ink,transform:[{rotate:'45deg'}],marginRight:4},timer:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:12,gap:6,alignItems:'center'},timerKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.8},timerCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:18,textAlign:'center'},digits:{fontSize:46,color:semantic.plan.ink,fontWeight:'800',fontVariant:['tabular-nums']},track:{height:12,width:'100%',borderRadius:4,backgroundColor:'#bdcfdd',overflow:'hidden',borderWidth:1,borderColor:semantic.plan.ink},fill:{height:'100%',backgroundColor:semantic.plan.ink},halfMarker:{position:'absolute',left:'50%',top:0,bottom:0,width:2,backgroundColor:'#fff0cf'},milestones:{flexDirection:'row',justifyContent:'space-between',width:'100%'},milestone:{color:semantic.plan.ink,fontSize:11,fontWeight:'700'},result:{padding:10,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,gap:5},reward:{fontSize:22,fontWeight:'800',color:blue.ink}});
+const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:10,paddingBottom:24},hero:{gap:8,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,borderRadius:12,padding:12},heroRow:{flexDirection:'row',alignItems:'center',gap:9},heroText:{flex:1,minWidth:0,gap:2},eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},title:{fontSize:23,lineHeight:29,color:blue.cream,fontWeight:'800'},wallet:{fontSize:14,lineHeight:20,minHeight:20,color:blue.gold,fontWeight:'700'},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:12,borderWidth:1,padding:12,gap:12},heading:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},error:{fontSize:14,lineHeight:20,color:'#943f45'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:8,justifyContent:'center',alignItems:'center'},disabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},disabledLabel:{color:semantic.muted.ink},choices:{flexDirection:'row',gap:6},duration:{flex:1,minWidth:0,minHeight:132,borderWidth:1,borderBottomWidth:3,borderRadius:8,paddingHorizontal:5,paddingVertical:8,alignItems:'center',gap:3},short:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},medium:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},long:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},durationSelected:{borderColor:blue.ember,borderWidth:2,borderBottomWidth:3},durationMinutes:{color:blue.ink,fontSize:30,lineHeight:34,fontWeight:'800',fontVariant:['tabular-nums']},durationUnit:{fontSize:10,fontWeight:'800',letterSpacing:1,color:blue.secondary},durationLabel:{color:blue.ink,fontSize:11,fontWeight:'700',textAlign:'center'},durationReward:{alignItems:'center',paddingVertical:4},durationXP:{fontSize:12,color:blue.ink,fontWeight:'700'},durationCoin:{fontSize:12,color:semantic.pending.ink,fontWeight:'800'},durationStatus:{fontSize:11,color:blue.secondary,fontWeight:'600'},durationStatusSelected:{color:blue.ember,fontWeight:'800'},policy:{borderLeftWidth:3,borderLeftColor:semantic.care.ink,backgroundColor:semantic.care.surface,borderRadius:6,padding:9,gap:3},policyTitle:{color:semantic.care.ink,fontSize:13,fontWeight:'800'},earned:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},neutral:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},historyEntry:{minHeight:62,borderRadius:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderBottomWidth:3,flexDirection:'row',alignItems:'center',gap:9,padding:10},historyEntryCopy:{flex:1,minWidth:0,gap:3},historyTitle:{color:semantic.plan.ink,fontSize:15,fontWeight:'800'},historyHint:{color:semantic.plan.ink,fontSize:12,lineHeight:16},chevron:{width:9,height:9,borderTopWidth:2,borderRightWidth:2,borderColor:semantic.plan.ink,transform:[{rotate:'45deg'}],marginRight:4},timer:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:12,gap:6,alignItems:'center'},peerKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.6},timerKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.8},timerCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:18,textAlign:'center'},digits:{fontSize:46,color:semantic.plan.ink,fontWeight:'800',fontVariant:['tabular-nums']},track:{height:12,width:'100%',borderRadius:4,backgroundColor:'#bdcfdd',overflow:'hidden',borderWidth:1,borderColor:semantic.plan.ink},fill:{height:'100%',backgroundColor:semantic.plan.ink},halfMarker:{position:'absolute',left:'50%',top:0,bottom:0,width:2,backgroundColor:'#fff0cf'},milestones:{flexDirection:'row',justifyContent:'space-between',width:'100%'},milestone:{color:semantic.plan.ink,fontSize:11,fontWeight:'700'},result:{padding:10,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,gap:5},reward:{fontSize:22,fontWeight:'800',color:blue.ink}});
