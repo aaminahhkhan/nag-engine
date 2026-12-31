@@ -4,7 +4,7 @@ import AgendaWeekScreen from './src/components/AgendaWeekScreen';
 import {useInAppQuietPause} from './src/lib/useInAppQuietPause';
 import {InAppQuietPauseStrip,type QuietPauseEntry} from './src/components/InAppQuietPauseControls';
 import {taskSpotlightRows,taskSpotlightScopeCurrent,taskSpotlightSelection,type TaskSpotlightSeed} from '@foundation/core';
-import {homeDeadlinePreview,sameHomeDeadline,type HomeDeadlinePreview} from '@foundation/core';
+import {homeCardDatePreview,sameHomeCardDate,type HomeCardDatePreview} from '@foundation/core';
 import {type MemoryManagementSeed} from '@foundation/core';
 import MemoryManagementReview from './src/components/MemoryManagementReview';
 import {type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
@@ -560,16 +560,16 @@ function SignedInShell({
     setCardLearningStep(card&&receipt&&card.learningPath?.some(s=>s.id===receipt.stepId)?{id:card.id,stepId:receipt.stepId,back:'cards',origin:'agenda-task'}:undefined);
     setRoute('cards');
   };
-  const homeDeadline=homeDeadlinePreview(projects.cards,data.todayDate,deadlineReady);
+  const homeCardDate=homeCardDatePreview(projects.cards,data.todayDate,deadlineReady);
   const deadlineRouteEpoch=useRef({route,epoch:0});
   if(deadlineRouteEpoch.current.route!==route)deadlineRouteEpoch.current={route,epoch:deadlineRouteEpoch.current.epoch+1};
-  const homeDeadlineLive=useRef({owner:session.user.id,day:data.todayDate,zone:data.timezone,cards:projects.cards,preview:homeDeadline,ready:deadlineReady,epoch:deadlineRouteEpoch.current.epoch});
-  homeDeadlineLive.current={owner:session.user.id,day:data.todayDate,zone:data.timezone,cards:projects.cards,preview:homeDeadline,ready:deadlineReady&&!data.busy&&!settingsOpen&&!addModalOpen&&!prayerLocationOpen,epoch:deadlineRouteEpoch.current.epoch};
-  const openHomeDeadline=async(expected:HomeDeadlinePreview)=>{
-    const before=homeDeadlineLive.current;
-    const current=()=>{const now=homeDeadlineLive.current;return routeRef.current==='home'&&now.ready&&now.epoch===before.epoch&&now.owner===before.owner&&now.day===before.day&&now.zone===before.zone&&now.cards===before.cards&&profileDayKey(new Date(),now.zone)===now.day&&sameHomeDeadline(now.preview,expected);};
+  const homeCardDateLive=useRef({owner:session.user.id,day:data.todayDate,zone:data.timezone,cards:projects.cards,preview:homeCardDate,ready:deadlineReady,epoch:deadlineRouteEpoch.current.epoch});
+  homeCardDateLive.current={owner:session.user.id,day:data.todayDate,zone:data.timezone,cards:projects.cards,preview:homeCardDate,ready:deadlineReady&&!data.busy&&!settingsOpen&&!addModalOpen&&!prayerLocationOpen,epoch:deadlineRouteEpoch.current.epoch};
+  const openHomeCardDate=async(expected:HomeCardDatePreview)=>{
+    const before=homeCardDateLive.current;
+    const current=()=>{const now=homeCardDateLive.current;return routeRef.current==='home'&&now.ready&&now.epoch===before.epoch&&now.owner===before.owner&&now.day===before.day&&now.zone===before.zone&&now.cards===before.cards&&profileDayKey(new Date(),now.zone)===now.day&&sameHomeCardDate(now.preview,expected);};
     if(!current()||!await projects.verifyCurrent(before.cards)||!current())return false;
-    setTimelineCardId(expected.id);setReturnToTimeline(false);setReturnToStudy(false);setCheckinCardReturn(false);setLaterCardReturn(undefined);
+    setTimelineCardId(expected.id);setReturnToTimeline(false);setReturnToStudy(false);setCheckinCardReturn(false);setCardOverviewRequested(expected.source==='check-in');setLaterCardReturn(undefined);
     setCardDeadlineSeed(undefined);setCardArchiveSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);setFolderReviewRequested(false);
     return setRoute('cards');
   };
@@ -1228,7 +1228,7 @@ function SignedInShell({
           userState={data.userState}
           occurrences={data.occurrences}
           protectedBlocks={protectedBlocks} studyBlocks={activeStudyBlocks(projects.cards,data.now,data.timezone)} protectedReady={protectedReady&&projects.ready&&!projects.saving&&!projects.error&&!data.agendaUnavailable}
-          deadline={homeDeadline} onOpenDeadline={openHomeDeadline}
+          cardDate={homeCardDate} onOpenCardDate={openHomeCardDate}
           prayerOccurrences={data.prayerOccurrences}
           prayerTimeZone={data.timezone}
           selectedPrayerId={selectedPrayerId}

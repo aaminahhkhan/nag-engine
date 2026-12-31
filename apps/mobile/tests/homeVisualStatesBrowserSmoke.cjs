@@ -70,6 +70,15 @@ fs.mkdirSync(out,{recursive:true});
   await shot('empty-with-exam');
   await b('Open saved deadline: Fictional exam today').tap();await page.getByRole('heading',{name:'Fictional exam today',exact:true}).waitFor();await b('Home').tap();
   await deadlineTile.waitFor();assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),deadlineKey),[deadlineCard]);
+  if(!baseline){
+   const chosen={...deadlineCard,kind:'project',title:'Fictional follow-up today',dueDate:'',checkInOn:day};
+   await page.evaluate(({deadlineKey,chosen})=>localStorage.setItem(deadlineKey,JSON.stringify([chosen])),{deadlineKey,chosen});await page.reload();
+   const followTile=paper.getByTestId('home-card-checkin');await followTile.getByText('Fictional follow-up today',{exact:true}).waitFor();
+   await paper.getByText('Your saved card below has an optional X check-in. No Agenda task is added automatically.',{exact:true}).waitFor();
+   assert.equal(await deadlineTile.count(),0);assert.equal(await paper.getByRole('checkbox').count(),0);assert.equal(await paper.getByRole('progressbar').count(),0);
+   await shot('empty-with-chosen-checkin');await b('Open saved X check-in: Fictional follow-up today').tap();await page.getByRole('heading',{name:'Fictional follow-up today',exact:true}).waitFor();await b('Log progress').waitFor();await b('Home').tap();
+   await followTile.waitFor();assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),deadlineKey),[chosen]);
+  }
   await page.evaluate(k=>localStorage.removeItem(k),deadlineKey);await page.reload();await paper.getByText('A little breathing room. Add a task only if you need to.',{exact:true}).waitFor();assert.equal(await deadlineTile.count(),0);
   await set('done','Finished revision');await shot('done');
   if(!baseline){await paper.getByText('No pending tasks',{exact:true}).waitFor();assert.equal(await priority().count(),0);assert.equal(await paper.getByRole('checkbox',{name:/Finished revision/}).getAttribute('aria-checked'),'true');assert.equal(await paper.getByRole('progressbar').getAttribute('aria-valuenow'),'1');}

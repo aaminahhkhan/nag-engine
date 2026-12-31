@@ -4643,7 +4643,21 @@ def planning_review_phase(existing=False):
         ui.scroll_find("You chose to check in today.",exact=False);ui.capture("native-chosen-check-in-cue")
         button("Skip card check-in today",scroll=True);ui.scroll_find("Card prompt hidden for today on this device.")
         button("Close check-in");ui.find("Message X")
-        button("Home");ui.find("0 Coins");ui.launch_clean_qa();ui.find("Fresh Cedar")
+        button("Home");ui.find("0 Coins")
+        # Not today silences the spoken prompt, not the deliberately saved
+        # calendar date. The compact Home tile is a passive exact shortcut.
+        home_day=native_now().date().isoformat()
+        if home_day==cue_today:
+            if cue_day==home_day:
+                ui.scroll_find("Project · Due today");ui.scroll_find("X check-in today",exact=False)
+                home_date_action="Open saved deadline: Cedar cue"
+            else:
+                ui.scroll_find("Project · X check-in today");ui.scroll_find("Optional follow-up",exact=False)
+                home_date_action="Open saved X check-in: Cedar cue"
+            ui.capture("native-home-chosen-check-in")
+            button(home_date_action,scroll=True);ui.scroll_find("Cedar cue");ui.study_card_section("Overview");ui.scroll_find("X check-in:",exact=False)
+            button("Home");ui.find("0 Coins")
+        ui.launch_clean_qa();ui.find("Fresh Cedar")
         button("Chat with X",scroll=True);fill_chat_command("Evening review");button("Send message")
         ui.scroll_find("Next deadline: Cedar cue · "+cue_day)
         absent(title);absent("How is Cedar cue going?");ui.capture("native-card-cue-cold-dismissed")

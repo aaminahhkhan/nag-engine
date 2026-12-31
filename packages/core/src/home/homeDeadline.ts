@@ -1,10 +1,9 @@
-import {projectDeadlineState,validProjectDate,type ProjectCard} from '../planner/projects';
+import {projectDeadlineState,validProjectDate,savedProjectCheckIns,type ProjectCard} from '../planner/projects';
 
 /** At most one factual, nearby active card date on Home. It is not an
  * Agenda task, a study session, an alarm or proof of completed work. */
 export type HomeDeadlinePreview={id:string;title:string;kind:ProjectCard['kind'];dueDate:string;days:number;otherCount:number};
-export function homeDeadlinePreview(cards:readonly ProjectCard[],today:string,ready:boolean):HomeDeadlinePreview|null{
- if(!ready||!validProjectDate(today))return null;
+function nearbyHomeDeadlines(cards:readonly ProjectCard[],today:string){
  const ids=new Map<string,number>();
  for(const card of cards)ids.set(card.id,(ids.get(card.id)??0)+1);
  const eligible=cards.flatMap(card=>{
@@ -17,10 +16,41 @@ export function homeDeadlinePreview(cards:readonly ProjectCard[],today:string,re
  // date. An older date is never described as failed or uncompleted work.
  const priority=(days:number)=>days===0?0:days>0?1:2;
  eligible.sort((a,b)=>priority(a.days)-priority(b.days)||Math.abs(a.days)-Math.abs(b.days)||Number(b.important)-Number(a.important)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
- const first=eligible[0];
+ return eligible;
+}
+export function homeDeadlinePreview(cards:readonly ProjectCard[],today:string,ready:boolean):HomeDeadlinePreview|null{
+ if(!ready||!validProjectDate(today))return null;
+ const eligible=nearbyHomeDeadlines(cards,today),first=eligible[0];
  if(!first)return null;
  const {important:_,...preview}=first;return {...preview,otherCount:eligible.length-1};
 }
 export function sameHomeDeadline(a:HomeDeadlinePreview|null,b:HomeDeadlinePreview|null):boolean{
  return !!a&&!!b&&a.id===b.id&&a.title===b.title&&a.kind===b.kind&&a.dueDate===b.dueDate&&a.days===b.days&&a.otherCount===b.otherCount;
+}
+
+/** One compact Home card-date slot. Today's real deadlines keep precedence;
+ * a deliberately chosen follow-up for today comes before later/past dates.
+ * The follow-up is a saved calendar fact, not an X prompt, alarm, task or
+ * proof of work. Other cards are counted once even if they have two dates. */
+export type HomeCardDatePreview=
+ | (HomeDeadlinePreview&{source:'deadline';countKind:'dates'|'cards';checkInToday:boolean})
+ | {source:'check-in';id:string;title:string;kind:ProjectCard['kind'];checkInOn:string;nearbyDeadline:string|null;otherCount:number;countKind:'cards'};
+export function homeCardDatePreview(cards:readonly ProjectCard[],today:string,ready:boolean):HomeCardDatePreview|null{
+ if(!ready||!validProjectDate(today))return null;
+ const deadlines=nearbyHomeDeadlines(cards,today);
+ const followUps=savedProjectCheckIns(cards,today).sort((a,b)=>Number(b.important===true)-Number(a.important===true)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+ const first=deadlines[0],chosen=followUps[0];
+ const distinctCount=new Set([...deadlines.map(c=>c.id),...followUps.map(c=>c.id)]).size;
+ if(first&&(first.days===0||!chosen)){
+  const {important:_,...preview}=first;
+  return {...preview,source:'deadline',countKind:chosen?'cards':'dates',checkInToday:followUps.some(c=>c.id===first.id),otherCount:distinctCount-1};
+ }
+ if(!chosen)return null;
+ return {source:'check-in',id:chosen.id,title:chosen.title,kind:chosen.kind,checkInOn:today,
+  nearbyDeadline:deadlines.find(c=>c.id===chosen.id)?.dueDate??null,otherCount:distinctCount-1,countKind:'cards'};
+}
+export function sameHomeCardDate(a:HomeCardDatePreview|null,b:HomeCardDatePreview|null):boolean{
+ if(!a||!b||a.source!==b.source||a.id!==b.id||a.title!==b.title||a.kind!==b.kind||a.otherCount!==b.otherCount||a.countKind!==b.countKind)return false;
+ if(a.source==='deadline'&&b.source==='deadline')return sameHomeDeadline(a,b)&&a.checkInToday===b.checkInToday;
+ return a.source==='check-in'&&b.source==='check-in'&&a.checkInOn===b.checkInOn&&a.nearbyDeadline===b.nearbyDeadline;
 }
