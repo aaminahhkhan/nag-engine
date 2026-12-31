@@ -403,6 +403,17 @@ def agenda_account():
     a["tasks"][collision]["schedule_time"]="18:25"
     row=next(r for r in a["occurrences"].values() if r["task_id"]==collision)
     row.update(planned_clock="18:25",scheduled_at=fixed_day+"T18:25:00+00:00")
+    if os.environ.get("LIFEQUEST_QA_PROMISE_LATER")=="1":
+        # Deliberate test-only duplicates in the ordinary loaded day, including
+        # otherwise indistinguishable titles, and a different far saved identity.
+        for _ in range(13):
+            add_task(a,"Birch repeated submission",now().date().isoformat(),duration=15)
+        next_day=(calendar_date.fromisoformat(fixed_day)+timedelta(days=1)).isoformat()
+        add_task(a,"Birch later appointment",next_day,duration=45)
+        for offset in range(20,45):
+            add_task(a,"Birch crowded future",(now().date()+timedelta(days=offset)).isoformat(),duration=10)
+        finished=add_task(a,"Birch later appointment",now().date().isoformat(),duration=20)
+        next(o for o in a["occurrences"].values() if o["task_id"]==finished).update(status="done",completed_at=now().isoformat())
     return a
 
 
@@ -1508,6 +1519,39 @@ class Handler(BaseHTTPRequestHandler):
                     "kind":task["kind"] if task else None,"unavailable":not task or bool(task.get("archived_at")),
                     "can_correct":False,"can_carry":False})
             return self.respond({"owner_id":owner,"profile_day":today.isoformat(),"profile_timezone":zone,"day":day.isoformat(),"closed":day.isoformat() in a["closures"],"rows":rows})
+        if action=="create_reviewed_promise" and os.environ.get("LIFEQUEST_QA_PROMISE_LATER")=="1":
+            # Narrow real-HTTP fixture for an exact one-off contract. The
+            # complete real SQL behavior is tested separately in PGlite.
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];day=now().astimezone(ZoneInfo(zone)).date().isoformat()
+            required={"expected_owner","expected_zone","expected_today","p_request_id","p_text","p_check_type","p_params"}
+            if set(b)!=required or b["expected_owner"]!=owner:return self.reject("Exact promise owner required",403)
+            try:request_id=str(uuid.UUID(b["p_request_id"]))
+            except (ValueError,TypeError,AttributeError):return self.reject("Exact promise receipt required",400)
+            if request_id!=b["p_request_id"]:return self.reject("Exact promise receipt required",400)
+            receipts=a.setdefault("selected_promise_receipts",{})
+            if request_id in receipts:
+                prior=receipts[request_id]
+                if prior["request"]!=b:return self.reject("Different promise receipt",409)
+                return self.respond({**prior["result"],"replayed":True})
+            common={"owner_id":owner,"request_id":request_id}
+            def rejected(reason):return self.respond({**common,"ok":False,"reason":reason})
+            if b["expected_today"]!=day or b["expected_zone"]!=zone:return rejected("calendar_changed")
+            p=b["p_params"];goal=p.get("task_goal") if isinstance(p,dict) else None
+            keys={"task_goal","task_id","task_title","task_kind"}|({"deadline_clock","deadline_zone"} if goal=="deadline" else set())
+            if b["p_check_type"]!="task_linked" or goal not in ("selected","deadline") or set(p)!=keys or p["task_kind"]!="one_off" or not isinstance(b["p_text"],str) or not b["p_text"].strip():return self.reject("Exact selected one-off promise required",400)
+            target=a["tasks"].get(p["task_id"]);pending=[o for o in a["occurrences"].values() if o["task_id"]==p["task_id"] and o["status"]=="pending" and o["occurrence_date"]>=day]
+            if not target or target.get("archived_at") or target["title"]!=p["task_title"] or target["kind"]!="one_off" or not pending:return rejected("target_changed")
+            if goal=="deadline":
+                if p["deadline_zone"]!=zone:return rejected("deadline_unavailable")
+                try:deadline=datetime.fromisoformat(min(o["occurrence_date"] for o in pending)+"T"+p["deadline_clock"]).replace(tzinfo=ZoneInfo(zone))
+                except (TypeError,ValueError):return rejected("deadline_unavailable")
+                if deadline<=now():return rejected("deadline_unavailable")
+            if any(row["status"]=="active" and row["check_type"]=="task_linked" for row in a["promises"].values()):return rejected("duplicate_check")
+            promise_id=str(uuid.uuid4())
+            a["promises"][promise_id]={"id":promise_id,"user_id":owner,"text":b["p_text"],"check_type":"task_linked","weight":1,"status":"active","starts_at":now().isoformat(),"ends_at":None,"created_at":now().isoformat(),"params":p}
+            result={**common,"ok":True,"promise_id":promise_id,"text":b["p_text"],"check_type":"task_linked","params":p,"replayed":False,"recent_created_count":1,"after_trust_drop":False}
+            receipts[request_id]={"request":b,"result":result}
+            return self.respond(result)
         if action=="get_lifequest_promise_capacity":
             if b!={"expected_owner":a["user"]["id"]}:return self.reject("Exact promise owner required",403)
             return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":sum(p["status"]=="active" for p in a["promises"].values()),"next_level":5})

@@ -463,6 +463,15 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
 def reviewed_agenda_schedule(include_exceptions=True):
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");ui.find("0 Coins")
     button("Open player profile");ui.find("Your journey");ui.scroll_find("Level 1");ui.scroll_find("0 Coins");ui.capture("native-player-profile");button("Home");ui.find("Agenda Birch")
+    # The already-saved 58-days-ahead fixture appointment is outside today's
+    # and the coming week's task picker. Open its exact reviewed contract.
+    button("Promises",scroll=True);button("New promise");fill_exact("Promise text","Review later appointment")
+    button("One saved task",scroll=True);button("Find a later one-off",scroll=True)
+    fill_exact("Saved one-off name","Birch later appointment");button("Search pending one-offs",scroll=True)
+    ui.scroll_find("Birch later appointment");button("Use this saved task",scroll=True)
+    ui.scroll_find("Selected: Birch later appointment");button("Log Promise");ui.scroll_find("Review your promise")
+    ui.scroll_find("Selected task: Birch later appointment");ui.scroll_find("18:25",exact=False);ui.capture("native-far-promise-review")
+    button("Cancel promise review");ui.scroll_find("No promise was sent.");button("Home");button("Discard and continue");ui.find("Agenda Birch");ui.find("0 Coins")
     button("Agenda");button("Plan several tasks",scroll=True);ui.find("Plan several tasks")
     button("Next day",scroll=True);ui.scroll_find("Tomorrow",exact=False)
     # b2be258's Agenda and 1f458b7's installed domain artifacts both

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {savedTaskLookupIntent,agendaSavedTaskQuery,parseSavedTaskLookup,type SavedTaskQuery,type SavedTaskRow} from '../src';
+import {savedTaskLookupIntent,agendaSavedTaskQuery,parseSavedTaskLookup,eligiblePromiseOneOff,promiseOneOffSearchQuery,type SavedTaskQuery,type SavedTaskRow} from '../src';
 const day='2026-12-23',owner='owner',zone='Asia/Karachi';
 const query:SavedTaskQuery={title:'Check tests',start:'2026-11-23',end:'2027-12-23'};
 const row=(n=1):SavedTaskRow=>({id:'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),task_id:'00000000-0000-4000-8000-000000000101',day,title:'Check tests',kind:'one_off',status:'pending',archived:false,important:true,minutes:15,clock:null,at:null,corrected_status:null,carried_on:null});
@@ -46,5 +46,19 @@ describe('ordinary Agenda fragment search',()=>{
   for(const variant of [{...result,match:'exact'},{...result,match:undefined},{...result,owner_id:'other'}, {...result,rows:[{...row(),title:'Check notes'}]}, {...result,rows:[row(),row()]}, {...result,rows:[row()],outcome:'too_many'}])expect(parseSavedTaskLookup(variant,owner,day,zone,q,'contains')).toBeNull();
   expect(parseSavedTaskLookup({...result,rows:[],outcome:'too_many'},owner,day,zone,q,'contains')?.outcome).toBe('too_many');
   expect(parseSavedTaskLookup({...result,title:'% t',rows:[row()]},owner,day,zone,{...q,title:'% t'},'contains')).toBeNull();
+ });
+});
+
+describe('promise selection from already saved one-offs',()=>{
+ it('uses the existing literal search scope, with an optional exact future date',()=>{
+  expect(promiseOneOffSearchQuery(' Check  tests ',day,'')).toEqual({title:'Check tests',start:day,end:'2027-12-23'});
+  expect(promiseOneOffSearchQuery('Check tests',day,'2027-02-19')).toEqual({title:'Check tests',start:'2027-02-19',end:'2027-02-19'});
+  for(const invalid of ['2026-12-22','2027-12-24','2027-02-30','8/9/27'])expect(promiseOneOffSearchQuery('Check tests',day,invalid)).toBeNull();
+  expect(promiseOneOffSearchQuery('x',day,'')).toBeNull();
+ });
+ it('allows only pending exact one-offs within the horizon, never routine or historical evidence',()=>{
+  expect(eligiblePromiseOneOff({...row(),day:'2027-02-19'},day)).toBe(true);
+  expect(eligiblePromiseOneOff({...row(),day:'2027-12-23'},day)).toBe(true);
+  for(const bad of [{day:'2027-12-24'},{day:'2026-12-22'},{day:'2027-02-30'},{kind:'routine'},{status:'done'},{status:'skipped'},{archived:true},{corrected_status:'pending'},{carried_on:'2027-02-19'}])expect(eligiblePromiseOneOff({...row(),...bad} as SavedTaskRow,day)).toBe(false);
  });
 });

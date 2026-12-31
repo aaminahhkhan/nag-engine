@@ -196,6 +196,33 @@ try{
  assert.equal((await progress('2027-01-26')).status,'paused');
  await actor(A);await assert.rejects(progress('2027-01-26'),/account_changed/);
  console.log('Weekly routine promise PASS: partial first week, exact frequency, no daily credit, later Tuesday settlement, missing data and changed days safe, owner progress.');
+ // The ordinary promise chooser extends beyond the loaded Agenda week
+ // using the existing owner-scoped saved-task search, not a new write API.
+ const F='00000000-0000-4000-8000-000000000651',G='00000000-0000-4000-8000-000000000652';
+ await db.exec('reset role');await db.query("insert into auth.users(id,email) values($1,'far-a@example.invalid'),($2,'far-b@example.invalid')",[F,G]);
+ await db.query("update profiles set timezone='UTC',onboarded_at=now() where user_id in ($1,$2)",[F,G]);await actor(F);
+ const anchor=await val("select (public._now() at time zone 'UTC')::date::text"),farDay=await val("select ($1::date+58)::text",[anchor]),nextFar=await val("select ($1::date+59)::text",[anchor]);
+ const firstFar=(await db.query("select * from create_task('Far appointment','one_off',1::smallint,false,null,30,null,$1::date)",[farDay])).rows[0];
+ const secondFar=(await db.query("select * from create_task('Far appointment','one_off',1::smallint,false,null,45,null,$1::date)",[nextFar])).rows[0];
+ const balance=()=>val("select jsonb_build_object('coins',coins,'xp',xp_total,'trust',trust) from user_state where user_id=$1",[F]);
+ const beforeBalance=await balance();
+ const found=await val("select agenda_saved_task_search($1,'UTC',$2::date,'Far appointment',$2::date,$2::date+365,'contains')",[F,anchor]);
+ assert.equal(found.rows.length,2);assert.deepEqual(found.rows.map(r=>[r.task_id,r.day,r.status]),[[firstFar.task_id,farDay,'pending'],[secondFar.task_id,nextFar,'pending']]);
+ const exact=await val("select agenda_saved_task_search($1,'UTC',$2::date,'Far appointment',$3::date,$3::date,'contains')",[F,anchor,nextFar]);
+ assert.equal(exact.rows.length,1);assert.equal(exact.rows[0].task_id,secondFar.task_id);
+ const farGoal={task_goal:'selected',task_id:secondFar.task_id,task_title:'Far appointment',task_kind:'one_off'};
+ assert.equal((await create(F,anchor,await uuid(),'Changed target','task_linked',{...farGoal,task_title:'Far appointment outdated'})).reason,'target_changed');
+ await actor(G);assert.equal((await create(G,anchor,await uuid(),'Foreign target','task_linked',farGoal)).reason,'target_changed');
+ assert.equal((await val("select agenda_saved_task_search($1,'UTC',$2::date,'Far appointment',$2::date,$2::date+365,'contains')",[G,anchor])).rows.length,0);
+ await actor(F);const farRequest=await uuid(),farSaved=await create(F,anchor,farRequest,'Finish the second appointment','task_linked',farGoal);assert(farSaved.ok);assert.deepEqual(farSaved.params,farGoal);
+ assert.equal((await create(F,anchor,farRequest,'Finish the second appointment','task_linked',farGoal)).replayed,true);
+ assert.equal((await val('select evaluate_promises($1::date)',[anchor])).kept_count,0);
+ assert.equal(await val('select count(*)::int from promise_results where promise_id=$1',[farSaved.promise_id]),0);
+ await val('select end_promise($1)',[farSaved.promise_id]);
+ const farDeadline={task_goal:'deadline',task_id:firstFar.task_id,task_title:'Far appointment',task_kind:'one_off',deadline_clock:'18:30',deadline_zone:'UTC'};
+ const deadlineSaved=await create(F,anchor,await uuid(),'Finish the first appointment by 18:30','task_linked',farDeadline);assert(deadlineSaved.ok);assert.deepEqual(deadlineSaved.params,farDeadline);
+ assert.equal(await val('select count(*)::int from promise_results where promise_id=$1',[deadlineSaved.promise_id]),0);assert.deepEqual(await balance(),beforeBalance);
+ console.log('Far exact one-off promise PASS: search 58/59-day same-name targets, exact dated identity, stale and foreign refusal, selected/deadline save, retry, no early result or balance change.');
  await assert.rejects(val('select count(*) from lifequest_private.reviewed_promise_creation'),/permission denied/);
  console.log('Reviewed promise contracts PASS: durable request, exact owner/calendar, duplicate and capacity guards, no transient task credit, final explicit count and immutable replay.');
 }finally{await db.close();}

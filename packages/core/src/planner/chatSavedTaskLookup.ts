@@ -66,3 +66,14 @@ export function parseSavedTaskLookup(value:unknown,owner:string,today:string,zon
  }
  return {outcome:r.outcome,rows};
 }
+
+/** Promise selection may read a saved pending one-off from today's date up
+ * to the existing 365-day Agenda horizon. A returned routine projection,
+ * settled/archived/changed record is never an eligible one-off target. */
+export function eligiblePromiseOneOff(row:SavedTaskRow,today:string):boolean{
+ return validProjectDate(today)&&validProjectDate(row.day)&&row.day>=today&&row.day<=shift(today,365)&&row.kind==='one_off'&&row.status==='pending'&&!row.archived&&!row.corrected_status&&!row.carried_on;
+}
+export function promiseOneOffSearchQuery(phrase:string,today:string,exactDay:string):SavedTaskQuery|null{
+ const day=exactDay.trim(),query=agendaSavedTaskQuery(phrase,today,day?'date':'upcoming',day);
+ return query&&query.start>=today?query:null;
+}

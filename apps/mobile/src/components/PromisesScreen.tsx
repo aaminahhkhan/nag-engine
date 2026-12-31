@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import {useReviewedPromise} from '../lib/useReviewedPromise';
 import {supabase} from '../lib/supabase';
-import {prepareReviewedPromise,promiseArchiveFilter,parsePromiseArchivePage,PROMISE_ARCHIVE_PAGE,type PromiseArchiveCursor,dailyPromiseHistory,promiseRuleLabel,parsePromiseCapacity,taskPromiseRule,weeklyStartDay,weeklyEligibleDays,selectedPrayerPromiseRule,streakPromiseRule,STREAK_PROMISE_TARGETS,PRAYER_ORDER,PRAYER_LABELS,routineDaysLabel,formatProjectDate,profileDayKey,type EditableTask,type HomeTaskItem,type SelectedPromiseTask,type PrayerName,type PrayerPromiseRule,type ReviewedPromiseRequest,type ReviewedPromiseReceipt,type ReviewedPromiseType} from '@foundation/core';
+import {prepareReviewedPromise,eligiblePromiseOneOff,promiseArchiveFilter,parsePromiseArchivePage,PROMISE_ARCHIVE_PAGE,type PromiseArchiveCursor,dailyPromiseHistory,promiseRuleLabel,parsePromiseCapacity,taskPromiseRule,weeklyStartDay,weeklyEligibleDays,selectedPrayerPromiseRule,streakPromiseRule,STREAK_PROMISE_TARGETS,PRAYER_ORDER,PRAYER_LABELS,routineDaysLabel,formatProjectDate,profileDayKey,type EditableTask,type HomeTaskItem,type SelectedPromiseTask,type SavedTaskRow,type PrayerName,type PrayerPromiseRule,type ReviewedPromiseRequest,type ReviewedPromiseReceipt,type ReviewedPromiseType} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
@@ -37,6 +37,7 @@ import HistoricalRepeatingPromisePanel from './HistoricalRepeatingPromisePanel';
 import WeeklyPromiseProgress from './WeeklyPromiseProgress';
 import StreakPromiseProgress from './StreakPromiseProgress';
 import ProofPromisePanel,{ProofPromiseReceipt} from './ProofPromisePanel';
+import PromiseLaterTaskPicker from './PromiseLaterTaskPicker';
 
 type PromisesScreenProps = {
   ownerId:string; today:string;zone:string;initialChatDraft?:string;backLabel?:string;onChatDraftConsumed?:()=>void;onReloadPromises?:()=>void;onAgendaHistory?:(date:string)=>void;
@@ -115,16 +116,23 @@ export default function PromisesScreen({
   const [streakTarget,setStreakTarget]=useState<number>(3);
   const [weeklyStart,setWeeklyStart]=useState<'today'|'next_week'>('today'),[weeklyCount,setWeeklyCount]=useState('3');
   const [prayerGoal,setPrayerGoal]=useState<'all'|'selected'>('all'),[chosenPrayer,setChosenPrayer]=useState<PrayerName|null>(null),[prayerTiming,setPrayerTiming]=useState<PrayerPromiseRule['timing']>('marked');
-  const [selectedTask,setSelectedTask]=useState(''),[taskSearch,setTaskSearch]=useState('');
+  const [selectedTask,setSelectedTask]=useState(''),[taskSearch,setTaskSearch]=useState(''),[taskPage,setTaskPage]=useState(0);
+  const [laterPicker,setLaterPicker]=useState(false),[laterChoice,setLaterChoice]=useState<{owner:string;day:string;zone:string;row:SavedTaskRow;description:string}|null>(null);
+  const [reviewedTargetDetail,setReviewedTargetDetail]=useState<{requestId:string;detail:string}|null>(null);
   const choices=[...routines.filter(t=>t.kind==='routine').map(t=>({task_id:t.task_id,task_title:t.title,task_kind:'routine' as const,detail:'Routine · '+(t.routineDays?.length?routineDaysLabel(t.routineDays):'Saved repeat days'),days:t.routineDays??[]})),
     ...taskOccurrences.filter(t=>t.kind==='one_off'&&t.status==='pending'&&t.occurrence_date>=today).map(t=>({task_id:t.task_id,task_title:t.title,task_kind:'one_off' as const,detail:formatProjectDate(t.occurrence_date)+(t.schedule_time?' · '+t.schedule_time.slice(0,5):'')}))];
-  const uniqueChoices=choices.filter((t,i)=>choices.findIndex(c=>c.task_id===t.task_id)===i);
+  const seenChoices=new Set<string>(),uniqueChoices=choices.filter(t=>{if(seenChoices.has(t.task_id))return false;seenChoices.add(t.task_id);return true;});
+  const choiceGroups=new Map<string,string[]>();for(const item of uniqueChoices){const key=JSON.stringify([item.task_title,item.detail]),group=choiceGroups.get(key)??[];group.push(item.task_id);choiceGroups.set(key,group);}
+  const suffixFor=(item:typeof uniqueChoices[number])=>{const same=choiceGroups.get(JSON.stringify([item.task_title,item.detail]))??[];return same.length>1?' · '+(same.indexOf(item.task_id)+1)+' of '+same.length:'';};
   const pickedChoice=uniqueChoices.find(t=>t.task_id===selectedTask);
-  const pickedTask:SelectedPromiseTask|undefined=pickedChoice;
+  const far=taskGoal!=='weekly'&&laterChoice?.owner===ownerId&&laterChoice.day===today&&laterChoice.zone===zone&&eligiblePromiseOneOff(laterChoice.row,today)?laterChoice:null;
+  const pickedTask:SelectedPromiseTask|undefined=far?{task_id:far.row.task_id,task_title:far.row.title,task_kind:'one_off'}:pickedChoice;
+  const pickedDetail=far?far.description:pickedChoice?pickedChoice.detail+suffixFor(pickedChoice):'';
   const weeklyDays=pickedChoice&&'days'in pickedChoice?pickedChoice.days:[];
   const weekStarts=weeklyStartDay(today,weeklyStart);
   const weeklyAvailable=weekStarts?weeklyEligibleDays(weeklyDays,weekStarts):0;
   const matchingChoices=uniqueChoices.filter(t=>(taskGoal!=='weekly'||(t.task_kind==='routine'&&'days'in t&&t.days.length>0))&&t.task_title.toLowerCase().includes(taskSearch.trim().toLowerCase()));
+  const taskPages=Math.max(1,Math.ceil(matchingChoices.length/6)),taskPageIndex=Math.min(taskPage,taskPages-1),shownChoices=matchingChoices.slice(taskPageIndex*6,(taskPageIndex+1)*6);
   const draft=useReviewedPromise(ownerId,onCreatePromise);
   const [capacity,setCapacity]=useState<ReturnType<typeof parsePromiseCapacity>>(null);
   const [vowFeedback, setVowFeedback] = useState<Record<string, VowCheckinUiFeedback>>({});
@@ -133,9 +141,9 @@ export default function PromisesScreen({
   const [inputFocused,setInputFocused]=useState(false),[correctionReview,setCorrectionReview]=useState<string|null>(null);
   const [historicalReview,setHistoricalReview]=useState<string|null>(null),[historyRevision,setHistoryRevision]=useState<Record<string,number>>({});
   const creating=draft.busy;
-  const quiet= inputFocused||!!ending||!!correctionReview||!!historicalReview||!!draft.review||!!leaveReview;
+  const quiet= inputFocused||laterPicker||!!ending||!!correctionReview||!!historicalReview||!!draft.review||!!leaveReview;
   useEffect(()=>{onEditingChange?.(quiet);return()=>onEditingChange?.(false);},[quiet]);
-  useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setHistoricalReview(null);setHistoryRevision({});setInputFocused(false);setSelectedTask('');setTaskSearch('');},[ownerId,today]);
+  useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setHistoricalReview(null);setHistoryRevision({});setInputFocused(false);setSelectedTask('');setTaskSearch('');setTaskPage(0);setLaterChoice(null);setLaterPicker(false);setReviewedTargetDetail(null);},[ownerId,today,zone]);
   useEffect(()=>{if(ending&&!promises.some(p=>p.id===ending.id&&p.status==='active'&&p.text===ending.text)){setEnding(null);}},[promises,ending]);
 
   async function handleVowCheckin(promiseId: string, kept: boolean) {
@@ -160,7 +168,12 @@ export default function PromisesScreen({
   const start=scoped?Math.min(archive.start,Math.max(0,Math.floor((pastPromises.length-1)/10)*10)):0;
   const shownPast=pastPromises.slice(start,start+10);
   const hasOlder=start+10<pastPromises.length||!!archiveNext;
-  const pastScroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const pastScroll=useRef<ComponentRef<typeof ScrollView>>(null),newScroll=useRef<ComponentRef<typeof ScrollView>>(null),newScrollY=useRef(0),returnPickerY=useRef<number|null>(null);
+  useEffect(()=>{
+   if(section!=='new'){returnPickerY.current=null;return;}
+   if(laterPicker){const frame=requestAnimationFrame(()=>newScroll.current?.scrollTo({y:0,animated:false}));return()=>cancelAnimationFrame(frame);}
+   if(returnPickerY.current!==null){const previous=returnPickerY.current;returnPickerY.current=null;const frame=requestAnimationFrame(()=>newScroll.current?.scrollTo({y:previous,animated:false}));return()=>cancelAnimationFrame(frame);}
+  },[laterPicker,section]);
   const archiveBlocked=!!(archive.busy||busy||loading||error||correctionReview||historicalReview||ending||draft.review);
   const goArchiveStart=(next:number)=>{setArchive(prev=>({...prev,start:next,error:''}));pastScroll.current?.scrollTo({y:0,animated:false});};
   const revealOlder=async()=>{
@@ -197,7 +210,7 @@ export default function PromisesScreen({
     if(!draft.ready||restoredReview.current)return;
     restoredReview.current=true;if(draft.review)setSection('new');
   },[draft.ready,draft.review]);
-  const selectSection=(next:PromiseView)=>{userSelected.current=true;setInputFocused(false);if(Platform.OS!=='web')Keyboard.dismiss();setSection(next);};
+  const selectSection=(next:PromiseView)=>{userSelected.current=true;setInputFocused(false);if(next!=='new')setLaterPicker(false);if(Platform.OS!=='web')Keyboard.dismiss();setSection(next);};
   type TabKeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
   const tabKeys=(event:TabKeyEvent)=>{if(!('key' in event)||creating||leaveReview)return;const at=PROMISE_VIEWS.findIndex(v=>v.id===section),key=event.key;const next=key==='ArrowRight'?(at+1)%PROMISE_VIEWS.length:key==='ArrowLeft'?(at+PROMISE_VIEWS.length-1)%PROMISE_VIEWS.length:key==='Home'?0:key==='End'?PROMISE_VIEWS.length-1:-1;if(next<0)return;event.preventDefault();event.stopPropagation();const id=PROMISE_VIEWS[next].id;selectSection(id);requestAnimationFrame(()=>{(tabs.current[id] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});};
   const requestLeave=(action:()=>void,label:string)=>{
@@ -225,20 +238,20 @@ export default function PromisesScreen({
     return()=>{live=false};
   },[ownerId,loading,activePromises.length,userState?.title_level_reached]);
   function handleSubmit(){
-    if(!promiseListReady||!text.trim()||busy||ending||correctionReview||historicalReview||draft.review||!draft.ready)return;
+    if(!promiseListReady||!text.trim()||busy||ending||correctionReview||historicalReview||draft.review||!draft.ready||laterPicker)return;
     if(checkType==='prayer_linked'&&prayerGoal==='selected'&&(!chosenPrayer||!prayersEnabled)){setInputError(!prayersEnabled?'Enable prayer tracking in Settings before choosing this check.':'Choose the prayer you want to check.');return;}
     const prayerRule:PrayerPromiseRule|undefined=checkType==='prayer_linked'&&prayerGoal==='selected'&&chosenPrayer?{prayer_goal:'selected',prayer:chosenPrayer,timing:prayerTiming}:undefined;
     const result=prepareReviewedPromise(ownerId,zone,today,Crypto.randomUUID(),text,checkType,taskGoal,taskGoal==='weekly'?weeklyCount:taskCount,loading||error?undefined:pickedTask,prayerRule,deadlineClock,taskGoal==='weekly'?{days:weeklyDays,start:weeklyStart}:undefined,streakTarget);
     if('error'in result){setInputError(result.error);return;}
-    setInputError('');pendingChatSeed.current=null;draft.start(result.request);setInputFocused(false);
+    setInputError('');pendingChatSeed.current=null;setReviewedTargetDetail(checkType==='task_linked'&&pickedTask&&['selected','deadline','weekly'].includes(taskGoal)?{requestId:result.request.requestId,detail:pickedDetail}:null);draft.start(result.request);setInputFocused(false);
   }
   async function confirmPromise(){
     const result=await draft.confirm();
-    if(result==='saved'){const next=pendingChatSeed.current;setText(next??'');if(next)setCheckType('vow');pendingChatSeed.current=null;setInputFocused(false);setSelectedTask('');setTaskSearch('');setSection(next?'new':'active');}
+    if(result==='saved'){const next=pendingChatSeed.current;setText(next??'');if(next)setCheckType('vow');pendingChatSeed.current=null;setInputFocused(false);setSelectedTask('');setTaskSearch('');setTaskPage(0);setLaterChoice(null);setLaterPicker(false);setReviewedTargetDetail(null);setSection(next?'new':'active');}
   }
   const formLocked=!promiseListReady||busy||creating||!!correctionReview||!!historicalReview||!!ending||!!draft.review;
 
-  const panel=(id:PromiseView,children:ReactNode)=><ScrollView key={id} ref={id==='past'?pastScroll:undefined} testID={section===id&&!leaveReview?'promises-scroll':'promises-'+id+'-scroll'} style={[styles.historyScroll,styles.panel, (section!==id||!!leaveReview)&&styles.hiddenPanel]} contentContainerStyle={styles.listContent}
+  const panel=(id:PromiseView,children:ReactNode)=><ScrollView key={id} ref={id==='past'?pastScroll:id==='new'?newScroll:undefined} onScroll={id==='new'?e=>{newScrollY.current=e.nativeEvent.contentOffset.y;}:undefined} scrollEventThrottle={32} testID={section===id&&!leaveReview?'promises-scroll':'promises-'+id+'-scroll'} style={[styles.historyScroll,styles.panel, (section!==id||!!leaveReview)&&styles.hiddenPanel]} contentContainerStyle={styles.listContent}
     pointerEvents={section===id&&!leaveReview?'auto':'none'} accessibilityElementsHidden={section!==id||!!leaveReview} importantForAccessibility={section!==id||leaveReview?'no-hide-descendants':'auto'} aria-hidden={section!==id||!!leaveReview}
     keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{children}</ScrollView>;
   return (
@@ -370,7 +383,7 @@ export default function PromisesScreen({
           </>}
           {!loading&&promiseListReady&&!activePromises.length&&<Pressable accessibilityRole="button" accessibilityLabel="Make a new promise" style={styles.submitBtn} onPress={()=>selectSection('new')}><Text style={styles.submitText}>Make a promise</Text></Pressable>}
         </>)}
-        {panel('new',<>
+        {panel('new',laterPicker?<PromiseLaterTaskPicker owner={ownerId} today={today} zone={zone} ready={!formLocked&&!loading&&!error} initialTerm={taskSearch} onClose={()=>setLaterPicker(false)} onChoose={(row,description)=>{if(formLocked||!eligiblePromiseOneOff(row,today)||profileDayKey(new Date(),zone)!==today)return;setLaterChoice({owner:ownerId,day:today,zone,row,description});setSelectedTask('');setLaterPicker(false);setInputError('');}}/>:<>
       <View style={styles.formCard}>
         {!draft.review&&<Text accessibilityRole="header" style={styles.cardTitle}>Make a Promise</Text>}
         {!draft.review&&<><Text style={styles.meta}>{cameFromChat?'Review the words from chat and choose how X checks them. Nothing is saved yet.':'Choose how X checks it.'}</Text>
@@ -389,7 +402,7 @@ export default function PromisesScreen({
               key={opt.value}
               accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}} aria-checked={checkType===opt.value}
               disabled={formLocked}
-              onPress={() => {setCheckType(opt.value);setInputError('');}}
+              onPress={() => {setCheckType(opt.value);setInputError('');setLaterPicker(false);}}
               style={[styles.typeBtn,styles.goalChoice,styles.typedChoice,{backgroundColor:promiseTone(opt.value).surface,borderColor:checkType===opt.value?promiseTone(opt.value).ink:promiseTone(opt.value).border,borderBottomColor:checkType===opt.value?promiseTone(opt.value).ink:promiseTone(opt.value).border},(busy||creating||!!correctionReview||!!historicalReview||!!ending)&&styles.disabled]}
             >
               <Text style={[styles.typeText,{color:promiseTone(opt.value).ink,fontWeight:checkType===opt.value?'800':'700'}]}>
@@ -402,14 +415,18 @@ export default function PromisesScreen({
           <Text style={styles.meta}>What should X check each day?</Text>
           <View style={styles.goalChoices}>
             {([{id:'all',label:'All saved tasks'},{id:'count',label:'At least a number'},{id:'selected',label:'One saved task'},{id:'deadline',label:'Finish by a time'},{id:'weekly',label:'Times each week'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:taskGoal===rule.id}} aria-checked={taskGoal===rule.id} disabled={formLocked}
-              onPress={()=>{setTaskGoal(rule.id);setSelectedTask('');setTaskSearch('');setInputError('');}} style={[styles.typeBtn,styles.goalChoice,styles.ruleOption,taskGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.ruleText,taskGoal===rule.id&&styles.typeTextActive]}>{taskGoal===rule.id?'✓ ':''}{rule.label}</Text></Pressable>)}
+              onPress={()=>{setTaskGoal(rule.id);setSelectedTask('');setTaskSearch('');setTaskPage(0);setLaterChoice(null);setLaterPicker(false);setInputError('');}} style={[styles.typeBtn,styles.goalChoice,styles.ruleOption,taskGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.ruleText,taskGoal===rule.id&&styles.typeTextActive]}>{taskGoal===rule.id?'✓ ':''}{rule.label}</Text></Pressable>)}
           </View>
           {(taskGoal==='selected'||taskGoal==='deadline'||taskGoal==='weekly')&&<View style={styles.reviewBox}>
             <Text style={styles.meta}>{taskGoal==='weekly'?'Choose an active routine with saved repeat days. X checks that routine, not another task with the same name.':'Pick the actual task or routine from Agenda. The promise follows that task if its date changes, not another task with the same name.'}</Text>
-            {loading||error?<Text style={styles.meta}>Refresh Agenda before choosing a task.</Text>:<><TextInput accessibilityLabel="Find a saved task" value={taskSearch} onChangeText={setTaskSearch} editable={!formLocked} placeholder="Find by name" placeholderTextColor={blue.secondary} style={styles.input}/>
-            {matchingChoices.slice(0,12).map(item=>{const selected=item.task_id===selectedTask;const same=uniqueChoices.filter(t=>t.task_title===item.task_title&&t.detail===item.detail);const suffix=same.length>1?' · '+(same.findIndex(t=>t.task_id===item.task_id)+1)+' of '+same.length:'';return <Pressable key={item.task_id} accessibilityRole="radio" accessibilityLabel={item.task_title+' · '+item.detail+suffix} accessibilityState={{checked:selected}} aria-checked={selected} disabled={formLocked} onPress={()=>{setSelectedTask(item.task_id);setInputError('');}} style={[styles.typeBtn,selected&&styles.typeBtnActive]}><Text style={[styles.typeText,selected&&styles.typeTextActive]}>{selected?'✓ ':''}{item.task_title}</Text><Text style={[styles.typeText,selected&&styles.typeTextActive]}>{item.detail}{suffix}</Text></Pressable>;})}
-            {matchingChoices.length>12&&<Text style={styles.meta}>Type a few letters to narrow the list.</Text>}{matchingChoices.length===0&&<Text style={styles.meta}>No matching pending one-offs or active routines. Add a task in Agenda first.</Text>}
-            {pickedTask&&<Text style={styles.meta}>Selected: {pickedTask.task_title}</Text>}</>}
+            {loading||error?<Text style={styles.meta}>Refresh Agenda before choosing a task.</Text>:<>
+                         <TextInput accessibilityLabel="Find a saved task" value={taskSearch} onChangeText={value=>{setTaskSearch(value);setTaskPage(0);}} editable={!formLocked} placeholder="Find by name" placeholderTextColor={blue.secondary} style={styles.input}/>
+             {taskGoal!=='weekly'&&<Pressable accessibilityRole="button" accessibilityLabel="Find a later one-off" disabled={formLocked} onPress={()=>{returnPickerY.current=newScrollY.current;Keyboard.dismiss();setLaterPicker(true);setInputError('');}} style={[styles.typeBtn,styles.pickerAction]}><Text style={styles.pickerActionText}>Find a later one-off</Text><Text style={styles.meta}>Search saved dates up to one year ahead</Text></Pressable>}
+             {pickedTask&&<View style={styles.pickerSelection}><Text style={styles.pickerActionText}>Selected: {pickedTask.task_title}</Text><Text style={styles.meta}>{pickedDetail}</Text></View>}
+             {taskPages>1&&<View style={styles.pickerPager}><Pressable accessibilityRole="button" accessibilityLabel="Previous saved task page" disabled={formLocked||taskPageIndex===0} onPress={()=>setTaskPage(taskPageIndex-1)} style={[styles.pickerArrow,(formLocked||taskPageIndex===0)&&styles.disabled]}><Text style={styles.pickerArrowText}>‹</Text></Pressable><Text accessibilityLiveRegion="polite" style={styles.pickerCount}>Showing {taskPageIndex*6+1===Math.min((taskPageIndex+1)*6,matchingChoices.length)?String(taskPageIndex*6+1):(taskPageIndex*6+1)+'–'+Math.min((taskPageIndex+1)*6,matchingChoices.length)} of {matchingChoices.length}</Text><Pressable accessibilityRole="button" accessibilityLabel="Next saved task page" disabled={formLocked||taskPageIndex+1>=taskPages} onPress={()=>setTaskPage(taskPageIndex+1)} style={[styles.pickerArrow,(formLocked||taskPageIndex+1>=taskPages)&&styles.disabled]}><Text style={styles.pickerArrowText}>›</Text></Pressable></View>}
+             {shownChoices.map(item=>{const selected=!far&&item.task_id===selectedTask,suffix=suffixFor(item);return <Pressable key={item.task_id} accessibilityRole="radio" accessibilityLabel={item.task_title+' · '+item.detail+suffix} accessibilityState={{checked:selected}} aria-checked={selected} disabled={formLocked} onPress={()=>{setSelectedTask(item.task_id);setLaterChoice(null);setInputError('');}} style={[styles.typeBtn,selected&&styles.typeBtnActive]}><Text style={[styles.typeText,selected&&styles.typeTextActive]}>{selected?'✓ ':''}{item.task_title}</Text><Text style={[styles.typeText,selected&&styles.typeTextActive]}>{item.detail}{suffix}</Text></Pressable>;})}
+             {matchingChoices.length===0&&<Text style={styles.meta}>{taskGoal==='weekly'?'No matching active routines. Add a routine in Agenda first.':'No matching tasks or routines in the loaded dates. Search later saved one-offs if needed.'}</Text>}
+            </>}
           </View>}
           {taskGoal==='weekly'&&<View style={styles.reviewBox}>
             <Text style={styles.meta}>Choose how many saved repeat days to complete in each Monday–Sunday week.</Text>
@@ -443,6 +460,7 @@ export default function PromisesScreen({
           <Text accessibilityRole="header" style={styles.cardTitle}>{draft.frozen?'Saved review':'Review your promise'}</Text>
           <Text style={styles.promiseText}>{draft.review.text}</Text>
           <Text style={styles.meta}>{promiseRuleLabel(draft.review.checkType,draft.review.params)}</Text>
+          {reviewedTargetDetail?.requestId===draft.review.requestId&&!!reviewedTargetDetail.detail&&<View style={styles.pickerSelection}><Text style={styles.pickerActionText}>Saved target you chose</Text><Text style={styles.meta}>{reviewedTargetDetail.detail}</Text><Text style={styles.meta}>The promise follows this exact task if its date changes.</Text></View>}
           <Text style={styles.meta}>{draft.review.checkType==='task_linked'?(taskPromiseRule(draft.review.params).task_goal==='weekly'?'Checks the selected routine once each completed Monday–Sunday week. Starts '+formatProjectDate((taskPromiseRule(draft.review.params) as import('@foundation/core').WeeklyPromiseRule).start_day)+'. Missing records do not count against you. Changing repeat days or your time zone pauses the check.':taskPromiseRule(draft.review.params).task_goal==='deadline'?'Checks only the selected task’s final saved completion before or at the reviewed deadline. If the deadline has passed before creation, or its clock cannot be resolved, no result is saved. Changing your profile time zone pauses this check.':taskPromiseRule(draft.review.params).task_goal==='selected'?'Only the selected task’s saved occurrences are checked after their day ends. Missing evidence is not a failure. A one-off ends after its result; a routine continues on saved repeat days.':'Checks after the day ends. Only tasks finished after this promise count. No eligible tasks means no result.'):draft.review.checkType==='prayer_linked'?(selectedPrayerPromiseRule(draft.review.params)?'Checks settled prayer records only, starting with the next full selected window. Missing or disabled tracking is not a failure.':'Only the saved prayer records are checked, not your intention.'):draft.review.checkType==='streak'?'Counts only consecutive good days beginning on the reviewed date, after they close. Past streaks and grace passes do not count. Gaps reset the run without a separate penalty; one kept result is saved at the goal.':draft.review.checkType==='proof'?'One reviewed photo-and-note memory closes this promise. Use a local memory or an existing private account copy. No photo upload or automatic reward.':'A voluntary daily check-in, not automatic proof.'}</Text>
         </View>:null}
       </View>
@@ -494,14 +512,14 @@ export default function PromisesScreen({
         </>)}
         {!!leaveReview&&<View style={styles.leavePanel} testID="promise-unsaved-leave"><Text accessibilityRole="header" style={styles.cardTitle}>Leave this unsaved promise?</Text><Text style={styles.meta}>You are about to {leaveReview}. Your unsent words have not been saved. Any saved recovery copy remains on this device.</Text><Pressable accessibilityRole="button" style={styles.submitBtn} onPress={keepEditing}><Text style={styles.submitText}>Keep editing</Text></Pressable><Pressable accessibilityRole="button" style={styles.typeBtn} onPress={discardAndLeave}><Text style={styles.typeText}>Discard and continue</Text></Pressable></View>}
       </View>
-      {section==='new'&&!leaveReview&&<View style={styles.formDock}>
+      {section==='new'&&!leaveReview&&!laterPicker&&<View style={styles.formDock}>
         {!!inputError&&<Text accessibilityRole="alert" style={styles.formError}>{inputError}</Text>}
         {!!draft.notice&&<Text accessibilityLiveRegion="polite" style={styles.meta}>{draft.notice}</Text>}
 
         {draft.review?<>
           <Pressable accessibilityRole="button" disabled={busy||creating||loading||!draft.ready} onPress={()=>void confirmPromise()} style={[styles.submitBtn,(busy||creating||loading||!draft.ready)&&styles.disabled]}><Text style={styles.submitText}>{creating?'Saving…':draft.frozen?'Retry exact promise':'Confirm promise'}</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={busy||creating} onPress={()=>void draft.cancel()} style={styles.typeBtn}><Text style={styles.typeText}>{draft.discardReview?'Close recovery copy':draft.frozen?'Review closing recovery copy':'Cancel promise review'}</Text></Pressable>
-        </>:<Pressable accessibilityRole="button" disabled={formLocked||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||!draft.ready||!text.trim())&&styles.disabledSubmit,pressed&&buttonArt.pressed]}><Text style={[styles.submitText,(formLocked||!draft.ready||!text.trim())&&styles.disabledSubmitText]}>Log Promise</Text></Pressable>}
+        </>:<Pressable accessibilityRole="button" disabled={formLocked||laterPicker||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||laterPicker||!draft.ready||!text.trim())&&styles.disabledSubmit,pressed&&buttonArt.pressed]}><Text style={[styles.submitText,(formLocked||laterPicker||!draft.ready||!text.trim())&&styles.disabledSubmitText]}>Log Promise</Text></Pressable>}
       </View>}
       <XCompanion placement="inline" bubbles={bubbles} onDismissBubbles={onDismissBubbles} onPoke={onPokeX} />
     </View>
@@ -509,6 +527,13 @@ export default function PromisesScreen({
 }
 
 const styles = StyleSheet.create({
+  pickerAction:{minHeight:48,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:7,padding:8,gap:4},
+  pickerActionText:{color:semantic.plan.ink,fontSize:14,fontWeight:'800'},
+  pickerSelection:{borderWidth:1,borderColor:semantic.care.border,backgroundColor:semantic.care.surface,borderRadius:7,padding:9,gap:4},
+  pickerPager:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},
+  pickerArrow:{...buttonArt.tile,minWidth:48,minHeight:48,alignItems:'center',justifyContent:'center'},
+  pickerArrowText:{...buttonArt.label,fontSize:22},pickerCount:{flex:1,textAlign:'center',fontSize:13,fontWeight:'800',color:blue.ink},
+
   tabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:7,borderBottomWidth:1,borderColor:blue.tileBorder},tab:{...buttonArt.tile,flex:1,minWidth:0,minHeight:44,justifyContent:'center',alignItems:'center',padding:5},tabText:{...buttonArt.label,fontSize:12,textAlign:'center'},selectedTabText:{...buttonArt.selectedLabel,fontSize:12,textAlign:'center'},
   capacityStrip:{backgroundColor:semantic.prayer.surface,marginHorizontal:12,marginTop:7,paddingHorizontal:10,paddingVertical:6,borderRadius:7,gap:2},
   stage:{flex:1,minHeight:0,position:'relative'},panel:{position:'absolute',top:0,right:0,bottom:0,left:0},// Native ScrollView's outer hit target can remain over its sibling even
