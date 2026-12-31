@@ -50,6 +50,34 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_dense_proof_library_keeps_exact_reference_and_no_rewards(self):
+        with patch.dict(os.environ,{"LIFEQUEST_QA_PROOF_LIBRARY":"1"}):
+            token,owner=self.login(fixture.AGENDA_USER)
+            foreign,other=self.login(fixture.EXISTING)
+            a=fixture.ACCOUNTS[fixture.AGENDA_USER]
+            before=dict(a["state"])
+            rpc="/rest/v1/rpc/"
+            self.assertEqual(self.call(rpc+"lifequest_achievement_backups",foreign,{"expected_owner":owner})[0],403)
+            status,listing=self.call(rpc+"lifequest_achievement_backups",token,{"expected_owner":owner})
+            self.assertEqual(status,200);self.assertEqual(len(listing["rows"]),18)
+            last=listing["rows"][-1];self.assertEqual(last["id"],"account-proof-18")
+            self.assertNotIn("note",last);self.assertNotIn("photo",last)
+            read={"expected_owner":owner,"selected_id":last["id"],"selected_token":last["token"]}
+            self.assertEqual(self.call(rpc+"lifequest_read_achievement_backup",foreign,read)[0],403)
+            self.assertEqual(self.call(rpc+"lifequest_read_achievement_backup",token,{**read,"selected_token":str(uuid.uuid4())})[0],409)
+            self.assertEqual(self.call(rpc+"lifequest_read_achievement_backup",token,read)[1]["card"]["note"],"Exact account note 18")
+            promise=next(p for p in a["promises"].values() if p["text"]=="Dense account proof")
+            body={"expected_owner":owner,"expected_zone":"UTC","expected_day":fixture.now().date().isoformat(),"expected_promise":promise["id"],"request_id":str(uuid.uuid4()),"p_source":"backup","p_card_id":last["id"],"p_card_created_at":last["created_at"],"p_backup_token":last["token"]}
+            self.assertEqual(self.call(rpc+"complete_proof_promise",foreign,body)[0],403)
+            self.assertEqual(self.call(rpc+"complete_proof_promise",token,{**body,"p_backup_token":str(uuid.uuid4())})[0],409)
+            self.assertEqual(len(a["proof_links"]),0)
+            status,receipt=self.call(rpc+"complete_proof_promise",token,body);self.assertEqual(status,200)
+            self.assertEqual(receipt["card_id"],last["id"]);self.assertFalse(receipt["replayed"])
+            self.assertTrue(self.call(rpc+"complete_proof_promise",token,body)[1]["replayed"])
+            self.assertEqual(self.call(rpc+"complete_proof_promise",token,{**body,"p_card_id":"account-proof-17"})[0],409)
+            self.assertEqual(len(a["proof_links"]),1);self.assertEqual(a["state"],before)
+            self.assertEqual(a["progress_results"][0]["trust_delta"],0)
+
     def test_wallet_history_keyset_is_exact_owner_ordered_and_bounded(self):
         from urllib.parse import urlencode
         with patch.dict(os.environ,{"LIFEQUEST_QA_WALLET_HISTORY":"1"}):

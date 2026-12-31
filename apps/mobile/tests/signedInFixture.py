@@ -263,6 +263,18 @@ add_task(ACCOUNTS[EXISTING], "River private task", now().date().isoformat())
 
 def agenda_account():
     a=account(AGENDA_USER,"Agenda Birch")
+    if os.environ.get("LIFEQUEST_QA_PROOF_LIBRARY")=="1":
+        # Exact fictional proof library: identical titles, dates and distinct IDs.
+        owner=a["user"]["id"];start=now()-timedelta(days=2)
+        a["proof_library"]={};a["proof_links"]={};a["progress_results"]=[]
+        for name in ("Dense device proof","Dense account proof"):
+            pid=str(uuid.uuid4())
+            a["promises"][pid]={"id":pid,"user_id":owner,"text":name,"check_type":"proof","params":{"proof_goal":"photo_note"},"weight":1,"status":"active","starts_at":start.isoformat(),"created_at":start.isoformat(),"ends_at":None}
+        pixel="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=="
+        for i in range(1,19):
+            stamp=(now()-timedelta(hours=1 if i<17 else 25)).isoformat(timespec="milliseconds").replace("+00:00","Z")
+            card={"id":f"account-proof-{i:02}","title":"Same account memory","note":f"Exact account note {i:02}","createdAt":stamp,"photo":{"mime":"image/png","base64":pixel}}
+            a["proof_library"][card["id"]]={"card":card,"token":str(uuid.uuid4())}
     if os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
         a["state"].update(level=2,xp_total=125,coins=20,trust=19,streak_current=2,streak_best=3,title_level_reached=5,equipped_title="steady_steps",equipped_character="violet_traveler")
         a["player_ledger"]=[{"id":str(uuid.uuid4()),"user_id":a["user"]["id"],"delta":20,"reason":"x_daily_gift","created_at":(now()-timedelta(days=1)).isoformat()}]
@@ -1165,6 +1177,9 @@ class Handler(BaseHTTPRequestHandler):
                             if op=="eq":rows=[r for r in rows if r[field]==rhs]
                             elif op=="lt":rows=[r for r in rows if r[field]<rhs]
                     return self.respond(sorted(rows,key=lambda r:r["result_date"],reverse=True)[:int(q.get("limit",[len(rows)])[0])])
+                if endpoint == "proof_promise_links" and os.environ.get("LIFEQUEST_QA_PROOF_LIBRARY")=="1":
+                    if q.get("user_id")!=["eq."+owner]:return self.reject("Different proof owner",403)
+                    return self.respond([r for r in a.get("proof_links",{}).values() if q.get("promise_id")==["eq."+r["promise_id"]]])
                 if endpoint == "vow_result_corrections":
                     rows=list(a.get("vow_personal_corrections",{}).values())
                     for field in ("promise_id","result_date"):
@@ -1300,6 +1315,41 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
+        if os.environ.get("LIFEQUEST_QA_PROOF_LIBRARY")=="1" and action in ("lifequest_achievement_backups","lifequest_read_achievement_backup","complete_proof_promise"):
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];day=now().astimezone(ZoneInfo(zone)).date().isoformat()
+            if b.get("expected_owner")!=owner:return self.reject("account_changed",403)
+            library=a.get("proof_library",{})
+            if action=="lifequest_achievement_backups":
+                if set(b)!={"expected_owner"}:return self.reject("Exact list scope required")
+                rows=[{"id":c["card"]["id"],"token":c["token"],"title":c["card"]["title"],"created_at":c["card"]["createdAt"],"backed_up_at":c["card"]["createdAt"],"photo_chars":len(c["card"]["photo"]["base64"])} for c in library.values()]
+                return self.respond({"owner_id":owner,"revision":1,"used_bytes":sum(r["photo_chars"] for r in rows),"rows":rows})
+            if action=="lifequest_read_achievement_backup":
+                if set(b)!={"expected_owner","selected_id","selected_token"}:return self.reject("Exact selected copy required")
+                c=library.get(b["selected_id"])
+                if not c or c["token"]!=b["selected_token"]:return self.reject("proof_backup_changed",409)
+                return self.respond({"owner_id":owner,"outcome":"found","id":b["selected_id"],**c})
+            required={"expected_owner","expected_zone","expected_day","expected_promise","request_id","p_source","p_card_id","p_card_created_at","p_backup_token"}
+            if set(b)!=required or "proof_links" not in a:return self.reject("Exact proof reference required")
+            p=a["promises"].get(b["expected_promise"]);source=b["p_source"];cardid=b["p_card_id"];request=b["request_id"]
+            if b["expected_zone"]!=zone or b["expected_day"]!=day:return self.reject("calendar_changed",409)
+            try:stamp=datetime.fromisoformat(b["p_card_created_at"].replace("Z","+00:00"));assert str(uuid.UUID(request))==request
+            except (ValueError,AttributeError,TypeError,AssertionError):return self.reject("invalid_proof_review",400)
+            receipt={"id":request,"user_id":owner,"promise_id":b["expected_promise"],"source":source,"card_id":cardid,"card_created_at":b["p_card_created_at"],"review_day":day,"review_zone":zone,"backup_token":b["p_backup_token"]}
+            prior=a["proof_links"].get(request)
+            if prior:
+                if any(prior[k]!=v for k,v in receipt.items()):return self.reject("review_request_reused",409)
+                return self.respond({**prior,"replayed":True})
+            if not p or p["status"]!="active" or p["check_type"]!="proof":return self.reject("active_proof_promise_required",409)
+            if not datetime.fromisoformat(p["starts_at"])<=stamp<=now()+timedelta(minutes=2):return self.reject("proof_memory_date_changed",409)
+            if cardid in [r["card_id"] for r in a["proof_links"].values()]:return self.reject("proof_already_linked",409)
+            if source=="backup":
+                c=library.get(cardid)
+                if not c or c["token"]!=b["p_backup_token"] or c["card"]["createdAt"]!=b["p_card_created_at"]:return self.reject("proof_backup_changed",409)
+            elif source!="device" or b["p_backup_token"] is not None:return self.reject("invalid_proof_review",400)
+            result_id=str(uuid.uuid4());receipt["result_id"]=result_id
+            a["progress_results"].append({"id":result_id,"user_id":owner,"promise_id":p["id"],"result_date":day,"result":"kept","trust_delta":0})
+            a["proof_links"][request]=receipt;p["status"]="kept"
+            return self.respond({**receipt,"replayed":False})
         if action=="lifequest_folder_peer":
             with LOCK:
                 result,status=folder_peer_reply(a["user"]["id"],a,b,now())

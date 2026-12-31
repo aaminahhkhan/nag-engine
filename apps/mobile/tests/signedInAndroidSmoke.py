@@ -5480,6 +5480,26 @@ def care_phase():
     print("PASS: care phase, private reminders, daily care and reflection",flush=True)
 
 
+def focused_proof_memory_library():
+    # Same actual native account navigation; the loopback fixture has 18
+    # separately identified account copies. Choose, decode and cancel only.
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");ui.find("0 Coins")
+    button("Promises",scroll=True);button("Active promises")
+    button("Attach photo and note",scroll=True);ui.scroll_find("Choose a proof memory")
+    ui.scroll_find("No matching photo and note saved after this promise started.")
+    button("Account copies",scroll=True);ui.scroll_find("1–6 of 18")
+    button("Next proof memories",scroll=True);ui.scroll_find("7–12 of 18")
+    button("Next proof memories",scroll=True);ui.scroll_find("13–18 of 18")
+    ui.capture("native-proof-memory-last-page")
+    ui.touch(ui.find_scrolled("18 of 18 with this title",exact=False,actionable=True,max_swipes=6))
+    ui.scroll_find("Exact account note 18");ui.scroll_find("Photo ready to review.")
+    ui.capture("native-proof-memory-exact-review")
+    button("Choose a different memory",scroll=True);ui.scroll_find("13–18 of 18")
+    button("Close proof review",scroll=True);ui.scroll_find("2 / 5 active promises")
+    button("Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed complete account proof memory picker, exact last copy and cancel without reward.",flush=True)
+
+
 def personal_history_phase():
     # Each starts with the same real fictional Agenda owner and signs out.
     # Its archived history is already in the fresh HTTP fixture, not made
@@ -5487,6 +5507,7 @@ def personal_history_phase():
     focused_memory()
     focused_achievements()
     focused_first_plan()
+    if os.environ.get("LIFEQUEST_QA_PROOF_LIBRARY")=="1":focused_proof_memory_library()
     print("PASS: personal history phase, memory, achievements and first plan",flush=True)
 
 

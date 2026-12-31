@@ -37,7 +37,18 @@ try{
  assert.equal(await val('select status from promises where id=$1',[p.promise_id]),'kept');
  assert.equal(await val('select trust_delta from promise_results where promise_id=$1',[p.promise_id]),0);
  const privateCard={id:'account-proof',title:'Private memory title',note:'Private photo note',createdAt:new Date(Date.parse(secondStart)+1000).toISOString(),photo:{mime:'image/png',base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='}};
- const backup=await val('select lifequest_save_achievement_backup($1,0,$2::jsonb)',[A,JSON.stringify(privateCard)]);assert.equal(backup.outcome,'saved');
+ let revision=0;
+ for(let i=1;i<=17;i++){
+  const similar={...privateCard,id:'account-proof-'+String(i).padStart(2,'0'),note:'Exact distinct private note '+i};
+  const stored=await val('select lifequest_save_achievement_backup($1,$2,$3::jsonb)',[A,revision,JSON.stringify(similar)]);assert.equal(stored.outcome,'saved');revision=stored.revision;
+ }
+ const backup=await val('select lifequest_save_achievement_backup($1,$2,$3::jsonb)',[A,revision,JSON.stringify(privateCard)]);assert.equal(backup.outcome,'saved');
+ const library=await val('select lifequest_achievement_backups($1)',[A]);assert.equal(library.rows.length,18);assert.equal(library.rows.filter(r=>r.title===privateCard.title).length,18);
+ assert(library.rows.every(r=>!('note' in r)&&!('photo' in r)));
+ const selected=await val('select lifequest_read_achievement_backup($1,$2,$3)',[A,privateCard.id,backup.token]);assert.deepEqual(selected.card,privateCard);
+ const unrelated=library.rows.find(r=>r.id!=='account-proof');
+ await assert.rejects(link(A,second.promise_id,await uuid(),'backup',privateCard.id,privateCard.createdAt,unrelated.token),/proof_backup_changed/);
+
  await assert.rejects(link(A,second.promise_id,await uuid(),'backup',privateCard.id,privateCard.createdAt,await uuid()),/proof_backup_changed/);
  const backupLink=await link(A,second.promise_id,await uuid(),'backup',privateCard.id,privateCard.createdAt,backup.token);
  assert.equal(backupLink.source,'backup');assert.equal(backupLink.card_id,privateCard.id);

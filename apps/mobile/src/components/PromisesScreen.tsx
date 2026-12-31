@@ -139,9 +139,12 @@ export default function PromisesScreen({
   const currentDay=useRef(today);currentDay.current=today;
   const [ending,setEnding]=useState<{id:string;text:string}|null>(null);
   const [inputFocused,setInputFocused]=useState(false),[correctionReview,setCorrectionReview]=useState<string|null>(null);
+  const [proofFocusId,setProofFocusId]=useState<string|null>(null);
+  const lockedReview=proofFocusId??correctionReview;
+  useEffect(()=>{setProofFocusId(null);proofReturnY.current=null;},[ownerId]);
   const [historicalReview,setHistoricalReview]=useState<string|null>(null),[historyRevision,setHistoryRevision]=useState<Record<string,number>>({});
   const creating=draft.busy;
-  const quiet= inputFocused||laterPicker||!!ending||!!correctionReview||!!historicalReview||!!draft.review||!!leaveReview;
+  const quiet= inputFocused||laterPicker||!!ending||!!lockedReview||!!historicalReview||!!draft.review||!!leaveReview;
   useEffect(()=>{onEditingChange?.(quiet);return()=>onEditingChange?.(false);},[quiet]);
   useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setHistoricalReview(null);setHistoryRevision({});setInputFocused(false);setSelectedTask('');setTaskSearch('');setTaskPage(0);setLaterChoice(null);setLaterPicker(false);setReviewedTargetDetail(null);},[ownerId,today,zone]);
   useEffect(()=>{if(ending&&!promises.some(p=>p.id===ending.id&&p.status==='active'&&p.text===ending.text)){setEnding(null);}},[promises,ending]);
@@ -155,6 +158,13 @@ export default function PromisesScreen({
   }
 
   const activePromises = promises.filter((p) => p.status === 'active');
+  const focusedProof=activePromises.find(p=>p.id===proofFocusId&&p.check_type==='proof');
+  const activeScroll=useRef<ComponentRef<typeof ScrollView>>(null),activeScrollY=useRef(0),proofReturnY=useRef<number|null>(null);
+  useEffect(()=>{
+    if(section!=='active')return;
+    if(focusedProof){const frame=requestAnimationFrame(()=>activeScroll.current?.scrollTo({y:0,animated:false}));return()=>cancelAnimationFrame(frame);}
+    if(proofReturnY.current!==null){const target=proofReturnY.current;proofReturnY.current=null;const frame=requestAnimationFrame(()=>activeScroll.current?.scrollTo({y:target,animated:false}));return()=>cancelAnimationFrame(frame);}
+  },[focusedProof?.id,section]);
   const recentPast=promises.filter(p=>p.status!=='active');
   const archiveScope=JSON.stringify([ownerId,today,zone,archiveBefore?.createdAt??null,archiveBefore?.id??null]);
   const scopeRef=useRef(archiveScope);scopeRef.current=archiveScope;
@@ -174,10 +184,10 @@ export default function PromisesScreen({
    if(laterPicker){const frame=requestAnimationFrame(()=>newScroll.current?.scrollTo({y:0,animated:false}));return()=>cancelAnimationFrame(frame);}
    if(returnPickerY.current!==null){const previous=returnPickerY.current;returnPickerY.current=null;const frame=requestAnimationFrame(()=>newScroll.current?.scrollTo({y:previous,animated:false}));return()=>cancelAnimationFrame(frame);}
   },[laterPicker,section]);
-  const archiveBlocked=!!(archive.busy||busy||loading||error||correctionReview||historicalReview||ending||draft.review);
+  const archiveBlocked=!!(archive.busy||busy||loading||error||lockedReview||historicalReview||ending||draft.review);
   const goArchiveStart=(next:number)=>{setArchive(prev=>({...prev,start:next,error:''}));pastScroll.current?.scrollTo({y:0,animated:false});};
   const revealOlder=async()=>{
-    if(archiveLock.current||!scoped||loading||error||correctionReview||historicalReview||ending||draft.review)return;
+    if(archiveLock.current||!scoped||loading||error||lockedReview||historicalReview||ending||draft.review)return;
     if(start+10<pastPromises.length){goArchiveStart(start+10);return;}
     if(!supabase||!archiveNext)return;
     const filter=promiseArchiveFilter(archiveNext);
@@ -224,7 +234,7 @@ export default function PromisesScreen({
   const discardAndLeave=()=>{const action=leaveAction.current;leaveAction.current=null;setLeaveReview(null);if(action)action();};
   const safeAgendaHistory=onAgendaHistory?(date:string)=>requestLeave(()=>onAgendaHistory(date),'open the saved Agenda date'):undefined;
   const safeOpenProofShelf=onOpenProofShelf?()=>requestLeave(onOpenProofShelf,'open personal achievements'):undefined;
-  const reviewSection:PromiseView|null=draft.review?'new':ending||historicalReview?'active':correctionReview?(activePromises.some(p=>p.id===correctionReview)?'active':'past'):null;
+  const reviewSection:PromiseView|null=draft.review?'new':ending||historicalReview?'active':lockedReview?(activePromises.some(p=>p.id===lockedReview)?'active':'past'):null;
 
 
   useEffect(()=>{
@@ -238,7 +248,7 @@ export default function PromisesScreen({
     return()=>{live=false};
   },[ownerId,loading,activePromises.length,userState?.title_level_reached]);
   function handleSubmit(){
-    if(!promiseListReady||!text.trim()||busy||ending||correctionReview||historicalReview||draft.review||!draft.ready||laterPicker)return;
+    if(!promiseListReady||!text.trim()||busy||ending||lockedReview||historicalReview||draft.review||!draft.ready||laterPicker)return;
     if(checkType==='prayer_linked'&&prayerGoal==='selected'&&(!chosenPrayer||!prayersEnabled)){setInputError(!prayersEnabled?'Enable prayer tracking in Settings before choosing this check.':'Choose the prayer you want to check.');return;}
     const prayerRule:PrayerPromiseRule|undefined=checkType==='prayer_linked'&&prayerGoal==='selected'&&chosenPrayer?{prayer_goal:'selected',prayer:chosenPrayer,timing:prayerTiming}:undefined;
     const result=prepareReviewedPromise(ownerId,zone,today,Crypto.randomUUID(),text,checkType,taskGoal,taskGoal==='weekly'?weeklyCount:taskCount,loading||error?undefined:pickedTask,prayerRule,deadlineClock,taskGoal==='weekly'?{days:weeklyDays,start:weeklyStart}:undefined,streakTarget);
@@ -249,9 +259,9 @@ export default function PromisesScreen({
     const result=await draft.confirm();
     if(result==='saved'){const next=pendingChatSeed.current;setText(next??'');if(next)setCheckType('vow');pendingChatSeed.current=null;setInputFocused(false);setSelectedTask('');setTaskSearch('');setTaskPage(0);setLaterChoice(null);setLaterPicker(false);setReviewedTargetDetail(null);setSection(next?'new':'active');}
   }
-  const formLocked=!promiseListReady||busy||creating||!!correctionReview||!!historicalReview||!!ending||!!draft.review;
+  const formLocked=!promiseListReady||busy||creating||!!lockedReview||!!historicalReview||!!ending||!!draft.review;
 
-  const panel=(id:PromiseView,children:ReactNode)=><ScrollView key={id} ref={id==='past'?pastScroll:id==='new'?newScroll:undefined} onScroll={id==='new'?e=>{newScrollY.current=e.nativeEvent.contentOffset.y;}:undefined} scrollEventThrottle={32} testID={section===id&&!leaveReview?'promises-scroll':'promises-'+id+'-scroll'} style={[styles.historyScroll,styles.panel, (section!==id||!!leaveReview)&&styles.hiddenPanel]} contentContainerStyle={styles.listContent}
+  const panel=(id:PromiseView,children:ReactNode)=><ScrollView key={id} ref={id==='past'?pastScroll:id==='new'?newScroll:activeScroll} onScroll={id==='new'?e=>{newScrollY.current=e.nativeEvent.contentOffset.y;}:id==='active'?e=>{activeScrollY.current=e.nativeEvent.contentOffset.y;}:undefined} scrollEventThrottle={32} testID={section===id&&!leaveReview?'promises-scroll':'promises-'+id+'-scroll'} style={[styles.historyScroll,styles.panel, (section!==id||!!leaveReview)&&styles.hiddenPanel]} contentContainerStyle={styles.listContent}
     pointerEvents={section===id&&!leaveReview?'auto':'none'} accessibilityElementsHidden={section!==id||!!leaveReview} importantForAccessibility={section!==id||leaveReview?'no-hide-descendants':'auto'} aria-hidden={section!==id||!!leaveReview}
     keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{children}</ScrollView>;
   return (
@@ -264,7 +274,7 @@ export default function PromisesScreen({
           <Text style={section===item.id?styles.selectedTabText:styles.tabText}>{item.id==='active'?(promiseListReady?'Active · '+activePromises.length:'Active'):item.id==='past'?(promiseListReady&&!archiveNext?'Past · '+pastPromises.length:'Past'):'New promise'}</Text>
         </Pressable>)}
       </View>
-        {section!=='past'&&<View style={styles.capacityStrip} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity?capacity.activeCount+' / '+capacity.maxActive+' active promises':'Promise slots not loaded'}</Text><Text style={styles.capacityNote}>{capacity?(capacity.nextLevel?'Next slot: level '+capacity.nextLevel+'. No need to fill every slot.':'All current slots unlocked. No need to fill them.'):'Saved capacity will appear here.'}</Text></View>}
+        {section!=='past'&&!(section==='active'&&focusedProof)&&<View style={styles.capacityStrip} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity?capacity.activeCount+' / '+capacity.maxActive+' active promises':'Promise slots not loaded'}</Text><Text style={styles.capacityNote}>{capacity?(capacity.nextLevel?'Next slot: level '+capacity.nextLevel+'. No need to fill every slot.':'All current slots unlocked. No need to fill them.'):'Saved capacity will appear here.'}</Text></View>}
       {!!error && (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{error}</Text>
@@ -279,7 +289,7 @@ export default function PromisesScreen({
       {!leaveReview&&section!=='new'&&!!draft.notice&&<Text accessibilityLiveRegion="polite" style={styles.globalNotice}>{draft.notice}</Text>}
       <View style={styles.stage}>
         {panel('active',<>
-      <View style={styles.summaryRow}>
+      {!focusedProof&&<View style={styles.summaryRow}>
         <View style={styles.summaryHead}><QuestArtBadge id="promises" tone={semantic.care} inset compact/><View style={styles.summaryInfo}>
           <Text accessibilityRole="header" style={styles.summaryTitle}>Today’s promises</Text>
           <Text style={styles.summaryText}>Today: {taskSummary??tasksDoneToday+'/'+tasksTotalToday+' tasks'} · {prayerSummary??prayersDoneToday+'/5 prayers'}</Text>
@@ -287,14 +297,14 @@ export default function PromisesScreen({
         {!loading&&pendingVows>0&&<Text style={styles.summaryNote}>{pendingVows} personal {pendingVows===1?'check-in':'check-ins'} to record today. Be honest, not perfect.</Text>}
         {!loading&&promiseListReady&&activePromises.length===0&&<Text style={styles.summaryNote}>Make a promise you actually want to keep.</Text>}
 
-      </View>
+      </View>}
 
           {loading?<ActivityIndicator color={theme.colors.primary}/>:!promiseListReady?<View style={styles.promiseCard}><Text style={styles.meta}>Saved promises could not be verified.</Text><Pressable accessibilityRole="button" onPress={()=>onReloadPromises?.()} style={styles.typeBtn}><Text style={styles.typeText}>Retry saved promises</Text></Pressable></View>:<>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>Active ({activePromises.length})</Text>
+            {!focusedProof&&<Text accessibilityRole="header" style={styles.sectionTitle}>Active ({activePromises.length})</Text>}
             {activePromises.length === 0 ? (
               <Text style={styles.emptyText}>No active promises yet.</Text>
             ) : (
-              activePromises.map((p) => {
+              (focusedProof?[focusedProof]:activePromises).map((p) => {
                 const feedback = vowFeedback[p.id];
                 const taskRule=taskPromiseRule(p.params);
                 const isVow = p.check_type === 'vow';
@@ -311,15 +321,15 @@ export default function PromisesScreen({
                         {p.check_type==='task_linked'&&taskRule.task_goal==='weekly'&&<Text style={styles.meta}>Starts {formatProjectDate(taskRule.start_day)} · {routineDaysLabel(taskRule.week_days)} · {taskRule.week_zone}</Text>}
                         {p.check_type==='task_linked'&&taskRule.task_goal==='deadline'&&taskRule.deadline_zone!==zone&&<Text style={styles.meta}>Paused after a profile time-zone change. End and review a new clock when ready.</Text>}
                       </View>
-                      <Pressable
+                      {!focusedProof&&<Pressable
                         accessibilityRole="button"
-                        disabled={busy||!!correctionReview||!!historicalReview||!!draft.review}
+                        disabled={busy||!!lockedReview||!!historicalReview||!!draft.review}
                         accessibilityLabel={'Review end promise: '+p.text}
                         onPress={() => {setEnding({id:p.id,text:p.text});}}
-                        style={({pressed})=>[styles.endReviewLink,(busy||!!correctionReview||!!historicalReview||!!draft.review)&&styles.disabled,pressed&&styles.secondaryPressed]}
+                        style={({pressed})=>[styles.endReviewLink,(busy||!!lockedReview||!!historicalReview||!!draft.review)&&styles.disabled,pressed&&styles.secondaryPressed]}
                       >
                         <Text style={styles.endReviewText}>End</Text>
-                      </Pressable>
+                      </Pressable>}
                     </View>
                     {p.check_type==='task_linked'&&taskRule.task_goal==='weekly'&&<WeeklyPromiseProgress owner={ownerId} id={p.id} day={today} zone={zone} rule={taskRule} refreshKey={String(tasksDoneToday)+'/'+String(tasksTotalToday)+'/'+String(loading)}/>}
                     {ending?.id===p.id&&<View style={styles.reviewBox}>
@@ -335,22 +345,22 @@ export default function PromisesScreen({
                       <View style={styles.vowActionsRow}>
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy || checkedToday || p.today_result===undefined||!!correctionReview||!!historicalReview||!!ending||!!draft.review}
+                          disabled={busy || checkedToday || p.today_result===undefined||!!lockedReview||!!historicalReview||!!ending||!!draft.review}
                           onPress={() => void handleVowCheckin(p.id, true)}
                           style={[
                             styles.vowKeptBtn,
-                            (busy || checkedToday || p.today_result===undefined || !!correctionReview || !!historicalReview || !!ending || !!draft.review) && styles.disabled,
+                            (busy || checkedToday || p.today_result===undefined || !!lockedReview || !!historicalReview || !!ending || !!draft.review) && styles.disabled,
                           ]}
                         >
                           <Text style={styles.vowKeptText}>Kept today</Text>
                         </Pressable>
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy || checkedToday || p.today_result===undefined||!!correctionReview||!!historicalReview||!!ending||!!draft.review}
+                          disabled={busy || checkedToday || p.today_result===undefined||!!lockedReview||!!historicalReview||!!ending||!!draft.review}
                           onPress={() => void handleVowCheckin(p.id, false)}
                           style={[
                             styles.vowBrokeBtn,
-                            (busy || checkedToday || p.today_result===undefined || !!correctionReview || !!historicalReview || !!ending || !!draft.review) && styles.disabled,
+                            (busy || checkedToday || p.today_result===undefined || !!lockedReview || !!historicalReview || !!ending || !!draft.review) && styles.disabled,
                           ]}
                         >
                           <Text style={styles.vowBrokeText}>Broke it</Text>
@@ -359,10 +369,10 @@ export default function PromisesScreen({
                       </View>
                     )}
                     {p.check_type==='streak'&&streakPromiseRule(p.params)&&<StreakPromiseProgress owner={ownerId} id={p.id} day={today} zone={zone} rule={streakPromiseRule(p.params)!} refreshKey={String(userState?.streak_current)+'/'+String(loading)}/>}
-                    {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!historicalReview||!!(correctionReview&&correctionReview!==p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onOpenShelf={safeOpenProofShelf} onSaved={onReloadPromises}/>}
-                    {p.check_type==='task_linked'&&(taskRule.task_goal==='selected'||taskRule.task_goal==='deadline')&&taskRule.task_kind==='one_off'&&<HistoricalOneOffPromisePanel owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={onReloadPromises}/>}
-                    {(p.check_type==='prayer_linked'||p.check_type==='task_linked'&&!(('task_kind' in taskRule)&&taskRule.task_kind==='one_off'))&&<HistoricalRepeatingPromisePanel prayer={p.check_type==='prayer_linked'} owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={()=>{setHistoryRevision(prev=>({...prev,[p.id]:(prev[p.id]??0)+1}));onReloadPromises?.();}}/>}
-                    <PromiseHistoryPanel secondaryTrigger refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} dailyStart={dailyPromiseHistory(p.check_type,p.params)?p.starts_at:undefined} canCorrect={isVow&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                    {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!historicalReview||!!(lockedReview&&lockedReview!==p.id)} onReviewChange={active=>{if(active)proofReturnY.current=activeScrollY.current;setProofFocusId(before=>active?p.id:before===p.id?null:before);}} onOpenShelf={safeOpenProofShelf} onSaved={onReloadPromises}/>}
+                    {p.check_type==='task_linked'&&(taskRule.task_goal==='selected'||taskRule.task_goal==='deadline')&&taskRule.task_kind==='one_off'&&<HistoricalOneOffPromisePanel owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!lockedReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={onReloadPromises}/>}
+                    {(p.check_type==='prayer_linked'||p.check_type==='task_linked'&&!(('task_kind' in taskRule)&&taskRule.task_kind==='one_off'))&&<HistoricalRepeatingPromisePanel prayer={p.check_type==='prayer_linked'} owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!lockedReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={()=>{setHistoryRevision(prev=>({...prev,[p.id]:(prev[p.id]??0)+1}));onReloadPromises?.();}}/>}
+                    {!focusedProof&&<PromiseHistoryPanel secondaryTrigger refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} dailyStart={dailyPromiseHistory(p.check_type,p.params)?p.starts_at:undefined} canCorrect={isVow&&!ending&&!historicalReview&&!draft.review&&(!lockedReview||lockedReview===p.id)} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!lockedReview||lockedReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!lockedReview||lockedReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!lockedReview||lockedReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>}
                     {!!feedback && !p.today_corrected && (
                       <Text
                         style={[
@@ -403,7 +413,7 @@ export default function PromisesScreen({
               accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}} aria-checked={checkType===opt.value}
               disabled={formLocked}
               onPress={() => {setCheckType(opt.value);setInputError('');setLaterPicker(false);}}
-              style={[styles.typeBtn,styles.goalChoice,styles.typedChoice,{backgroundColor:promiseTone(opt.value).surface,borderColor:checkType===opt.value?promiseTone(opt.value).ink:promiseTone(opt.value).border,borderBottomColor:checkType===opt.value?promiseTone(opt.value).ink:promiseTone(opt.value).border},(busy||creating||!!correctionReview||!!historicalReview||!!ending)&&styles.disabled]}
+              style={[styles.typeBtn,styles.goalChoice,styles.typedChoice,{backgroundColor:promiseTone(opt.value).surface,borderColor:checkType===opt.value?promiseTone(opt.value).ink:promiseTone(opt.value).border,borderBottomColor:checkType===opt.value?promiseTone(opt.value).ink:promiseTone(opt.value).border},(busy||creating||!!lockedReview||!!historicalReview||!!ending)&&styles.disabled]}
             >
               <Text style={[styles.typeText,{color:promiseTone(opt.value).ink,fontWeight:checkType===opt.value?'800':'700'}]}>
                 {checkType===opt.value?'✓ ':''}{opt.label}
@@ -467,7 +477,7 @@ export default function PromisesScreen({
         {!!onOpenSelectedUsage&&!draft.review&&<View style={styles.promiseCard}>
           <Text accessibilityRole="header" style={styles.cardTitle}>App-use promise</Text>
           <Text style={styles.meta}>Optional private Android activity review. No automatic Trust changes.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" disabled={busy||creating||!!ending||!!correctionReview||!!historicalReview||!!draft.review} onPress={()=>requestLeave(onOpenSelectedUsage,'review a selected app')} style={[styles.submitBtn,(busy||creating||!!ending||!!correctionReview||!!historicalReview||!!draft.review)&&styles.disabled]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" disabled={busy||creating||!!ending||!!lockedReview||!!historicalReview||!!draft.review} onPress={()=>requestLeave(onOpenSelectedUsage,'review a selected app')} style={[styles.submitBtn,(busy||creating||!!ending||!!lockedReview||!!historicalReview||!!draft.review)&&styles.disabled]}>
             <Text style={styles.submitText}>Review a selected app</Text>
           </Pressable>
         </View>}
@@ -500,7 +510,7 @@ export default function PromisesScreen({
                       {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
                       {!!savedPromiseDate(p.created_at,zone)&&<Text style={styles.meta}>Saved {savedPromiseDate(p.created_at,zone)}{savedPromiseDate(p.ends_at,zone)?' · End date '+savedPromiseDate(p.ends_at,zone):''}</Text>}
                       {p.check_type==='proof'&&<ProofPromiseReceipt owner={ownerId} promiseId={p.id}/>}
-                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!lockedReview||lockedReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!lockedReview||lockedReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!lockedReview||lockedReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     </View>
                   </View>
                 ))}
