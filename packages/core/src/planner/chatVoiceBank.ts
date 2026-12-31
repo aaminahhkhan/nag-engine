@@ -3,7 +3,7 @@
  * intensity changes practical coaching, not whether X is nice to someone.
  * These are written responses to explicit utterances, not invented memories.
  */
-export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease'|'stuck'|'low_mood'|'hesitant'|'pause'|'confused'|'frustrated'
+export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'attention_repair'|'quiet'|'tease'|'stuck'|'low_mood'|'hesitant'|'pause'|'confused'|'frustrated'
   |'social_day_good'|'social_day_hard'|'social_day_plain'|'social_achievement'|'social_setback'|'social_people'|'social_miss'|'social_busy'|'social_amused'|'social_decline'|'social_go_on'|'social_people_more'|'social_hard_more'|'social_news_more'|'social_repair_more'|'social_story_more'|'story_invite'|'story_ready'|'story_setup'|'story_continue'|'story_twist'|'story_presence'|'story_handoff'|'story_end'|'story_feedback';
 type VoiceSet={base:readonly string[];wary?:readonly string[];grudging?:readonly string[];reluctant?:readonly string[];mild?:readonly string[];strict?:readonly string[]};
 export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
@@ -188,6 +188,9 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
   wary:['What did I get wrong?','Okay, no need for another long reply.'],
   grudging:['Ouch. Fair enough. What was off?','Alright. Let’s not make this more annoying.'],
   reluctant:['Hey, you can tell me when I get it wrong.','Fair. I’ll listen.'],
+ },
+ attention_repair:{
+  base:['No, I’m here. Sorry if I missed what you meant.','I’m here. What did I miss?','Sorry. You shouldn’t have to keep asking.','I’m still here. Let’s try that again.','I may have got your wording wrong. Sorry about that.','I’m here, not brushing you off. Tell me what I missed.','Sorry, I can get short messages wrong sometimes.','I’m here now. Go on.'],
  },
  quiet:{
   base:['Okay.','Got it.','Alright.','Mm.'],

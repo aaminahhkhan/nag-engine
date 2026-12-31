@@ -327,3 +327,5 @@ export * from './planner/studyCreditRecap';
 export * from './planner/chatNamedFocus';
 export * from './planner/chatAchievementMemory';
 export * from './game/achievementNotes';
+
+export * from "./planner/chatMode";

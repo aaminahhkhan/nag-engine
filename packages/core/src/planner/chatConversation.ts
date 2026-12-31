@@ -37,7 +37,8 @@ export function conversationIntent(message:string):ConversationIntent|null {
  if(/^(i failed|i messed up|i lost|bad news|i got rejected|that went badly|i got a bad grade)$/.test(s))return 'setback';
  if(/^(sorry|i'm sorry|im sorry|my bad|sorry x|i apologize|forgive me)$/.test(s))return 'apology';
  if(/^(bye+|goodbye|see you|see ya|see you later|good night|goodnight|i'm going now|im going now)( x| pal)?$/.test(s))return 'farewell';
- if(/^(you're|you are|youre) (not listening|annoying|being annoying|boring|so boring|not helping)$/.test(s)||/^(you ignored me|are you ignoring me|why are you ignoring me|you don't get it|that's annoying|i don't like that|not funny|that wasn't funny)$/.test(s))return 'annoyed';
+ if(/^(you ignored me|you ignore me|you ignoring me|are you ignoring me|why are you ignoring me|why do you ignore me|why (?:are you )?so slow|why are you so quiet|you don'?t talk (?:to me )?(?:anymore|now))$/.test(s))return 'attention_repair';
+ if(/^(you're|you are|youre) (not listening|annoying|being annoying|boring|so boring|not helping)$/.test(s)||/^(you don't get it|that's annoying|i don't like that|not funny|that wasn't funny)$/.test(s))return 'annoyed';
  if(/^(shut up|be quiet|quiet please|stop talking|don't talk|dont talk)$/.test(s))return 'quiet';
  if(/^(you are silly|you're silly|silly x|you look funny|you are funny|you're funny|lol x|haha x|you dork|you goof|you dummy)$/.test(s))return 'tease';
  return null;

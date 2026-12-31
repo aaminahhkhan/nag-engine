@@ -16,7 +16,7 @@ export type SocialSeed=SocialScope&{topic:SocialContext;line:string;openedAt:num
 const contexts:Partial<Record<CasualIntent,SocialContext>>={
   story_invite:'tale',story_ready:'tale',story_setup:'tale',story_continue:'tale',story_twist:'tale',story_presence:'tale',story_handoff:'tale',story_end:'tale-ended',
   greeting:'day',ask_x:'day',small_talk:'story',presence:'story',good_news:'news',setback:'hard',
-  tired:'hard',low_mood:'hard',annoyed:'repair',frustrated:'repair',confused:'repair',stuck:'work',
+  tired:'hard',low_mood:'hard',annoyed:'repair',attention_repair:'repair',frustrated:'repair',confused:'repair',stuck:'work',
   bored:'fun',joke:'fun',social_day_good:'day',social_day_hard:'hard',social_day_plain:'day',
   social_achievement:'news',social_setback:'hard',social_people:'people',social_miss:'people',
   social_busy:'work',social_amused:'fun',social_go_on:'story',social_people_more:'people',social_hard_more:'hard',

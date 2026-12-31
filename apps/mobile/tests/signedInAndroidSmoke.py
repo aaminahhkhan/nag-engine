@@ -1042,6 +1042,14 @@ def quick_chat_tools():
     # The large action catalogue has one optional purpose filter. A native
     # choice must actually restrict the visible list, not send a command.
     fill("Message X","Native unsent idea",clear=True,dismiss=True,verify_focus=True)
+    button("How X works");ui.find("How X works")
+    ui.find("No local model enabled");ui.scroll_find("What X understands")
+    ui.capture("native-chat-mode-guide")
+    ui.adb("shell","input","keyevent","KEYCODE_BACK");ui.find("Chat with X")
+    assert ui.editable_input("Message X").get("text")=="Native unsent idea"
+    button("How X works");ui.find("How X works")
+    button("Close how X works");ui.find("Chat with X")
+    assert ui.editable_input("Message X").get("text")=="Native unsent idea"
     button("Filter actions by purpose",scroll=True)
     button("Show Repeat routines actions",scroll=True)
     ui.scroll_find("Draft routine");ui.scroll_find("Review routine history")
@@ -1063,6 +1071,11 @@ def quick_chat_tools():
     button("Draft a task",scroll=True)
     field=ui.study_find("Message X",actionable=False)
     assert field.get("text","").rstrip()=="Add:", "Selecting a task template must only fill the composer"
+    fill_chat_command("Does this use AI?");button("Send message")
+    ui.scroll_find("Most of what I say comes from written conversation rules, not a language model. I can also read your available saved planner records when you ask. No local AI model is enabled here. You can set one up in Settings if you want.")
+    ui.capture("native-chat-mode-answer")
+    fill_chat_command("u ignore me?");button("Send message")
+    ui.wait_scrolled_either(["No, I’m here. Sorry if I missed what you meant.","I’m here. What did I miss?","Sorry. You shouldn’t have to keep asking.","I’m still here. Let’s try that again.","I may have got your wording wrong. Sorry about that.","I’m here, not brushing you off. Tell me what I missed.","Sorry, I can get short messages wrong sometimes.","I’m here now. Go on."])
     fill("Message X","Hey X",clear=True);button("Send message")
     ui.find("Hey X",exact=True)
     # Exercise a real short reply to a live authored greeting; no planner

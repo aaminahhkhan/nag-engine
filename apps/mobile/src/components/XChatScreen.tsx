@@ -1,3 +1,5 @@
+import {chatModeQuestion,chatModeReply} from '@foundation/core';
+import ChatCapabilityGuide from './ChatCapabilityGuide';
 import {parseChatAchievementMemory,isPrivateAchievementMemoryText,isAIWrappedAchievementMemory,type ChatAchievementMemoryIntent,type AchievementNoteReview} from '@foundation/core';
 import {parseNamedFocus,isPrivateNamedFocusText,namedFocusMatches,verifyNamedFocusSeed,type NamedFocusRequest,type NamedFocusSeed} from '@foundation/core';
 import {parseChatCardCompletion,isPrivateCardCompletionText,cardStatusTaskCollision,chatCardCompletionMatches,verifyChatCardCompletionSeed,type ChatCardCompletionRequest} from '@foundation/core';
@@ -52,7 +54,7 @@ import BlueHourSkyline from './BlueHourSkyline';
 import ChatQuickTools,{type ChatToolGroup} from './ChatQuickTools';
 import XListeningScreen from './XListeningScreen';
 import {listeningRequest,listeningInlineDraft,LISTENING_MAX_TEXT} from '@foundation/core';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
 import {supabase} from '../lib/supabase';
 import * as Crypto from 'expo-crypto';
@@ -189,6 +191,24 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const timedDraftReady=()=>!!onTaskCreationDraft&&batchReady&&syllabus.loaded&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError;
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
+  const [guideOwner,setGuideOwner]=useState<string|null>(null);
+  const guideOpen=active&&guideOwner===ownerId;
+  const modeGuideButton=useRef<ComponentRef<typeof Pressable>>(null);
+  useEffect(()=>{setGuideOwner(null);},[ownerId,active]);
+  const closeModeGuide=useCallback(()=>{
+    setGuideOwner(null);
+    if(Platform.OS==='web')requestAnimationFrame(()=>{(modeGuideButton.current as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});
+  },[]);
+  useEffect(()=>{
+    if(!guideOpen)return;
+    if(Platform.OS==='web'){
+      const close=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();closeModeGuide();}};
+      document.addEventListener('keydown',close,true);
+      return()=>document.removeEventListener('keydown',close,true);
+    }
+    const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{closeModeGuide();return true;});
+    return()=>subscription.remove();
+  },[guideOpen,closeModeGuide]);
   const [nameMoment,setNameMoment]=useState(false);
   const [promiseRecap,setPromiseRecap]=useState<false|{title?:string}>(false);
   const [breakMenu,setBreakMenu]=useState(false),[breakGame,setBreakGame]=useState<BreakGame|null>(null);
@@ -1081,12 +1101,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   },[active]);
   useEffect(()=>{scrollActive.current=active;if(!active){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}return()=>{scrollActive.current=false;autoFollow.current=null;++latestScrollAttempt.current;};},[active]);
   useEffect(()=>{
-    if(!auxiliaryOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
+    if(guideOpen||!auxiliaryOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
     // RN Web TextInput can consume keyboard bubbling. Capture this utility's
     // Escape before it reaches the search field, but leave active IME composition alone.
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();if(toolsOpen)closeQuickTools(true,true);else closeChatHistory(true,true);}};
     document.addEventListener('keydown',escape,true);return()=>document.removeEventListener('keydown',escape,true);
-  },[toolsOpen,historyOpen,active]);
+  },[toolsOpen,historyOpen,active,guideOpen]);
   const useTemplate=(text:string,hint?:string)=>{
     setPendingTemplate(null);setInput(text);if(hint)say(hint);
     latestMessage();requestAnimationFrame(()=>composerRef.current?.focus());
@@ -1417,6 +1437,14 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    // An exact question about X is informational. Answer before consuming
+    // a pending review, model offer or task reference. No action or request.
+    const modeQuestion=chatModeQuestion(trimmed);
+    if(modeQuestion){
+      setInput('');socialSeed.current=null;
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say(chatModeReply(modeQuestion,!!aiConfig));startFollowing(true);return;
+    }
     if(liveTaskFile){say('Finish or close the task file review first. I’ve kept what you typed.');return;}
     const writtenIntent=parseChatAchievementMemory(trimmed),wrappedWritten=isAIWrappedAchievementMemory(trimmed);
     if(writtenIntent||wrappedWritten){
@@ -3413,13 +3441,16 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const referenceFocused=!!referenceContext&&active;
   const targetReviewFocused=!!targetReview&&active;
   const protectedReadFocused=!!protectedRead&&active;
-  const threadHidden=!!dailyReview||workloadFocused||namedNotesFocused||namedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
+  const threadHidden=guideOpen||!!dailyReview||workloadFocused||namedNotesFocused||namedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
   return (
     <View style={styles.root} testID="x-chat-screen">
       <View style={[styles.chatSurface,threadHidden&&styles.threadHidden]} pointerEvents={threadHidden?'none':'auto'} accessibilityElementsHidden={threadHidden} importantForAccessibility={threadHidden?'no-hide-descendants':'auto'} aria-hidden={threadHidden}>
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
-        <View style={styles.railMode}><View style={styles.modeDot}/><Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text></View>
+        <View style={styles.modeRow}>
+          <View style={styles.railMode}><View style={styles.modeDot}/><Text style={[styles.chatKicker,styles.modeText]}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text></View>
+          <Pressable ref={modeGuideButton} accessibilityRole="button" accessibilityLabel="How X works" accessibilityHint="Read how ordinary chat and optional local AI work, without changing your draft." onPress={()=>{composerRef.current?.blur();Keyboard.dismiss();setGuideOwner(ownerId);}} style={({pressed})=>[styles.modeGuideButton,pressed&&styles.utilityPressed]}><Text style={styles.modeGuideText}>How X works ›</Text></Pressable>
+        </View>
         <View style={styles.railActions}>
           <Pressable ref={quickButtonRef} accessibilityRole="button" accessibilityLabel={toolsOpen?'Close quick actions':'Quick actions'}
             accessibilityState={{expanded:toolsOpen}} aria-expanded={toolsOpen} style={({pressed})=>[styles.railButton,toolsOpen&&buttonArt.selected,pressed&&buttonArt.pressed]}
@@ -3921,6 +3952,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           onClose={()=>{setDailyReview(null);startFollowing();say('Closed the check-in. Your Agenda stays as it is.');if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}} onAgenda={onAgenda} onCards={onCards}
           onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />
       </View>}
+      {guideOpen&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal><ChatCapabilityGuide configured={!!aiConfig} onClose={closeModeGuide}/></View>}
     </View>
   );
 }
@@ -3935,7 +3967,11 @@ const styles = StyleSheet.create({
   topicMemoryLink:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingRight:10},
   topicMemoryLinkText:{fontWeight:'800',fontSize:13,color:semantic.paperLink},
   memoryRail:{gap:3,paddingVertical:5,paddingHorizontal:12,borderBottomWidth:1,borderBottomColor:blue.tileBorder,backgroundColor:blue.night},
-  railMode:{flexDirection:'row',alignItems:'center',gap:6},
+  modeRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},
+  railMode:{flexDirection:'row',alignItems:'center',gap:6,flex:1,minWidth:0},
+  modeText:{flexShrink:1},
+  modeGuideButton:{minHeight:44,justifyContent:'center',paddingHorizontal:5},
+  modeGuideText:{color:blue.paper,fontSize:12,fontWeight:'800',textDecorationLine:'underline'},
   modeDot:{width:6,height:6,borderRadius:3,backgroundColor:blue.gold},
   chatKicker:{color:blue.gold,fontSize:11,fontWeight:'800'},
   railActions:{flexDirection:'row',gap:5,alignItems:'center'},
