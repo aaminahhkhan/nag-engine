@@ -23,6 +23,43 @@ const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8765/';
     assert.deepEqual(await readDrawings(page),[],'Opening an empty pane does not create a saved drawing');
     await page.keyboard.press('Enter');await page.keyboard.press('ArrowDown');await page.keyboard.press('Space');await summary(1).waitFor();
     await btn('Undo').click();await summary(0).waitFor();
+    const beforeCancelled=await readDrawings(page);
+    await btn('Zoom window').click();
+    const zoomFrame=page.getByTestId('rain-illustrated-frame');
+    await zoomFrame.waitFor();
+    const start=await glass.boundingBox();assert(start);
+    await page.mouse.move(start.x+start.width*.22,start.y+start.height*.18);
+    await page.mouse.down();
+    await page.mouse.move(start.x+start.width*.37,start.y+start.height*.30,{steps:6});
+    await page.keyboard.press('Escape');
+    assert(await zoomFrame.isVisible(),'Escape cancels the held trace before leaving the zoomed glass');
+    await page.mouse.up();
+    await summary(0).waitFor();
+    assert.deepEqual(await readDrawings(page),beforeCancelled,'Releasing a cancelled trace cannot save it');
+
+    const touch=await ctx.newCDPSession(page);
+    await glass.evaluate(node=>node.addEventListener('gotpointercapture',event=>{
+     if(event.pointerType==='touch')node.dataset.qaTouchCaptured='true';
+    },{once:true}));
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{
+     x:Math.round(start.x+start.width*.22),y:Math.round(start.y+start.height*.18),
+    }]});
+    await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{
+     x:Math.round(start.x+start.width*.37),y:Math.round(start.y+start.height*.30),
+    }]});
+    assert.equal(await glass.getAttribute('data-qa-touch-captured'),'true','The real finger began a captured trace before rotation');
+    await page.setViewportSize({width:height,height:width});
+    await page.waitForFunction(before=>{
+     const after=document.querySelector('[data-testid="room-rain-window-glass"]').getBoundingClientRect();
+     return after.x!==before.x||after.y!==before.y||
+      after.width!==before.width||after.height!==before.height;
+    },start);
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await page.setViewportSize({width,height});
+    await summary(0).waitFor();
+    assert.deepEqual(await readDrawings(page),beforeCancelled,'Rotating while touching glass cannot save a distorted trace');
+    await touch.detach();
+    await btn('Return to window').click();
     for(let i=0;i<3;i++){
       await btn('Zoom window').click();await page.getByTestId('rain-illustrated-frame').waitFor();
       const box=await glass.boundingBox();assert(box);

@@ -143,6 +143,7 @@ function OwnerRainWindow({ ownerKey, onClose }: {
   const glassRef = useRef<ComponentRef<typeof View>>(null);
   const strokeSize = useRef(size);
   const pointsRef = useRef<RainPoint[]>([]);
+  const cancelWebPointer = useRef<(() => void) | null>(null);
   const startRef = useRef<RainPoint>({x:0,y:0});
   const readyRef = useRef(false);
   const key = '@lifequest/rain-drawing/v1/' + ownerKey;
@@ -232,8 +233,20 @@ function OwnerRainWindow({ ownerKey, onClose }: {
     setKeyboardPreview([]);
   }
 
-  function dismiss(){
+  function cancelPointerStroke() {
+    if (!pointsRef.current.length) return false;
+    if (cancelWebPointer.current) {
+      cancelWebPointer.current();
+    } else {
+      pointsRef.current = [];
+      setPreview([]);
+    }
+    return true;
+  }
+
+  function dismiss() {
     if (savingRef.current) return;
+    if (!confirmClear && cancelPointerStroke()) return;
     if(confirmClear)setConfirmClear(false);
     else if(keyboardStroke.current.length)cancelKeyboardStroke();
     else if(zoomed)setZoomed(false);
@@ -334,27 +347,42 @@ function OwnerRainWindow({ ownerKey, onClose }: {
       try{node.setPointerCapture(event.pointerId);}catch{/* window listeners also receive same pointer */}
     };
     const move=(event:PointerEvent)=>{if(pointer===event.pointerId){event.preventDefault();append(event);}};
-    const finish=(event:PointerEvent,keep:boolean)=>{
-      if(pointer!==event.pointerId)return;
-      if(keep)append(event);
+    const finish=(keep:boolean)=>{
+      if(pointer===null)return;
+      const id=pointer;
       const stroke=pointsRef.current;pointer=null;bounds=null;pointsRef.current=[];setPreview([]);
-      if(node.hasPointerCapture(event.pointerId))node.releasePointerCapture(event.pointerId);
+      if(node.hasPointerCapture(id))node.releasePointerCapture(id);
       if(keep)keepStroke(stroke);
     };
-    const up=(event:PointerEvent)=>finish(event,true);
-    const cancel=(event:PointerEvent)=>finish(event,false);
+    const cancelActive=()=>finish(false);
+    const up=(event:PointerEvent)=>{
+      if(pointer!==event.pointerId||!bounds)return;
+      const current=node.getBoundingClientRect();
+      if (current.x!==bounds.x||current.y!==bounds.y||
+        current.width!==bounds.width||current.height!==bounds.height) {
+        cancelActive();
+        return;
+      }
+      append(event);
+      finish(true);
+    };
+    const cancel=(event:PointerEvent)=>{if(pointer===event.pointerId)cancelActive();};
     const win=node.ownerDocument.defaultView;
+    cancelWebPointer.current=cancelActive;
     node.addEventListener('pointerdown',down);
     win?.addEventListener('pointermove',move,{passive:false});
     win?.addEventListener('pointerup',up);
     win?.addEventListener('pointercancel',cancel);
+    win?.addEventListener('blur',cancelActive);
     node.addEventListener('lostpointercapture',cancel);
     return()=>{
       node.removeEventListener('pointerdown',down);
       win?.removeEventListener('pointermove',move);
       win?.removeEventListener('pointerup',up);
       win?.removeEventListener('pointercancel',cancel);
+      win?.removeEventListener('blur',cancelActive);
       node.removeEventListener('lostpointercapture',cancel);
+      cancelWebPointer.current=null;
       if(pointer!==null&&node.hasPointerCapture(pointer))node.releasePointerCapture(pointer);
       pointsRef.current=[];
     };
@@ -390,6 +418,7 @@ function OwnerRainWindow({ ownerKey, onClose }: {
           : 'Rain on X’s window. Draw with a finger.'} onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         if (width <= 0 || height <= 0) return;
+        if (width !== sizeRef.current.width || height !== sizeRef.current.height) cancelPointerStroke();
         sizeRef.current = { width, height };
         setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
       }} {...webGlassProps} {...(Platform.OS==='web'?{}:responder.panHandlers)}>
