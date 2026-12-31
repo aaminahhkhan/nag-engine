@@ -1,25 +1,18 @@
 import type {PromiseItem} from './promiseValidation';
+import {parseTimestampIdCursor,compareTimestampIdCursor,timestampIdBeforeFilter,type TimestampIdCursor} from '../shared/timestampIdCursor';
 
-export type PromiseArchiveCursor={createdAt:string;id:string};
+export type PromiseArchiveCursor=TimestampIdCursor;
 export const PROMISE_RECENT_LIMIT=50;
 export const PROMISE_ARCHIVE_PAGE=20;
-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const clock=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const types=new Set(['task_linked','time_based','prayer_linked','streak','proof','app_usage','vow']);
 const past=new Set(['kept','broken','ended']);
 
 export function promiseArchiveCursor(row:Pick<PromiseItem,'id'|'created_at'>):PromiseArchiveCursor|null{
-  return uuid.test(row.id)&&clock.test(row.created_at)&&Number.isFinite(Date.parse(row.created_at))?{createdAt:row.created_at,id:row.id}:null;
+  return parseTimestampIdCursor(row.id,row.created_at);
 }
-// Preserve PostgreSQL microsecond ordering rather than collapsing same-ms rows.
-function fraction(value:string):number{return Number((value.match(/\.(\d{1,6})/)?.[1]??'').padEnd(6,'0'));}
-export function comparePromiseCursor(a:PromiseArchiveCursor,b:PromiseArchiveCursor):number{
-  return Math.floor(Date.parse(a.createdAt)/1000)-Math.floor(Date.parse(b.createdAt)/1000)||
-    fraction(a.createdAt)-fraction(b.createdAt)||a.id.toLowerCase().localeCompare(b.id.toLowerCase());
-}
+export const comparePromiseCursor=compareTimestampIdCursor;
 export function promiseArchiveFilter(cursor:PromiseArchiveCursor):string|null{
-  if(!promiseArchiveCursor({id:cursor.id,created_at:cursor.createdAt}))return null;
-  return 'created_at.lt.'+cursor.createdAt+',and(created_at.eq.'+cursor.createdAt+',id.lt.'+cursor.id+')';
+  return timestampIdBeforeFilter(cursor);
 }
 type OwnedPromise=PromiseItem&{user_id:string};
 function parseRow(value:unknown,owner:string,active:boolean):OwnedPromise|null{

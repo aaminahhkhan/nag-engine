@@ -266,6 +266,15 @@ def agenda_account():
     if os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
         a["state"].update(level=2,xp_total=125,coins=20,trust=19,streak_current=2,streak_best=3,title_level_reached=5,equipped_title="steady_steps",equipped_character="violet_traveler")
         a["player_ledger"]=[{"id":str(uuid.uuid4()),"user_id":a["user"]["id"],"delta":20,"reason":"x_daily_gift","created_at":(now()-timedelta(days=1)).isoformat()}]
+    if os.environ.get("LIFEQUEST_QA_WALLET_HISTORY")=="1" or os.environ.get("LIFEQUEST_QA_NATIVE_WALLET_HISTORY")=="1":
+        # Exact fictional receipts, intentionally straddling page boundaries
+        # within the same timestamp and then within the same millisecond.
+        if os.environ.get("LIFEQUEST_QA_WALLET_HISTORY")=="1":a["state"]["coins"]=321
+        stamp=now().replace(microsecond=123459)-timedelta(days=1)
+        a["player_ledger"]=[{"id":"00000000-0000-4000-8000-"+str(1000-i).zfill(12),
+            "user_id":a["user"]["id"],"delta":(i+1)*(-1 if i%3==0 else 1) if i!=20 else 0,
+            "reason":"streak_grace_purchase" if i==30 else ("x_room_purchase" if i%3==0 else "x_daily_gift"),
+            "created_at":(stamp-timedelta(microseconds=i//15)).isoformat()} for i in range(47)]
     day=(now().date()+timedelta(days=1)).isoformat()
     add_task(a,"Birch read chapter",day,important=True,duration=30)
     add_task(a,"Birch write notes",day,duration=30)
@@ -1083,9 +1092,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(a["state"])
                 if endpoint == "config" and os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
                     return self.respond(get_filtered([{"key":"level_xp_base","value":50},{"key":"task_earning_model","value":"focus"},{"key":"focus_rewards_enabled","value":True}],q))
-                if endpoint == "coin_ledger" and os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
+                if endpoint == "coin_ledger" and any(os.environ.get(flag)=="1" for flag in ("LIFEQUEST_QA_PLAYER_PROGRESS","LIFEQUEST_QA_WALLET_HISTORY","LIFEQUEST_QA_NATIVE_WALLET_HISTORY")):
                     if q.get("user_id")!=["eq."+owner]:return self.reject("Different wallet owner",403)
-                    return self.respond(a.get("player_ledger",[]))
+                    if q.get("select")!=["id,user_id,delta,reason,created_at"] or q.get("order")!=["created_at.desc,id.desc"] or "offset" in q:
+                        return self.reject("Exact wallet receipt query required",400)
+                    rows=list(a.get("player_ledger",[]))
+                    if os.environ.get("LIFEQUEST_QA_WALLET_HISTORY")=="1" and email==EXISTING:
+                        rows=[{"id":"00000000-0000-4000-8000-000000002000","user_id":owner,"delta":7,"reason":"x_daily_gift","created_at":(now()-timedelta(days=2)).isoformat()}]
+                    if "or" in q:
+                        import re
+                        match=re.fullmatch(r"\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.(lt|lte)\.([0-9a-f-]+)\)\)",q["or"][0])
+                        if not match or match[1]!=match[2]:return self.reject("Bad wallet cursor",400)
+                        bound=(datetime.fromisoformat(match[1]),match[4])
+                        rows=[r for r in rows if (datetime.fromisoformat(r["created_at"]),r["id"])<bound or (match[3]=="lte" and (datetime.fromisoformat(r["created_at"]),r["id"])==bound)]
+                    rows=sorted(rows,key=lambda r:(datetime.fromisoformat(r["created_at"]),r["id"]),reverse=True)
+                    return self.respond(rows[:int(q.get("limit",[len(rows)])[0])])
 
                 if endpoint == "tasks":
                     if "user_id" in q and q["user_id"] != ["eq."+owner]:

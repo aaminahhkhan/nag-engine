@@ -27,6 +27,10 @@ fi
 if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "chat-tools" || "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "all" ]]; then
   export LIFEQUEST_QA_PASSWORD_RECOVERY=1
 fi
+if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == personal-history || "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == all ]]; then
+  # Fictional receipts are visible without changing any existing fixture balance.
+  export LIFEQUEST_QA_NATIVE_WALLET_HISTORY=1
+fi
 python3 apps/mobile/tests/signedInFixture.py >/tmp/lifequest-signed-in-android/fixture.log 2>&1 &
 fixture=$!
 trap 'kill "$fixture" 2>/dev/null || true' EXIT

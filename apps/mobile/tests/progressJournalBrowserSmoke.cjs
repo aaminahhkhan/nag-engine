@@ -2,6 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-progress-shots';
 fs.mkdirSync(out,{recursive:true});
+const walletId=i=>'00000000-0000-4000-8000-'+String(1000-i).padStart(12,'0'),otherWalletId='00000000-0000-4000-8000-000000002000';
 const A='00000000-0000-4000-8000-000000000931',B='00000000-0000-4000-8000-000000000932',today='2026-12-23',zone='Asia/Karachi',authKey='sb-lifequest-demo-auth-token';
 const user=id=>({id,aud:'authenticated',role:'authenticated',email:'progress-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'});
 const session=id=>({access_token:'progress-qa-only',refresh_token:'progress-qa-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
@@ -38,9 +39,12 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
     if(u.pathname.endsWith('/rest/v1/coin_ledger')){
      walletReads.push(owner);assert.equal(method,'GET');assert.equal(u.searchParams.get('user_id'),'eq.'+owner);
      assert.equal(u.searchParams.get('select'),'id,user_id,delta,reason,created_at');
-     assert.equal(u.searchParams.get('limit'),'31');assert.equal(u.searchParams.get('order'),'created_at.desc,id.desc');
-     data=owner===A?Array.from({length:31},(_,i)=>({id:'a-'+i,user_id:wrongWallet?B:A,delta:i===0?-30:10,reason:i===0?'x_room_purchase':'x_daily_gift',created_at:'2026-12-22T12:00:00Z'})):
-      [{id:'b-1',user_id:B,delta:2,reason:'task_completed',created_at:'2026-12-22T12:00:00Z'}];
+     assert.equal(u.searchParams.get('limit'),'11');assert.equal(u.searchParams.get('order'),'created_at.desc,id.desc');
+     data=owner===A?Array.from({length:31},(_,i)=>({id:walletId(i),user_id:wrongWallet?B:A,delta:i===0?-30:10,reason:i===0?'x_room_purchase':'x_daily_gift',created_at:'2026-12-22T12:00:00Z'})):
+      [{id:otherWalletId,user_id:B,delta:2,reason:'task_completed',created_at:'2026-12-22T12:00:00Z'}];
+     const filter=u.searchParams.get('or');
+     if(filter){const m=/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.(lt|lte)\.([0-9a-f-]+)\)\)$/.exec(filter);assert(m&&m[1]===m[2]);data=data.filter(row=>row.created_at<m[1]||(row.created_at===m[1]&&(row.id<m[4]||m[3]==='lte'&&row.id===m[4])));}
+     data=data.slice(0,11);
      wrongWallet=false;
     }
     if(u.pathname.includes('/rpc/')){
@@ -185,20 +189,22 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    const wallet=page.getByTestId('wallet-history');
    assert.deepEqual(walletReads,[],'Wallet reads are explicit');
    await choose('Coin history');assert.equal(await row.isVisible(),false);assert.equal(await r('7 days').count(),0);
-   if(w===390){await wallet.getByText(/Couldn’t verify your wallet history/).waitFor();assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);await b('Refresh Coin history').tap();}
-   await wallet.getByTestId('wallet-receipt-a-0').getByText('-30 Coins',{exact:true}).waitFor();
+   if(w===390){await wallet.getByText(/Couldn’t verify your wallet history/).waitFor();assert.equal(await wallet.getByTestId('wallet-receipt-'+walletId(0)).count(),0);await b('Refresh Coin history').tap();}
+   await wallet.getByTestId('wallet-receipt-'+walletId(0)).getByText('-30 Coins',{exact:true}).waitFor();
    assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),10);
-   const spent=wallet.getByTestId('wallet-receipt-a-0'),earned=wallet.getByTestId('wallet-receipt-a-1');
+   const spent=wallet.getByTestId('wallet-receipt-'+walletId(0)),earned=wallet.getByTestId('wallet-receipt-'+walletId(1));
    const receiptTone=async(row,amount)=>({bg:await row.evaluate(el=>getComputedStyle(el).backgroundColor),fg:await row.getByText(amount,{exact:true}).evaluate(el=>getComputedStyle(el).color)});
    const receiptTones=await Promise.all([receiptTone(spent,'-30 Coins'),receiptTone(earned,'+10 Coins')]);assert.notEqual(receiptTones[0].bg,receiptTones[1].bg);assert.ok(receiptTones.every(t=>contrast(t)>=4.5));
-   await wallet.getByTestId('wallet-receipt-a-0').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/wallet-history-'+w+'.png'});
-   await b('Show 10 more Coin receipts').tap();await wallet.getByTestId('wallet-receipt-a-19').waitFor();
-   await b('Show 10 more Coin receipts').tap();await wallet.getByTestId('wallet-receipt-a-29').waitFor();
-   assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),30);
-   await b('Show fewer Coin receipts').tap();assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),10);
-   await wallet.getByText('Available: latest 30 receipts. Earlier entries still count toward your balance.',{exact:true}).waitFor();
+   await wallet.getByTestId('wallet-receipt-'+walletId(0)).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/wallet-history-'+w+'.png'});
+   await b('Older receipts').tap();await wallet.getByTestId('wallet-receipt-'+walletId(19)).waitFor();assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),10);
+   await b('Older receipts').tap();await wallet.getByTestId('wallet-receipt-'+walletId(29)).waitFor();assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),10);
+   await b('Older receipts').tap();await wallet.getByTestId('wallet-receipt-'+walletId(30)).waitFor();assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),1);
+   assert.equal(await b('Older receipts').isDisabled(),true);
+   await b('Newer receipts').tap();await wallet.getByTestId('wallet-receipt-'+walletId(29)).waitFor();
+   await b('Newer receipts').tap();await wallet.getByTestId('wallet-receipt-'+walletId(19)).waitFor();
+   await b('Newer receipts').tap();await wallet.getByTestId('wallet-receipt-'+walletId(0)).waitFor();assert.equal(await wallet.locator('[data-testid^="wallet-receipt-"]').count(),10);
    await b('Hide Coin history').tap();assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');
-   assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);
+   assert.equal(await wallet.getByTestId('wallet-receipt-'+walletId(0)).count(),0);
    await r('14 days').tap();await page.getByTestId('progress-day-2026-12-10').waitFor();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),14);
    await r('30 days').tap();await page.getByTestId('progress-day-2026-11-24').waitFor();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),30);
    await page.getByRole('button',{name:'View saved tasks for 10 Dec 2026',exact:true}).tap();
@@ -228,8 +234,8 @@ const reviews=[{day:'2026-12-20',stage:'morning',energy:'unspecified',note:'A qu
    await ask('Open my progress journal');await tab('Overview').waitFor();await choose('Day by day');await row.waitFor();
    owner=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();await tab('Overview').waitFor();assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');assert.equal(await r('7 days').getAttribute('aria-checked'),'true');await date(today).waitFor();await date('2026-12-22').tap();await selected.getByText('1 checked, 0 left open, 0 skipped',{exact:true}).waitFor();await selected.getByText('80 min study logged',{exact:true}).waitFor();assert.equal(await selected.getByText('25 min study logged',{exact:true}).count(),0);assert.equal(walletReads.includes(B),false,'New account does not inherit the old explicit Coin history opening');await choose('Day by day');await row.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();
    await row.getByText('80 min studied · 25 min finished timer (local)',{exact:true}).waitFor();assert.equal(await row.getByText(/Energy:/).count(),0);assert.equal(await b('Read saved check-ins for 22 Dec 2026').count(),0);assert.equal(await t('Private morning wording').count(),0);
-   await choose('Coin history');assert.equal(await row.isVisible(),false);assert.equal(await r('7 days').count(),0);await wallet.getByTestId('wallet-receipt-b-1').getByText('+2 Coins',{exact:true}).waitFor();
-   assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);
+   await choose('Coin history');assert.equal(await row.isVisible(),false);assert.equal(await r('7 days').count(),0);await wallet.getByTestId('wallet-receipt-'+otherWalletId).getByText('+2 Coins',{exact:true}).waitFor();
+   assert.equal(await wallet.getByTestId('wallet-receipt-'+walletId(0)).count(),0);
    assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);assert.ok(requests.some(v=>v.expected_owner===B));assert.ok(walletReads.includes(B));
    console.log('Progress '+w+'px PASS: exact owner/calendar 7/14/30, wrong-owner refusal, local study separate from focus, energy only from saved check-in, real Home and X routes, explicit bounded Coin receipts, no writes.');
   }catch(error){const failed=ctx.pages()[0];if(failed){await failed.screenshot({path:out+'/progress-failure-'+w+'.png'}).catch(()=>{});console.error('Progress failure visible text:',(await failed.locator('body').innerText().catch(()=>'' )).slice(0,2000));}throw error;}finally{await ctx.close()}

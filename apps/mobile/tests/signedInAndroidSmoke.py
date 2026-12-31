@@ -5256,6 +5256,20 @@ def focused_first_plan():
     button("Day by day");ui.scroll_find("All calendar dates")
     button("Overview");ui.scroll_find(activity_range(monday,week_today))
     assert ui.find("This week",checkable=True).get("checked")=="true"
+    if os.environ.get("LIFEQUEST_QA_NATIVE_WALLET_HISTORY")=="1":
+        button("Coin history");ui.find("Page 1 · 10 receipts");ui.find("0 Coins")
+        ui.scroll_find("-1 Coins");ui.capture("native-wallet-page-one")
+        for index in (2,3,4):
+            button("Older receipts");ui.find(f"Page {index} · 10 receipts")
+        ui.scroll_find("Streak grace purchase");ui.scroll_find("-31 Coins")
+        ui.capture("native-wallet-beyond-thirty")
+        button("Older receipts");ui.find("Page 5 · 7 receipts")
+        ui.scroll_find("+47 Coins");assert ui.find("Older receipts").get("enabled")=="false"
+        ui.find("0 Coins");ui.capture("native-wallet-oldest-fixed-controls")
+        button("Newer receipts");ui.find("Page 4 · 10 receipts")
+        button("Refresh Coin history");ui.find("Page 1 · 10 receipts");ui.find("0 Coins")
+        button("Hide Coin history");ui.find("This week",checkable=True)
+        print("PASS: installed Coin history opens all 47 fictional receipts, exact older/newer, fixed controls and unchanged saved balance",flush=True)
     button("Chat");ui.find("Message X")
     button("Home");ui.find("Agenda Birch")
     def open_plan(check_guide=False):

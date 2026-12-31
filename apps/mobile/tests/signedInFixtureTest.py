@@ -50,6 +50,37 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_wallet_history_keyset_is_exact_owner_ordered_and_bounded(self):
+        from urllib.parse import urlencode
+        with patch.dict(os.environ,{"LIFEQUEST_QA_WALLET_HISTORY":"1"}):
+            fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+            token,owner=self.login(fixture.AGENDA_USER)
+            peer,other=self.login(fixture.EXISTING)
+            base={"user_id":"eq."+owner,"select":"id,user_id,delta,reason,created_at","order":"created_at.desc,id.desc","limit":"11"}
+            path=lambda params:"/rest/v1/coin_ledger?"+urlencode(params)
+            rows=[];query=dict(base)
+            for start in range(0,47,10):
+                status,page=self.call(path(query),token,method="GET")
+                self.assertEqual(status,200)
+                self.assertEqual(len(page),min(11,47-start))
+                self.assertTrue(all(r["user_id"]==owner for r in page))
+                rows.extend(page[:10])
+                last=page[min(9,len(page)-1)];ts=last["created_at"]
+                query={**base,"or":f"(created_at.lt.{ts},and(created_at.eq.{ts},id.lt.{last['id']}))"}
+            self.assertEqual(rows,fixture.ACCOUNTS[fixture.AGENDA_USER]["player_ledger"])
+            self.assertEqual(len({r["id"] for r in rows}),47)
+            ts=rows[0]["created_at"]
+            anchored={**base,"or":f"(created_at.lt.{ts},and(created_at.eq.{ts},id.lte.{rows[0]['id']}))"}
+            self.assertEqual(self.call(path(anchored),token,method="GET"),(200,rows[:11]))
+            self.assertEqual(self.call(path(base),peer,method="GET")[0],403)
+            self.assertEqual(self.call(path({**base,"offset":"10"}),token,method="GET")[0],400)
+            self.assertEqual(self.call(path({**base,"or":"(id.lt.evil)"}),token,method="GET")[0],400)
+            self.assertEqual(self.call(path({**base,"user_id":"eq."+other}),peer,method="GET")[1][0]["delta"],7)
+        with patch.dict(os.environ,{"LIFEQUEST_QA_WALLET_HISTORY":"0","LIFEQUEST_QA_PLAYER_PROGRESS":"0","LIFEQUEST_QA_NATIVE_WALLET_HISTORY":"1"}):
+            native=fixture.agenda_account()
+            self.assertEqual(native["state"]["coins"],0)
+            self.assertEqual(len(native["player_ledger"]),47)
+
     def test_progression_transport_fault_is_scoped_and_does_not_mutate_values(self):
         fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.account(fixture.AGENDA_USER,"Agenda Birch")
         token,owner=self.login(fixture.EXISTING)

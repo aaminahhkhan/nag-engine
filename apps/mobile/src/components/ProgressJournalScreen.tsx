@@ -204,10 +204,10 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    </View>}
 
    </>)}
-   {section==='coins'&&<ScrollView testID="progress-panel-coins" style={styles.panel} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-    {!!userState&&<View style={styles.hero}><Text accessibilityRole="header" style={styles.heroTitle}>{userState.coins} Coins</Text><Text style={styles.heroCopy}>Current saved wallet balance</Text></View>}
+   {section==='coins'&&<View testID="progress-panel-coins" style={[styles.panel,styles.coinContent]}>
+    {!!userState&&<View style={[styles.hero,styles.walletHero]}><Text accessibilityRole="header" style={[styles.heroTitle,styles.walletAmount]}>{userState.coins} Coins</Text><Text style={[styles.heroCopy,styles.walletCaption]}>Current saved wallet balance</Text></View>}
     <WalletHistoryPanel key={owner} owner={owner} zone={zone} initialOpen onClose={()=>selectSection(returnSection)}/>
-   </ScrollView>}
+   </View>}
   </View>
  </View>;
 }
@@ -225,6 +225,7 @@ const styles=StyleSheet.create({
  sectionTabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:8,borderBottomWidth:1,borderColor:blue.tileBorder},sectionTab:{...buttons.tile,minHeight:44,flex:1,minWidth:0,justifyContent:'center',alignItems:'center',padding:4},tabLabel:{...buttons.label,fontSize:12,textAlign:'center'},selectedTabLabel:{...buttons.selectedLabel,fontSize:12,textAlign:'center'},
  coinTab:{backgroundColor:semantic.prayer.surface,borderColor:semantic.prayer.border,borderBottomColor:semantic.prayer.ink},coinTabLabel:{color:semantic.prayer.ink},
  rangeDock:{paddingHorizontal:12,paddingTop:8,paddingBottom:6,gap:5},rangeCaption:{color:blue.cream,fontSize:12,lineHeight:17},content:{padding:12,paddingBottom:26,gap:10},
+ coinContent:{paddingHorizontal:12,paddingVertical:10,gap:8},walletHero:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,padding:10},walletAmount:{flexShrink:0,fontSize:24},walletCaption:{flex:1,minWidth:0,textAlign:'right'},
  hero:{backgroundColor:semantic.prayer.surface,borderColor:semantic.prayer.border,borderWidth:1,borderRadius:12,padding:12,gap:7},
  kicker:{color:blue.gold,fontWeight:'800',fontSize:11,letterSpacing:1.2},heroTitle:{fontSize:26,color:semantic.prayer.ink,fontWeight:'800'},heroCopy:{color:semantic.prayer.ink,fontSize:13,lineHeight:19},
  rangeRow:{flexDirection:'row',flexWrap:'wrap',gap:6},range:{...buttons.tile,paddingVertical:7,paddingHorizontal:3,minHeight:48,justifyContent:'center',alignItems:'center',flex:1,minWidth:64},rangeLabel:{fontSize:12,textAlign:'center'},
