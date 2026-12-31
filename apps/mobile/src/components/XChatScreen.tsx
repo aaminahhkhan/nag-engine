@@ -83,10 +83,10 @@ import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRo
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,parseChatReportedStudy,isPrivateReportedStudyText,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
 import {projectBrief,projectBriefIntent,namedDeadlineBriefIntent,namedDeadlineReply,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,weeklyOverlapIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,parseChatMixedAgendaWindows,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
-import ChatTaskStatusReview from './ChatTaskStatusReview';
+import ChatTaskStatusReview,{ChatTaskStatusBatchReview,type TaskStatusBatchEntry} from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,parseSavedTaskLookup,type SavedTaskQuery,type SavedTaskRow,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
-import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
+import {parseChatTaskStatus,parseChatTaskStatusBatch,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {taskReferenceFollowup,makeTaskReference,taskReferenceCurrent,sameTaskReferenceRow,referencedTodayTask,matchesReferencedMove,referenceStatusCheckRequest,parseOfflineStatusReceipt,type OfflineStatusRequest,type TaskReference,type TaskReferenceScope} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,type ReportedDeparturePlace,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,learningTargetLabel,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,type ProgressRange,historyDays,type DailyReviewStage} from '@foundation/core';
@@ -333,8 +333,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const [saving, setSaving] = useState(false);
   const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
   const chooseVoice=useChatVoiceHistory(ownerId);
-  const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null;reference?:TaskReference;referenceCheck?:OfflineStatusRequest}|null>(null);
-  const [statusCheck,setStatusCheck]=useState<{id:string;taskId:string;title:string;desired:'done'|'pending';day:string;zone:string;owner:string}|null>(null);
+  const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null;reference?:TaskReference;referenceCheck?:OfflineStatusRequest;batch?:{owner:string;zone:string;entries:TaskStatusBatchEntry[];confirmed:{index:number;id:string}[];index:number|null;page:number}}|null>(null);
+  const [statusCheck,setStatusCheck]=useState<{id:string;taskId:string;title:string;desired:'done'|'pending';day:string;zone:string;owner:string;batchIndex?:number}|null>(null);
+  useEffect(()=>{setStatusReview(previous=>previous?.batch&&(previous.batch.owner!==ownerId||previous.day!==today||previous.batch.zone!==timeZone||!active)?null:previous);},[ownerId,today,timeZone,active]);
   const statusContext=useRef({ownerId,today,timeZone,active,tasks,ready:false});statusContext.current={ownerId,today,timeZone,active,tasks,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
   const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string;waitingForCalendar?:boolean}|null>(null);
   const carryoverScope=useRef({dailyReview,ownerId,today,timeZone,active,tasks,ready:false});
@@ -1194,6 +1195,10 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       cancelled=true;clearTimeout(timer);abort.abort();
       if(!statusContext.current.active||statusContext.current.ownerId!==check.owner){setStatusCheck(null);return;}
       sayAction(verified?{kind:check.desired==='done'?'task_done':'task_pending',title:check.title}:{kind:'status_unknown'});
+      if(check.batchIndex!==undefined){
+        const index=check.batchIndex;
+        setStatusReview(previous=>verified&&previous?.batch&&previous.batch.owner===check.owner&&previous.day===check.day&&previous.batch.zone===check.zone?{...previous,batch:{...previous.batch,confirmed:[...previous.batch.confirmed.filter(row=>row.index!==index),{index,id:check.id}]}}:null);
+      }
       setStatusCheck(null);
     };
     timer=setTimeout(()=>finish(false),10000);
@@ -1570,6 +1575,21 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setMonthContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setDatedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
+    const statusBatch=parseChatTaskStatusBatch(trimmed);
+    if(statusBatch){
+      // Invalid mixed statements may include a private card command.
+      // Keep rejected text out of retained chat and optional model paths.
+      setMessages(previous=>[...previous,{from:'you',text:statusBatch.kind==='clarify'?'Review multiple task updates':trimmed}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(statusBatch.kind==='clarify'){say('Tell me two to six distinct Agenda tasks, with a separate explicit status for each. For example: I finished Notes; mark task Worksheet pending. Nothing changed.');return;}
+      if(!active||!ownerId||offlineAgenda||agendaLoading||taskError||busy||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify today’s Agenda right now. Refresh it and ask again. Nothing changed.');return;}
+      const entries=statusBatch.requests.map(request=>({request,choices:chatTaskStatusMatches(tasks,request,today)}));
+      // A different task with the same title remains an explicit choice.
+      // Preserve the displayed snapshot until an individual confirmation.
+      setFreeUntil(null);setRestOfferUntil(null);composerRef.current?.blur();Keyboard.dismiss();
+      setStatusReview({request:entries[0].request,day:today,choices:[],selected:null,batch:{owner:ownerId,zone:timeZone,entries,confirmed:[],index:null,page:0}});
+      say('Got your updates. Let’s check them against today’s Agenda, one at a time. I haven’t marked anything yet.');return;
+    }
     const focusIntent=parseNamedFocus(trimmed);
     if(focusIntent){
       setMessages(previous=>[...previous,{from:'you',text:'Review private named focus'}]);
@@ -3208,8 +3228,27 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         const confirmed=referencedTodayTask(row!,statusContext.current.tasks,review.day);
         if(!confirmed||confirmed.taskRevision!==latest.taskRevision||confirmed.occurrenceRevision!==latest.occurrenceRevision){setStatusReview(null);say('The selected task changed while checking it. Nothing was marked.');return;}
         await onToggleTask(confirmed);
+      }else if(review.batch){
+        const batch=review.batch;
+        const owner=ownerId,day=review.day,zone=timeZone;
+        const current=()=>{const live=statusContext.current;return live.active&&live.ready&&live.ownerId===owner&&live.today===day&&live.timeZone===zone&&batch.owner===owner&&batch.zone===zone&&profileDayKey(new Date(),zone)===day;};
+        const fresh=()=>{const row=statusContext.current.tasks.find(item=>item.id===task.id);return row&&row.task_id===expected.task_id&&row.taskRevision===expected.taskRevision&&row.occurrenceRevision===expected.occurrenceRevision&&row.status===expected.status&&row.title===expected.title&&row.occurrence_date===day?row:null;};
+        const checked=referenceStatusCheckRequest(expected,{owner,day,zone,serial:moveSerial.current},review.request.desired,Crypto.randomUUID());
+        if(!current()||!fresh()||!checked||!await checkReferenceStatus(checked,current)||!current()||!fresh()){
+          setStatusReview(null);say('That saved task changed or could not be checked. Refresh Agenda and ask again. Nothing was marked.');return;
+        }
+        await onToggleTask(fresh()!);
       }else await onToggleTask(task);
-      setStatusReview(null);setStatusCheck({id:task.id,taskId:task.task_id,title:task.title,desired:review.request.desired,day:review.day,zone:timeZone,owner:ownerId});
+      if(review.batch){
+        const live=statusContext.current;
+        // Do not restore an old group's private names after a route/account/
+        // day change while the ordinary canonical action was in flight.
+        if(!live.active||live.ownerId!==ownerId||live.today!==review.day||live.timeZone!==timeZone||profileDayKey(new Date(),timeZone)!==review.day){
+          setStatusReview(previous=>previous?.batch===review.batch?null:previous);return;
+        }
+        setStatusReview({...review,choices:[],selected:null,batch:{...review.batch,index:null}});
+      }else setStatusReview(null);
+      setStatusCheck({id:task.id,taskId:task.task_id,title:task.title,desired:review.request.desired,day:review.day,zone:timeZone,owner:ownerId,batchIndex:review.batch?.index??undefined});
     }catch{setStatusReview(null);say('I couldn’t confirm the change. Check Agenda before trying again.');}
     finally{sendLock.current=false;setSaving(false);}
   }
@@ -3938,9 +3977,14 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             if(taskLookup.owner!==ownerId||taskLookup.day!==today||taskLookup.zone!==timeZone||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today)return;
             taskReference.current=null;++lookupSerial.current;setTaskLookup(null);if(day<today)onRecovery?.(day);else if(weeklyOverviewContainsDate(today,day))onWeeklyTimeline?.(day);else if(laterAgendaOffset(today,day)!==null)onLaterAgenda?.(day,true);
           }}/>}
-        {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
-          disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
-          onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
+        {statusReview?.batch&&statusReview.batch.index===null&&statusReview.batch.owner===ownerId&&statusReview.batch.zone===timeZone&&statusReview.day===today&&<ChatTaskStatusBatchReview entries={statusReview.batch.entries} confirmed={statusReview.batch.confirmed} day={statusReview.day}
+          checking={!!statusCheck||saving||busy} blocked={offlineAgenda||agendaLoading||!!taskError} page={statusReview.batch.page}
+          onPage={page=>setStatusReview(previous=>previous?.batch?{...previous,batch:{...previous.batch,page}}:previous)}
+          onOpen={index=>setStatusReview(previous=>{const group=previous?.batch,entry=group?.entries[index];if(!previous||!group||!entry||group.owner!==ownerId||group.zone!==timeZone||previous.day!==today||group.confirmed.some(row=>row.index===index)||statusCheck||saving||busy)return previous;return {...previous,request:entry.request,choices:entry.choices,selected:entry.choices.length===1?entry.choices[0].id:null,batch:{...group,index}};})}
+          onClose={()=>{setStatusReview(null);say('Closed the task updates. Any individually confirmed changes stay saved.');}}/>}
+        {statusReview&&(!statusReview.batch||statusReview.batch.index!==null&&statusReview.batch.owner===ownerId&&statusReview.batch.zone===timeZone&&statusReview.day===today)&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
+          disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError||statusReview.batch&&offlineAgenda?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
+          onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(current=>current?.batch?{...current,choices:[],selected:null,batch:{...current.batch,index:null}}:null);say('Kept your task unchanged.');}}/>}
         {promiseRecap&&active&&(promiseRecap.title?<PromiseProgressPanel owner={ownerId} day={today} zone={timeZone} title={promiseRecap.title} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>:<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>)}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
         {archiveContext&&<ChatProjectArchivePanel key={archiveContext.openedAt+'-'+archiveContext.request.action} request={archiveContext.request} rows={archiveContext.rows} checking={archiveChecking} stale={archiveStale} onOpen={card=>void chooseArchiveTarget(archiveContext,card)} onClose={closeArchiveContext}/>}
