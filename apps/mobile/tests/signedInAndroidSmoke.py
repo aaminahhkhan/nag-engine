@@ -4814,8 +4814,19 @@ def focused_achievements():
     button("My styles",scroll=True);button("Themes",scroll=True);ui.scroll_find("Choose the colors of your LifeQuest screens.",exact=False)
     ui.capture("achievement-style-shelf")
     button("My memories",scroll=True);ui.scroll_find("Personal achievements")
-    button("Home");sign_out()
-    print("PASS: installed focused achievement sections and exact private draft leave/keep without a save.",flush=True)
+    button("Written memories",scroll=True);ui.scroll_find("Written memories")
+    button("Write a memory",scroll=True);fill("Written memory title","Native written moment",clear=True)
+    fill("Written memory note","A small fictional success, kept without photo.",clear=True)
+    button("Review written memory",scroll=True);ui.scroll_find("Review your written memory")
+    ui.scroll_find("Native written moment");ui.capture("native-written-memory-review")
+    button("Keep written memory",scroll=True);ui.scroll_find("Written memory saved. Nothing was awarded.")
+    ui.scroll_find("Native written moment");ui.capture("native-written-memory-saved")
+    button("Back to written memories",scroll=True);button("Open written memory: Native written moment",scroll=True)
+    button("Remove written memory",scroll=True);ui.scroll_find("Remove this note?",exact=False)
+    button("Keep written memory",scroll=True);button("Remove written memory",scroll=True);button("Confirm remove written memory",scroll=True)
+    ui.scroll_find("Written memory removed from this device.");button("Back to photo memories",scroll=True)
+    ui.scroll_find("Personal achievements");button("Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed focused achievement sections, exact private draft leave/keep, explicit written memory review/save/remove without photo or reward.",flush=True)
 
 
 

@@ -325,3 +325,4 @@ export * from './planner/chatLearningRead';
 export * from './notifications/medicationPhoneQueue';
 export * from './planner/studyCreditRecap';
 export * from './planner/chatNamedFocus';
+export * from './game/achievementNotes';

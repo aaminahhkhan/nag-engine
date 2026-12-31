@@ -37,6 +37,8 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      localStorage.setItem(k('planner-memory',A),'{A-damaged-private-note');
      localStorage.setItem(k('planner-memory',B),'{B-damaged-private-note');
      localStorage.setItem(k('medications',A),'{"version":1,"reminders":[],"records":[]}');
+     localStorage.setItem(k('achievement-notes',A),'{A-written-achievement-raw');
+     localStorage.setItem(k('achievement-notes',B),'{B-written-achievement-raw');
      localStorage.setItem(k('achievement-proof',A)+'/proof-1','{"photo":"A-proof-photo"}');
      localStorage.setItem(k('achievement-proof',B)+'/proof-2','{"photo":"B-proof-photo"}');
      localStorage.setItem('@lifequest/event_queue','legacy-private-unowned');
@@ -115,6 +117,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    const pacingEntries=local.sections.find(s=>s.id==='device-plans').device.filter(r=>r.key.includes('/plan-advice-pacing/'));
    assert.deepEqual(pacingEntries,[{key:key('plan-advice-pacing',A),encoding:'raw-utf8',value:JSON.stringify({version:1,owner:A,days:[today]})}]);
    assert(!raw.includes(key('plan-advice-pacing',B)));
+   const written=local.sections.find(s=>s.id==='device-plans').device.filter(r=>r.key.includes('/achievement-notes/'));assert.deepEqual(written,[{key:key('achievement-notes',A),encoding:'raw-utf8',value:'{A-written-achievement-raw'}]);assert(!raw.includes('B-written-achievement-raw'));assert.equal(local.sections.find(s=>s.id==='device-photos').device.some(r=>r.key.includes('/achievement-notes/')),false);
 
    assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');assert.equal(memoryReads,0,'device copy must not call memory archive RPC');
    assert(raw.includes('A-private-card-reference')&&!raw.includes('B-private-card-reference'));assert(raw.includes('A-private-offline-draft'));assert(!raw.includes('B-private-offline-draft'));assert(!raw.includes('agenda-readback/v1'));assert(!raw.includes('A-technical-reward-retry')&&!raw.includes('A-technical-agenda-retry'));assert(raw.includes('A-damaged-private-note'));assert(raw.includes('A-private-syllabus-review'));assert(!raw.includes('B-private-syllabus-review'));assert(raw.includes('A-proof-photo'));

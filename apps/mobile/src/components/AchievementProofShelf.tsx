@@ -9,6 +9,7 @@ import {useAchievementProof} from '../lib/useAchievementProof';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import AchievementBackupPanel from './AchievementBackupPanel';
+import AchievementNoteShelf from './AchievementNoteShelf';
 import {BlueHourReveal,RewardGlint} from './BlueHourMotion';
 import type {AchievementLeaveGuard} from './AchievementsScreen';
 import {usePanelKeyboard} from '../lib/usePanelKeyboard';
@@ -24,6 +25,9 @@ export default function AchievementProofShelf({owner,registerLeave,onBusyChange}
  const [selected,setSelected]=useState<string|null>(null);
  const [removing,setRemoving]=useState(false);
  const [backup,setBackup]=useState(false);
+ const [writtenOpen,setWrittenOpen]=useState(false),[writtenBusy,setWrittenBusy]=useState(false);
+ const writtenGuard=useRef<AchievementLeaveGuard|null>(null);
+ const registerWrittenLeave=useCallback((guard:AchievementLeaveGuard|null)=>{writtenGuard.current=guard;},[]);
  const [backupBusy,setBackupBusy]=useState(false);
  const [search,setSearch]=useState('');
  const [message,setMessage]=useState('');
@@ -37,13 +41,14 @@ export default function AchievementProofShelf({owner,registerLeave,onBusyChange}
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  const leavePanel=usePanelKeyboard(leave?'achievement-leave-review':null,()=>setLeave(null));
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
- const blocked=archive.busy||picking||saving||backupBusy;
+ const blocked=archive.busy||picking||saving||backupBusy||writtenBusy;
  useLayoutEffect(()=>{onBusyChange?.(blocked);return()=>onBusyChange?.(false);},[blocked,onBusyChange]);
  const dirty=!!draft&&(!!draft.title.trim()||!!draft.note.trim()||!!draft.photo||!!review);
  const clearDraft=()=>{setDraft(null);setReview(null);setPhotoReady(false);setMessage('');};
  const closeBackup=()=>{setBackup(false);backupPending.current=false;};
  const resetLocal=()=>{clearDraft();setSelected(null);setRemoving(false);closeBackup();};
  function guard(next:()=>void){
+   if(writtenOpen&&writtenGuard.current)return writtenGuard.current(next);
    if(blocked||picker.current||mutation.current||leave)return true;
    if(dirty||(backup&&backupPending.current)){setLeave(()=>next);return true;}
    return false;
@@ -111,6 +116,7 @@ export default function AchievementProofShelf({owner,registerLeave,onBusyChange}
  const current=archive.cards.find(card=>card.id===selected)??null;
  const visible=archive.cards.filter(card=>!search.trim()||(card.title+' '+card.note).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
  const reload=()=>{closeBackup();setSelected(null);setRemoving(false);void archive.reload();};
+ if(writtenOpen)return <AchievementNoteShelf owner={owner} registerLeave={registerWrittenLeave} onBusyChange={setWrittenBusy} onBack={()=>{setWrittenOpen(false);setWrittenBusy(false);}}/>;
  return <View style={s.root} testID="achievement-proof-shelf">
    {backup&&archive.ready?<AchievementBackupPanel owner={owner} archive={archive} onBusyChange={setBackupBusy} onReviewChange={onBackupReview} onClose={()=>request(closeBackup)} onReload={()=>request(reload)}/>:<>
    <ScrollView ref={scroll} style={s.scroll} contentContainerStyle={s.section} keyboardShouldPersistTaps="handled">
@@ -126,6 +132,7 @@ export default function AchievementProofShelf({owner,registerLeave,onBusyChange}
         <Text style={s.count}>{archive.cards.length} saved {archive.cards.length===1?'memory':'memories'}</Text>
         <View style={s.twoActions}>{action('New achievement',()=>{setPhotoReady(false);setDraft(blank());setReview(null);setMessage('');setCelebrate(null);},blocked,'primary')}
         {action('Manage private backups',()=>{setBackup(true);setCelebrate(null);},blocked)}</View>
+        {action('Written memories',()=>{setWrittenOpen(true);setCelebrate(null);},blocked)}
        </View>
        {celebrate&&<RewardGlint label="X: “…fine. That deserves a card.”"/>}
        {!!archive.cards.length&&<TextInput accessibilityLabel="Find a saved achievement" value={search} onChangeText={setSearch} style={s.search} placeholder="Find a memory" placeholderTextColor={blue.secondary}/>}

@@ -40,6 +40,8 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      localStorage.setItem(k('daily-care',A),'{A-private-care');
      localStorage.setItem(k('daily-care',B),'{B-private-care');
      localStorage.setItem(k('medications',A),'{"version":1,"reminders":[],"records":[]}');
+     localStorage.setItem(k('achievement-notes',A),'{A-written-damaged-note');
+     localStorage.setItem(k('achievement-notes',B),'{B-written-note');
      localStorage.setItem(k('achievement-proof',A)+'/corrupt/child','A proof');
      localStorage.setItem(k('achievement-proof',B)+'/proof-2','B proof');
      localStorage.setItem('@lifequest/event_queue','legacy-unknown-owner');
@@ -103,6 +105,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    assert.equal(await read(key('plan-advice-pacing',B)),JSON.stringify({version:1,owner:B,days:['2026-12-22']}));
 
    assert.equal(await read(key('planner-memory',A)),null);assert.equal(await read(key('device-chat-history',A)),null);assert.equal(await read(key('device-chat-history',B)),'{B-private-chat');assert.equal(await read(key('chat-syllabus-review',A)),null);assert.equal(await read(key('chat-syllabus-review',B)),'{B-private-syllabus-review');assert.equal(await read(key('medications',A)),null);assert.equal(await read(key('daily-care',A)),null);assert.equal(await read(key('daily-care',B)),'{B-private-care');
+   assert.equal(await read(key('achievement-notes',A)),null);assert.equal(await read(key('achievement-notes',B)),'{B-written-note');
    assert.equal(await read(key('achievement-proof',A)+'/corrupt/child'),null);assert.equal(await read(key('offline-agenda-draft',A)),null);assert.equal(await read(key('offline-status-intent',A)),null);assert.equal(await read(key('offline-status-intent',B)),'{B-private-offline-check');assert.equal(await read(key('focus-reward-retry',A)),null);assert.equal(await read(key('focus-reward-retry',B)),'{B-private-focus-reward-retry');assert.equal(await read(key('agenda-schedule-retry',A)),null);assert.equal(await read(key('agenda-schedule-retry',B)),'{B-private-agenda-schedule-retry');assert.equal(await read(key('agenda-readback',A)),null);assert.equal(await read(key('offline-agenda-draft',B)),'{B-private-offline-draft');assert.equal(await read(key('agenda-readback',B)),'{B-private-readback');
    assert.equal(await read(key('planner-memory',B)),'{B-private-damaged-note');assert.equal(await read(key('achievement-proof',B)+'/proof-2'),'B proof');
    assert.equal(await read('@lifequest/event_queue'),'legacy-unknown-owner');assert.equal(await read('@lifequest/guest-installation/v1'),'guest-installation');

@@ -10,7 +10,7 @@ function panelOptions(node: HTMLElement) {
   );
 }
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-window-moment' | 'room-mic-moment' | 'room-nap-moment' | 'room-star-replay' | 'room-star-jar' | 'room-closeup' | 'room-furniture' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-window-moment' | 'room-mic-moment' | 'room-nap-moment' | 'room-star-replay' | 'room-star-jar' | 'room-closeup' | 'room-furniture' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | 'written-memory-leave' | null,
   dismiss: () => void, contentPhase?: string, initialFocusTestId?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
