@@ -9,6 +9,7 @@ import {visualSemantics as semantic} from '../theme/visualSemantics';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import QuestArtBadge from './QuestArtBadge';
 import {useProjectDraftGuard} from './ProjectDraftGuard';
+import RevisionAnswerReview from './RevisionAnswerReview';
 
 const filters=[{id:'all',label:'All'},{id:'note',label:'Notes'},{id:'focus',label:'Focus'},{id:'recall',label:'Recall'}] as const;
 const toneFor=(entry:ProjectProgress)=>entry.revisionRound?semantic.pending:entry.focusLog?semantic.care:semantic.plan;
@@ -83,12 +84,7 @@ export default function ProjectProgressHistory({entries,saving,ready,scope,other
      {!!entry.focusLog&&(entry.focusLog.learningTarget?<View style={styles.focusReceipt}><Text style={styles.focusText}>Learning focus: {entry.focusLog.learningTarget.step.title} · {entry.focusLog.finishedZone}</Text><Text style={styles.copy}>Recorded time only · learning completion unchanged</Text></View>:<Text style={styles.copy}>{entry.focusLog.studySessionId?'Credited to study: '+(entry.focusLog.studyTopic||'Study block'):'Focus note only · no study credit'} · {entry.focusLog.finishedZone}</Text>)}
      {!!entry.revisionRound&&<>
       {button(details===entry.id?'Hide recall details':'View recall details',()=>setDetails(previous=>previous===entry.id?null:entry.id))}
-      {details===entry.id&&entry.revisionRound.answers.map(a=><View key={a.question.id} style={styles.answer}>
-       <Text style={styles.note}>{a.question.prompt}</Text><Text style={styles.copy}>{a.question.choices?(a.recalled?'Correct choice':'Incorrect choice'):(a.recalled?'Remembered':'Needs another look')}</Text>
-       {a.question.choices&&a.selectedChoice!==undefined&&<Text style={styles.copy}>Chose: {a.question.choices[a.selectedChoice]} · Correct: {a.question.answer}</Text>}
-       {!a.question.choices&&<Text style={styles.copy}>Answer: {a.question.answer}</Text>}
-       {!!a.question.explanation&&<Text style={styles.note}>Explanation: {a.question.explanation}</Text>}
-      </View>)}
+      {details===entry.id&&<RevisionAnswerReview key={entry.id+'/'+scope} answers={entry.revisionRound.answers} saved disabled={blocked}/>}
      </>}
     </View>;
    })}
@@ -108,7 +104,7 @@ const base=StyleSheet.create({
  listHeading:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6},row:{flexDirection:'row',gap:6},
  entry:{borderWidth:1,borderLeftWidth:4,borderColor:blue.paperBorder,borderRadius:9,backgroundColor:theme.colors.surface,padding:10,gap:7},entryHeading:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:5},badge:{fontSize:12,fontWeight:'800',borderWidth:1,borderRadius:6,paddingHorizontal:6,paddingVertical:4},date:{fontSize:12,color:blue.secondary,fontWeight:'700'},
  focusReceipt:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:8,padding:8,gap:3},focusText:{color:semantic.care.ink,fontSize:13,fontWeight:'700'},
- answer:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:7,gap:3},review:{borderWidth:1,borderRadius:10,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface,padding:12,gap:8},removal:{backgroundColor:semantic.deadline.surface,borderColor:semantic.deadline.border},dangerText:{color:semantic.deadline.ink},
+ review:{borderWidth:1,borderRadius:10,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface,padding:12,gap:8},removal:{backgroundColor:semantic.deadline.surface,borderColor:semantic.deadline.border},dangerText:{color:semantic.deadline.ink},
  editor:{minHeight:96,textAlignVertical:'top',borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,padding:9,backgroundColor:theme.colors.surface,color:blue.ink},
  warning:{padding:8,borderRadius:7,backgroundColor:semantic.pending.surface,color:semantic.pending.ink,borderColor:semantic.pending.border,borderWidth:1,fontSize:13,lineHeight:19},
  notice:{padding:8,borderRadius:7,backgroundColor:semantic.done.surface,color:semantic.done.ink,borderColor:semantic.done.border,borderWidth:1,fontSize:13,lineHeight:19},

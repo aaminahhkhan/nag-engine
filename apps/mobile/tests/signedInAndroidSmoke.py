@@ -2891,10 +2891,15 @@ def native_recall_file_import():
     ui.scroll_find("Not quite.");ui.scroll_find("Answer: Left");ui.scroll_find("Preserve left rows")
     ui.capture("native-imported-quiz-graded")
     button("Next question",scroll=True);ui.scroll_find("0 of 1 correct")
+    button("Review answers",scroll=True);ui.scroll_find("Your answers");ui.scroll_find("Showing 1–1 of 1 answer")
+    ui.scroll_find("Chose: Inner · Correct: Left");ui.scroll_find("Explanation: Preserve left rows")
+    ui.capture("native-quiz-unsaved-answer-review");button("Close answer review",scroll=True)
     button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
-    button("Back to questions");button("Home");ui.find("0 Coins")
+    button("Back to questions");ui.study_card_section("Records");button("View recall details",scroll=True)
+    ui.scroll_find("Chose: Inner · Correct: Left");ui.scroll_find("Explanation: Preserve left rows");ui.capture("native-quiz-saved-answer-history")
+    button("Hide recall details",scroll=True);button("Home");ui.find("0 Coins")
     assert ui.adb("shell","cat",shlex.quote(folder+"/"+source.name)).decode(errors="replace")==source.read_text(encoding="utf-8")
-    print("PASS: installed real mixed recall text picker, discard, exact selective save, cold readback and quiz grading without source mutation or Coins.",flush=True)
+    print("PASS: installed real mixed recall text picker, exact selective save, quiz grading and pre-save/saved answer review without source mutation or Coins.",flush=True)
 
 
 def native_folder_transfer():

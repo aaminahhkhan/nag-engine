@@ -7,7 +7,10 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-study-recall';assert(Number.i
  const errors=[],external=[],writes=[];let step='login';
  const b=n=>page.getByRole('button',{name:n,exact:true}),f=n=>page.getByRole('textbox',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true}),heading=n=>page.getByRole('heading',{name:n,exact:true});
  const send=async text=>{await f('Message X').waitFor();await f('Message X').fill(text);await b('Send message').tap();};
- const goChat=async()=>{await b('Chat with X').tap();await f('Message X').waitFor();};
+ // After a cold reload the profile name/composer may arrive before the
+ // verified task/project/protected sources. Wait for the real availability
+ // quick action (the same readiness guard), not a fixed sleep or resend.
+ const goChat=async()=>{await b('Chat with X').tap();await f('Message X').waitFor();await b('Quick actions').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();await page.waitForFunction(()=>{const element=document.querySelector('[aria-label="Check open time"]');return !!element&&element.getAttribute('aria-disabled')!=='true'&&!element.disabled;});await b('Close quick actions').tap();};
  const login=async(email,name)=>{await f('Email').fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();};
  const study=page.getByTestId('agenda-study-section'),screen=page.getByTestId('study-recall-screen'),early=page.getByTestId('study-recall-early'),library=page.getByTestId('revision-card-list');
  const first='How many addresses in a /27?',second='What is a broadcast address?',other='What is a bit rate?';

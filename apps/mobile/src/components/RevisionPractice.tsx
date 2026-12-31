@@ -4,12 +4,13 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useEffect,useLayoutEffect,useState,useMemo,useRef,type ComponentRef } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View,type ViewProps } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { formatProjectDate, recallQuestionsForDay, revisionDue, revisionLibraryCards, latestRevisionAttempts, type ProjectProgress, type RevisionLibraryFilter, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, reviewedRevisionSet, sameRevisionQuestion, type RevisionQuestionChange, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound, type PausedRevisionRound } from '@foundation/core';
+import { formatProjectDate, recallQuestionsForDay, revisionDue, revisionLibraryCards, latestRevisionAttempts, type ProjectProgress, type RevisionLibraryFilter, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, exactMissedRevisionRetry, reviewedRevisionSet, sameRevisionQuestion, type RevisionQuestionChange, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound, type PausedRevisionRound } from '@foundation/core';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { theme } from '../theme/theme';
 import { blueHourButtons as art } from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import QuestArtBadge from './QuestArtBadge';
+import RevisionAnswerReview from './RevisionAnswerReview';
 
 const revisionFilters=[{id:'all',label:'All cards',short:'All',tone:semantic.plan},{id:'due',label:'Due cards',short:'Due',tone:semantic.pending},{id:'scheduled',label:'Scheduled cards',short:'Later',tone:semantic.done}] as const;
 
@@ -28,7 +29,7 @@ type Round = {
 
 type PauseControl={ownerId:string;cardId:string;saved?:PausedRevisionRound;problem:string|null;verify:()=>Promise<boolean>;onSave:(expected:PausedRevisionRound|undefined,next:PausedRevisionRound|undefined)=>Promise<{ok:boolean;error?:string}>};
 
-export default function RevisionPractice({ questions, chapters, progress, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,initialOpen=false,preferMissed=false,onOpenBatch,onWorksheet,initialLibraryView,onLibraryViewRestored,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
+export default function RevisionPractice({ questions, chapters, progress, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,verifyRetry,initialOpen=false,preferMissed=false,onOpenBatch,onWorksheet,initialLibraryView,onLibraryViewRestored,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
   questions: readonly RevisionQuestion[];
   chapters: readonly ExamChapter[];
   progress?:readonly ProjectProgress[];
@@ -36,6 +37,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
   timeZone: string;
   saving: boolean;pause?:PauseControl;studyDate?:string;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;preferMissed?:boolean;onOpenBatch?:()=>void;onWorksheet?:(view:RecallWorksheetView,questions:readonly RevisionQuestion[])=>void;initialLibraryView?:RecallWorksheetView;onLibraryViewRestored?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
   onLogResult: (result:RevisionRound) => Promise<{ok:boolean;error?:string}>;
+  verifyRetry:()=>Promise<boolean>;
   onChange: (change:RevisionQuestionChange) => Promise<{ok:boolean;error?:string}>;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
@@ -52,6 +54,12 @@ export default function RevisionPractice({ questions, chapters, progress, today,
   const [selection,setSelection]=useState<RevisionQuestion[]|null>(()=>{const list=preferMissed&&!restricted&&progress?latestRevisionAttempts(questions,progress,today)?.missed:null;return list?.length?list.slice(0,500):null;});
   const [chosenOpen,setChosenOpen]=useState(!!selection),[chosenLimit,setChosenLimit]=useState(12);
   const [round, setRound] = useState<Round | null>(null);
+  const [answersOpen,setAnswersOpen]=useState(false),[retryUnverified,setRetryUnverified]=useState(false);
+  useEffect(()=>{setAnswersOpen(false);setRetryUnverified(false);},[round?.id]);
+  const roundScope=useRef({round,questions,today,timeZone,forecastStale});
+  roundScope.current={round,questions,today,timeZone,forecastStale};
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [scope,setScope]=useState<string|null>(initialLibraryView?.chapterId??null);
   const [error,setError]=useState('');
   const [query,setQuery]=useState(initialLibraryView?.query??'');
@@ -104,14 +112,28 @@ export default function RevisionPractice({ questions, chapters, progress, today,
   const previousAttempts=useMemo(()=>!restricted&&progress?latestRevisionAttempts(questions,progress,today):null,[restricted,progress,questions,today]);
   const libraryTone=due.length?semantic.pending:restricted?semantic.plan:scoped.length?semantic.done:semantic.plan;
   const missed=round?.answers.filter(a=>!a.recalled)??[];
+  const retry=round&&!current?exactMissedRevisionRetry(round.answers,questions):null;
   const stale=!!round&&(round.day!==today||round.timeZone!==timeZone||forecastStale);
 
 
   function start(items: readonly RevisionQuestion[]) {
     if(!items.length||forecastStale||saving||pause?.saved)return;
-    setError('');setSelection(null);
+    setError('');setSelection(null);setAnswersOpen(false);
     const selected=items.slice(0,500);
     setRound({ questions:selected,position:0,revealed:false,selectedChoice:null,choiceOrders:Object.fromEntries(selected.filter(q=>q.choices).map(q=>[q.id,revisionChoiceOrder(q)])),answers:[],logged:false,id:Crypto.randomUUID(),day:today,timeZone });
+  }
+
+  async function retryMissed(){
+    if(!round?.logged||stale||saving||pauseLock.current||retryUnverified||!retry?.eligible.length)return;
+    const source=roundScope.current;
+    const still=()=>mounted.current&&roundScope.current.round===source.round&&roundScope.current.questions===source.questions&&roundScope.current.today===source.today&&roundScope.current.timeZone===source.timeZone&&!roundScope.current.forecastStale;
+    const refuse=(message:string)=>{if(mounted.current&&roundScope.current.round===source.round){setRetryUnverified(true);setError(message);}};
+    pauseLock.current=true;setPauseBusy(true);setError('');
+    try{
+      if(!await verifyRetry()||!still()){refuse('The saved questions or calendar changed. Reopen your practice library before retrying.');return;}
+      start(retry.eligible);
+    }catch{refuse('The saved questions could not be checked. Reopen your practice library before retrying.');}
+    finally{pauseLock.current=false;if(mounted.current)setPauseBusy(false);}
   }
 
   function grade(recalled: boolean) {
@@ -239,11 +261,11 @@ export default function RevisionPractice({ questions, chapters, progress, today,
               else setError(result.error??'Could not save the result. Try again.');
             });
           }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={answersOpen?'Hide answer review':'Review answers'} accessibilityState={{expanded:answersOpen,disabled:saving}} disabled={saving} onPress={()=>setAnswersOpen(v=>!v)} style={[styles.recallAction,saving&&styles.recallDisabled]}><Text style={styles.recallLabel}>{answersOpen?'Hide answer review ↑':'Review answers ↓'}</Text></Pressable>
+        {answersOpen&&<RevisionAnswerReview key={round.id} answers={round.answers} saved={round.logged} initialMissed disabled={saving} onClose={()=>setAnswersOpen(false)}/>}
         {!!missed.length&&!round.logged&&<Text style={styles.muted}>Save this result before retrying missed questions.</Text>}
-        {!!missed.length && (!studyDate||questions.some(q=>missed.some(a=>a.question.id===q.id))) && <RecallAction label="Retry missed questions" disabled={saving||!round.logged||stale} onPress={() => {
-          const ids=new Set(missed.map(a=>a.question.id));
-          start(questions.filter(q=>ids.has(q.id)));
-        }} />}
+        {!!missed.length&&round.logged&&(!retry||retry.unavailable>0)&&<Text accessibilityLiveRegion="polite" style={styles.scheduleNotice}>{retry?retry.unavailable+' '+(retry.unavailable===1?'missed question has':'missed questions have')+' changed or are no longer available. Only matching current questions can be retried.':'The current missed questions could not be verified. Reopen your saved practice library.'}</Text>}
+        {!!missed.length && (!studyDate||questions.some(q=>missed.some(a=>a.question.id===q.id))) && <RecallAction label="Retry missed questions" disabled={saving||!round.logged||stale||retryUnverified||!retry?.eligible.length} onPress={()=>void retryMissed()} />}
         {!!pause&&!round.logged&&<RecallAction label="Pause & save round" disabled={saving||stale} onPress={()=>void savePause()}/>}
         <RecallAction label="Back to questions" displayLabel={round.logged?'Back to questions':'Back without saving'} disabled={saving} onPress={() => {setRound(null);setError('');}} />
       </> : pause?.saved ? <View testID="paused-recall-round" style={styles.selectionPanel}>

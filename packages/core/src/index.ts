@@ -161,6 +161,7 @@ export * from './promises/appUsageReceiptReview';
 export * from './planner/profileTimezoneReview';
 
 export * from './planner/revisionPlan';
+export * from './planner/revisionAnswerReview';
 export * from './planner/projectProgress';
 export * from './planner/revisionBatch';
 export * from './planner/agendaTaskFilter';

@@ -426,6 +426,11 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         verify:async()=>{const owner=projects.ownerId,day=today,zone=projects.timeZone;
           const guard=()=>focusScope.current.profileReady&&focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&profileDayKey(new Date(),zone)===day;
           return guard()&&await projects.verifyCurrent(projects.cards)&&guard();}}}
+      verifyRetry={async()=>{
+        const owner=projects.ownerId,day=today,zone=projects.timeZone,cards=projects.cards;
+        const guard=()=>focusScope.current.profileReady&&focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&profileDayKey(new Date(),zone)===day;
+        return guard()&&await projects.verifyCurrent(cards)&&guard();
+      }}
       onLogResult={round=>saveRevisionRound(card.id,round,fromQueue)}
       onChange={async change=>{
         const owner=projects.ownerId, guard=()=>focusScope.current.owner===owner;
