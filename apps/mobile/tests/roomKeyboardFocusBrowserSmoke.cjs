@@ -185,6 +185,62 @@ async function verifyNapReplay(page, width) {
   console.log('PASS '+width+'px: nap choices, natural or gentle wake, reply and return keep keyboard focus in the room');
 }
 
+async function verifyMicReplay(page, width) {
+  const button = name => page.getByRole('button', {name,exact:true});
+  const activate = async target => {
+    await target.focus();
+    await page.keyboard.press('Enter');
+  };
+  await activate(button('More room actions'));
+  const replay = button('Replay moment');
+  await replay.waitFor();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+500)));
+  await activate(replay);
+  const mic = page.getByRole('dialog',{name:'Microphone moment with X',exact:true});
+  const dance = mic.getByTestId('mic-dancing-x');
+  const caught = mic.getByTestId('mic-caught-x');
+  const dash = mic.getByTestId('mic-dashing-x');
+  const hiding = mic.getByTestId('mic-hiding-hands');
+  const skip = mic.getByRole('button',{name:'Skip moment',exact:true});
+  await dance.waitFor();
+  assert.equal(await button('Desk').count(),0,'The replay keeps ordinary room actions behind the scene');
+
+  // One overdue timer simulates a foreground runner that stopped delivering
+  // animation callbacks. Only the next story beat should become visible.
+  await page.clock.fastForward(12_000);
+  assert.equal(await hiding.count(),0,'A delayed foreground callback cannot skip straight to hiding');
+  await caught.waitFor({timeout:2_500});
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(6_000);
+  assert.equal(await caught.count(),1,'The caught pose stays in place while backgrounded');
+  await page.evaluate(()=>{
+    delete document.visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  await page.clock.runFor(3_350);
+  if(width===430) {
+    assert.equal(await dash.count(),0,'Reduced motion skips the dash');
+    await hiding.waitFor();
+  } else {
+    await dash.waitFor();
+    await page.clock.runFor(550);
+    await hiding.waitFor();
+  }
+  assert.equal(await mic.getByTestId('mic-chair-cuff').count(),2,'Both hands grip the chair');
+  await page.clock.runFor(4_500);
+  assert.equal(await skip.isVisible(),true,'The completed replay waits for an intentional exit');
+  assert.equal(await skip.evaluate(node=>node===node.ownerDocument.activeElement),true);
+  await page.keyboard.press(width===430?'Escape':'Enter');
+  await mic.waitFor({state:'detached'});
+  await page.clock.runFor(40);
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='More room actions');
+  console.log('PASS '+width+'px: microphone replay keeps each beat, pauses in background and returns focus');
+}
+
 async function verifyDesktopPlane(browser) {
   const page = await browser.newPage({viewport:{width:1280,height:900}});
   try {
@@ -686,8 +742,10 @@ async function retryMissingRoomArt(browser) {
       const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,
         reducedMotion:width===430?'reduce':'no-preference'});
       try {
+        await page.clock.install();
         await page.goto(process.env.LIFEQUEST_QA_URL ?? 'http://127.0.0.1:8765/');
         await verifyNapReplay(page,width);
+        await verifyMicReplay(page,width);
       } finally {
         await page.close();
       }

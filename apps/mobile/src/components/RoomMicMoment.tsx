@@ -58,13 +58,15 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit, replay}: {
     let elapsed=0;
     let resumedAt:number|undefined;
     let timer:ReturnType<typeof setTimeout>|undefined;
+    let nextBoundary:number|undefined;
     const readElapsed=()=>elapsed+(resumedAt===undefined?0:performance.now()-resumedAt);
     const clearTimer=()=>{
       if(timer!==undefined) clearTimeout(timer);
       timer=undefined;
     };
     function scheduleNext() {
-      const next=Object.values(MIC_MOMENT_TIMING).find(boundary=>boundary>readElapsed());
+      const next=Object.values(MIC_MOMENT_TIMING).find(boundary=>boundary>elapsed);
+      nextBoundary=next;
       if(next===undefined) {
         // The choice to watch a replay also lets the player leave its last beat.
         if(!replay)dismiss();
@@ -73,8 +75,9 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit, replay}: {
       timer=setTimeout(()=>{
         timer=undefined;
         if(ended.current||!readRoomForeground())return;
-        // Boundaries are integer milliseconds but a host timer can fire early.
-        elapsed=Math.max(next,readElapsed());
+        // A stalled foreground timer completes only the beat the player
+        // could see. The next pose gets its own time on screen.
+        elapsed=next;
         resumedAt=performance.now();
         setClock({elapsed,foreground:true});
         scheduleNext();
@@ -83,7 +86,7 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit, replay}: {
     const stopObserving=observeRoomForeground(foreground=>{
       if(ended.current)return;
       if(!foreground){
-        elapsed=readElapsed();
+        elapsed=Math.min(readElapsed(),nextBoundary??MIC_MOMENT_TIMING.endAt);
         resumedAt=undefined;
         clearTimer();
       }else if(resumedAt===undefined){
