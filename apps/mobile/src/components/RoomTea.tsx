@@ -109,6 +109,8 @@ export function RoomTea({ownerKey,pose,onSeated,outfit,onClose,reduceMotion}:Wor
   const [choice,setChoice]=useState<Choice>('tea');
   const [phase,setPhase]=useState<'choose'|'pulling'|'served'|'sharing'|'finished'>('choose');
   const [memory,setMemory]=useState<Memory|null>(null);
+  const [readFailed,setReadFailed]=useState(false);
+  const [readAttempt,setReadAttempt]=useState(0);
   const [error,setError]=useState('');
   const [beat,setBeat]=useState<TeaBeat>('rise');
   const [quiet,setQuiet]=useState(false);
@@ -129,12 +131,17 @@ export function RoomTea({ownerKey,pose,onSeated,outfit,onClose,reduceMotion}:Wor
   useEffect(()=>{
     mounted.current=true;
     let active=true;
-    void (async()=>{
-      const saved=await loadTeaMemory(ownerKey);
-      if(active)setMemory(saved);
-    })().catch(()=>{if(active)setError('Couldn’t read saved moments. Reopen tea to try again.');});
+    void loadTeaMemory(ownerKey).then(
+      saved=>{if(active)setMemory(saved);},
+      ()=>{if(active)setReadFailed(true);},
+    );
     return ()=>{active=false;mounted.current=false;};
-  },[ownerKey]);
+  },[ownerKey,readAttempt]);
+
+  function retryRead() {
+    setReadFailed(false);
+    setReadAttempt(value=>value+1);
+  }
   const steaming=choice==='tea'&&(phase==='served'||phase==='sharing');
   useEffect(()=>{
     steam.setValue(0);
@@ -246,7 +253,7 @@ export function RoomTea({ownerKey,pose,onSeated,outfit,onClose,reduceMotion}:Wor
   const servingRevealed=served||(moving&&(beat==='serve'||beat==='return'));
   const servingArt=choice==='tea'?cup:snacks;
   const visitorArt=tasted?(choice==='tea'?emptyCup:sharedBiscuits):servingArt;
-  return <View style={styles.layer} onLayout={e=>setRoomSize(old=>{const next=e.nativeEvent.layout;return old.width===next.width&&old.height===next.height?old:next;})} pointerEvents="box-none"><WorldScene title="Tea with X" phase={phase+':'+saveState} saving={saveState==='saving'} onClose={dismiss}>
+  return <View style={styles.layer} onLayout={e=>setRoomSize(old=>{const next=e.nativeEvent.layout;return old.width===next.width&&old.height===next.height?old:next;})} pointerEvents="box-none"><WorldScene title="Tea with X" phase={phase+':'+saveState+':'+(memory?'ready':readFailed?'read-failed':'reading')} saving={saveState==='saving'} onClose={dismiss}>
     {!moving && <View accessible accessibilityRole="image" accessibilityLabel="X"
       style={[styles.teaActor,phase==='choose'&&pose==='rug'?first:seated]}>
       <OutfittedX source={phase==='choose'&&pose==='rug'?standingX:chairX} outfit={outfit}
@@ -303,12 +310,14 @@ export function RoomTea({ownerKey,pose,onSeated,outfit,onClose,reduceMotion}:Wor
       <View style={styles.teaTail}/>
     </View>}
     <View style={styles.note}>
-      {(!!error||!memory||moving||phase==='sharing'&&quiet) && <Text accessibilityLiveRegion="polite" style={styles.quietCaption}>{error || (!memory?'Setting up…'
+      {(!!error||!memory||moving||phase==='sharing'&&quiet) && <Text accessibilityLiveRegion="polite" style={styles.quietCaption}>{error || (readFailed?'Couldn’t read saved moments. Your history was left untouched.':!memory?'Reading saved moments…'
         :moving ? (beat==='serve'?'X sets out the dishes.':beat==='return'?'X goes back to his chair.':'')
         :'Rain at the window. X doesn’t fill the silence.')}</Text>}
       <View style={styles.row}>
-        {phase==='choose'&&<><WorldButton title="Pour tea" disabled={!memory||!roomSize.width} press={()=>serve('tea')}/>
-          <WorldButton title="Share biscuits" disabled={!memory||!roomSize.width} press={()=>serve('snack')}/></>}
+        {phase==='choose'&&(readFailed
+          ?<WorldButton title="Retry saved moments" press={retryRead}/>
+          :<><WorldButton title="Pour tea" disabled={!memory||!roomSize.width} press={()=>serve('tea')}/>
+            <WorldButton title="Share biscuits" disabled={!memory||!roomSize.width} press={()=>serve('snack')}/></>)}
         {phase==='served'&&<WorldButton title="Sit with X" press={()=>setPhase('sharing')}/>}
         {phase==='sharing'&&<><WorldButton title={quiet?'Talk again':'Stay quiet'} press={()=>setQuiet(v=>!v)} disabled={saveState==='saving'}/>
           <WorldButton title={saveState==='saving'?'Saving…':saveState==='failed'?'Try saving again':'Finish the moment'}

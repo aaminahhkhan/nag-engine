@@ -260,11 +260,40 @@ async function checkSharedTea(browser, width, height) {
     await page.getByText('Moments shared: 3', { exact: true }).waitFor();
     assert.deepEqual(JSON.parse(await read()), { sessions: 3, lastServed: 'tea' });
 
+    const latestBytes = await read();
+    await peer.evaluate(key => localStorage.setItem(key, 'unreadable-at-entry'), key);
+    await back.tap();
+    await button(page, 'Kettle on the side table').tap();
+    const readWarning = teaScene.getByText('Couldn’t read saved moments.', { exact: false });
+    const retryRead = button(page, 'Retry saved moments');
+    await readWarning.waitFor();
+    await retryRead.waitFor({timeout:2500});
+    assert.equal(await button(page, 'Pour tea').count(), 0);
+    assert.equal(await button(page, 'Share biscuits').count(), 0);
+    await retryRead.tap();
+    await readWarning.waitFor();
+    assert.equal(await read(), 'unreadable-at-entry', 'Retrying an unreadable history cannot replace it');
+    await peer.evaluate(({key, latestBytes}) => localStorage.setItem(key, latestBytes), {key, latestBytes});
+    await page.bringToFront();
+    await retryRead.focus();
+    await page.keyboard.press('Enter');
+    const biscuits = button(page, 'Share biscuits');
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('[role="button"]')].some(node =>
+        node.textContent === 'Share biscuits' && node.getAttribute('aria-disabled') !== 'true'));
+    assert.equal(await teaScene.evaluate(element=>element.contains(document.activeElement)),true);
+    assert.equal(await read(), latestBytes, 'Recovery is a read until the user finishes a new moment');
+    await biscuits.tap();
+    await button(page, 'Take your plate').tap();
+    await button(page, 'Finish the moment').tap();
+    await page.getByText('Moments shared: 4', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), { sessions: 4, lastServed: 'snack' });
+
     await peer.goto(new URL('?fixture=room-photos-other', url).href);
     await share(peer, 'snack');
     await button(peer, 'Finish the moment').tap();
     await peer.getByText('Moments shared: 1', { exact: true }).waitFor();
-    assert.deepEqual(JSON.parse(await read()), { sessions: 3, lastServed: 'tea' });
+    assert.deepEqual(JSON.parse(await read()), { sessions: 4, lastServed: 'snack' });
     console.log(width + ' px: real tea and biscuits finish in order across tabs, restore after reload, retry without clobbering history and isolate owners');
   } finally {
     await context.close();
