@@ -547,7 +547,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   // Keep the return destination as part of this drawer visit, not a
   // one-render ref that can be cleared before the resumed trap is installed.
   const closeUpRef = usePanelKeyboard(closeUp && !lettersFromDrawer ? 'room-closeup' : null, dismissFurnitureLayer,
-    undefined,drawerReturnFocus==='envelope'&&closeUp==='drawer'?'room-drawer-letters':'room-closeup-back');
+    closeUp==='shelf'&&jar.ready?'jar-ready':undefined,drawerReturnFocus==='envelope'&&closeUp==='drawer'?'room-drawer-letters':'room-closeup-back');
   useLayoutEffect(()=>{
     if(Platform.OS==='web') (closeUpRef.current as unknown as HTMLElement|null)?.toggleAttribute('inert',lettersFromDrawer);
   },[closeUp,closeUpRef,lettersFromDrawer]);
@@ -599,10 +599,11 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   function jarCard() {
     return <View style={styles.objectCard}>
       <Text style={styles.objectTitle}>Paper star jar</Text>
-      <Text style={styles.objectPaperText}>{jar.error ? 'Could not read your saved stars. Reopen the room to try again.'
+      <Text accessibilityLiveRegion="polite" style={styles.objectPaperText}>{jar.error ? 'Could not read your saved stars. Your jar was left untouched.'
         : !jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
         ? 'Empty for now. Fold one with X and keep it here.'
         : jar.memory.kept.length===1 ? '1 star kept' : `${jar.memory.kept.length} stars kept`}</Text>
+      {jar.error && control('Retry saved stars',jar.refresh)}
       {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}
       {jar.ready && !invitation && <Text style={styles.objectPaperText}>You already folded one together today.</Text>}
       {jarSelected && control('Back to shelf',()=>setShelfInspection(null),false,undefined,'room-shelf-return')}

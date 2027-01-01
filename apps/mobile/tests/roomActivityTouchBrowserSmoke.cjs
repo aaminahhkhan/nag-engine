@@ -319,6 +319,13 @@ async function checkPaperStarJar(browser, width, height) {
     const read = () => page.evaluate(key => localStorage.getItem(key), key);
     const openJar = tab => tab.getByRole('button', { name: 'Paper star jar on the shelf', exact: true }).tap();
 
+    await page.addInitScript(key => {
+      window.addEventListener('storage', event => {
+        if (!window.holdNextJarUpdate || event.key !== key) return;
+        window.holdNextJarUpdate = false;
+        event.stopImmediatePropagation();
+      }, true);
+    }, key);
     await Promise.all([page.goto(url), peer.goto(url)]);
     const desk = button('Desk');
     const pressEnter = async locator => {
@@ -401,13 +408,31 @@ async function checkPaperStarJar(browser, width, height) {
     await peer.getByText('Empty for now. Fold one with X and keep it here.', { exact: true }).waitFor();
     assert.deepEqual(JSON.parse(await read()), savedStars, 'A separate room owner cannot see or change these stars');
 
+    const laterStars = {...savedStars, kept: [...savedStars.kept, '2026-12-08:8']};
+    await peer.evaluate(({key, laterStars}) => localStorage.setItem(key, JSON.stringify(laterStars)), {key, laterStars});
+    await page.getByText('3 stars kept', { exact: true }).waitFor({timeout:3000});
+    await peer.getByText('Empty for now. Fold one with X and keep it here.', { exact: true }).waitFor();
     await peer.evaluate(key => localStorage.setItem(key, 'unreadable-paper-stars'), key);
-    await page.reload();
-    await openJar(page);
-    await page.getByText('Could not read your saved stars. Reopen the room to try again.', { exact: true }).waitFor();
+    const warning = page.getByText('Could not read your saved stars. Your jar was left untouched.', { exact: true });
+    const retry = button('Retry saved stars');
+    await warning.waitFor();
+    await pressEnter(retry);
+    await warning.waitFor();
     assert.equal(await button('Fold a paper star with X').count(), 0);
     assert.equal(await read(), 'unreadable-paper-stars');
-    console.log(width + ' px: paper-star keyboard replay earns nothing; the real fold waits for peer, restores both earned stars, isolates owners and preserves unreadable data');
+
+    // Model a missed cross-tab notification so the actual retry control must
+    // perform the read. Do not change the account storage implementation.
+    await page.evaluate(() => { window.holdNextJarUpdate = true; });
+    await peer.evaluate(({key, laterStars}) => localStorage.setItem(key, JSON.stringify(laterStars)), {key, laterStars});
+    await page.waitForFunction(() => window.holdNextJarUpdate === false);
+    await warning.waitFor();
+    await pressEnter(retry);
+    await page.getByText('3 stars kept', { exact: true }).waitFor();
+    assert.equal(await button('Fold a paper star with X').count(), 0);
+    assert.deepEqual(JSON.parse(await read()), laterStars, 'Retry reads saved stars without rewriting them');
+    console.log(width + ' px: paper-star replay, concurrent fold, live same-owner updates, read retry and separate-owner isolation passed');
+
   } finally {
     await context.close();
   }
