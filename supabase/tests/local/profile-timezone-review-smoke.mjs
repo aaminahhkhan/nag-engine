@@ -30,6 +30,8 @@ try{
  assert.equal(await val("select timezone from profiles where user_id=auth.uid()"),'Asia/Karachi');
  assert.equal((await val("select review_profile_timezone('America/New_York')")).reviewRevision,review.reviewRevision);
  await assert.rejects(val("select review_profile_timezone('Not/AZone')"),/valid timezone/i);
+ await assert.rejects(val("select review_profile_timezone('america/new_york')"),/valid timezone/i);
+ assert.equal(await val("select timezone from profiles where user_id=auth.uid()"),'Asia/Karachi');
  await actor(B);
  const other=await val("select review_profile_timezone('UTC')");
  assert.equal(other.owner,B);assert.equal(other.pendingCount,0);assert.equal(other.routineCount,1);assert.equal(other.routines[0].title,'B private routine');assert.equal(other.settledCount,0);

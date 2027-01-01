@@ -1,12 +1,14 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import XPortrait from './XPortrait';
+import TimezoneMatches from './TimezoneMatches';
 import {BlueHourReveal} from './BlueHourMotion';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -17,7 +19,7 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
-import {decodeOnboardingDraft,validateOnboardingPreferences,reviewQuietHours,validLifeQuestTimezone,type OnboardingDraft} from '@foundation/core';
+import {decodeOnboardingDraft,validateOnboardingPreferences,reviewQuietHours,validLifeQuestTimezone,validProfileTimezoneSelection,searchTimezoneCities,type OnboardingDraft} from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { GenderOption } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
@@ -60,6 +62,8 @@ export default function OnboardingModal({
     gender:initialGender,prayersEnabled:null,timezone:defaultZone,nagsEnabled:false,quietHoursStart:'',quietHoursEnd:''});
   const [draft,setDraft]=useState<OnboardingDraft>(defaults);
   const {step,displayName:name,gender,prayersEnabled:prayerChoice}=draft;
+  const timezoneRef=useRef<ComponentRef<typeof TextInput>>(null);
+  const timezoneMatches=useMemo(()=>step===3&&draft.timezone.trim().length>=2&&!validProfileTimezoneSelection(draft.timezone)?searchTimezoneCities(draft.timezone):null,[step,draft.timezone]);
   const key=draftOwner?'@lifequest/onboarding-draft/v1/'+draftOwner:null;
   const [loaded,setLoaded]=useState(!key),[stale,setStale]=useState(false);
   const [storageError,setStorageError]=useState('');
@@ -95,6 +99,7 @@ export default function OnboardingModal({
     window.addEventListener('storage',change);return()=>window.removeEventListener('storage',change);
   },[key]);
   const update=(patch:Partial<OnboardingDraft>)=>{if(submitting.current||pending)return;edited.current=true;setLocalError('');setDraft(before=>({...before,...patch}));};
+  const chooseTimezone=(timezone:string)=>{update({timezone});if(Platform.OS==='web')requestAnimationFrame(()=>timezoneRef.current?.focus());else Keyboard.dismiss();};
   // Preserve the actual exact source, not merely the same step number. A
   // different tab may have saved different choices at the same step.
   const write=async(value:OnboardingDraft)=>{
@@ -307,9 +312,10 @@ export default function OnboardingModal({
           )}
           {loaded && step===3 && <View style={styles.body}>
             <Text accessibilityRole="header" style={styles.xLine}>Make the day yours.</Text>
-            <Text style={styles.hint}>Your time zone keeps Agenda and reminders on the right day.</Text>
-            <TextInput accessibilityLabel="LifeQuest time zone" style={styles.input} autoCapitalize="none" autoCorrect={false}
-              value={draft.timezone} maxLength={100} onChangeText={timezone=>update({timezone})} placeholder="Asia/Karachi" editable={!pending}/>
+            <Text style={styles.hint}>Your time zone keeps Agenda and reminders on the right day. Type a city, country or exact zone name.</Text>
+            <TextInput ref={timezoneRef} accessibilityLabel="LifeQuest time zone" style={styles.input} autoCapitalize="none" autoCorrect={false}
+              value={draft.timezone} maxLength={100} onChangeText={timezone=>update({timezone})} placeholder="Karachi or Asia/Karachi" editable={!pending}/>
+            {!!timezoneMatches&&<TimezoneMatches results={timezoneMatches} disabled={pending} onChoose={chooseTimezone}/>}
             <Pressable accessibilityRole="button" disabled={pending} style={styles.secondaryBtn} onPress={()=>update({timezone:deviceZone})}>
               <Text style={styles.secondaryBtnText}>Use device time zone</Text></Pressable>
             <Text style={styles.xLine}>X reminders</Text>

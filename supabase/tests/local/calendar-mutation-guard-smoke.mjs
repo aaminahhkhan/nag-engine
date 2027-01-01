@@ -14,6 +14,10 @@ try{
  await db.exec("update config set value='false'::jsonb where key='dev_tools_enabled'");
  await actor(A);
  await assert.rejects(db.exec("update profiles set timezone='Not/AZone',onboarded_at=now() where user_id=auth.uid()"),/valid timezone/i);
+ // Browser Intl is case-insensitive; the actual release calendar trigger
+ // requires an exact pg_timezone_names spelling on first setup.
+ await assert.rejects(db.exec("update profiles set timezone='asia/karachi',onboarded_at=now() where user_id=auth.uid()"),/valid timezone/i);
+ assert.equal(await val("select onboarded_at from profiles where user_id=auth.uid()"),null);
  await db.exec("update profiles set timezone='Asia/Karachi',onboarded_at=now() where user_id=auth.uid()");
  assert.equal(await val("select timezone from profiles where user_id=auth.uid()"),'Asia/Karachi');
  await db.exec("update profiles set display_name='X',onboarded_at=now() where user_id=auth.uid()"); // settings and retry

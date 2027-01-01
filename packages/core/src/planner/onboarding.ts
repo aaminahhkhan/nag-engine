@@ -1,15 +1,13 @@
 import {validReminderTime} from '../notifications/studyReminders';
+import {validProfileTimezoneSelection} from './timezoneSelection';
+export {validLifeQuestTimezone} from './timezoneSelection';
 export type OnboardingDraft={
   version:1; step:0|1|2|3; displayName:string; gender:'female'|'male'|'unset';
   prayersEnabled:boolean|null; timezone:string; nagsEnabled:boolean;
   quietHoursStart:string; quietHoursEnd:string;
 };
-export function validLifeQuestTimezone(value:string):boolean {
- if(!value||value.length>100)return false;
- try{new Intl.DateTimeFormat('en',{timeZone:value}).format(new Date(0));return true;}catch{return false;}
-}
 export function validateOnboardingPreferences(draft:Pick<OnboardingDraft,'timezone'|'quietHoursStart'|'quietHoursEnd'>):string|null{
- if(!validLifeQuestTimezone(draft.timezone.trim()))return 'Enter a valid time zone, for example Asia/Karachi or UTC.';
+ if(!validProfileTimezoneSelection(draft.timezone))return 'Enter a valid time zone, for example Asia/Karachi or UTC.';
  return reviewQuietHours(draft.quietHoursStart,draft.quietHoursEnd).error;
 }
 export type QuietHoursReview =

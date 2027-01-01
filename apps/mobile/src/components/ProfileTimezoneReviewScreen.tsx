@@ -1,12 +1,13 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import {useEffect,useRef,useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {useEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
+import {Keyboard,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
-  buildProfileTimezoneImpact,validLifeQuestTimezone,type CloudTimezoneReview,type ProfileTimezoneImpact,
+  buildProfileTimezoneImpact,validProfileTimezoneSelection,searchTimezoneCities,type CloudTimezoneReview,type ProfileTimezoneImpact,
   type ProjectCard,type ProtectedTime,type MedicationStore,type TimezoneImpact,
 } from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
+import TimezoneMatches from './TimezoneMatches';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics} from '../theme/visualSemantics';
@@ -59,14 +60,17 @@ export default function ProfileTimezoneReviewScreen({owner,currentZone,eveningRe
   latestLocal.current={fingerprint,projects,protectedTimes,medication,ready:localReady};
   const generation=useRef(0),pending=useRef<number|null>(null);
   const candidate=zone.trim();
-  const valid=validLifeQuestTimezone(candidate);
+  const valid=validProfileTimezoneSelection(candidate);
+  const zoneInputRef=useRef<ComponentRef<typeof TextInput>>(null);
+  const matches=useMemo(()=>candidate.length>=2&&!valid?searchTimezoneCities(candidate):null,[candidate,valid]);
   let deviceZone='';try{deviceZone=Intl.DateTimeFormat().resolvedOptions().timeZone??'';}catch{}
-  const choices=[...new Set([deviceZone,'Asia/Karachi','UTC','Europe/London','America/New_York','America/Los_Angeles'].filter(Boolean))];
+  const choices=[...new Set([deviceZone,'Asia/Karachi','UTC','Europe/London','America/New_York','America/Los_Angeles'].filter(validProfileTimezoneSelection))];
   useEffect(()=>{
     setZone(currentZone);setSnapshot(null);setError('');setConfirmed(false);setLocalRevision('');retry.current=null;pending.current=null;setBusy(false);generation.current++;
     return()=>{generation.current++;};
   },[owner,currentZone]);
   const change=(value:string)=>{generation.current++;setZone(value);setSnapshot(null);setError('');setReceiptNotice('');setConfirmed(false);retry.current=null;setShown(25);};
+  const chooseZone=(value:string)=>{change(value);if(Platform.OS==='web')requestAnimationFrame(()=>zoneInputRef.current?.focus());else Keyboard.dismiss();};
   const review=async()=>{
     if(pending.current!==null||!valid||candidate===currentZone)return;
     const request=++generation.current;pending.current=request;setBusy(true);setError('');setReceiptNotice('');setSnapshot(null);setConfirmed(false);retry.current=null;setShown(25);
@@ -133,14 +137,15 @@ export default function ProfileTimezoneReviewScreen({owner,currentZone,eveningRe
       </View>
       <View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Proposed time zone</Text>
-        <View style={styles.options}>{choices.map(value=><Pressable accessibilityRole="button" accessibilityLabel={value===deviceZone?'Use device zone '+value:'Select time zone '+value}
+        <TextInput ref={zoneInputRef} accessibilityLabel="Proposed timezone" value={zone} onChangeText={change} editable={!busy&&!transitioning} maxLength={100}
+          autoCapitalize="none" autoCorrect={false} placeholder="City, country or Asia/Karachi" placeholderTextColor="#d3c8dd" style={styles.input}/>
+        {!matches?.total&&<View style={styles.options}>{choices.map(value=><Pressable accessibilityRole="button" accessibilityLabel={value===deviceZone?'Use device zone '+value:'Select time zone '+value}
           accessibilityState={{selected:candidate===value,disabled:busy||transitioning}} key={value} disabled={busy||transitioning} onPress={()=>change(value)}
           style={[styles.option,candidate===value&&buttons.selected]}>
           <Text style={buttons.label}>{value}{value===deviceZone?' (device)':''}</Text>
-        </Pressable>)}</View>
-        <TextInput accessibilityLabel="Proposed timezone" value={zone} onChangeText={change} editable={!busy&&!transitioning} maxLength={100}
-          autoCapitalize="none" autoCorrect={false} placeholder="Asia/Karachi" placeholderTextColor="#d3c8dd" style={styles.input}/>
-        {!valid&&!!candidate&&<Text style={styles.warningText}>Enter a real IANA time zone, for example Europe/London.</Text>}
+        </Pressable>)}</View>}
+        {!!matches&&<TimezoneMatches results={matches} disabled={busy||transitioning} onChoose={chooseZone}/>}
+        {!valid&&!!candidate&&!matches?.total&&<Text style={styles.notice}>Choose a matching city or enter an exact time zone, for example Europe/London.</Text>}
         {candidate===currentZone&&<Text style={styles.small}>Choose a different zone to compare.</Text>}
         <Action label={busy?'Reviewing saved plans…':'Review timezone impact'} primary disabled={busy||transitioning||!valid||candidate===currentZone} onPress={()=>void review()}/>
       </View>

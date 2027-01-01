@@ -1308,6 +1308,11 @@ class Handler(BaseHTTPRequestHandler):
                     if q.get("user_id")!=["eq."+owner] or q.get("onboarded_at")!=["is.null"]:
                         return self.reject("Exact first setup owner and null checkpoint required",403)
                     if a["profile"].get("onboarded_at"):return self.respond(None)
+                    if os.environ.get("LIFEQUEST_QA_TIMEZONE_SEARCH")=="1":
+                        # Model the release SQL guard's exact IANA name check;
+                        # case-insensitive browser Intl names are not accepted.
+                        try:ZoneInfo(b["timezone"])
+                        except (KeyError,ValueError,TypeError):return self.reject("Choose a valid timezone",400)
                     a["profile"].update(b)
                     return self.respond({"user_id":owner,"onboarded_at":a["profile"]["onboarded_at"],"nags_enabled":a["profile"]["nags_enabled"]})
                 # Explicitly enabled only for isolated card-cue browser/installed
@@ -1384,6 +1389,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
+        if action=="review_profile_timezone" and os.environ.get("LIFEQUEST_QA_TIMEZONE_SEARCH")=="1":
+            # This narrow signed-in fixture reviews the actual empty fresh
+            # account, not a fabricated schedule or a simulated mutation.
+            if set(b)!={"p_target_zone"} or not a["profile"].get("onboarded_at") or a["tasks"] or a["occurrences"]:return self.reject("Exact fresh calendar review required",409)
+            try:target=ZoneInfo(b["p_target_zone"]);old_zone=ZoneInfo(a["profile"]["timezone"])
+            except (KeyError,ValueError,TypeError):return self.reject("Choose a valid timezone",400)
+            owner=a["user"]["id"];checked=now();old_day=checked.astimezone(old_zone).date().isoformat();new_day=checked.astimezone(target).date().isoformat()
+            blockers=[] if old_day==new_day else ["day-boundary"]
+            return self.respond({"owner":owner,"profileZone":a["profile"]["timezone"],"targetZone":b["p_target_zone"],"checkedAt":checked.isoformat(),"oldDay":old_day,"targetDay":new_day,"reviewRevision":uuid.uuid5(uuid.NAMESPACE_URL,owner+str(old_zone)+str(target)+old_day).hex,"complete":True,"pendingCount":0,"routineCount":0,"settledCount":0,"savedPrayerCount":0,"prayersEnabled":False,"prayerLocationConfigured":False,"quietStart":None,"quietEnd":None,"pending":[],"routines":[],"applyAllowed":not blockers,"applyBlockers":blockers})
         if os.environ.get("LIFEQUEST_QA_PROOF_LIBRARY")=="1" and action in ("lifequest_achievement_backups","lifequest_read_achievement_backup","complete_proof_promise"):
             owner=a["user"]["id"];zone=a["profile"]["timezone"];day=now().astimezone(ZoneInfo(zone)).date().isoformat()
             if b.get("expected_owner")!=owner:return self.reject("account_changed",403)

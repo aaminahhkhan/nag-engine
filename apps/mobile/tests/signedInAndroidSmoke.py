@@ -3367,7 +3367,14 @@ def fresh_cedar():
     ui.find("No — Tasks only for now")
     button("No — Tasks only for now")
     button("Next")
-    fill("LifeQuest time zone", "UTC", clear=True)
+    # The ordinary setup must turn a lower-case local search into an
+    # explicitly selected exact-case server zone, without changing the
+    # original UTC fixture calendar used by the rest of this scenario.
+    fill_exact("LifeQuest time zone", "utc")
+    button("Choose time zone UTC",scroll=True)
+    ui.scroll_find("LifeQuest time zone")
+    assert ui.editable_input("LifeQuest time zone").get("text")=="UTC"
+    ui.capture("native-first-setup-timezone-choice")
     ui.scroll_find("Keep reminders off")
     button("Quiet hours (optional)",scroll=True)
     ui.scroll_find("Setup quiet hours start")
@@ -3548,6 +3555,15 @@ def account_phase():
     for label in ("Agenda", "Chat with X", "X's room", "Add task", "Poke X"):
         assert ui.visible_bounds(ui.find(label)), f"Missing visible Home destination: {label}"
     ui.capture("focused-home-dock")
+    # Installed ordinary Settings uses the same local city chooser, but
+    # selecting a proposed zone never writes/calls the timezone apply RPC.
+    button("Settings");button("Prayer and calendar settings",scroll=True);button("Review timezone change",scroll=True)
+    ui.find("Time zone review");fill_exact("Proposed timezone","Faisalabad")
+    button("Choose time zone Asia/Karachi",scroll=True);ui.scroll_find("Proposed timezone")
+    assert ui.editable_input("Proposed timezone").get("text")=="Asia/Karachi"
+    ui.scroll_find("Review timezone impact");ui.capture("native-timezone-proposed-city")
+    button("Settings");button("Prayer and calendar settings",scroll=True);ui.scroll_find("Saved time zone: UTC",exact=False)
+    button("Close settings");ui.find("Fresh Cedar")
     button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
     fill_exact("Find a LifeQuest feature","medicine")
     ui.find("1 matching feature")
