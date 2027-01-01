@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {protectedTimeBlocks,laterProtectedDay,protectedOccurrence,applyReviewedProtectedTime,decodeProtectedTimes,validProtectedTime,unresolvedProtectedTimes,type ProtectedTime,agendaTimeline,chooseFreeTimeTask,previewAgendaDay,archiveDeviceKeys,accountKeysForDeletion} from '../src';
+import {endProtectedRepeatsAfter,protectedTimeBlocks,laterProtectedDay,protectedOccurrence,applyReviewedProtectedTime,decodeProtectedTimes,validProtectedTime,unresolvedProtectedTimes,type ProtectedTime,agendaTimeline,chooseFreeTimeTask,previewAgendaDay,archiveDeviceKeys,accountKeysForDeletion} from '../src';
 const zone='Asia/Karachi',now=new Date('2026-12-23T11:00Z'),today='2026-12-23';
 const rest:ProtectedTime={id:'rest-1',kind:'rest',title:'Rest after class',day:today,time:'16:05',minutes:55};
 describe('protected personal time',()=>{
@@ -82,3 +82,17 @@ describe('long-horizon protected time',()=>{
   expect(laterProtectedDay([spring],spring.day,'not/a-zone')).toEqual([]);
  });
 });
+
+ describe('reviewed end of protected repeating windows',()=>{
+  it('keeps the selected end date, current overnight continuation and original exception bytes',()=>{
+   const row:ProtectedTime={id:'night-rest',kind:'sleep',title:'Night rest',day:'2026-12-21',time:'22:00',minutes:480,days:[1,2,3,4,5],cancelledDates:[{date:'2026-12-22',kind:'sleep',fromDay:'2026-12-21',clock:'22:00',minutes:480,days:[1,2,3,4,5]}],rescheduledDates:[{date:'2026-12-24',kind:'sleep',fromDay:'2026-12-21',clock:'22:00',minutes:480,days:[1,2,3,4,5],newClock:'23:00'}]};
+   const end=endProtectedRepeatsAfter(row,today)!;expect(end).toEqual({...row,repeatUntil:today});expect(protectedOccurrence(end,zone,'2026-12-22')).toBeNull();expect(protectedOccurrence(end,zone,today)?.endsAt).toBe('2026-12-24T01:00:00.000Z');expect(protectedOccurrence(end,zone,'2026-12-24')).toBeNull();expect(laterProtectedDay([end],'2026-12-24',zone).map(x=>x.id)).toEqual(['night-rest:2026-12-23']);
+   expect(applyReviewedProtectedTime([row],row,end)).toEqual([end]);expect(applyReviewedProtectedTime([{...row,time:'21:00'}],row,end)).toBeNull();expect(endProtectedRepeatsAfter(end,today)).toBeNull();
+  });
+  it('never ends a one-off, future-only series, already-ended row or a non-selected last-date with no future start',()=>{
+   expect(endProtectedRepeatsAfter(rest,today)).toBeNull();expect(endProtectedRepeatsAfter({...rest,days:[4],day:today},today)).toBeNull();expect(endProtectedRepeatsAfter({...rest,day:'2026-12-24',days:[4]},today)).toBeNull();expect(endProtectedRepeatsAfter({...rest,day:'2026-12-21',days:[1],repeatUntil:'2026-12-25'},today)).toBeNull();expect(endProtectedRepeatsAfter({...rest,days:[3,4],repeatUntil:today},today)).toBeNull();expect(endProtectedRepeatsAfter({...rest,days:[3,4]},'bad-date')).toBeNull();
+  });
+  it('can end on a non-repeat day while preserving all earlier starts and saved alert flags',()=>{
+   const row:ProtectedTime={...rest,kind:'meal',day:'2026-12-21',days:[1,4],reminderEnabled:true};const end=endProtectedRepeatsAfter(row,today)!;expect(end).toEqual({...row,repeatUntil:today});expect(protectedOccurrence(end,zone,'2026-12-21')).not.toBeNull();expect(protectedOccurrence(end,zone,today)).toBeNull();expect(protectedOccurrence(end,zone,'2026-12-24')).toBeNull();
+  });
+ });

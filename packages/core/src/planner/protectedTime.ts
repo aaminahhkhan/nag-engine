@@ -31,6 +31,15 @@ export function validProtectedRepeatEnd(day:string,days:number[]|undefined,repea
  return validProjectDate(day)&&validProjectDate(repeatUntil)&&repeatUntil>=day&&!!days?.length&&
   Array.from({length:7},(_,i)=>dayShift(day,i)).some(date=>date<=repeatUntil&&days.includes(weekDay(date)));
 }
+/** End only future regular starts, keeping today's window (including an
+ * overnight continuation) and all previously saved date-specific evidence.
+ * A series that has never reached a scheduled weekday is not an ended history. */
+export function endProtectedRepeatsAfter(row:ProtectedTime,day:string):ProtectedTime|null{
+ if(!validProtectedTime(row)||!isDateAdjustableProtectedKind(row.kind)||!validProtectedRepeatEnd(row.day,row.days,day))return null;
+ const future=Array.from({length:7},(_,i)=>dayShift(day,i+1)).some(date=>protectedScheduleIncludesDate(row,date));
+ if(!future)return null;
+ const next={...row,repeatUntil:day};return validProtectedTime(next)?next:null;
+}
 const isClassOrWork=(kind:ProtectedKind):kind is 'class'|'work'=>kind==='class'||kind==='work';
 function validEarlyEnd(value:unknown):value is ProtectedEarlyEnd{
  if(!value||typeof value!=='object')return false;

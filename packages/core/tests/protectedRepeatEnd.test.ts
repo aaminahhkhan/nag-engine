@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {agendaTimeline,weeklyOverview,protectedTimeBlocks,laterProtectedDay,protectedOccurrence,protectedScheduleIncludesDate,validProtectedTime,unresolvedProtectedTimes,decodeProtectedTimes,applyReviewedProtectedTime,protectedDateChoices,applyProtectedDateReview,cancelledProtectedDates,privateTaskWindowCheck,creationPrivateReview,computeProtectedReminderPlan,diffProtectedReminders,resolveProtectedReminder,captureProtectedTime,parseChatProtectedEdit,reviewProtectedBatch,emptyMedicationStore,buildProfileTimezoneImpact,type ProtectedTime,type ReviewedTaskCreation,type CloudTimezoneReview} from '../src';
+import {endProtectedRepeatsAfter,agendaTimeline,weeklyOverview,protectedTimeBlocks,laterProtectedDay,protectedOccurrence,protectedScheduleIncludesDate,validProtectedTime,unresolvedProtectedTimes,decodeProtectedTimes,applyReviewedProtectedTime,protectedDateChoices,applyProtectedDateReview,cancelledProtectedDates,privateTaskWindowCheck,creationPrivateReview,computeProtectedReminderPlan,diffProtectedReminders,resolveProtectedReminder,captureProtectedTime,parseChatProtectedEdit,reviewProtectedBatch,emptyMedicationStore,buildProfileTimezoneImpact,type ProtectedTime,type ReviewedTaskCreation,type CloudTimezoneReview} from '../src';
 const zone='UTC',day='2026-12-23',end='2026-12-24',after='2026-12-25',now=new Date(day+'T08:00:00Z');
 const university:ProtectedTime={id:'university',kind:'class',title:'University',day,time:'09:00',minutes:360,days:[1,2,3,4,5],repeatUntil:end};
 const unbounded:ProtectedTime={...university,id:'tuition',title:'Tuition',time:'16:00',minutes:90,repeatUntil:undefined};
@@ -45,6 +45,14 @@ describe('explicit end date for repeating commitments',()=>{
   expect(diffProtectedReminders([...old.items.map(i=>i.id),'lq-study:keep'],bounded.items)).toEqual({cancel:removed.map(i=>i.id),schedule:[]});
   expect(resolveProtectedReminder([water],removed[0].target,'owner',zone,new Date(removed[0].target.atMs+1000))).toBeNull();
   expect(resolveProtectedReminder([water],bounded.items[1].target,'owner',zone,new Date(bounded.items[1].target.atMs+1000))).toEqual(water);
+ });
+ it('ends future care-alert requests without cancelling the still-planned current date or unrelated requests',()=>{
+  const water:ProtectedTime={...unbounded,id:'water',kind:'hydration',title:'Water',minutes:10,time:'09:00',reminderEnabled:true};
+  const other:ProtectedTime={...water,id:'other',title:'Other',time:'10:00'};const settings={enabled:true,timeZone:zone};
+  const old=computeProtectedReminderPlan([water,other],'owner',now,settings),ended=endProtectedRepeatsAfter(water,day)!;
+  const next=computeProtectedReminderPlan([ended,other],'owner',now,settings);const removed=old.items.filter(i=>i.target.windowId==='water'&&i.target.day>day);
+  expect(removed.length).toBeGreaterThan(0);expect(diffProtectedReminders([...old.items.map(i=>i.id),'lq-study:keep'],next.items)).toEqual({cancel:removed.map(i=>i.id),schedule:[]});
+  expect(next.items.filter(i=>i.target.windowId==='water').map(i=>i.target.day)).toEqual([day]);expect(resolveProtectedReminder([ended,other],removed[0].target,'owner',zone,new Date(removed[0].target.atMs+1000))).toBeNull();
  });
  it('keeps exact original date exceptions but refuses beyond-end edits and stale series review',()=>{
   const source={...university,repeatUntil:after},rows=[source];
