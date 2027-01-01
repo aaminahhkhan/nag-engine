@@ -1,5 +1,6 @@
 import {validProjectDate,type ProjectCard} from './projects';
 import type {SavedTaskQuery,SavedTaskRow} from './chatSavedTaskLookup';
+import {validReminderTime} from '../notifications/studyReminders';
 
 export const MAX_PROJECT_TASK_LINKS=12;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -11,6 +12,26 @@ const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400
 
 export type ProjectTaskLink={owner:string;taskId:string;occurrenceId:string;titleAtLink:string;dayAtLink:string};
 export type ProjectTaskRead={link:ProjectTaskLink;current:{title:string;day:string;status:'pending'|'done'|'skipped';archived:boolean}|null};
+/** Transient exact-reference navigation, never persisted or a write seed. */
+export type ProjectTaskOpenSeed={owner:string;today:string;zone:string;original:ProjectCard;selected:ProjectTaskRead};
+export type ProjectTaskRecord={read:ProjectTaskRead;detail:{effort:number;important:boolean;minutes:number|null;clock:string|null;at:string|null}|null};
+const validCurrent=(value:ProjectTaskRead['current'])=>!!value&&validTitle(value.title)&&validProjectDate(value.day)&&status(value.status)&&typeof value.archived==='boolean';
+export function sameProjectTaskRead(a:ProjectTaskRead,b:ProjectTaskRead,owner:string):boolean{
+ return validProjectTaskLinks([a.link],owner)&&validProjectTaskLinks([b.link],owner)&&JSON.stringify(a.link)===JSON.stringify(b.link)&&
+  validCurrent(a.current)&&validCurrent(b.current)&&a.current!.title===b.current!.title&&a.current!.day===b.current!.day&&a.current!.status===b.current!.status&&a.current!.archived===b.current!.archived;
+}
+export function makeProjectTaskOpenSeed(original:ProjectCard,selected:ProjectTaskRead,owner:string,today:string,zone:string):ProjectTaskOpenSeed|null{
+ const links=original.taskLinks??[];
+ if(!owner||!zone||!validProjectDate(today)||original.archived||!validCurrent(selected.current)||!validProjectTaskLinks(links,owner)||
+    !validProjectTaskLinks([selected.link],owner)||!links.some(link=>JSON.stringify(link)===JSON.stringify(selected.link)))return null;
+ return {owner,today,zone,original,selected};
+}
+export function verifyProjectTaskOpenSeed(seed:ProjectTaskOpenSeed,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):boolean{
+ if(!seed||seed.owner!==owner||seed.today!==today||seed.zone!==zone||!makeProjectTaskOpenSeed(seed.original,seed.selected,owner,today,zone))return false;
+ const matches=cards.filter(card=>card.id===seed.original.id);
+ return matches.length===1&&!matches[0].archived&&JSON.stringify(matches[0])===JSON.stringify(seed.original);
+}
+
 
 /** Account-scoped local references only; the canonical Agenda remains the
  * sole status source. Do not store a second completion or reward record. */
@@ -66,6 +87,27 @@ export function readProjectTaskLinks(links:readonly ProjectTaskLink[],owner:stri
   const task=taskRows.get(link.taskId),occurrence=occurrenceRows.get(link.occurrenceId);
   return {link,current:task&&occurrence?{...task,...occurrence}:null};
  });
+}
+/** The same exact ID readback, with the optional saved task details needed
+ * when opening the actual record. Status-only lists still read minimal columns.
+ * Never infer a clock, estimate or title from a different occurrence. */
+export function readProjectTaskRecord(link:ProjectTaskLink,owner:string,occurrences:unknown,tasks:unknown):ProjectTaskRecord|null{
+ const rows=readProjectTaskLinks([link],owner,occurrences,tasks);
+ if(!rows||rows.length!==1)return null;
+ const read=rows[0];
+ if(!read.current)return {read,detail:null};
+ const task=(tasks as Record<string,unknown>[])[0],occ=(occurrences as Record<string,unknown>[])[0];
+ if(!task||!occ||typeof task.effort!=='number'||!Number.isInteger(task.effort)||task.effort<1||task.effort>5||typeof task.important!=='boolean'||
+    !(task.duration_min===null||typeof task.duration_min==='number'&&Number.isInteger(task.duration_min)&&task.duration_min>=1&&task.duration_min<=1440)||
+    typeof occ.clock_override!=='boolean')return null;
+ const clockValue=(value:unknown):string|null|undefined=>{
+  if(value===null)return null;
+  if(typeof value!=='string'||!/^([01]\d|2[0-3]):[0-5]\d(?::00(?:\.0+)?)?$/.test(value))return undefined;
+  const clock=value.slice(0,5);return validReminderTime(clock)?clock:undefined;
+ };
+ const taskClock=clockValue(task.schedule_time),occClock=clockValue(occ.planned_clock),at=occ.scheduled_at;
+ if(taskClock===undefined||occClock===undefined||!(at===null||typeof at==='string'&&Number.isFinite(Date.parse(at))&&/T/.test(at)&&/(?:Z|[+-]\d{2}:\d{2})$/.test(at)))return null;
+ return {read,detail:{effort:task.effort,important:task.important,minutes:task.duration_min,clock:occ.clock_override?occClock:occClock??taskClock,at}};
 }
 export function projectTaskCandidateStillMatches(candidate:SavedTaskRow,read:ProjectTaskRead,owner:string):boolean{
  const expected=projectTaskLinkFromRow(candidate,owner),current=read.current;

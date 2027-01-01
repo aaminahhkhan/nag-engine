@@ -1,4 +1,4 @@
-import {parseSavedTaskLookup,profileDayKey,readProjectTaskLinks,validProjectTaskLinks,type ProjectTaskLink,type SavedTaskQuery} from '@foundation/core';
+import {parseSavedTaskLookup,profileDayKey,readProjectTaskLinks,readProjectTaskRecord,validProjectTaskLinks,type ProjectTaskLink,type SavedTaskQuery} from '@foundation/core';
 import {supabase} from './supabase';
 
 export type ProjectTaskLinkScope={owner:string;today:string;zone:string};
@@ -20,18 +20,30 @@ export async function searchProjectAgendaTasks(scope:ProjectTaskLinkScope,query:
  if(!result)throw Error("Could not verify the task search");
  return result;
 }
-export async function readProjectAgendaLinks(scope:ProjectTaskLinkScope,links:readonly ProjectTaskLink[],current:()=>boolean,signal:AbortSignal){
+async function readLinkedRows(scope:ProjectTaskLinkScope,links:readonly ProjectTaskLink[],current:()=>boolean,signal:AbortSignal,details=false){
  if(!validProjectTaskLinks(links,scope.owner))throw Error('Invalid Agenda references');
- if(!links.length)return [];
+ if(!links.length)return {occurrences:[],tasks:[]};
+ // Additional record details are requested only for one explicitly opened link;
+ // the same exact owner/ID reads power status summaries and the saved record.
+ if(details&&links.length!==1)throw Error('Choose one saved record');
  await ensureScope(scope,current,signal);
- // Both independent tables already have owner RLS. Explicit owner and
- // bounded exact IDs are also checked in the query and response decoder.
  const [occurrences,tasks]=await Promise.all([
-  supabase!.from('task_occurrences').select('id,user_id,task_id,occurrence_date,status').eq('user_id',scope.owner).in('id',links.map(link=>link.occurrenceId)).abortSignal(signal),
-  supabase!.from('tasks').select('id,user_id,title,kind,archived_at').eq('user_id',scope.owner).in('id',links.map(link=>link.taskId)).abortSignal(signal),
+  supabase!.from('task_occurrences').select(details?'id,user_id,task_id,occurrence_date,status,scheduled_at,planned_clock,clock_override':'id,user_id,task_id,occurrence_date,status').eq('user_id',scope.owner).in('id',links.map(link=>link.occurrenceId)).abortSignal(signal),
+  supabase!.from('tasks').select(details?'id,user_id,title,kind,archived_at,effort,important,duration_min,schedule_time':'id,user_id,title,kind,archived_at').eq('user_id',scope.owner).in('id',links.map(link=>link.taskId)).abortSignal(signal),
  ]);
  await ensureScope(scope,current,signal);
- const result=occurrences.error||tasks.error?null:readProjectTaskLinks(links,scope.owner,occurrences.data,tasks.data);
- if(!result)throw Error("Could not verify these saved Agenda references");
+ if(occurrences.error||tasks.error)throw Error('Could not verify these saved Agenda references');
+ return {occurrences:occurrences.data,tasks:tasks.data};
+}
+export async function readProjectAgendaLinks(scope:ProjectTaskLinkScope,links:readonly ProjectTaskLink[],current:()=>boolean,signal:AbortSignal){
+ const rows=await readLinkedRows(scope,links,current,signal);
+ const result=readProjectTaskLinks(links,scope.owner,rows.occurrences,rows.tasks);
+ if(!result)throw Error('Could not verify these saved Agenda references');
+ return result;
+}
+export async function readProjectAgendaRecord(scope:ProjectTaskLinkScope,link:ProjectTaskLink,current:()=>boolean,signal:AbortSignal){
+ const rows=await readLinkedRows(scope,[link],current,signal,true);
+ const result=readProjectTaskRecord(link,scope.owner,rows.occurrences,rows.tasks);
+ if(!result)throw Error('Could not verify the exact saved Agenda record');
  return result;
 }

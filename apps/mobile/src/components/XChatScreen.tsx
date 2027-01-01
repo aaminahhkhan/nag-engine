@@ -91,7 +91,7 @@ import ChatProjectArchivePanel from './ChatProjectArchivePanel';
 import {parseChatArchive,chatArchiveMatches,verifyChatArchiveSeed,type ChatArchiveRequest,type ChatArchiveSeed} from '@foundation/core';
 import ProjectBriefPanel from './ProjectBriefPanel';
 import {readProjectAgendaLinks} from '../lib/projectTaskLinkReads';
-import type {ReadBriefAgendaStatus} from './ProjectBriefAgendaStatus';
+import type {ReadBriefAgendaStatus,OpenBriefAgendaRecord} from './ProjectBriefAgendaStatus';
 import ProjectHorizonPanel from './ProjectHorizonPanel';
 import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
 import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,isMissedRecallSeed,missedRecallQueue,makeMissedRecallSeed,verifyRecallNavigationSeed,type RecallNavigationSeed} from '@foundation/core';
@@ -129,6 +129,7 @@ type TaskDraft = {title:string;duration:string;day:string;calendar:TaskBatchCale
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 export type DeviceChatPrivacyStatus={owner:string;mode:'loading'|'off'|'on'|'damaged'|'stale';saving:boolean;messages:number|null;hasDraft:boolean|null};
 type ChatProps = {
+  linkedRecordOpen?:boolean;onOpenLinkedRecord?:(card:ProjectCard,row:import('@foundation/core').ProjectTaskRead,guard:()=>boolean)=>Promise<boolean>;
   privacyHistoryView?:boolean;onPrivacyBack?:()=>void;onHistoryPrivacyStatus?:(status:DeviceChatPrivacyStatus)=>void;
   active?: boolean;
   restCheckInAllowed?:boolean;
@@ -218,7 +219,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,studyReminderReadSource,onSaveStudyReminder,onReadNagReceipts,onTaskReminderSettings,rewardRules,onCoinHistory,onTrustHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureLearningDate, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenLinkedRecord,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,studyReminderReadSource,onSaveStudyReminder,onReadNagReceipts,onTaskReminderSettings,rewardRules,onCoinHistory,onTrustHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureLearningDate, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -764,10 +765,10 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const latestBriefSnapshot=useRef(briefSnapshot);latestBriefSnapshot.current=briefSnapshot;
   const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||((!!briefContext.request.deadlineOnly||!!briefContext.request.relatedTasks)&&projectsSaving)||!!briefContext.request.relatedTasks&&(!active||offlineAgenda||agendaLoading||!!taskError)||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
   useEffect(()=>{
-    if(briefContext?.request.relatedTasks&&(!active||briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone)){
+    if(briefContext?.request.relatedTasks&&((!active&&!linkedRecordOpen)||briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone)){
       ++briefSerial.current;setBriefContext(null);
     }
-  },[active,ownerId,today,timeZone,briefContext]);
+  },[active,linkedRecordOpen,ownerId,today,timeZone,briefContext]);
   // A displayed period calendar must not keep advertising dates that another
   // same-owner tab just edited. Recheck only this open, verified review and
   // never silently reload or overwrite the owner's saved card document.
@@ -795,6 +796,13 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const result=await readProjectAgendaLinks({owner:context.owner,today:context.day,zone:context.zone},matches[0].taskLinks??[],current,signal);
     if(!current()||!await onVerifyCards(source)||!current())throw Error('Card changed');
     return result;
+  };
+  const openBriefAgendaRecord:OpenBriefAgendaRecord=async(id,row,childCurrent)=>{
+    const context=briefContext,source=projects,serial=briefSerial.current,scope=briefScope;
+    if(!onOpenLinkedRecord||!context?.request.relatedTasks||!context.verifiedSnapshot||!briefRows.some(card=>card.id===id))return false;
+    const current=()=>{const live=archiveLive.current;return childCurrent()&&briefContextLive.current===context&&briefSerial.current===serial&&latestBriefScope.current===scope&&latestBriefSnapshot.current===context.verifiedSnapshot&&live.active&&live.projectsReady&&!live.projectsSaving&&!live.busy&&!live.agendaLoading&&!live.offlineAgenda&&live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&live.projects===source&&profileDayKey(new Date(),context.zone)===context.day;};
+    const matches=source.filter(card=>card.id===id&&!card.archived);
+    return matches.length===1&&current()?onOpenLinkedRecord(matches[0],row,current):false;
   };
   type CardReviewIntent={kind:'agenda-link';request:ChatProjectTaskLinkRequest}|{kind:'named-focus';request:NamedFocusRequest}|{kind:'completion';request:ChatCardCompletionRequest}|{kind:'check-in';request:ChatCardCheckInRequest}|{kind:'file';request:ChatCardFileRequest}|{kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest}|{kind:'learning-task';request:LearningScheduleRequest}|{kind:'card-next-task';request:CardNextTaskRequest};
   const [deadlineChoices,setDeadlineChoices]=useState<{owner:string;day:string;zone:string;intent:CardReviewIntent;cards:ProjectCard[];selected:string|null}|null>(null);
@@ -4467,7 +4475,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
         {archiveContext&&<ChatProjectArchivePanel key={archiveContext.openedAt+'-'+archiveContext.request.action} request={archiveContext.request} rows={archiveContext.rows} checking={archiveChecking} stale={archiveStale} onOpen={card=>void chooseArchiveTarget(archiveContext,card)} onClose={closeArchiveContext}/>}
         {briefContext&&(briefContext.request.range?<ProjectHorizonPanel key={JSON.stringify(briefContext.request)} range={briefContext.request.range} summary={horizonRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>:
-          <ProjectBriefPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={briefRows} stale={briefStale} onReadRelated={briefContext.request.relatedTasks?readBriefAgenda:undefined} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>)}
+          <ProjectBriefPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={briefRows} stale={briefStale} onReadRelated={briefContext.request.relatedTasks?readBriefAgenda:undefined} onOpenRelatedRecord={briefContext.request.relatedTasks&&onOpenLinkedRecord?openBriefAgendaRecord:undefined} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>)}
         {liveStudyStatus&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;
           if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}

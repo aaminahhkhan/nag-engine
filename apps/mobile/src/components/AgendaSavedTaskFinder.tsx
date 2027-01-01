@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
-import {Keyboard,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {agendaSavedTaskQuery,formatProjectDate,profileDayKey,type AgendaSavedTaskRange,type SavedTaskQuery} from '@foundation/core';
+import {AppState,BackHandler,Keyboard,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {agendaSavedTaskQuery,formatProjectDate,laterAgendaClock,profileDayKey,sameProjectTaskRead,type AgendaSavedTaskRange,type SavedTaskQuery,type ProjectTaskOpenSeed,type ProjectTaskRecord} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -9,14 +9,97 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
 type Props={owner:string;today:string;zone:string;ready:boolean;onBack:()=>void;onOpen:(day:string)=>void;canOpen:(day:string)=>boolean};
+export type LinkedAgendaRecordProps={seed:ProjectTaskOpenSeed;backLabel:'Chat'|'Card';read:(seed:ProjectTaskOpenSeed,signal:AbortSignal,guard:()=>boolean)=>Promise<ProjectTaskRecord>;onOpenDay?:(record:ProjectTaskRecord,guard:()=>boolean)=>Promise<boolean>};
+
 const choices:{id:AgendaSavedTaskRange;label:string}[]=[
  {id:'all',label:'All saved dates'},{id:'past',label:'Past 30 days'},{id:'upcoming',label:'Today & later'},{id:'date',label:'One date'},
 ];
 /** One transient form, one explicit read. A changed field cancels its open
  * result instead of presenting old matches under a new query. */
-export default function AgendaSavedTaskFinder({owner,today,zone,ready,onBack,onOpen,canOpen}:Props){
+export default function AgendaSavedTaskFinder({owner,today,zone,ready,onBack,onOpen,canOpen,linkedRecord}:Props&{linkedRecord?:LinkedAgendaRecordProps}){
  const scope=JSON.stringify([owner,today,zone]);
+ if(linkedRecord)return <LinkedRecordForm key={scope+':'+linkedRecord.seed.selected.link.occurrenceId} owner={owner} today={today} zone={zone} ready={ready} onBack={onBack} onOpen={onOpen} canOpen={canOpen} linked={linkedRecord}/>;
  return <FinderForm key={scope} owner={owner} today={today} zone={zone} ready={ready} onBack={onBack} onOpen={onOpen} canOpen={canOpen}/>;
+}
+/** Exact saved-record mode of the existing Agenda finder. Same owner/ID
+ * reader as Cards and X; there is no name search or second task store. */
+function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{linked:LinkedAgendaRecordProps}){
+ const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
+ const {seed,backLabel}=linked,latest=useRef(linked);latest.current=linked;
+ const back=useRef(onBack);back.current=onBack;
+ const scopeCurrent=ready&&owner===seed.owner&&today===seed.today&&zone===seed.zone&&profileDayKey(new Date(),zone)===today;
+ const [attempt,setAttempt]=useState(0),[record,setRecord]=useState<ProjectTaskRecord|null>(null),[loading,setLoading]=useState(true),[problem,setProblem]=useState(false),[opening,setOpening]=useState(false);
+ const live=useRef({scopeCurrent,seed,record,attempt});live.current={scopeCurrent,seed,record,attempt};
+ const generation=useRef(0),mounted=useRef(false),openingRef=useRef(false);
+ const refresh=()=>{++generation.current;setRecord(null);setProblem(false);setLoading(true);setAttempt(n=>n+1);};
+ useEffect(()=>{
+  mounted.current=true;
+  const native=Platform.OS==='web'?null:BackHandler.addEventListener('hardwareBackPress',()=>{back.current();return true;});
+  const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();back.current();}};
+  if(Platform.OS==='web'&&typeof window!=='undefined')window.addEventListener('keydown',escape);
+  return()=>{mounted.current=false;++generation.current;native?.remove();if(Platform.OS==='web'&&typeof window!=='undefined')window.removeEventListener('keydown',escape);};
+ },[]);
+ useEffect(()=>{
+  if(!scopeCurrent){++generation.current;setRecord(null);setLoading(false);setProblem(true);return;}
+  const controller=new AbortController(),serial=++generation.current;
+  const guard=()=>mounted.current&&generation.current===serial&&!controller.signal.aborted&&live.current.seed===seed&&live.current.scopeCurrent&&profileDayKey(new Date(),zone)===today;
+  setRecord(null);setProblem(false);setLoading(true);
+  const timeout=setTimeout(()=>{if(guard()){setProblem(true);setLoading(false);controller.abort();}},12000);
+  void latest.current.read(seed,controller.signal,guard).then(value=>{
+    if(!guard())return;
+    if(!value.detail||!sameProjectTaskRead(seed.selected,value.read,owner)){setProblem(true);return;}
+    setRecord(value);
+  }).catch(()=>{if(guard())setProblem(true);}).finally(()=>{clearTimeout(timeout);if(guard())setLoading(false);});
+  return()=>{++generation.current;clearTimeout(timeout);controller.abort();};
+ },[scopeCurrent,seed,attempt,owner,today,zone]);
+ // A peer edit, foreground or visibility change invalidates the old
+ // displayed record before checking the exact same reference again.
+ useEffect(()=>{
+  const storage=(event:StorageEvent)=>{if(event.key===`@lifequest/project-cards/v1/${owner}`||event.key===null)refresh();};
+  const visible=()=>{if(document.visibilityState==='visible')refresh();};
+  const sub=AppState.addEventListener('change',state=>{if(state==='active')refresh();});
+  if(Platform.OS==='web'&&typeof window!=='undefined'){window.addEventListener('storage',storage);document.addEventListener('visibilitychange',visible);}
+  return()=>{sub.remove();if(Platform.OS==='web'&&typeof window!=='undefined'){window.removeEventListener('storage',storage);document.removeEventListener('visibilitychange',visible);}};
+ },[owner]);
+ const shown=scopeCurrent&&record?.detail&&sameProjectTaskRead(seed.selected,record.read,owner)?record:null;
+ const current=shown?.read.current,detail=shown?.detail;
+ const tone=current?.status==='done'?semantic.done:current?.status==='skipped'?semantic.muted:semantic.plan;
+ const status=current?.status==='done'?'Checked off':current?.status==='skipped'?'Skipped':'Pending';
+ const openDay=async()=>{
+  if(!shown||!current||!canOpen(current.day)||!linked.onOpenDay||openingRef.current)return;
+  const expected=shown,serial=generation.current;
+  const guard=()=>mounted.current&&openingRef.current&&generation.current===serial&&live.current.record===expected&&live.current.scopeCurrent&&profileDayKey(new Date(),zone)===today;
+  openingRef.current=true;setOpening(true);
+  try{const ok=await latest.current.onOpenDay?.(shown,guard);if(!ok&&guard()){setRecord(null);setProblem(true);}}
+  catch{if(guard()){setRecord(null);setProblem(true);}}
+  finally{openingRef.current=false;if(mounted.current)setOpening(false);}
+ };
+ const button=(label:string,run:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={run} style={[primary?buttons.primary:buttons.tile,s.primary,disabled&&s.disabled]}><Text style={buttons.label}>{label}</Text></Pressable>;
+ return <View style={s.root} testID="agenda-saved-task-finder">
+  <BlueHourHeader title="Agenda record" back={{label:backLabel,onPress:onBack}}/>
+  <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+   <View style={s.hero} testID="linked-agenda-record">
+    <Text style={s.kicker}>YOUR SAVED AGENDA · ONE-OFF</Text>
+    <Text accessibilityRole="header" style={s.title}>Exact saved task</Text>
+    <Text style={s.copy}>Read only. This opens the linked occurrence, not another task with the same name.</Text>
+   </View>
+   {!scopeCurrent?<View style={s.form}><Text accessibilityRole="alert" style={s.warning}>Your account or calendar changed. Return to {backLabel} and reopen the current reference.</Text></View>:
+    loading?<View style={s.form}><Text accessibilityLiveRegion="polite" style={s.copy}>Checking the exact Agenda record…</Text></View>:
+    !shown||!current||!detail?<View style={s.form}><Text accessibilityRole="alert" style={s.warning}>{problem?'Couldn’t verify the same saved record. Return and refresh the linked status if the task or card changed.':'The saved task is unavailable.'}</Text>{button('Retry exact record',refresh,opening)}</View>:
+    <View style={[s.form,s.record,{backgroundColor:tone.surface,borderColor:tone.border}]} testID={'linked-agenda-occurrence-'+shown.read.link.occurrenceId}>
+     <Text accessibilityRole="header" style={[s.title,{color:tone.ink}]}>{current.title}</Text>
+     <Text style={[s.recordDate,{color:tone.ink}]}>{formatProjectDate(current.day)} · {status}{current.archived?' · Archived':''}</Text>
+     <Text style={[s.copy,{color:tone.ink}]}>{laterAgendaClock({at:detail.at,clock:detail.clock,day:current.day},zone)} · {detail.minutes===null?'No estimate saved':detail.minutes+' min'} · Effort {detail.effort}/5{detail.important?' · Important':''}</Text>
+     <Text style={[s.copy,{color:tone.ink}]}>Linked from: {seed.original.title}</Text>
+     {(current.title!==shown.read.link.titleAtLink||current.day!==shown.read.link.dayAtLink)&&<Text style={[s.copy,{color:tone.ink}]}>Originally linked: {shown.read.link.titleAtLink} · {formatProjectDate(shown.read.link.dayAtLink)}</Text>}
+     {current.archived&&<Text style={[s.copy,{color:tone.ink}]}>Archived history. The original saved result is retained.</Text>}
+     <Text style={[s.hint,{color:tone.ink}]}>Verified when opened. Refresh if you change it elsewhere.</Text>
+     {button('Refresh exact record',refresh,opening)}
+     {linked.onOpenDay&&canOpen(current.day)&&button('Open full saved day',()=>void openDay(),opening,true)}
+    </View>}
+   <Text style={s.note}>Nothing was marked, moved, edited or rewarded. Back returns to {backLabel}.</Text>
+  </ScrollView>
+ </View>;
 }
 function FinderForm({owner,today,zone,ready,onBack,onOpen,canOpen}:Props){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art),serial=useRef(0);
@@ -70,5 +153,5 @@ const styles=StyleSheet.create({
  chosen:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},choiceText:{color:semantic.muted.ink,fontSize:12,fontWeight:'700'},chosenText:{color:semantic.care.ink,fontWeight:'800'},
  hint:{fontSize:11,lineHeight:16,color:blue.secondary},dateField:{gap:6},warning:{fontSize:13,lineHeight:18,color:semantic.pending.ink,backgroundColor:semantic.pending.surface,padding:8,borderRadius:6},
  primary:{minHeight:48,justifyContent:'center',alignItems:'center',paddingHorizontal:10,borderRadius:7},disabled:{opacity:.5},
- note:{fontSize:12,lineHeight:18,color:blue.cream,paddingHorizontal:5}
+ record:{gap:9},recordDate:{fontSize:15,fontWeight:'800',lineHeight:22},note:{fontSize:12,lineHeight:18,color:blue.cream,paddingHorizontal:5}
 });

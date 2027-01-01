@@ -5,7 +5,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
-import ProjectBriefAgendaStatus,{type ReadBriefAgendaStatus} from './ProjectBriefAgendaStatus';
+import ProjectBriefAgendaStatus,{type ReadBriefAgendaStatus,type OpenBriefAgendaRecord} from './ProjectBriefAgendaStatus';
 
 function deadlineDistance(row:ProjectBriefRow):string{
  const state=row.deadlineState;
@@ -18,7 +18,7 @@ function deadlineDistance(row:ProjectBriefRow):string{
  return 'Date needs review';
 }
 
-export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose,onReadRelated}:{request:ProjectBriefRequest;rows:ProjectBriefRow[];stale:boolean;onOpen:(id:string)=>void;onClose:()=>void;onReadRelated?:ReadBriefAgendaStatus}){
+export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose,onReadRelated,onOpenRelatedRecord}:{request:ProjectBriefRequest;rows:ProjectBriefRow[];stale:boolean;onOpen:(id:string)=>void;onClose:()=>void;onReadRelated?:ReadBriefAgendaStatus;onOpenRelatedRecord?:OpenBriefAgendaRecord}){
  const [limit,setLimit]=useState(6),[expanded,setExpanded]=useState<string|null>(null),[relatedSelected,setRelatedSelected]=useState<string|null>(null);
  const s=usePaletteStyles(paletteBase_styles),art=usePaletteStyles(paletteBase_buttons);
  const action=(label:string,run:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={run} style={({pressed})=>[s.button,pressed&&art.pressed]}><Text style={art.label}>{label}</Text></Pressable>;
@@ -42,7 +42,7 @@ export default function ProjectBriefPanel({request,rows,stale,onOpen,onClose,onR
       {rows.length>1&&!!row.nextStep&&<Text style={s.copy}>Next step: {row.nextStep}</Text>}
     </View>:request.relatedTasks?<View style={s.related}><Text style={s.relatedTitle}>{row.taskLinkCount??0} related Agenda {(row.taskLinkCount??0)===1?'task':'tasks'}</Text>
       {rows.length>1&&<><Text style={s.relatedCopy}>{row.dueLabel}</Text>{!!row.nextStep&&<Text style={s.relatedCopy}>Next: {row.nextStep}</Text>}</>}
-      {rows.length>8||relatedAmbiguous(row)?<Text style={s.relatedCopy}>Choose the exact distinguishable card in Cards before checking status.</Text>:onReadRelated&&(rows.length===1||relatedSelected===row.id)?<ProjectBriefAgendaStatus key={row.id} cardId={row.id} read={onReadRelated}/>:onReadRelated?action('Check linked tasks for '+row.title+' · card '+(index+1),()=>setRelatedSelected(row.id)):<Text style={s.relatedCopy}>Current status is unavailable here.</Text>}
+      {rows.length>8||relatedAmbiguous(row)?<Text style={s.relatedCopy}>Choose the exact distinguishable card in Cards before checking status.</Text>:onReadRelated&&(rows.length===1||relatedSelected===row.id)?<ProjectBriefAgendaStatus key={row.id} cardId={row.id} read={onReadRelated} onOpenRecord={onOpenRelatedRecord}/>:onReadRelated?action('Check linked tasks for '+row.title+' · card '+(index+1),()=>setRelatedSelected(row.id)):<Text style={s.relatedCopy}>Current status is unavailable here.</Text>}
     </View>:date&&row.dateItems?<View style={s.dateItems}>
       {row.dateItems.deadline&&<View style={s.deadlineRow}><Text style={s.deadlineLabel}>{row.kind==='exam'?'Exam deadline':'Project deadline'}</Text><Text style={s.deadlineCopy}>{formatProjectDate(date.day)}</Text></View>}
       {row.dateItems.study.slice(0,expanded===row.id?row.dateItems.study.length:8).map(session=>{

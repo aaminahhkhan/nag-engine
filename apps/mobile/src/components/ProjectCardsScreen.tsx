@@ -80,8 +80,8 @@ function Action({ label, visibleLabel, compact=false, comfortable=false, stretch
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, initialCardOverview=false, initialLearningPath=false,initialLearningStepId,initialLearningStepOrigin,returnToFreeAgenda=false, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved,onPlanLearningStep,learningTaskReceipt,onOpenLearningDate,learningPlanActionsReady }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; initialCardOverview?:boolean; initialLearningPath?:boolean; initialLearningStepId?:string;initialLearningStepOrigin?:'target-review'|'agenda-task';returnToFreeAgenda?:boolean; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;onPlanLearningStep?:(card:ProjectCard,stepId:string)=>Promise<{ok:boolean;message?:string}>;learningTaskReceipt?:SelectedLearningTaskReceipt;onOpenLearningDate?:(receipt:SelectedLearningTaskReceipt)=>boolean;learningPlanActionsReady?:boolean;
+export default function ProjectCardsScreen({ projects, today, profileReady=true, libraryHydrating=false, onHome, onAgenda, selectedCardId, initialCardOverview=false,initialRelatedAgenda=false, initialLearningPath=false,initialLearningStepId,initialLearningStepOrigin,returnToFreeAgenda=false, returnToTimeline=false,returnToLater=false,returnToCheckin=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed,initialArchiveSeed,onArchiveSaved,onPlanLearningStep,learningTaskReceipt,onOpenLearningDate,learningPlanActionsReady,onOpenLinkedRecord }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus }; today: string; profileReady?:boolean; libraryHydrating?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; initialCardOverview?:boolean;initialRelatedAgenda?:boolean;onOpenLinkedRecord?:(card:ProjectCard,row:import('@foundation/core').ProjectTaskRead,guard:()=>boolean)=>Promise<boolean>; initialLearningPath?:boolean; initialLearningStepId?:string;initialLearningStepOrigin?:'target-review'|'agenda-task';returnToFreeAgenda?:boolean; returnToTimeline?:boolean;returnToLater?:boolean;returnToCheckin?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed; initialArchiveSeed?:ChatArchiveSeed; onArchiveSaved?:(seed:ChatArchiveSeed)=>void;onPlanLearningStep?:(card:ProjectCard,stepId:string)=>Promise<{ok:boolean;message?:string}>;learningTaskReceipt?:SelectedLearningTaskReceipt;onOpenLearningDate?:(receipt:SelectedLearningTaskReceipt)=>boolean;learningPlanActionsReady?:boolean;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -126,7 +126,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   // A Chat seed is a one-time unsaved navigation draft, never a delayed
   // mutation. Refuse it in full if any authored identity has changed.
   const [chatAgendaLink,setChatAgendaLink]=useState<ChatProjectTaskLinkSeed|undefined>(()=>initialDeadlineSeed&&'agendaLinkQuery'in initialDeadlineSeed?initialDeadlineSeed:undefined);
-  const [openSavedAgendaLinks,setOpenSavedAgendaLinks]=useState<string|null>(null);
+  const [openSavedAgendaLinks,setOpenSavedAgendaLinks]=useState<string|null>(initialRelatedAgenda?selectedCardId??null:null);
   const initialCompletionSeed=initialDeadlineSeed&&'completionAction'in initialDeadlineSeed?initialDeadlineSeed:undefined;
   const initialCompletion=ready&&profileReady?verifyChatCardCompletionSeed(initialCompletionSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [completionReview,setCompletionReview]=useState<ChatCardCompletionSeed|null>(()=>initialCompletion&&initialCompletionSeed?initialCompletionSeed:null);
@@ -938,6 +938,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         {detailSection==='overview'&&<ProjectAgendaLinks key={card.id+'-agenda-links'} card={card}
           scope={{owner:projects.ownerId,today,zone:projects.timeZone}} ready={ready&&profileReady&&!projects.error} saving={saving}
           initialOpen={openSavedAgendaLinks===card.id}
+          onOpenRecord={onOpenLinkedRecord?(row,guard)=>childDrafts.size||editorOpen?Promise.resolve(false):onOpenLinkedRecord(card,row,guard):undefined}
           onChange={(review,childGuard)=>saveAgendaLink(card,review,childGuard)}/>}
         {detailSection==='overview'&&<View style={styles.cardSummary}>
           <Text style={styles.label}>AT A GLANCE</Text>

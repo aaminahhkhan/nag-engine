@@ -91,6 +91,8 @@ import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
 import AgendaBatchPlannerScreen,{type SingleDayPlannerSeed} from './src/components/AgendaBatchPlannerScreen';
 import AgendaSavedTaskFinder from './src/components/AgendaSavedTaskFinder';
+import {readProjectAgendaLinks,readProjectAgendaRecord} from './src/lib/projectTaskLinkReads';
+import {makeProjectTaskOpenSeed,verifyProjectTaskOpenSeed,sameProjectTaskRead,historyDays,type ProjectTaskOpenSeed,type ProjectTaskRead,type ProjectTaskRecord} from '@foundation/core';
 import LaterAgendaScreen from './src/components/LaterAgendaScreen';
 import ReviewedOneOffEditor from './src/components/ReviewedOneOffEditor';
 import TaskMoveForm from './src/components/TaskMoveForm';
@@ -240,6 +242,15 @@ function SignedInShell({
   useEffect(()=>{if(route!=='cards')setRelatedAgendaReturn(undefined);},[route]);
   useEffect(()=>{if(route!=='agenda')setReturnToUpcoming(false);},[route]);
   const [finderOrigin,setFinderOrigin]=useState<'Today'|'Coming up'>('Today');
+  const [linkedTaskRecord,setLinkedTaskRecord]=useState<{seed:ProjectTaskOpenSeed;back:'chat'|'cards';cardBackToChat:boolean;agendaReturn?:'Today'|'Coming up';laterReturn?:LaterAgendaSeed}>();
+  const [linkedRecordDayOpen,setLinkedRecordDayOpen]=useState(false);
+  const [returnRelatedCard,setReturnRelatedCard]=useState<string|undefined>();
+  useEffect(()=>{
+    if(route==='agenda-find'&&linkedRecordDayOpen)setLinkedRecordDayOpen(false);
+    else if(route!=='agenda-find'&&!(linkedRecordDayOpen&&(route==='agenda'||route==='agenda-later'))){setLinkedTaskRecord(undefined);setLinkedRecordDayOpen(false);}
+    if(route!=='cards')setReturnRelatedCard(undefined);
+  },[route]);
+
   const [laterAgendaBack,setLaterAgendaBack]=useState<'agenda'|'chat'|'agenda-find'|'cards'>('agenda');
   const [laterAgendaSeed,setLaterAgendaSeed]=useState<LaterAgendaSeed|undefined>();
   const [laterCardReturn,setLaterCardReturn]=useState<LaterAgendaSeed|undefined>();
@@ -530,6 +541,66 @@ function SignedInShell({
   // or study scheduling. Never follow a stale selected card after hydration,
   // a peer edit, profile rollover, or leaving Home while its bytes are checked.
   const deadlineReady=!!data.profile?.onboarded_at&&!data.loading&&!data.calendarChanging&&!data.agendaUnavailable&&projects.ready&&!projects.saving&&!projects.error&&profileDayKey(new Date(),data.timezone)===data.todayDate;
+  const linkedRecordReady=deadlineReady&&!data.busy&&!data.error&&!settingsOpen&&!appLocked&&!addModalOpen&&!editedTask&&!oneOffEditor&&!moving&&!prayerLocationOpen;
+  const linkedRecordLive=useRef({owner:session.user.id,today:data.todayDate,zone:data.timezone,cards:savedProjects.cards,ready:linkedRecordReady,route,nav:linkedTaskRecord,verify:savedProjects.verifyCurrent});
+  linkedRecordLive.current={owner:session.user.id,today:data.todayDate,zone:data.timezone,cards:savedProjects.cards,ready:linkedRecordReady,route,nav:linkedTaskRecord,verify:savedProjects.verifyCurrent};
+  const linkedRecordOpening=useRef(false);
+  const openLinkedTaskRecord=async(card:ProjectCard,row:ProjectTaskRead,childGuard:()=>boolean):Promise<boolean>=>{
+    const before=linkedRecordLive.current,back=before.route;
+    if(linkedRecordOpening.current||!before.ready||(back!=='cards'&&back!=='chat'))return false;
+    const seed=makeProjectTaskOpenSeed(card,row,before.owner,before.today,before.zone);
+    if(!seed)return false;
+    const controller=new AbortController();
+    const current=()=>{const live=linkedRecordLive.current;return childGuard()&&!controller.signal.aborted&&live.route===back&&live.ready&&live.owner===before.owner&&live.today===before.today&&live.zone===before.zone&&live.cards===before.cards&&profileDayKey(new Date(),live.zone)===live.today&&verifyProjectTaskOpenSeed(seed,live.owner,live.today,live.zone,live.cards);};
+    linkedRecordOpening.current=true;const timer=setTimeout(()=>controller.abort(),10000);
+    try{
+      if(!current()||!await before.verify(before.cards)||!current())return false;
+      const reads=await readProjectAgendaLinks({owner:seed.owner,today:seed.today,zone:seed.zone},[seed.selected.link],current,controller.signal);
+      if(!current()||reads.length!==1||!sameProjectTaskRead(seed.selected,reads[0],seed.owner)||!await before.verify(before.cards)||!current())return false;
+      return guardedRoute('agenda-find',()=>{setLinkedTaskRecord({seed,back,cardBackToChat:checkinCardReturn||!!cardDeadlineSeed||!!learningRoadmapSeed||!!revisionBatchSeed||!!dueRecallSeed,agendaReturn:relatedAgendaReturn,laterReturn:laterCardReturn});setLinkedRecordDayOpen(false);setRouteRaw('agenda-find');});
+    }catch{return false;}
+    finally{clearTimeout(timer);linkedRecordOpening.current=false;}
+  };
+  const loadLinkedTaskRecord=async(seed:ProjectTaskOpenSeed,signal:AbortSignal,childGuard:()=>boolean)=>{
+    const before=linkedRecordLive.current;
+    const current=()=>{const live=linkedRecordLive.current;return childGuard()&&!signal.aborted&&live.route==='agenda-find'&&live.nav?.seed===seed&&live.ready&&live.owner===before.owner&&live.today===before.today&&live.zone===before.zone&&live.cards===before.cards&&profileDayKey(new Date(),live.zone)===live.today&&verifyProjectTaskOpenSeed(seed,live.owner,live.today,live.zone,live.cards);};
+    if(!current()||!await before.verify(before.cards)||!current())throw Error('Card or calendar changed');
+    const record=await readProjectAgendaRecord({owner:seed.owner,today:seed.today,zone:seed.zone},seed.selected.link,current,signal);
+    if(!current()||!sameProjectTaskRead(seed.selected,record.read,seed.owner)||!record.detail||!await before.verify(before.cards)||!current())throw Error('Record changed');
+    return record;
+  };
+  const returnFromLinkedTaskRecord=()=>{
+    const nav=linkedRecordLive.current.nav;if(!nav){setRoute('agenda');return;}
+    setLinkedTaskRecord(undefined);setLinkedRecordDayOpen(false);
+    if(nav.back==='chat'){setRoute('chat');return;}
+    const live=linkedRecordLive.current;
+    const id=live.owner===nav.seed.owner&&live.cards.some(card=>card.id===nav.seed.original.id&&!card.archived)?nav.seed.original.id:undefined;
+    setTimelineCardId(id);setReturnRelatedCard(id);setCardOverviewRequested(true);setCardLearningRequested(false);setCardLearningStep(undefined);
+    setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);setCardArchiveSeed(undefined);
+    setCheckinCardReturn(nav.cardBackToChat);setRelatedAgendaReturn(nav.agendaReturn);setLaterCardReturn(nav.laterReturn);
+    setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');
+  };
+  const openFinderDay=(day:string)=>{
+    if(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||data.error||profileDayKey(new Date(),data.timezone)!==data.todayDate)return false;
+    setAgendaAlert(null);setReturnToStudy(false);setReturnToUpcoming(false);setInitialRecovery(false);setInitialRecoveryDay(undefined);setInitialRecoveryFocus(undefined);setInitialRecoveryOverview(undefined);
+    if(day<data.todayDate&&historyDays(data.todayDate).includes(day)){setReturnToTimeline(false);setInitialRecoveryDay(day);setInitialRecovery(true);setRecoveryOrigin('agenda-find');setRoute('agenda');return true;}
+    if(weeklyOverviewContainsDate(data.todayDate,day)){setReturnToTimeline(true);setTimelineChatFocus({owner:session.user.id,today:data.todayDate,zone:data.timezone,date:day,back:'home'});setRecoveryOrigin('agenda-find');setRoute('agenda');return true;}
+    if(laterAgendaOffset(data.todayDate,day)!==null){setReturnToTimeline(false);openLaterAgenda('agenda-find',day,true);return true;}
+    return false;
+  };
+  const openLinkedRecordDay=async(record:ProjectTaskRecord,guard:()=>boolean)=>{
+    const seed=linkedRecordLive.current.nav?.seed,controller=new AbortController();
+    if(!seed||!record.read.current||!guard())return false;
+    const timer=setTimeout(()=>controller.abort(),10000);
+    try{
+      const verified=await loadLinkedTaskRecord(seed,controller.signal,guard);
+      if(!guard()||controller.signal.aborted||JSON.stringify(record)!==JSON.stringify(verified))return false;
+      setLinkedRecordDayOpen(true);
+      if(openFinderDay(verified.read.current!.day))return true;
+      setLinkedRecordDayOpen(false);return false;
+    }catch{return false;}
+    finally{clearTimeout(timer);}
+  };
   const learningPlanLive=useRef({ready:false,epoch:0,route});
   const learningOpening=useRef(false);
   learningPlanLive.current={ready:deadlineReady&&!data.busy&&!addModalOpen&&!editedTask&&!settingsOpen&&!prayerLocationOpen&&route==='cards',epoch:learningPlanLive.current.route===route?learningPlanLive.current.epoch:learningPlanLive.current.epoch+1,route};
@@ -912,7 +983,7 @@ function SignedInShell({
       {!data.agendaUnavailable&&!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat'||route==='privacy-chat' ? 'flex' : 'none' }}>
-        <XChatScreen key={session.user.id} privacyHistoryView={route==='privacy-chat'} onPrivacyBack={()=>setRoute('privacy-checkup')} onHistoryPrivacyStatus={route==='privacy-checkup'||route==='privacy-chat'?setChatPrivacyStatus:undefined} onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive&&!quietPause.suppress} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} dailyReviewRequest={dailyReviewRequest} onDailyReviewRequestHandled={()=>setDailyReviewRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} prayerSummary={prayerSummary} protectedReady={!data.agendaUnavailable&&protectedReady} protectedReadReady={protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error&&!data.calendarChanging} onVerifyProtectedRead={protectedPlan.verifyCurrent} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewReviewedMove={(seed,reply)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,archive:seed.archive,reply})} routines={data.agendaUnavailable?[]:data.routines} onRoutineCalendar={seed=>{if(seed.owner!==session.user.id||seed.day!==data.todayDate||seed.zone!==data.timezone||!data.profile?.onboarded_at)return false;return guardedRoute('routine-records',()=>{setRoutineCalendarSeed(seed);setRouteRaw('routine-records');});}} onPreviewRoutineEdit={(seed,reply)=>{if(seed.owner!==session.user.id||seed.today!==data.todayDate||seed.zone!==data.timezone)return false;data.clearError();setChatRoutineEdit({seed,reply});setEditedTask(editableRoutineSource(seed.source));return true;}} onPreviewRoutineStop={(review,reply)=>{
+        <XChatScreen key={session.user.id} linkedRecordOpen={linkedTaskRecord?.back==='chat'&&(route==='agenda-find'||linkedRecordDayOpen&&(route==='agenda'||route==='agenda-later'))} onOpenLinkedRecord={openLinkedTaskRecord} privacyHistoryView={route==='privacy-chat'} onPrivacyBack={()=>setRoute('privacy-checkup')} onHistoryPrivacyStatus={route==='privacy-checkup'||route==='privacy-chat'?setChatPrivacyStatus:undefined} onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive&&!quietPause.suppress} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} dailyReviewRequest={dailyReviewRequest} onDailyReviewRequestHandled={()=>setDailyReviewRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} prayerSummary={prayerSummary} protectedReady={!data.agendaUnavailable&&protectedReady} protectedReadReady={protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error&&!data.calendarChanging} onVerifyProtectedRead={protectedPlan.verifyCurrent} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewReviewedMove={(seed,reply)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,archive:seed.archive,reply})} routines={data.agendaUnavailable?[]:data.routines} onRoutineCalendar={seed=>{if(seed.owner!==session.user.id||seed.day!==data.todayDate||seed.zone!==data.timezone||!data.profile?.onboarded_at)return false;return guardedRoute('routine-records',()=>{setRoutineCalendarSeed(seed);setRouteRaw('routine-records');});}} onPreviewRoutineEdit={(seed,reply)=>{if(seed.owner!==session.user.id||seed.today!==data.todayDate||seed.zone!==data.timezone)return false;data.clearError();setChatRoutineEdit({seed,reply});setEditedTask(editableRoutineSource(seed.source));return true;}} onPreviewRoutineStop={(review,reply)=>{
             if(routeRef.current!=='chat'||!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||data.error||profileDayKey(new Date(),data.timezone)!==data.todayDate)return false;
             const exact=data.routines.filter(row=>row.task_id===review.source.id);
             if(exact.length!==1||!routineStopStillMatches(review,exact[0],session.user.id,data.todayDate,data.timezone))return false;
@@ -1190,7 +1261,7 @@ function SignedInShell({
           onCheckinHistory={()=>{if(!data.profile?.onboarded_at||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;setDailyReviewRequest({owner:session.user.id,day:data.todayDate,zone:data.timezone,id:Crypto.randomUUID(),mode:'history'});setRoute('chat');}}
           initialDay={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnDay:undefined} initialWindow={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnRange.window:progressChatSeed?.window} initialView={progressReturnDay&&progressReturnRange?.owner===session.user.id&&progressReturnRange.day===data.todayDate&&progressReturnRange.zone===data.timezone?progressReturnRange.view:progressChatSeed?.view??progressPlayerEntry??undefined} onRecovery={(day,window,view)=>{if(window)setProgressReturnRange({owner:session.user.id,day:data.todayDate,zone:data.timezone,window,view:view??'days'});if(progressChatSeed&&window)setProgressChatSeed({...progressChatSeed,window});setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(day);setInitialRecoveryOverview(undefined);setInitialRecovery(true);setRecoveryOrigin('progress');setRoute('agenda');}}/>
       ) : route === 'cards' ? (
-        <ProjectCardsScreen key={session.user.id} projects={projects} today={data.todayDate} onPlanLearningStep={openSelectedLearningTask} learningTaskReceipt={learningTaskReceipt} onOpenLearningDate={openSelectedLearningDate} learningPlanActionsReady={learningPlanLive.current.ready} libraryHydrating={data.loading||data.calendarChanging} profileReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} initialFolderReview={folderReviewRequested} selectedCardId={timelineCardId} initialCardOverview={cardOverviewRequested} initialLearningPath={cardLearningRequested} initialLearningStepId={cardLearningStep?.id===timelineCardId?cardLearningStep?.stepId:undefined} initialLearningStepOrigin={cardLearningStep?.id===timelineCardId?cardLearningStep?.origin:undefined} returnToFreeAgenda={cardLearningStep?.back==='agenda'} initialDeadlineSeed={cardDeadlineSeed} initialArchiveSeed={cardArchiveSeed} onArchiveSaved={seed=>{const reply=archiveChatReply.current;archiveChatReply.current=null;reply?.(seed);}} initialRoadmapSeed={learningRoadmapSeed} initialRevisionSeed={revisionBatchSeed} initialDueRecallSeed={dueRecallSeed} returnToTimeline={returnToTimeline} returnToLater={!!laterCardReturn} returnToCheckin={checkinCardReturn} onHome={() => {setCheckinCardReturn(false);setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);if(laterCardReturn){setLaterAgendaSeed(laterCardReturn);setRoute('agenda-later');}else setRoute(checkinCardReturn||cardDeadlineSeed||learningRoadmapSeed||revisionBatchSeed||dueRecallSeed?'chat':'home');}} onAgenda={() => {setCheckinCardReturn(false);setTimelineCardId(undefined);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);if(laterCardReturn){setLaterAgendaSeed(laterCardReturn);setRoute('agenda-later');}else{if(relatedAgendaReturn){setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(relatedAgendaReturn==='Coming up');}setRoute('agenda');}}} />
+        <ProjectCardsScreen key={session.user.id} projects={projects} today={data.todayDate} initialRelatedAgenda={!!returnRelatedCard&&timelineCardId===returnRelatedCard} onOpenLinkedRecord={openLinkedTaskRecord} onPlanLearningStep={openSelectedLearningTask} learningTaskReceipt={learningTaskReceipt} onOpenLearningDate={openSelectedLearningDate} learningPlanActionsReady={learningPlanLive.current.ready} libraryHydrating={data.loading||data.calendarChanging} profileReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} initialFolderReview={folderReviewRequested} selectedCardId={timelineCardId} initialCardOverview={cardOverviewRequested} initialLearningPath={cardLearningRequested} initialLearningStepId={cardLearningStep?.id===timelineCardId?cardLearningStep?.stepId:undefined} initialLearningStepOrigin={cardLearningStep?.id===timelineCardId?cardLearningStep?.origin:undefined} returnToFreeAgenda={cardLearningStep?.back==='agenda'} initialDeadlineSeed={cardDeadlineSeed} initialArchiveSeed={cardArchiveSeed} onArchiveSaved={seed=>{const reply=archiveChatReply.current;archiveChatReply.current=null;reply?.(seed);}} initialRoadmapSeed={learningRoadmapSeed} initialRevisionSeed={revisionBatchSeed} initialDueRecallSeed={dueRecallSeed} returnToTimeline={returnToTimeline} returnToLater={!!laterCardReturn} returnToCheckin={checkinCardReturn} onHome={() => {setCheckinCardReturn(false);setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);if(laterCardReturn){setLaterAgendaSeed(laterCardReturn);setRoute('agenda-later');}else setRoute(checkinCardReturn||cardDeadlineSeed||learningRoadmapSeed||revisionBatchSeed||dueRecallSeed?'chat':'home');}} onAgenda={() => {setCheckinCardReturn(false);setTimelineCardId(undefined);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);if(laterCardReturn){setLaterAgendaSeed(laterCardReturn);setRoute('agenda-later');}else{if(relatedAgendaReturn){setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(relatedAgendaReturn==='Coming up');}setRoute('agenda');}}} />
       ) : route==='agenda-week' ? (
         <AgendaWeekScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
           ready={data.calendarSnapshotReady&&!data.error&&protectedReady&&projects.ready&&!projects.saving&&!projects.error}
@@ -1219,7 +1290,7 @@ function SignedInShell({
       ) : route==='agenda-later' ? (
         <LaterAgendaScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
           ready={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable} initialSeed={laterAgendaSeed}
-          backLabel={laterAgendaBack==='chat'?'Chat':laterAgendaBack==='agenda-find'?'Find task':laterAgendaBack==='cards'?'Cards':'Agenda'} onBack={()=>{if(laterAgendaBack==='cards'){returnToSelectedLearningPath();return;}setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(laterAgendaBack==='agenda');setRoute(laterAgendaBack);}}
+          backLabel={laterAgendaBack==='chat'?'Chat':laterAgendaBack==='agenda-find'?(linkedTaskRecord?'Agenda record':'Find task'):laterAgendaBack==='cards'?'Cards':'Agenda'} onBack={()=>{if(laterAgendaBack==='cards'){returnToSelectedLearningPath();return;}setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(laterAgendaBack==='agenda');setRoute(laterAgendaBack);}}
           cardSource={{owner:projects.ownerId,cards:projects.cards,ready:projects.ready&&!projects.error,verify:projects.verifyCurrent,retry:projects.retryLoad}}
           protectedSource={{owner:session.user.id,rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving,verify:protectedPlan.verifyCurrent,retry:protectedPlan.retry}}
           privateReminderSource={{owner:session.user.id,store:medications.store,ready:medications.ready&&!medications.error&&!medications.saving,verify:medications.verifyCurrent,retry:medications.retry}}
@@ -1234,16 +1305,11 @@ function SignedInShell({
           onRefreshProfile={()=>void data.refreshData({silent:true})} revision={laterRevision} onReviewTask={id=>setOneOffEditor({id})} onReviewRecovery={()=>setOneOffEditor({id:null})}/>
       ) : route==='agenda-find' ? (
         <AgendaSavedTaskFinder key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
-          ready={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.agendaUnavailable&&!data.loading&&!data.busy&&!data.error}
-          onBack={()=>{setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(finderOrigin==='Coming up');setRoute('agenda');}}
-          canOpen={day=>day<data.todayDate||weeklyOverviewContainsDate(data.todayDate,day)||laterAgendaOffset(data.todayDate,day)!==null}
-          onOpen={day=>{
-            if(!data.profile?.onboarded_at||data.calendarChanging||data.agendaUnavailable||data.loading||data.busy||data.error||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;
-            setAgendaAlert(null);setReturnToStudy(false);setReturnToUpcoming(false);setInitialRecovery(false);setInitialRecoveryDay(undefined);setInitialRecoveryFocus(undefined);setInitialRecoveryOverview(undefined);
-            if(day<data.todayDate){setReturnToTimeline(false);setInitialRecoveryDay(day);setInitialRecovery(true);setRecoveryOrigin('agenda-find');setRoute('agenda');}
-            else if(weeklyOverviewContainsDate(data.todayDate,day)){setReturnToTimeline(true);setTimelineChatFocus({owner:session.user.id,today:data.todayDate,zone:data.timezone,date:day,back:'home'});setRecoveryOrigin('agenda-find');setRoute('agenda');}
-            else if(laterAgendaOffset(data.todayDate,day)!==null){setReturnToTimeline(false);openLaterAgenda('agenda-find',day,true);}
-          }}/>
+          ready={linkedTaskRecord?linkedRecordReady:!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.agendaUnavailable&&!data.loading&&!data.busy&&!data.error}
+          linkedRecord={linkedTaskRecord?{seed:linkedTaskRecord.seed,backLabel:linkedTaskRecord.back==='chat'?'Chat':'Card',read:loadLinkedTaskRecord,onOpenDay:openLinkedRecordDay}:undefined}
+          onBack={()=>{if(linkedTaskRecord){returnFromLinkedTaskRecord();return;}setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(finderOrigin==='Coming up');setRoute('agenda');}}
+          canOpen={day=>historyDays(data.todayDate).includes(day)||weeklyOverviewContainsDate(data.todayDate,day)||laterAgendaOffset(data.todayDate,day)!==null}
+          onOpen={day=>{openFinderDay(day);}}/>
       ) : route === 'agenda' ? (
         <AgendaScreen key={session.user.id+':'+agendaEntryVersion}
           savedPlanningWindows={{scope:windowScope,windows:savedWindows.windows,ready:savedWindows.ready,busy:savedWindows.saving,error:savedWindows.error,canResume:windowReady,damaged:savedWindows.damaged,onDiscardDamaged:()=>savedWindows.discardDamaged(()=>liveWindows.current.scope.owner===session.user.id),onResume:resumePlanningWindow,onRemove:removePlanningWindow,onReload:savedWindows.retry}}
@@ -1274,7 +1340,7 @@ function SignedInShell({
             const seed=mixedStudyReturn,offset=Array.from({length:7},(_,n)=>studySlotDay(data.todayDate,n)).indexOf(seed.day);
             if(offset<0||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;
             setMixedStudyReturn(undefined);openAgendaBatch(offset,'agenda',undefined,false,seed);
-          }:undefined} onOpenLaterAgenda={()=>openLaterAgenda('agenda')} onOpenWeek={!recoveryOrigin&&(!timelineChatFocus||timelineChatFocus.back==='home')?()=>{setWeekSelected(undefined);setRoute('agenda-week');}:undefined} onFindSavedTask={section=>{setFinderOrigin(section);setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda-find');}} onPreviewMove={(task,reply)=>previewMove({task},reply)}
+          }:undefined} onOpenLaterAgenda={()=>openLaterAgenda('agenda')} onOpenWeek={!recoveryOrigin&&(!timelineChatFocus||timelineChatFocus.back==='home')?()=>{setWeekSelected(undefined);setRoute('agenda-week');}:undefined} onFindSavedTask={section=>{setLinkedTaskRecord(undefined);setLinkedRecordDayOpen(false);setFinderOrigin(section);setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda-find');}} onPreviewMove={(task,reply)=>previewMove({task},reply)}
           onReviewSuggestion={(suggestion,reply)=>previewMove({
             task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,
           },reply)}
@@ -1299,7 +1365,7 @@ function SignedInShell({
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
-          backLabel={recoveryOrigin==='agenda-week'?'← Week':recoveryOrigin==='cards'?'← Cards':recoveryOrigin==='agenda-find'?'← Find task':recoveryOrigin==='promises'?'← Promises':recoveryOrigin==='progress'?'← Journal':recoveryOrigin==='chat'||!agendaAlert&&agendaTaskSpotlight?.owner===session.user.id||returnToTimeline&&timelineChatFocus&&timelineChatFocus.back!=='home'?'← Chat':undefined} onBackHome={() => {if(recoveryOrigin==='agenda-week'){setReturnToStudy(false);setReturnToTimeline(false);setRoute('agenda-week');return;}if(recoveryOrigin==='cards'){returnToSelectedLearningPath();return;}setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);if(recoveryOrigin==='progress')setProgressReturnDay(initialRecoveryDay??data.todayDate);setRoute(recoveryOrigin??(!agendaAlert&&agendaTaskSpotlight?.owner===session.user.id?'chat':returnToTimeline&&timelineChatFocus?timelineChatFocus.back??'chat':'home'));}}
+          backLabel={recoveryOrigin==='agenda-week'?'← Week':recoveryOrigin==='cards'?'← Cards':recoveryOrigin==='agenda-find'?(linkedTaskRecord?'← Agenda record':'← Find task'):recoveryOrigin==='promises'?'← Promises':recoveryOrigin==='progress'?'← Journal':recoveryOrigin==='chat'||!agendaAlert&&agendaTaskSpotlight?.owner===session.user.id||returnToTimeline&&timelineChatFocus&&timelineChatFocus.back!=='home'?'← Chat':undefined} onBackHome={() => {if(recoveryOrigin==='agenda-week'){setReturnToStudy(false);setReturnToTimeline(false);setRoute('agenda-week');return;}if(recoveryOrigin==='cards'){returnToSelectedLearningPath();return;}setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);if(recoveryOrigin==='progress')setProgressReturnDay(initialRecoveryDay??data.todayDate);setRoute(recoveryOrigin??(!agendaAlert&&agendaTaskSpotlight?.owner===session.user.id?'chat':returnToTimeline&&timelineChatFocus?timelineChatFocus.back??'chat':'home'));}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onStopRoutine={async review=>{
             const outcome=await data.stopReviewedRoutine(review),pending=chatRoutineStopReply.current;

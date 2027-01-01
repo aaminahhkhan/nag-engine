@@ -359,6 +359,9 @@ def agenda_account():
                 row.update(status=status,completed_at=now().isoformat() if status=="done" else None)
     if os.environ.get("LIFEQUEST_QA_PROJECT_TASK_LINKS")=="1":
         add_task(a,"Birch chat check",(now().date()+timedelta(days=1)).isoformat(),duration=15)
+    if os.environ.get("LIFEQUEST_QA_LINKED_RECORD_DUPLICATES")=="1":
+        add_task(a,"Birch parallel note",now().date().isoformat(),duration=10)
+        add_task(a,"Birch parallel note",now().date().isoformat(),duration=40)
     if os.environ.get("LIFEQUEST_QA_DENSE_AGENDA")=="today":
         for i in range(105):
             add_task(a,"Dense current task "+str(i+1),now().date().isoformat(),duration=5)

@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {applyProjectTaskLinkChange,inspectProjectCardDocument,projectTaskCandidateStillMatches,projectTaskLinkFromRow,projectTaskLinkQuery,projectBriefIntent,projectBrief,projectCardsForAgendaTask,readProjectTaskLinks,validProjectTaskLinks,type ProjectCard,type SavedTaskRow} from '../src';
+import {applyProjectTaskLinkChange,inspectProjectCardDocument,projectTaskCandidateStillMatches,projectTaskLinkFromRow,projectTaskLinkQuery,projectBriefIntent,projectBrief,projectCardsForAgendaTask,readProjectTaskLinks,readProjectTaskRecord,makeProjectTaskOpenSeed,verifyProjectTaskOpenSeed,sameProjectTaskRead,validProjectTaskLinks,type ProjectCard,type SavedTaskRow} from '../src';
 const owner='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002',today='2026-12-23';
 const candidate:SavedTaskRow={id:'00000000-0000-4000-8000-000000000003',task_id:'00000000-0000-4000-8000-000000000004',day:today,title:'Prepare unit notes',kind:'one_off',status:'pending',archived:false,important:true,minutes:25,clock:null,at:null,corrected_status:null,carried_on:null};
 const link=projectTaskLinkFromRow(candidate,owner)!;
@@ -30,6 +30,35 @@ describe('Agenda references on a long-term card',()=>{
   expect(readProjectTaskLinks([link],owner,[{...occurrence,status:'skipped'}],[{...task,archived_at:'2026-12-24T01:00:00Z'}])![0].current).toMatchObject({archived:true,status:'skipped'});
   for(const bad of [[{...occurrence,user_id:other}],[{...occurrence,task_id:other}],[{...occurrence,id:other,task_id:undefined}],[{...occurrence,status:'guessed'}],[occurrence,occurrence]])expect(readProjectTaskLinks([link],owner,bad,[task])).toBeNull();
   expect(readProjectTaskLinks([link],owner,[occurrence],[{...task,user_id:other}])).toBeNull();
+ });
+ it('pins exact selected card, occurrence, owner, calendar and current record for navigation',()=>{
+  const original={...base,taskLinks:[link]},current=readProjectTaskLinks([link],owner,[occurrence],[task])![0];
+  const seed=makeProjectTaskOpenSeed(original,current,owner,today,'UTC')!;
+  expect(verifyProjectTaskOpenSeed(seed,owner,today,'UTC',[original])).toBe(true);
+  expect(sameProjectTaskRead(current,{...current,current:{...current.current!,status:'done'}},owner)).toBe(false);
+  expect(sameProjectTaskRead(current,{...current,current:{...current.current!,day:'2026-12-24'}},owner)).toBe(false);
+  expect(sameProjectTaskRead(current,{...current,current:{...current.current!,title:'Renamed'}},owner)).toBe(false);
+  expect(sameProjectTaskRead(current,{...current,current:{...current.current!,archived:true}},owner)).toBe(false);
+  expect(sameProjectTaskRead(current,{...current,current:null},owner)).toBe(false);
+  expect(sameProjectTaskRead(current,current,other)).toBe(false);
+  for(const cards of [[],[original,original],[{...original,nextStep:'Peer edit'}],[{...original,taskLinks:[]}],[{...original,archived:{day:today,zone:'UTC'}}]])expect(verifyProjectTaskOpenSeed(seed,owner,today,'UTC',cards)).toBe(false);
+  expect(verifyProjectTaskOpenSeed(seed,other,today,'UTC',[original])).toBe(false);
+  expect(verifyProjectTaskOpenSeed(seed,owner,'2026-12-24','UTC',[original])).toBe(false);
+  expect(verifyProjectTaskOpenSeed(seed,owner,today,'Asia/Karachi',[original])).toBe(false);
+  expect(makeProjectTaskOpenSeed(original,{...current,current:null},owner,today,'UTC')).toBeNull();
+ });
+ it('uses only exact canonical task details, preserving historical and moved records',()=>{
+  const t={...task,effort:3,important:true,duration_min:25,schedule_time:'09:30:00'};
+  const o={...occurrence,scheduled_at:'2026-12-23T09:30:00Z',planned_clock:'09:30:00',clock_override:false};
+  expect(readProjectTaskRecord(link,owner,[o],[t])).toEqual({read:{link,current:{title:candidate.title,day:today,status:'pending',archived:false}},detail:{effort:3,important:true,minutes:25,clock:'09:30',at:o.scheduled_at}});
+  const archived={...t,archived_at:'2026-12-24T00:00:00Z'},moved={...o,occurrence_date:'2026-12-30',status:'done',scheduled_at:null,planned_clock:null,clock_override:true};
+  expect(readProjectTaskRecord(link,owner,[moved],[archived])).toMatchObject({read:{current:{day:'2026-12-30',status:'done',archived:true}},detail:{clock:null,at:null}});
+  expect(readProjectTaskRecord(link,owner,[],[t])).toEqual({read:{link,current:null},detail:null});
+  expect(readProjectTaskRecord(link,owner,[o],[{...t,effort:0}])).toBeNull();
+  expect(readProjectTaskRecord(link,owner,[{...o,planned_clock:'99:30'}],[t])).toBeNull();
+  expect(readProjectTaskRecord(link,owner,[{...o,scheduled_at:'2026-12-23T09:30:00'}],[t])).toBeNull();
+  expect(readProjectTaskRecord(link,owner,[{...o,user_id:other}],[t])).toBeNull();
+  expect(readProjectTaskRecord(link,owner,[o],[{...t,id:other}])).toBeNull();
  });
  it('exposes only a saved reference count for exact named X chat, not an inferred task status',()=>{
   const named=projectBriefIntent('Show related Agenda tasks for project Teaching project');

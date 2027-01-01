@@ -11,8 +11,8 @@ import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 const noLinks:ProjectTaskLink[]=[];
 const statusLabel=(status:'pending'|'done'|'skipped')=>status==='done'?'Checked off':status==='skipped'?'Skipped':'Pending';
 export type ProjectAgendaLinkReview={action:'add'|'remove';original:ProjectCard;link:ProjectTaskLink;candidate?:SavedTaskRow;key:string};
-type Props={card:ProjectCard;scope:ProjectTaskLinkScope;ready:boolean;saving:boolean;onChange:(review:ProjectAgendaLinkReview,guard:()=>boolean)=>Promise<{ok:boolean;error?:string}>;initialOpen?:boolean;initialSearch?:{name:string;day:string};onClose?:()=>void};
-export default function ProjectAgendaLinks({card,scope,ready,saving,onChange,initialOpen=false,initialSearch,onClose}:Props){
+type Props={card:ProjectCard;scope:ProjectTaskLinkScope;ready:boolean;saving:boolean;onChange:(review:ProjectAgendaLinkReview,guard:()=>boolean)=>Promise<{ok:boolean;error?:string}>;onOpenRecord?:(row:ProjectTaskRead,guard:()=>boolean)=>Promise<boolean>;initialOpen?:boolean;initialSearch?:{name:string;day:string};onClose?:()=>void};
+export default function ProjectAgendaLinks({card,scope,ready,saving,onChange,onOpenRecord,initialOpen=false,initialSearch,onClose}:Props){
  const s=usePaletteStyles(styles),art=usePaletteStyles(buttonArt);
  const links=card.taskLinks??noLinks;
  const key=JSON.stringify([scope,card,ready]);
@@ -97,13 +97,28 @@ export default function ProjectAgendaLinks({card,scope,ready,saving,onChange,ini
   }catch{if(alive.current)setError('Could not verify or save this link. Nothing is assumed to be complete.');}
   finally{clearTimeout(timer);locked.current=false;if(alive.current)setBusy(false);}
  };
+ const openRecord=async(row:ProjectTaskRead)=>{
+  if(!onOpenRecord||!row.current||blocked||locked.current||!scopeCurrent(key)||!currentRows?.includes(row))return;
+  const origin=key;
+  locked.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   const ok=await onOpenRecord(row,()=>scopeCurrent(origin)&&locked.current);
+   if(!ok&&scopeCurrent(origin)){setSnapshot(null);setReadFailed(true);setError('That saved record or card changed. Refresh the linked status before opening it again.');}
+  }catch{if(scopeCurrent(origin)){setSnapshot(null);setReadFailed(true);setError('Could not verify the exact record. Refresh linked task status and try again.');}}
+  finally{locked.current=false;if(alive.current)setBusy(false);}
+ };
  const renderSaved=(link:ProjectTaskLink)=>{
   const item=currentRows?.find(row=>row.link.occurrenceId===link.occurrenceId),current=item?.current;
+  const same=current&&item?(currentRows??[]).filter(row=>row.current?.title===current.title&&row.current?.day===current.day):[];
+  const ordinal=same.length>1&&item?same.findIndex(row=>row.link.occurrenceId===link.occurrenceId)+1:0;
+
   const tone=current?.status==='done'?semantic.done:current?.status==='pending'?semantic.plan:semantic.muted;
   return <View key={link.occurrenceId} style={[s.saved,{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink}]}>
    <Text style={[s.savedTitle,{color:tone.ink}]}>{current?.title??link.titleAtLink}</Text>
    <Text style={[s.copy,{color:tone.ink}]}>{current?formatProjectDate(current.day)+' · '+statusLabel(current.status)+(current.archived?' · Archived':''):currentRows?'Exact task no longer returned · status unknown':readFailed||!ready?'Could not verify status':'Checking saved status…'}</Text>
    {current&&(current.title!==link.titleAtLink||current.day!==link.dayAtLink)&&<Text style={[s.small,{color:tone.ink}]}>Originally linked: {link.titleAtLink} · {formatProjectDate(link.dayAtLink)}</Text>}
+   {!!ordinal&&<Text style={[s.small,{color:tone.ink}]}>Linked entry {ordinal} of {same.length}</Text>}
+   {!!onOpenRecord&&item&&current&&button('Open Agenda record: '+current.title+' · '+formatProjectDate(current.day)+(ordinal?' · entry '+ordinal:''),()=>void openRecord(item),true,!ready,'Open Agenda record')}
    {button('Remove Agenda link: '+link.titleAtLink+' · '+formatProjectDate(link.dayAtLink),()=>{setError('');setNotice('');setReview({action:'remove',original:card,link,key});},false,!ready,'Remove link')}
   </View>;
  };
