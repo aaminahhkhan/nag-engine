@@ -220,6 +220,7 @@ export * from "./planner/mixedDayPlan";
 export * from "./planner/mixedPlanningWindows";
 
 export * from "./planner/projectBrief";
+export * from "./planner/projectDeadlineFocus";
 export * from './planner/reviewedTaskCreation';
 export * from './planner/timedChatCreation';
 export * from './planner/laterAgenda';

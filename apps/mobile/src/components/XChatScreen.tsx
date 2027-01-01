@@ -93,6 +93,7 @@ import WeeklyOverviewPanel from './WeeklyOverviewPanel';
 import ChatProjectArchivePanel from './ChatProjectArchivePanel';
 import {parseChatArchive,chatArchiveMatches,verifyChatArchiveSeed,type ChatArchiveRequest,type ChatArchiveSeed} from '@foundation/core';
 import ProjectBriefPanel from './ProjectBriefPanel';
+import ProjectDeadlineFocusPanel from './ProjectDeadlineFocusPanel';
 import {readProjectAgendaLinks} from '../lib/projectTaskLinkReads';
 import type {ReadBriefAgendaStatus,OpenBriefAgendaRecord} from './ProjectBriefAgendaStatus';
 import ProjectHorizonPanel from './ProjectHorizonPanel';
@@ -102,7 +103,7 @@ import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchS
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatProjectTaskLink,chatProjectTaskLinkCards,makeChatProjectTaskLinkSeed,verifyChatProjectTaskLinkSeed,type ChatProjectTaskLinkRequest} from '@foundation/core';
 import {parseChatCardFile,verifyChatCardFileSeed,type ChatCardFileRequest,parseChatCardDeadline,chatCardDeadlineMatches,parseChatCardCheckIn,chatCardCheckInMatches,type ChatCardCheckInRequest,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,parseChatReportedStudy,isPrivateReportedStudyText,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
-import {projectBrief,projectBriefIntent,namedDeadlineBriefIntent,namedDeadlineReply,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
+import {projectBrief,projectBriefIntent,namedDeadlineBriefIntent,namedDeadlineReply,projectDeadlineFocusIntent,projectDeadlineFocusRows,deadlineFocusReply,projectDeadlineReviewIntent,datedProjectBriefIntent,projectHorizonIntent,projectHorizon,validProjectDate,type ProjectBriefRequest,type ProjectHorizonEntry} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,weeklyWorkloadIntent,weeklyOverlapIntent,datedOverviewIntent,parseOpenTimeChat,parseWholeDayPlanningChat,parseChatMixedAgendaWindows,type PlanningDayOffset,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview,{ChatTaskStatusBatchReview,type TaskStatusBatchEntry} from './ChatTaskStatusReview';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
@@ -115,7 +116,7 @@ import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,taskB
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground,readPhoneAlertAvailability} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, type TodayConversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyCreditRead, studyCreditRecap, studyCreditReply, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, type TodayConversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyCreditRead, studyCreditRecap, studyCreditReply, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import {checkInAdviceMatches,makeDirectGapAdvice,makeDirectTaskAdvice,type CheckInAdviceSeed} from '@foundation/core';
@@ -781,7 +782,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
   // same-owner tab just edited. Recheck only this open, verified review and
   // never silently reload or overwrite the owner's saved card document.
   useEffect(()=>{
-    if(!active||!briefContext||!(briefContext.request.range||briefContext.request.relatedTasks)||briefStale||!onVerifyCards)return;
+    if(!active||!briefContext||!(briefContext.request.range||briefContext.request.relatedTasks||briefContext.request.deadlineFocus)||briefStale||!onVerifyCards)return;
     let alive=true;
     const context=briefContext;
     const recheck=()=>{void onVerifyCards(projects).catch(()=>false).then(ok=>{
@@ -794,7 +795,8 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     return()=>{alive=false;sub.remove();if(Platform.OS==='web'&&typeof window!=='undefined'){window.removeEventListener('storage',storage);document.removeEventListener('visibilitychange',visible);}};
   },[active,briefContext,briefStale,onVerifyCards,projects]);
   const horizonRows=useMemo(()=>briefContext?.request.range&&!briefStale?projectHorizon(projects,{kind:briefContext.request.kind,range:briefContext.request.range},today,timeZone):null,[briefContext,briefStale,projects,today,timeZone]);
-  const briefRows=useMemo(()=>briefContext&&!briefStale&&!briefContext.request.range?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
+  const focusBriefRows=useMemo(()=>briefContext?.request.deadlineFocus&&!briefStale?projectDeadlineFocusRows(projects,briefContext.request.kind,today,timeZone):null,[briefContext,briefStale,projects,today,timeZone]);
+  const briefRows=useMemo(()=>briefContext&&!briefStale&&!briefContext.request.range?(briefContext.request.deadlineFocus?focusBriefRows??[]:projectBrief(projects,briefContext.request,today,timeZone)):[],[briefContext,briefStale,projects,today,timeZone,focusBriefRows]);
   const readBriefAgenda:ReadBriefAgendaStatus=async(id,signal,childCurrent)=>{
     const context=briefContext,source=projects,serial=briefSerial.current,scope=briefScope;
     if(!context?.request.relatedTasks||!context.verifiedSnapshot||!onVerifyCards||!briefRows.some(row=>row.id===id))throw Error('Card unavailable');
@@ -2838,11 +2840,12 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       say(datedBrief.kind==='clarify'?'Tell me the exact date for your saved study or deadlines. Nothing changed.':datedBrief.studyHistory?'That date is older than the 30 past study dates I can show. Open Cards for older saved records.':datedBrief.day<today?'That date has passed. Open Cards for saved history.':'That date is beyond the next 365 days I can show here. Open Cards for your saved plans.');return;
     }
-    const namedDeadline=deadlineReviewBrief||horizonBrief||datedBrief?null:namedDeadlineBriefIntent(trimmed);
+    const focusBrief=deadlineReviewBrief||horizonBrief||datedBrief?null:projectDeadlineFocusIntent(trimmed);
+    const namedDeadline=deadlineReviewBrief||horizonBrief||datedBrief||focusBrief?null:namedDeadlineBriefIntent(trimmed);
     if(namedDeadline?.kind==='clarify'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);say('Which saved exam or project do you mean? Try “How many days until my Networks exam?” Nothing changed.');return;
     }
-    const brief:ProjectBriefRequest|null=deadlineReviewBrief??horizonBrief??(datedBrief?.kind==='review'?datedBrief.request:namedDeadline?.kind==='review'?namedDeadline.request:projectBriefIntent(trimmed));
+    const brief:ProjectBriefRequest|null=deadlineReviewBrief??horizonBrief??(datedBrief?.kind==='review'?datedBrief.request:focusBrief??(namedDeadline?.kind==='review'?namedDeadline.request:projectBriefIntent(trimmed)));
     if(brief){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
@@ -2854,6 +2857,12 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
       void onVerifyCards(projects).then(ok=>{
         if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
         if(!ok||brief.deadlineOnly&&(!archiveLive.current.projectsReady||archiveLive.current.projectsSaving||archiveLive.current.busy)||verifiedSnapshot!==undefined&&(latestBriefSnapshot.current!==verifiedSnapshot||profileDayKey(new Date(Date.now()),timeZone)!==today)){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
+        if(brief.deadlineFocus){
+          const rows=projectDeadlineFocusRows(projects,brief.kind,today,timeZone);
+          if(!rows){say('I couldn’t verify the complete saved card list. Open Cards and check it before we compare dates.');setShowCardsLink(true);return;}
+          setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief,verifiedSnapshot});
+          say(deadlineFocusReply(rows,brief));return;
+        }
         setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief,verifiedSnapshot});
         if(brief.deadlineOnly){
           const matches=projectBrief(projects,brief,today,timeZone);
@@ -3600,10 +3609,10 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     } else if (intent.kind === 'study_progress') {
       say('Try “How much did I study this week?” to check your saved study minutes.');
     } else if (intent.kind === 'next_deadline') {
-      const card = projectsReady ? nextDatedProject(projects, today, intent.examOnly) : null;
-      if (!projectsReady) say('I can’t read your saved cards right now.');
-      else if (!card) say(`No upcoming ${intent.examOnly ? 'exam' : 'deadline'} is saved in your cards on this device.`);
-      else say(`“${card.title}” is on ${formatProjectDate(card.dueDate)}.${card.nextStep ? ' Next: ' + card.nextStep : ''}`);
+      // The ordinary deadline-focus route above verifies the entire owner
+      // card snapshot and all same-date ties. Never fall back to a single
+      // cached card if a future parser adds another deadline phrasing.
+      say('Ask “When is my next exam?” or “When is my next deadline?” for your verified saved dates.');
     } else if (intent.kind === 'rest') {
       say(chooseVoice('tired',recentReplies,voice)+' Your plan stays as it is.');
     } else {
@@ -3920,6 +3929,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
       ...(onStudySlots?[{section:'work',label:'Plan quiet study time',keywords:["schedule exam preparation"],action:()=>quickSubmit('Plan quiet study time')},{section:'work',label:'Study delayed',keywords:["reschedule missed move study"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!protectedReady||!!taskError,action:()=>quickSubmit('Reschedule my delayed study session')}]:[]),
       ...(onCaptureSyllabus?[{section:'recall',label:'Draft exam chapters',keywords:["syllabus subjects topics"],action:()=>fillComposer('Add chapters: ')}]:[]),
       {section:'cards',label:'Show my exams',keywords:["upcoming due exams deadlines"],action:()=>quickSubmit('What exams do I have?')},
+      {section:'cards',label:'Compare card priorities',hint:'See the earliest tied dates, date review and your important flags.',keywords:['prioritize exams projects priority comparison next exam deadline focus first'],disabled:!projectsReady||projectsSaving||busy||!onVerifyCards,action:()=>quickSubmit('Compare my card priorities')},
       {section:'cards',label:'Find a saved deadline',hint:'See a named exam or project date and calendar days remaining.',keywords:['countdown days until date deadline exam project'],disabled:!projectsReady||projectsSaving||busy,action:()=>fillComposer('How many days until my ','Enter the exact saved name with exam or project, for example “How many days until my Networks exam?”')},
       ...(onCardDeadline?[{section:'cards',label:'Change exam date',hint:'Review a saved exam’s new deadline.',keywords:["deadline reschedule move"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{section:'records',label:'Log card progress',keywords:["note milestone report progress"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{section:'records',label:'Review a text file',hint:'Choose a local text or Word file and review one note.',keywords:["evidence proof document file word docx"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Review a text file for project ','Try “Review a text file for project Portfolio”. Choose a text or Word file yourself, then review the excerpt before saving.')},{section:'learning',label:'Plan a saved next step',keywords:["schedule next action project"],disabled:!timedDraftReady()||!projectsReady,action:()=>fillComposer('Plan my next step for project ','Try “Plan my next step for project Portfolio tomorrow for 25 minutes”. Nothing is added until you review it.')}, {section:'learning',label:'Change next step',keywords:["update project goal"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{section:'cards',label:'Change project date',hint:'Review a saved project’s new deadline.',keywords:["deadline reschedule move"],disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),
       {section:'cards',label:'Draft a project',keywords:["add project goal portfolio"],disabled:!projectsReady||busy,action:()=>fillComposer('Add project: ','Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. The date and next step are optional.')},
@@ -3984,6 +3994,18 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     const back=BackHandler.addEventListener('hardwareBackPress',()=>{closeMonth();return true;});
     return()=>back.remove();
   },[monthFocused]);
+  const deadlineFocusOpen=!!briefContext?.request.deadlineFocus&&active;
+  const closeDeadlineFocus=()=>{++briefSerial.current;setBriefContext(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());};
+  useEffect(()=>{
+    if(!deadlineFocusOpen)return;
+    composerRef.current?.blur();Keyboard.dismiss();
+    if(Platform.OS==='web'){
+      const handle=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();closeDeadlineFocus();}};
+      document.addEventListener('keydown',handle);return()=>document.removeEventListener('keydown',handle);
+    }
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{closeDeadlineFocus();return true;});
+    return()=>back.remove();
+  },[deadlineFocusOpen]);
   const workloadFocused=!!weekContext?.workloadMap;
   function closeWeekPanel(){
     if(weekContext?.outstanding||weekContext?.workloadMap)++briefSerial.current;
@@ -4075,7 +4097,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
   const referenceFocused=!!referenceContext&&active;
   const targetReviewFocused=!!targetReview&&active;
   const protectedReadFocused=!!protectedRead&&active;
-  const threadHidden=guideOpen||!!dailyReview||!!nowContext||!!prayerTodayContext||workloadFocused||monthFocused||namedNotesFocused||namedStudyFocused||datedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
+  const threadHidden=guideOpen||!!dailyReview||!!nowContext||!!prayerTodayContext||workloadFocused||monthFocused||namedNotesFocused||namedStudyFocused||datedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused||deadlineFocusOpen;
   return (
     <View style={styles.root} testID="x-chat-screen">
       <View style={[styles.chatSurface,threadHidden&&styles.threadHidden]} pointerEvents={threadHidden?'none':'auto'} accessibilityElementsHidden={threadHidden} importantForAccessibility={threadHidden?'no-hide-descendants':'auto'} aria-hidden={threadHidden}>
@@ -4510,7 +4532,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
         {promiseRecap&&active&&(promiseRecap.title?<PromiseProgressPanel owner={ownerId} day={today} zone={timeZone} title={promiseRecap.title} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>:<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>)}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
         {archiveContext&&<ChatProjectArchivePanel key={archiveContext.openedAt+'-'+archiveContext.request.action} request={archiveContext.request} rows={archiveContext.rows} checking={archiveChecking} stale={archiveStale} onOpen={card=>void chooseArchiveTarget(archiveContext,card)} onClose={closeArchiveContext}/>}
-        {briefContext&&(briefContext.request.range?<ProjectHorizonPanel key={JSON.stringify(briefContext.request)} range={briefContext.request.range} summary={horizonRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>:
+        {briefContext&&!briefContext.request.deadlineFocus&&(briefContext.request.range?<ProjectHorizonPanel key={JSON.stringify(briefContext.request)} range={briefContext.request.range} summary={horizonRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>:
           <ProjectBriefPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={briefRows} stale={briefStale} onReadRelated={briefContext.request.relatedTasks?readBriefAgenda:undefined} onOpenRelatedRecord={briefContext.request.relatedTasks&&onOpenLinkedRecord?openBriefAgendaRecord:undefined} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>)}
         {liveStudyStatus&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;
@@ -4601,6 +4623,9 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
           style={({pressed})=>[styles.primary,(liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabled,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={[styles.primaryText,(liveTaskFile || !input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabledText]}>Send</Text></Pressable>
       </View>}
       </View>
+      {briefContext&&deadlineFocusOpen&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
+        <ProjectDeadlineFocusPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={focusBriefRows??[]} stale={briefStale||!focusBriefRows} onOpen={openBriefCard} onClose={closeDeadlineFocus}/>
+      </View>}
       {namedNotes&&namedNotesFocused&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <NamedCardNotesScreen key={JSON.stringify([namedNotes.owner,namedNotes.day,namedNotes.request])} request={namedNotes.request} candidates={namedNotes.rows} day={namedNotes.day} stale={!namedNotesCurrent(namedNotes)} onVerify={()=>verifyNamedNotes(namedNotes)} onClose={()=>{++briefSerial.current;setNamedNotes(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
       </View>}

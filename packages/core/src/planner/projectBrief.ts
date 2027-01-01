@@ -6,9 +6,10 @@ import {datedOverviewIntent} from './weeklyOverview';
 import {validReviewedTaskDate} from './reviewedTaskCreation';
 import {validLifeQuestTimezone} from './onboarding';
 import {historyDays} from './previousDayRecovery';
+import {projectDeadlineFocusRows,type DeadlineFocusMode} from './projectDeadlineFocus';
 
 export type ProjectBriefDate={day:string;scope:'study'|'deadlines'|'both'};
-export type ProjectBriefRequest={kind:'all'|'exam'|'project';title?:string;completed?:boolean;date?:ProjectBriefDate;range?:ProjectBriefRange;deadlineReview?:ProjectDeadlineReview;important?:true;relatedTasks?:true;deadlineOnly?:true;literalTitle?:string};
+export type ProjectBriefRequest={kind:'all'|'exam'|'project';title?:string;completed?:boolean;date?:ProjectBriefDate;range?:ProjectBriefRange;deadlineReview?:ProjectDeadlineReview;important?:true;relatedTasks?:true;deadlineOnly?:true;literalTitle?:string;deadlineFocus?:DeadlineFocusMode};
 const normalized=(text:string)=>text.trim().replace(/\s+/g,' ').toLowerCase();
 
 export type NamedDeadlineBriefIntent={kind:'review';request:ProjectBriefRequest}|{kind:'clarify'};
@@ -115,6 +116,7 @@ function dateItems(card:ProjectCard,query:ProjectBriefDate,timeZone:string):Proj
 export type ProjectBriefRow={id:string;title:string;kind:'exam'|'project';complete:boolean;dueLabel:string;nextStep:string|null;progressCount:number;recentProgress:{date:string;note:string;recordedOn?:string}|null;study:string|null;learning:string|null;dateItems?:ProjectBriefDateItems;taskLinkCount?:number;deadlineState?:ProjectDeadlineState};
 export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRequest,today:string,timeZone:string):ProjectBriefRow[]{
  if(!validProjectDate(today)||request.date&&!validReviewedTaskDate(request.date.day,today))return [];
+ if(request.deadlineFocus)return projectDeadlineFocusRows(cards,request.kind,today,timeZone)??[];
  if(request.deadlineOnly){
   if(!request.title||!validLifeQuestTimezone(timeZone))return [];
   const names=new Set([normalized(request.title),...(request.literalTitle?[normalized(request.literalTitle)]:[])]);

@@ -4770,6 +4770,42 @@ def native_deadline_review():
     fill_chat_command("When is my Cedar open ended project?");button("Send message")
     assert_result_keyboard_closed();ui.scroll_find("No deadline saved");ui.scroll_find("No countdown");ui.capture("native-named-deadline-undated")
     button("Close card overview",scroll=True)
+    # Compare two real authored exams sharing the next date through the
+    # dedicated focused route. Keep the existing named/date review assertions.
+    focus_day=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    fill_chat_command("Add cards: exam: AA Cedar focus one due "+focus_day.isoformat()+"; exam: AB Cedar focus two due "+focus_day.isoformat())
+    button("Send message");ui.scroll_find("Review your new cards");button("Save selected cards",scroll=True);ui.scroll_find("Saved 2 new cards.",exact=False)
+    current_day=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
+    if current_day!=focus_day:
+        # A genuine midnight during authorship changes the actual date. Use
+        # the ordinary editor for both exact cards, not a simulated clock.
+        button("Home");button("Cards",scroll=True)
+        for name in ("AA Cedar focus one","AB Cedar focus two"):
+            button("Open card: "+name,scroll=True);button("Edit "+name,scroll=True)
+            fill("Deadline",current_day.isoformat(),clear=True);button("Save card",scroll=True);ui.scroll_find("Due today")
+            button("Show all cards",scroll=True)
+        button("Home");button("Chat with X",scroll=True)
+    fill_chat_command("Which exam should I focus on first?");button("Send message")
+    ui.find("Exam priorities");assert_focused_deadline_keyboard_closed()
+    ui.scroll_find("AA Cedar focus one");ui.scroll_find("AB Cedar focus two");ui.scroll_find("Due today")
+    ui.find("Close deadline review");ui.capture("native-deadline-focus-tied")
+    def visible_tab(prefix):
+        matches=[n.get("content-desc") for n in ui.ui_tree().iter("node") if re.fullmatch(re.escape(prefix)+r" [0-9]+",n.get("content-desc","")) and ui.visible_bounds(n)]
+        assert len(matches)==1,"Expected one exact focused deadline tab: "+prefix
+        return matches[0]
+    date_tab=visible_tab("Date review");assert int(date_tab.rsplit(" ",1)[1])>=1
+    button(date_tab);ui.scroll_find("Past dates and cards without a valid date. Not proof of missed work.")
+    ui.capture("native-deadline-focus-review")
+    button(visible_tab("Next date"));ui.scroll_find("AB Cedar focus two")
+    ui.adb("shell","input","keyevent","KEYCODE_BACK");ui.find("Message X")
+    fill_chat_command("When is my next exam?");button("Send message");ui.find("Next saved exam")
+    assert_focused_deadline_keyboard_closed();ui.scroll_find("AB Cedar focus two")
+    matches=[n.get("content-desc") for n in ui.ui_tree().iter("node") if re.fullmatch(r"Open AB Cedar focus two · card [0-9]+",n.get("content-desc","")) and ui.visible_bounds(n)]
+    if not matches:
+        ui.swipe_agenda_list(ui.ui_tree(),down=True)
+        matches=[n.get("content-desc") for n in ui.ui_tree().iter("node") if re.fullmatch(r"Open AB Cedar focus two · card [0-9]+",n.get("content-desc","")) and ui.visible_bounds(n)]
+    assert len(matches)==1,"Expected the exact new second exam action"
+    button(matches[0],scroll=True);ui.scroll_find("AB Cedar focus two");button("Chat");ui.find("Message X")
     fill_chat_command("What is due today?");button("Send message");ui.scroll_find("Still open today")
     assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None, "Daily work view must release the composer"
     ui.scroll_find("Fixed time is not unfinished work.",exact=False)
@@ -5798,6 +5834,24 @@ def assert_result_keyboard_closed(*,focused_month=False):
         if (month_result_keyboard_clear(tree,height) if focused_month else result_composer_clear(tree,height)):return
         time.sleep(.25)
     raise AssertionError("Review/result did not release composer focus or restore the full viewport")
+
+
+def assert_focused_deadline_keyboard_closed():
+    display=ui.adb("shell","wm","size").decode(errors="replace")
+    sizes=re.findall(r"size:\s*(\d+)x(\d+)",display)
+    assert sizes,"Cannot verify emulator display geometry"
+    height=int(sizes[-1][1]);until=time.monotonic()+15
+    while time.monotonic()<until:
+        tree=ui.ui_tree();nodes=list(tree.iter("node"))
+        ime=any(".inputmethod." in n.get("package","").lower() and ui.visible_bounds(n) for n in nodes)
+        editor=any(n.get("class")=="android.widget.EditText" and (n.get("focused")=="true" or n.get("content-desc")=="Message X") for n in nodes)
+        panel=[n for n in nodes if n.get("resource-id")=="chat-deadline-focus" and ui.visible_bounds(n)]
+        close=[n for n in nodes if n.get("content-desc")=="Close deadline review" and ui.visible_bounds(n)]
+        if not ime and not editor and len(panel)==1 and len(close)==1:
+            b=ui.visible_bounds(panel[0]);c=ui.visible_bounds(close[0])
+            if b and c and b[1]<=height*.15 and b[3]>=height*.85 and b[3]<=height and b[1]<=c[1]<c[3]<=b[3] and close[0].get("enabled")=="true":return
+        time.sleep(.25)
+    raise AssertionError("Deadline focus did not hide the composer or restore the full focused viewport")
 
 
 def named_promise_progress():
