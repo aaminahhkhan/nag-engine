@@ -633,8 +633,6 @@ async function verify(browser, width, height) {
       console.log(`PASS ${width}px: rainy-window Escape cancels trace and clear, leaves zoom, restores focus and keeps saved art`);
     }
 
-    await verifyNapReplay(page,width);
-
     console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);
   } finally {
     await context.close();
@@ -684,7 +682,17 @@ async function retryMissingRoomArt(browser) {
 (async()=>{
   const browser = await chromium.launch({headless:true});
   try {
-    for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) await verify(browser,width,height);
+    for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) {
+      const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,
+        reducedMotion:width===430?'reduce':'no-preference'});
+      try {
+        await page.goto(process.env.LIFEQUEST_QA_URL ?? 'http://127.0.0.1:8765/');
+        await verifyNapReplay(page,width);
+      } finally {
+        await page.close();
+      }
+      await verify(browser,width,height);
+    }
     await verifyDesktopPlane(browser);
     await retryMissingRoomArt(browser);
   } finally {
