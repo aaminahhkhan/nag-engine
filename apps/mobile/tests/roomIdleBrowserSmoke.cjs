@@ -338,6 +338,13 @@ async function checkSharedFurniture(browser,width,height) {
 
     await Promise.all([button(first,'Read book').tap(),button(second,'Candle, Lit').tap()]);
     await waitForSaved(first,{lampOn:false,candleOn:false,bookPage:1,wateredOn:afterWater.wateredOn});
+    // Save a history from a room where the player has already found the cupboard.
+    // This keeps its first-visit unlock independent of the recovery under test.
+    await button(first,'Cupboard ›').tap();
+    await button(first,'‹ Chair').waitFor();
+    await waitForSaved(first,{cupboardUnlocked:true});
+    await button(first,'‹ Chair').tap();
+    await button(first,'Cupboard ›').waitFor();
     const snapshot=await stored(first);
     await first.reload();
     await first.getByTestId('room-wall-lamp-unlit').waitFor();
@@ -350,10 +357,43 @@ async function checkSharedFurniture(browser,width,height) {
     await first.reload();
     await first.getByTestId('x-chair').waitFor();
     const damaged=await openObjects(first);
-    await damaged.getByText('Could not load saved room settings. Reopen the room to retry.',{exact:true}).waitFor();
-    assert.equal(await damaged.getByRole('button',{name:'Wall lamp, Lit',exact:true}).isEnabled(),false);
-    assert.equal(await stored(first),'{invalid','An unreadable room must retain its saved bytes');
-    console.log(width+' px: unreadable furniture bytes stay untouched; two rooms retain both sequential and concurrent furniture actions after reload');
+    const errorPattern=/Could not load saved room settings\./;
+    await damaged.getByText(errorPattern).waitFor();
+    const retry=damaged.getByRole('button',{name:'Retry room settings',exact:true});
+    await retry.waitFor({timeout:2500});
+    assert.equal(await damaged.getByRole('button',{name:/Wall lamp|Curtains/}).count(),0,
+      'The sheet must not guess furniture status before reading saved settings');
+    const bounds=await retry.boundingBox();
+    assert.ok(bounds && bounds.height>=44 && bounds.width>=44);
+    await retry.tap();
+    await damaged.getByText(errorPattern).waitFor();
+    assert.equal(await stored(first),'{invalid','Retry must retain unreadable bytes');
+
+    await button(first,'Back to room').tap();
+    await button(first,'Cupboard ›').tap();
+    await button(first,'‹ Chair').waitFor();
+    const cupboard=await openObjects(first);
+    await cupboard.getByText(errorPattern).waitFor();
+    assert.equal(await cupboard.getByRole('button',{name:/Read by the rug|Blanket/}).count(),0);
+    await second.evaluate(({key,snapshot})=>localStorage.setItem(key,snapshot),{key,snapshot});
+    const cupboardRetry=cupboard.getByRole('button',{name:'Retry room settings',exact:true});
+    await cupboardRetry.focus();
+    await first.keyboard.press('Enter');
+    const recoveredBook=cupboard.getByRole('button',{name:'Read by the rug, 1 page read',exact:true});
+    await recoveredBook.waitFor();
+    assert.ok(await recoveredBook.isEnabled(),'The recovered room offers its exact saved action');
+    assert.ok(await cupboard.evaluate(node=>node.contains(document.activeElement)),'Focus stays in the cupboard sheet after retry');
+    assert.equal(await stored(first),snapshot,'Successful recovery must preserve the exact saved settings');
+    await recoveredBook.tap();
+    await cupboard.waitFor({state:'hidden'});
+    await waitForSaved(first,{lampOn:false,candleOn:false,bookPage:2,wateredOn:afterWater.wateredOn});
+    await button(first,'‹ Chair').tap();
+    await button(first,'Cupboard ›').waitFor();
+    await first.getByTestId('room-crossing-world').waitFor({state:'detached'});
+    await first.getByTestId('room-wall-lamp-unlit').waitFor();
+    assert.equal(JSON.parse(await stored(first)).bookPage,2);
+    console.log(width+' px: Furniture retry works on both sides and preserves the original unreadable or verified history');
+
   } finally {
     await context.close();
   }

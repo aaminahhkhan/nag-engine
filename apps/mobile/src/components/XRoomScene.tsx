@@ -704,7 +704,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
       onClose={()=>{setHideSeekOpen(null);noteRoomInteraction();}}/>}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready} wateredToday={roomLiving.wateredToday}
-      error={roomLiving.error} onAction={touchFurniture}
+      error={roomLiving.error} onRetry={roomLiving.retryLoad} onAction={touchFurniture}
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
@@ -999,7 +999,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
       pose={spot} outfit={outfit} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
     {open && !crossing && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
       ready={roomLiving.ready} wateredToday={roomLiving.wateredToday} error={roomLiving.error}
-      onAction={touchFurniture} onClose={()=>setLivingOpen(false)}/>}
+      onRetry={roomLiving.retryLoad} onAction={touchFurniture} onClose={()=>setLivingOpen(false)}/>}
     {closeUp && <View ref={closeUpRef} style={styles.zoomStage} pointerEvents={lettersFromDrawer?'none':'auto'}
       accessibilityElementsHidden={lettersFromDrawer} importantForAccessibility={lettersFromDrawer?'no-hide-descendants':'auto'}
       aria-hidden={lettersFromDrawer} accessibilityLabel={closeUpLabel}

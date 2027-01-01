@@ -12,6 +12,7 @@ type Props = {
   ready: boolean;
   wateredToday: boolean;
   error: string;
+  onRetry: () => void;
   onAction: (action: RoomLivingAction) => Promise<boolean>;
   onClose: () => void;
 };
@@ -33,8 +34,8 @@ type FurnitureAction=(typeof chairActions[number]|typeof cupboardActions[number]
  * choosing an action updates a physical object, then closes this tiny sheet.
  * Never build a second fake room or a separate furniture currency here.
  */
-export default function RoomLivingPanel({ side, state, ready, error, wateredToday: watered, onAction, onClose }: Props) {
-  const panel = usePanelKeyboard('room-furniture', onClose);
+export default function RoomLivingPanel({ side, state, ready, error, wateredToday: watered, onRetry, onAction, onClose }: Props) {
+  const panel = usePanelKeyboard('room-furniture', onClose, ready ? 'ready' : error ? 'unreadable' : 'loading');
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -76,10 +77,13 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
       </View>
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!ready && !error && <Text style={styles.detail}>Loading room…</Text>}
-      <ScrollView contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled"
+      {!ready && !!error && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
+        <Text style={styles.name}>Retry room settings</Text>
+      </Pressable>}
+      {ready && <><ScrollView contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         {entries.map(entry => {
-          const disabled = !ready || (entry.action === 'water-plant' && watered) ||
+          const disabled = (entry.action === 'water-plant' && watered) ||
             (entry.action==='wardrobe'&&!state.cupboardUnlocked);
           return <Pressable key={entry.action} accessibilityRole="button"
             accessibilityLabel={entry.title + ', ' + status[entry.action]}
@@ -92,7 +96,7 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
           </Pressable>;
         })}
       </ScrollView>
-      <Text style={styles.hint}>You can also touch these objects directly in the room.</Text>
+      <Text style={styles.hint}>You can also touch these objects directly in the room.</Text></>}
     </View>
   </View>;
 }
@@ -107,6 +111,7 @@ const styles=StyleSheet.create({
   close: { ...buttonArt.tile, minWidth: 44, minHeight: 44, alignItems: 'center',
     justifyContent: 'center',
   },
+  retry: { ...buttonArt.tile, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   closeText: { ...buttonArt.label, fontSize: 18 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   item: { ...buttonArt.tile, minHeight: 58, width: '48%',

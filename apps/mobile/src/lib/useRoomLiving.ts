@@ -19,6 +19,7 @@ export function useRoomLiving(ownerKey: string) {
   const session=useRef<{key:string;tail:Promise<unknown>}|null>(null);
   const [readyKey,setReadyKey]=useState<string|null>(null);
   const [error,setError]=useState('');
+  const [readAttempt,setReadAttempt]=useState(0);
   const [line,setLine]=useState('Make yourself comfortable.');
   const recent=useRef<string[]>([]);
   useEffect(()=>{
@@ -34,10 +35,11 @@ export function useRoomLiving(ownerKey: string) {
       setReadyKey(key);
     }).catch(()=>{
       if(session.current!==scope)return;
-      setError('Could not load saved room settings. Reopen the room to retry.');
+      setError('Could not load saved room settings. Your settings were left untouched.');
     });
     return ()=>{if(session.current===scope)session.current=null;};
-  },[key]);
+  },[key,readAttempt]);
+  const retryLoad=useCallback(()=>setReadAttempt(value=>value+1),[]);
   const interact=useCallback((action:RoomLivingAction,speakerAvailable=true)=>{
     const scope=session.current;
     if(readyKey!==key||scope?.key!==key)return Promise.resolve(undefined);
@@ -77,5 +79,5 @@ export function useRoomLiving(ownerKey: string) {
     return pending;
   },[key,readyKey,setDay]);
   const ready=readyKey===key;
-  return {state:ready?state:ROOM_LIVING_DEFAULT,interact,line,error,ready,wateredToday:ready&&state.wateredOn===day};
+  return {state:ready?state:ROOM_LIVING_DEFAULT,interact,line,error,ready,retryLoad,wateredToday:ready&&state.wateredOn===day};
 }
