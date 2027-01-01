@@ -460,7 +460,7 @@ export function pausedRevisionMatchesResult(draft:PausedRevisionRound,round:Revi
  * the existing spaced-review schedule. A changed/deleted question must not
  * inherit older results, and a nonmatching newest record cannot expose an
  * even older answer. */
-export function latestRevisionAttempts(questions:readonly RevisionQuestion[],progress:readonly ProjectProgress[],today:string):{matched:number;missed:RevisionQuestion[];withoutResult:number}|null{
+export function latestRevisionEvidence(questions:readonly RevisionQuestion[],progress:readonly ProjectProgress[],today:string):Map<string,boolean>|null{
   if(!validProjectDate(today)||!questions.every(validRevisionQuestion)||new Set(questions.map(q=>q.id)).size!==questions.length||!Array.isArray(progress))return null;
   const latest=new Map<string,{answer:RevisionAnswer;day:string}>();
   const rounds=new Set<string>();
@@ -472,15 +472,18 @@ export function latestRevisionAttempts(questions:readonly RevisionQuestion[],pro
     rounds.add(r.id);
     for(const answer of r.answers)if(!latest.has(answer.question.id))latest.set(answer.question.id,{answer,day:r.day});
   }
-  let matched=0;const missed:RevisionQuestion[]=[];
+  const evidence=new Map<string,boolean>();
   for(const q of questions){
     const result=latest.get(q.id);
     // No schedule means newly-authored or changed content; a prior history
     // entry must not restore a grade for an unscheduled, changed card.
     if(!q.schedule||!result||result.day>today||result.day<q.schedule.lastReviewedOn||
       !sameRevisionQuestion({...q,schedule:undefined},{...result.answer.question,schedule:undefined}))continue;
-    matched++;
-    if(!result.answer.recalled)missed.push(q);
+    evidence.set(q.id,result.answer.recalled);
   }
-  return {matched,missed,withoutResult:questions.length-matched};
+  return evidence;
+}
+export function latestRevisionAttempts(questions:readonly RevisionQuestion[],progress:readonly ProjectProgress[],today:string):{matched:number;missed:RevisionQuestion[];withoutResult:number}|null{
+  const evidence=latestRevisionEvidence(questions,progress,today);
+  return evidence?{matched:evidence.size,missed:questions.filter(q=>evidence.get(q.id)===false),withoutResult:questions.length-evidence.size}:null;
 }

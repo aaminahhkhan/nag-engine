@@ -261,6 +261,7 @@ export * from './planner/learningSchedule';
 export * from './planner/namedRevisionBooking';
 export * from './planner/studyRecall';
 export * from './planner/chatNamedRecall';
+export * from './planner/chapterPracticeEvidence';
 
 export * from "./planner/reviewedProtectedBatch";
 

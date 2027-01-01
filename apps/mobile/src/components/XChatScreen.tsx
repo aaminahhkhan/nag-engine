@@ -1,4 +1,6 @@
 import ChatChapterPlanChoices from './ChatChapterPlanChoices';
+import ChatChapterPracticeEvidence from './ChatChapterPracticeEvidence';
+import {parseChapterPracticeRequest,chapterPracticeEvidence,makeNamedRecallSeedForChapter,type ChapterPracticeEvidence} from '@foundation/core';
 import {parseChatNamedRecall,namedRecallChoices,verifyNamedRecallSeed,type NamedRecallSeed} from '@foundation/core';
 import {parseChatChapterPlan,makeChatChapterPlanSeed,verifyChatChapterPlanSeed,chatChapterPlanChoices,type ChatChapterPlanSeed} from '@foundation/core';
 import {chatTaskReminderRead,explainTaskReminder,isPrivateTaskReminderQuestion,type ChatTaskReminderSource} from '@foundation/core';
@@ -732,7 +734,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   type CardReviewIntent={kind:'named-focus';request:NamedFocusRequest}|{kind:'completion';request:ChatCardCompletionRequest}|{kind:'check-in';request:ChatCardCheckInRequest}|{kind:'file';request:ChatCardFileRequest}|{kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest}|{kind:'learning-task';request:LearningScheduleRequest}|{kind:'card-next-task';request:CardNextTaskRequest};
   const [deadlineChoices,setDeadlineChoices]=useState<{owner:string;day:string;zone:string;intent:CardReviewIntent;cards:ProjectCard[];selected:string|null}|null>(null);
   const [chapterChoices,setChapterChoices]=useState<{owner:string;day:string;zone:string;snapshot:string;choices:(ChatChapterPlanSeed|NamedRecallSeed)[];selected:number|null;mode?:'recall'}|null>(null);
-  const cardReviewOpen=!!deadlineChoices||!!chapterChoices;
+  const [chapterEvidence,setChapterEvidence]=useState<{owner:string;day:string;zone:string;snapshot:string;evidence:ChapterPracticeEvidence}|null>(null);
+  const chapterEvidenceRef=useRef(chapterEvidence);chapterEvidenceRef.current=chapterEvidence;
+  const cardReviewOpen=!!deadlineChoices||!!chapterChoices||!!chapterEvidence;
   const chapterChoicesRef=useRef(chapterChoices);chapterChoicesRef.current=chapterChoices;
   const [deadlineOpening,setDeadlineOpening]=useState<'exam'|'project'|'project-date'|'next-step'|'progress'|'file'|'revision'|'learning-task'|'card-next-task'|'check-in'|'completion'|'named-focus'|false>(false);
   const deadlineSerial=useRef(0),deadlineLock=useRef(false);
@@ -747,25 +751,25 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   }
   const deadlineStale=!!deadlineChoices&&(deadlineChoices.owner!==ownerId||deadlineChoices.day!==today||deadlineChoices.zone!==timeZone||!projectsReady||
     deadlineChoices.cards.some(card=>!verifyCardSeed(seedFor(card,deadlineChoices.intent,deadlineChoices.owner,deadlineChoices.day,deadlineChoices.zone),ownerId,today,timeZone,projects)));
-  async function openChapterSeed(seed:ChatChapterPlanSeed|NamedRecallSeed,choiceContext?:NonNullable<typeof chapterChoices>){
+  async function openChapterSeed(seed:ChatChapterPlanSeed|NamedRecallSeed,choiceContext?:NonNullable<typeof chapterChoices>,evidenceContext?:NonNullable<typeof chapterEvidence>){
     const named='kind'in seed;
     if(deadlineLock.current||!onVerifyCards||(named?!onNamedRecall:!onCardDeadline)||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError)return;
-    if(choiceContext&&learningDraftLive.current.input.trim()){say('Send or clear your unsent message before opening the study review.');return;}
-    const exact=()=>{const live=learningDraftLive.current;return live.active&&live.projectsReady&&!live.busy&&!live.offlineAgenda&&!live.agendaLoading&&!live.taskError&&!live.input.trim()&&profileDayKey(new Date(),seed.zone)===seed.day&&(named?!!verifyNamedRecallSeed(seed,live.ownerId,live.today,live.timeZone,live.projects):verifyChatChapterPlanSeed(seed,live.ownerId,live.today,live.timeZone,live.projects))&&(!choiceContext||chapterChoicesRef.current===choiceContext&&JSON.stringify(live.projects)===choiceContext.snapshot);};
-    if(choiceContext&&!exact()){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');closeDeadlineChoices();return;}
+    if((choiceContext||evidenceContext)&&learningDraftLive.current.input.trim()){say('Send or clear your unsent message before opening the study review.');return;}
+    const exact=()=>{const live=learningDraftLive.current;return live.active&&live.projectsReady&&!live.busy&&!live.offlineAgenda&&!live.agendaLoading&&!live.taskError&&!live.input.trim()&&profileDayKey(new Date(),seed.zone)===seed.day&&(named?!!verifyNamedRecallSeed(seed,live.ownerId,live.today,live.timeZone,live.projects):verifyChatChapterPlanSeed(seed,live.ownerId,live.today,live.timeZone,live.projects))&&(!choiceContext||chapterChoicesRef.current===choiceContext&&JSON.stringify(live.projects)===choiceContext.snapshot)&&(!evidenceContext||chapterEvidenceRef.current===evidenceContext&&JSON.stringify(live.projects)===evidenceContext.snapshot);};
+    if((choiceContext||evidenceContext)&&!exact()){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');closeDeadlineChoices();return;}
     const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening('exam');
     try{
       const ok=await onVerifyCards(projects);
       if(serial!==deadlineSerial.current)return;
-      if(!ok||!exact()){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');setChapterChoices(null);return;}
-      setChapterChoices(null);composerRef.current?.blur();Keyboard.dismiss();
+      if(!ok||!exact()){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');setChapterChoices(null);setChapterEvidence(null);return;}
+      setChapterChoices(null);setChapterEvidence(null);composerRef.current?.blur();Keyboard.dismiss();
       if(named){if(seed.questions.length){say('Here are the questions you saved for those chapters. Choose what to practise; nothing is graded or saved yet.');onNamedRecall?.(seed);}}
       else{say('I found those saved chapters. Choose the days and minutes you can spare, then review. Nothing has been scheduled yet.');onCardDeadline?.(seed);}
     }catch{if(serial===deadlineSerial.current)say('I couldn’t verify the saved chapters. Nothing changed.');}
     finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}
   }
   function closeDeadlineChoices(){
-    ++deadlineSerial.current;deadlineLock.current=false;setDeadlineOpening(false);setDeadlineChoices(null);setChapterChoices(null);
+    ++deadlineSerial.current;deadlineLock.current=false;setDeadlineOpening(false);setDeadlineChoices(null);setChapterChoices(null);setChapterEvidence(null);
   }
   useEffect(()=>{closeDeadlineChoices();return()=>{++deadlineSerial.current;deadlineLock.current=false;};},[ownerId,active]);
   async function openCardReview(card:ProjectCard,intent:CardReviewIntent){
@@ -1069,7 +1073,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     composerRef.current?.blur();Keyboard.dismiss();
     const node=webFeed();
     const anchor=taskReviewAnchor.current;
-    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':workload?'[data-testid="chat-workload-review-anchor"]':checkIn?'[data-testid="chat-check-in-anchor"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
+    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':workload?'[data-testid="chat-workload-review-anchor"]':checkIn?'[data-testid="chat-check-in-anchor"]':chapterEvidence?'[data-testid="chapter-practice-evidence"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
     if(node&&typeof document!=='undefined'){
       const focused=document.activeElement as HTMLElement|null;
       if(focused&&(node.contains(focused)||['Go to task review','Go to task file review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update','Go to syllabus review','Go to card review','Go to check-in review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
@@ -1479,7 +1483,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     advance();
     const id=setInterval(advance,1000);
     return()=>clearInterval(id);
-  },[liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,chapterChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
+  },[liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,chapterChoices,chapterEvidence,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   useEffect(()=>{
     if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
   },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
@@ -1506,7 +1510,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     setRestSuggestionPending(null);
     if(liveProgress||mixed||!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||cardReviewOpen||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
     suggestWork(pending.until,true);
-  },[restSuggestionPending,liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,chapterChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
+  },[restSuggestionPending,liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,chapterChoices,chapterEvidence,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
@@ -1576,6 +1580,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       setInput('');socialSeed.current=null;
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       say(chatModeReply(modeQuestion,!!aiConfig));startFollowing(true);return;
+    }
+    if(chapterEvidence&&!detectChatSupport(trimmed)){
+      setInput('');startFollowing(true);
+      if(/^(cancel|close|discard|stop)(?: (?:the |my )?practice review)?[.!?]?$/i.test(trimmed)){closeDeadlineChoices();say('Closed the practice review. Nothing changed.');}
+      else say('Open a chapter from the practice review or close it first. Nothing changed.');
+      return;
     }
     if(chapterChoices&&!detectChatSupport(trimmed)){
       setInput('');startFollowing(true);
@@ -1656,6 +1666,23 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setMonthContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setDatedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
+    const practiceRequest=parseChapterPracticeRequest(trimmed);
+    if(practiceRequest){
+      setMessages(previous=>[...previous,{from:'you',text:'Review saved chapter practice evidence'}]);
+      if(learningDraftLive.current.blocked||liveStudyStatus||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!onVerifyCards||!onNamedRecall||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved chapter evidence right now. Reload Cards and ask again. Nothing changed.');return;}
+      const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening('exam');
+      const snapshot=JSON.stringify(projects),owner=ownerId,day=today,zone=timeZone;
+      void (async()=>{try{
+       const ok=await onVerifyCards(projects),live=learningDraftLive.current;
+       if(serial!==deadlineSerial.current)return;
+       if(!ok||!live.active||!live.projectsReady||live.ownerId!==owner||live.today!==day||live.timeZone!==zone||live.busy||live.offlineAgenda||live.agendaLoading||live.taskError||live.input.trim()||profileDayKey(new Date(),zone)!==day||JSON.stringify(live.projects)!==snapshot){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');return;}
+       const evidence=chapterPracticeEvidence(projects,practiceRequest,day);
+       if(!evidence||!evidence.matchedExams&&!evidence.unverifiedCards){say('No matching active exam is saved. Check Cards first. Nothing changed.');setShowCardsLink(true);return;}
+       composerRef.current?.blur();Keyboard.dismiss();say('Here are the chapters with actual saved practice signals. I can’t tell how well you know a topic just from a checkmark. Choose a chapter if you want to practise.');revealNewTaskReview.current=true;setChapterEvidence({owner,day,zone,snapshot,evidence});
+      }catch{if(serial===deadlineSerial.current)say('I couldn’t verify your saved chapter evidence. Nothing changed.');}
+      finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}})();return;
+    }
     const namedRecall=parseChatNamedRecall(trimmed);
     const chapterPlan=namedRecall??parseChatChapterPlan(trimmed);
     if(chapterPlan){
@@ -3611,6 +3638,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {section:'cards',label:'Show my projects',keywords:["project goals list"],action:()=>quickSubmit('Show my projects')},
       ...(historyProjects&&onCardArchive?[{section:'cards',label:'Archived cards',keywords:["closed completed history"],disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda,action:()=>quickSubmit('Show my archived cards')}]:[]),
       {section:'recall',label:'Revisit missed recall',hint:'Choose questions missed in your last saved attempts.',keywords:['incorrect quiz flashcards questions wrong'],disabled:!projectsReady||busy,action:()=>quickSubmit('Show missed recall questions')},
+      ...(onNamedRecall?[{section:'recall',label:'Review chapter practice',hint:'See actual latest answers, due dates and your own confidence.',keywords:['weak topics practise missed confidence study review'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>quickSubmit('Which topics should I practise?')}]:[]),
       ...(onNamedRecall?[{section:'recall',label:'Quiz on saved chapters',hint:'Choose exact authored questions; early practice keeps review dates.',keywords:['quiz chapters topic recall saved questions'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Quiz me on ','Enter a saved chapter name or range, e.g. chapters 3–4. No questions are generated.')}]:[]),
       {section:'recall',label:'Review due recall',hint:'See saved questions that are due.',keywords:["flashcards quiz revision revise"],disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
       {section:'recall',label:'Recall this week',keywords:["flashcards revision revise spaced repetition"],disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise this week?')},
@@ -4114,6 +4142,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             </>}
           </>}
         </View>}
+        {chapterEvidence&&chapterEvidence.owner===ownerId&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }}><ChatChapterPracticeEvidence evidence={chapterEvidence.evidence}
+          stale={!projectsReady||chapterEvidence.day!==today||chapterEvidence.zone!==timeZone||chapterEvidence.snapshot!==JSON.stringify(projects)}
+          disabled={!!deadlineOpening||busy||agendaLoading||offlineAgenda||projectsSaving||!!taskError}
+          onOpen={row=>{const seed=makeNamedRecallSeedForChapter(projects,row.cardId,row.chapterId,ownerId,today,timeZone);if(seed?.questions.length)void openChapterSeed(seed,undefined,chapterEvidence);}}
+          onNavigate={()=>{const context=chapterEvidence,keyboard=Platform.OS==='web'&&typeof document!=='undefined'&&!!document.activeElement?.matches(':focus-visible');
+            requestAnimationFrame(()=>{if(chapterEvidenceRef.current!==context)return;goToTaskReview();if(keyboard)requestAnimationFrame(()=>{if(chapterEvidenceRef.current===context)(webFeed()?.querySelector('[data-testid="chapter-practice-evidence"] [role="radio"][aria-checked="true"]') as HTMLElement|null)?.focus({preventScroll:true});});});
+          }} onClose={()=>{closeDeadlineChoices();say('Closed the practice review. Nothing changed.');}}/></View>}
         {chapterChoices&&chapterChoices.owner===ownerId&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
         }}><ChatChapterPlanChoices choices={chapterChoices.choices} selected={chapterChoices.selected} mode={chapterChoices.mode}

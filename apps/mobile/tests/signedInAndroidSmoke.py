@@ -2045,6 +2045,11 @@ def named_chapter_revision():
     button("Syllabus 1: Cedar revision exam, Networking, "+datetime.fromisoformat(deadline).strftime("%-d %b %Y"),scroll=True)
     button("Open selected recall",scroll=True);ui.scroll_find("Chapter quiz");ui.scroll_find("Addresses?")
     ui.capture("native-named-quiz-library");button("Back to Chat");ui.find("Message X")
+    fill_chat_command("Which chapters need practice for exam Cedar revision exam?");button("Send message")
+    ui.scroll_find("Chapter practice review");ui.scroll_find("1 of 2 chapters have practice signals");ui.scroll_find("0 missed · 0 recalled/correct · 1 no matching result")
+    ui.capture("native-chapter-practice-evidence");button("Open chapter practice: 1. Cedar revision exam, Networking: Subnetting",scroll=True)
+    ui.scroll_find("Chapter quiz");ui.scroll_find("Addresses?");button("Back to Chat");ui.find("Message X")
+
     command="Plan revision for Cedar revision exam chapter Subnetting tomorrow from 20:00 to 22:00"
     def open_named_revision():
         fill_chat_command(command);button("Send message");ui.scroll_find("Plan chapter revision")

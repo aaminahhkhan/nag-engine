@@ -43,6 +43,12 @@ export function namedRecallChoices(cards:readonly ProjectCard[],intent:Exclude<C
  }
  return out;
 }
+/** A deliberate exact chapter row may open the same ordinary practice. */
+export function makeNamedRecallSeedForChapter(cards:readonly ProjectCard[],cardId:string,chapterId:string,owner:string,day:string,zone:string):NamedRecallSeed|null{
+ const matches=cards.filter(c=>c.id===cardId);if(matches.length!==1)return null;
+ const chapters=(matches[0].chapters??[]).filter(c=>c.id===chapterId);
+ return chapters.length===1?seedFor(matches[0],chapters,owner,day,zone):null;
+}
 export function verifyNamedRecallSeed(seed:NamedRecallSeed|undefined,owner:string,day:string,zone:string,cards:readonly ProjectCard[]):NamedRecallSeed|null{
  if(!seed||seed.kind!=='named'||seed.owner!==owner||seed.day!==day||seed.zone!==zone)return null;
  const matches=cards.filter(c=>c.id===seed.original.id);if(matches.length!==1)return null;
