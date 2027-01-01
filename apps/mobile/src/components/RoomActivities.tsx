@@ -246,7 +246,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   // Existing detailed experiences are retained until their art is integrated
   // into the physical room. They now launch from in-world affordances rather
   // than an opaque list of feature cards.
-  const modalVisible=game==='falling-stars'||game==='rain'||(loaded&&(game==='puzzle'||game==='hunt'));
+  const modalVisible=windowPending||game==='falling-stars'||game==='rain'||(loaded&&(game==='puzzle'||game==='hunt'));
   useLayoutEffect(()=>{
     if(!modalVisible)return;
     onModalVisibility(true);
@@ -301,6 +301,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
           {game !== 'menu' && action('‹ Back to room objects', () => {
             setGame('menu'); setDiscovery('');
           })}
+          {game==='menu'&&windowPending&&<Text accessibilityLiveRegion="polite" style={styles.helper}>Checking the window…</Text>}
           {game==='menu'&&!!windowNotice&&<Text accessibilityLiveRegion="polite" style={styles.error}>{windowNotice}</Text>}
           {game === 'menu' && <View style={styles.menuRow}>
             <Text style={[styles.helper, styles.flex]}>Choose a labeled object in the room.</Text>

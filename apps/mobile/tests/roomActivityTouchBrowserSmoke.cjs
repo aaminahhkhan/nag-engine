@@ -41,7 +41,24 @@ async function checkCurtainConsent(browser,width,height) {
     const opened=await saved();
     assert.deepEqual(JSON.parse(opened),{...JSON.parse(closed),curtainsOpen:true});
     await button(page,'‹ Back').tap();
+    const drawer=button(page,'Drawer');
+    const target=await drawer.boundingBox();
+    assert.ok(target);
+    const lock='lifequest:'+key;
+    await peer.evaluate(lock=>new Promise(ready=>{
+      void navigator.locks.request(lock,()=>new Promise(resolve=>{
+        window.releaseCurtainLock=resolve;
+        ready();
+      }));
+    }),lock);
     await button(page,'Watch for falling stars').tap();
+    await page.waitForFunction(async lock=>(await navigator.locks.query()).pending.some(entry=>entry.name===lock),lock);
+    await page.touchscreen.tap(target.x+target.width/2,target.y+target.height/2);
+    assert.equal(await page.getByText('The drawer',{exact:true}).count(),0,'A pending window check protects the physical drawer from stray taps');
+    assert.equal(await drawer.count(),0,'Background props stay out of the accessibility tree while the window opens');
+    await page.getByText('Checking the window…',{exact:true}).waitFor();
+    assert.equal(await saved(),opened,'Waiting for the window check must not change saved room settings');
+    await peer.evaluate(()=>window.releaseCurtainLock());
     await button(page,'Start catching').waitFor();
     assert.equal(await saved(),opened,'An already open window requires only a read');
     await button(page,'‹ Back').tap();
