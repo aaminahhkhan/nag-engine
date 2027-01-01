@@ -43,12 +43,10 @@ export function RoomRecycleBinTarget({onPress}:{onPress:()=>void}) {
     testID="room-recycle-bin-opener" style={styles.target} onPress={onPress}/>;
 }
 
-export default function RoomRecycleBin({pages,ready,error}:{pages:RoomNotebook['pages'];ready:boolean;error:string}) {
+export default function RoomRecycleBin({pages}:{pages:RoomNotebook['pages']}) {
   const opened = pages.filter(page=>page.read);
   const [selected,setSelected] = useState<RoomNoteId|null>(null);
   const selectedScrap = selected && opened.some(page=>page.id===selected) ? scraps[selected] : null;
-  if(error)return <Text accessibilityLiveRegion="polite" style={styles.status}>{error}</Text>;
-  if(!ready)return <Text accessibilityLiveRegion="polite" style={styles.status}>Looking through the basket…</Text>;
   if(!opened.length)return <Text style={styles.status}>The basket is empty. A discarded draft can turn up after you open one of X’s notes.</Text>;
   return <>
     <View style={styles.scraps}>

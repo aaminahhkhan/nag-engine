@@ -221,6 +221,11 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   const [notebook, setNotebook] = useState<RoomNotebook>(emptyRoomNotebook);
   const notebookSession = useRef<{saving:boolean}|null>(null);
   const [notebookError, setNotebookError] = useState('');
+  const [notebookReadFailedKey, setNotebookReadFailedKey] = useState<string|null>(null);
+  const [notebookRetry, setNotebookRetry] = useState(0);
+  const [notebookLoadedKey, setNotebookLoadedKey] = useState<string|null>(null);
+  const notebookReady = notebookLoadedKey === noteKey;
+  const notebookReadFailed = notebookReadFailedKey === noteKey;
   const [shelfInspection, setShelfInspection] = useState<{id:string; source:'prop'|'list'} | null>(null);
   const keepsakeId = shelfInspection?.id ?? null;
   const [drawerPage, setDrawerPage] = useState<RoomNoteId | null>(null);
@@ -230,13 +235,12 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   const focusPresent = focus.state.kind === 'running' || focus.state.kind === 'paused';
   const deskReading = focus.state.kind === 'running' && focus.seconds > 0;
   const deskBookmark = focus.state.kind === 'bookmark' || (focus.state.kind==='running' && focus.seconds===0);
-  const hasNote = note === 'held' || note === 'read';
+  const hasNote = notebookReady && (note === 'held' || note === 'read');
   const currentPage = nextRoomNote(notebook, noteDay);
   const drawerEntry = roomNotePages.find(page => page.id === drawerPage);
   const drawerRead = notebook.pages.some(page => page.id === drawerPage && page.read);
   const topDrawerNote = notebook.pages.at(-1);
   const earlierDrawerNotes = notebook.pages.slice(0,-1).reverse();
-  const [notebookLoadedKey,setNotebookLoadedKey] = useState<string|null>(null);
   const topDrawerTitle = roomNotePages.find(page => page.id === topDrawerNote?.id)?.title;
   useEffect(() => {
     const session = {saving:false};
@@ -246,6 +250,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
     setNotebook(emptyRoomNotebook);
     setNotebookError('');
     setNotebookLoadedKey(null);
+    setNotebookReadFailedKey(null);
     if (/^\d{4}-\d{2}-\d{2}$/.test(noteDay ?? '')) {
       void AsyncStorage.getItem(storageKey).then(raw => {
         if (notebookSession.current !== session) return;
@@ -257,15 +262,15 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
           setNote('available');
         }
       }).catch(() => {
-        if (notebookSession.current === session) setNotebookError('Could not read saved notes. Reopen the room to try again.');
+        if (notebookSession.current === session) setNotebookReadFailedKey(noteKey);
       });
     }
     return () => { if (notebookSession.current === session) notebookSession.current = null; };
-  }, [storageKey,noteDay,noteKey]);
+  }, [storageKey,noteDay,noteKey,notebookRetry]);
 
   async function archiveNote(id: RoomNoteId, read: boolean, day?: string) {
     const session = notebookSession.current;
-    if (!session || session.saving) return false;
+    if (!notebookReady || !session || session.saving) return false;
     session.saving = true;
     setNotebookError('');
     const active = () => notebookSession.current === session;
@@ -568,6 +573,18 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   function control(label: string, onPress: () => void, disabled = false, key?: string, testID?: string) {
     return <Pressable key={key} testID={testID} accessibilityRole="button" disabled={disabled} onPress={()=>{noteRoomInteraction();onPress();}}
       style={[styles.control, disabled && styles.disabled]}><Text style={styles.controlText}>{label}</Text></Pressable>;
+  }
+
+  function notebookReadStatus() {
+    return <>
+      <Text style={styles.objectText} accessibilityLiveRegion="polite">
+        {notebookReadFailed ? 'Could not read saved notes.' : 'Reading saved notes…'}
+      </Text>
+      {notebookReadFailed && control('Retry saved notes',()=>{
+        setNotebookReadFailedKey(null);
+        setNotebookRetry(attempt=>attempt+1);
+      })}
+    </>;
   }
 
   function inspectShelfItem(id: string, source: 'prop'|'list' = 'prop') {
@@ -1020,7 +1037,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
       {closeUp==='shelf' && roomTrophies(true)}
       {closeUp==='shelf' && ownsJar && shelfJar(true)}
       {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={inCloseUpDetail?undefined:inspectShelfItem}/>}
-      {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
+      {closeUp==='drawer' && <RoomDrawerScene note={notebookReady ? topDrawerTitle : undefined}
         onOpen={inCloseUpDetail?undefined:()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
         hasPhotos={hasRoomPhotos || hasGiftKeepsakes}
         photoLabel={hasGiftKeepsakes?'Inspect gift keepsakes in the drawer':undefined}
@@ -1029,12 +1046,11 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
           else setPhotoAlbumOpen(true);
         }}
         onLetters={inCloseUpDetail?undefined:()=>{noteRoomInteraction();setDrawerReturnFocus('envelope');setLettersOpen(true);}}/>}
-      {(closeUp!=='drawer' || !notebook.pages.length || !!earlierDrawerNotes.length || !!notebookError || !!drawerEntry || photoAlbumOpen || !!drawerPacket || !hasRoomPhotos) &&
+      {(closeUp!=='drawer' || !notebookReady || !notebook.pages.length || !!earlierDrawerNotes.length || !!notebookError || !!drawerEntry || photoAlbumOpen || !!drawerPacket || !hasRoomPhotos) &&
       <View pointerEvents="box-none" style={isDrawerOverview ? drawerOverviewBounds : StyleSheet.absoluteFill}>
       <ScrollView key={drawerEntry?.id ?? closeUp} style={[styles.zoomDetails, isDrawerOverview && styles.drawerOverviewDetails]}
         contentContainerStyle={styles.zoomContent}>
-        {closeUp==='recycle-bin' ? <RoomRecycleBin pages={notebookLoadedKey===noteKey?notebook.pages:[]}
-          ready={notebookLoadedKey===noteKey} error={notebookError}/>
+        {closeUp==='recycle-bin' ? (notebookReady ? <RoomRecycleBin pages={notebook.pages}/> : notebookReadStatus())
           : closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
@@ -1073,7 +1089,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
               {!hasGiftKeepsakes&&<Text style={styles.objectText}>No collected gift keepsakes are available.</Text>}
             </>}
           </View>
-          : drawerEntry ? <View style={styles.objectCard}>
+          : notebookReady && drawerEntry ? <View style={styles.objectCard}>
             <View style={styles.drawerNoteHeader}>
               <Text accessibilityRole="header" style={styles.drawerHistoryTitle}>{drawerEntry.title}</Text>
               {control('Back to drawer',()=>setDrawerPage(null),false,undefined,'room-drawer-return')}
@@ -1091,10 +1107,12 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
               return other ? control(`Look at ${other.title}`,()=>setDrawerPage(other.id),false,saved.id) : null;
             })}
           </View> : <>
-            {!!notebookError && <Text style={styles.objectText} accessibilityLiveRegion="polite">{notebookError}</Text>}
-            {!notebook.pages.length&&!notebookError&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
-            {!!earlierDrawerNotes.length && <Text accessibilityRole="header" style={styles.objectText}>Earlier notes</Text>}
-            {earlierDrawerNotes.map(saved=>{
+            {!notebookReady && notebookReadStatus()}
+            {notebookReady && !!notebookError && <Text style={styles.objectText} accessibilityLiveRegion="polite">{notebookError}</Text>}
+            {notebookReady && !notebook.pages.length && !notebookError &&
+              <Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
+            {notebookReady && !!earlierDrawerNotes.length && <Text accessibilityRole="header" style={styles.objectText}>Earlier notes</Text>}
+            {notebookReady && earlierDrawerNotes.map(saved=>{
               const page=roomNotePages.find(item=>item.id===saved.id);
               if(!page)return null;
               const status=saved.read?'Opened':'Folded';

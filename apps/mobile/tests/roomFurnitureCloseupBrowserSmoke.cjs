@@ -358,11 +358,75 @@ async function checkRecycleBin(browser,width,height) {
   }
 }
 
+async function checkNotebookRetry(browser,width,height) {
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
+  const key='@lifequest/room-notebook/v1/offline-room-preview';
+  const broken='{"lastEncounter":';
+  const saved=JSON.stringify({lastEncounter:'2026-12-25',pages:[
+    {id:'quiet-room',read:true},{id:'kept-place',read:false},
+  ]});
+  await context.addInitScript(({key,broken})=>{
+    if(localStorage.getItem(key)===null)localStorage.setItem(key,broken);
+  },{key,broken});
+  const page=await context.newPage();
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const error=page.getByText('Could not read saved notes.',{exact:true});
+  const retry=button('Retry saved notes');
+  const scrap=button('Crossed-out draft');
+  const quote=page.getByText(/I didn’t notice you were gone/);
+  const savedBytes=()=>page.evaluate(key=>localStorage.getItem(key),key);
+  const replaceBytes=value=>page.evaluate(({key,value})=>localStorage.setItem(key,value),{key,value});
+  try {
+    await page.goto(url);
+    await button('Drawer').tap();
+    const drawer=page.getByRole('dialog',{name:'The drawer',exact:true});
+    await drawer.waitFor();
+    await retry.waitFor({timeout:5000});
+    assert.equal(await drawer.getByText('Notes X puts away will stay here.').count(),0);
+    assert.equal(await savedBytes(),broken);
+    await retry.tap();
+    await error.waitFor();
+    assert.equal(await savedBytes(),broken,'Retry cannot replace invalid saved bytes');
+    await replaceBytes(saved);
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await button('Inspect earlier note: When the room gets quiet, opened').waitFor();
+    await button('Inspect note in the drawer: A place kept').tap();
+    await button('Open folded note').waitFor();
+    assert.equal(await page.getByText(/I left a bookmark right here/).count(),0);
+    assert.equal(await savedBytes(),saved,'Reading the notebook keeps recovered bytes and folded status');
+    await button('Back to room').tap();
+    await replaceBytes(broken);
+    await page.reload();
+    await button('Inspect X’s recycle bin').tap();
+    const basket=page.getByRole('dialog',{name:'Recycle bin',exact:true});
+    await basket.waitFor();
+    await retry.waitFor();
+    assert.equal(await basket.getByText(/The basket is empty/).count(),0);
+    assert.equal(await scrap.count(),0);
+    if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-notebook-retry.png`)});
+    await replaceBytes(saved);
+    await retry.tap();
+    await scrap.waitFor();
+    assert.equal(await button('Scrap with a bookmark sketch').count(),0);
+    assert.equal(await quote.count(),0);
+    await scrap.tap();
+    await quote.waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='room-recycle-bin-opener');
+    assert.equal(await savedBytes(),saved);
+    console.log(`PASS: ${width}×${height} drawer and bin retry, exact bytes, folded privacy and physical focus return`);
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true});
   try{
     await checkNoteReadingInLandscape(browser);
     for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) {
+      await checkNotebookRetry(browser,width,height);
       await checkRecycleBin(browser,width,height);
       await checkEarlierNotes(browser,width,height);
       await checkFurniture(browser,width,height);
