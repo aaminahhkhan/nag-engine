@@ -119,6 +119,12 @@ try{
  await actor(A);const larger=await val('select reviewed_focus_reward_archive($1)',[A]);assert.equal(larger.rows.length,29);
  assert.equal((await val('select reviewed_focus_reward_history($1,20)',[A])).has_more,true);assert.equal((await val('select reviewed_focus_reward_history($1,20)',[A])).rows.length,20);
  assert.deepEqual(await wallet(),beforeCancel);
+ // Complete history is stable across same-millisecond but distinct database
+ // instants and exact equal-time UUID ties, without reconciling sessions.
+ await db.exec('reset role');
+ const low='00000000-0000-4000-8000-000000000001',mid='00000000-0000-4000-8000-000000000002',high='00000000-0000-4000-8000-000000000003';
+ await db.query("insert into focus_reward_sessions(user_id,id,duration_minutes,starts_at,closed_at,status) values ($1,$2,15,'2020-01-01 10:00:00.000002+00','2020-01-01 10:01:00+00','cancelled'),($1,$3,15,'2020-01-01 10:00:00.000001+00','2020-01-01 10:01:00+00','cancelled'),($1,$4,15,'2020-01-01 10:00:00.000001+00','2020-01-01 10:01:00+00','cancelled')",[A,low,mid,high]);
+ await actor(A);const tied=await val('select reviewed_focus_reward_archive($1)',[A]);assert.equal(tied.rows.length,32);assert.deepEqual(tied.rows.slice(-3).map(r=>r.id),[low,high,mid]);assert.deepEqual(await val('select reviewed_focus_reward_archive($1)',[A]),tied);assert.deepEqual(await wallet(),beforeCancel);
  await db.exec('reset role');
  await db.query("insert into focus_reward_sessions(user_id,id,duration_minutes,starts_at,closed_at,status) select $1,gen_random_uuid(),15,clock_timestamp()-make_interval(days=>i),clock_timestamp()-make_interval(days=>i)+interval '1 minute','cancelled' from generate_series(100,5100) i",[A]);
  await actor(A);await assert.rejects(val('select reviewed_focus_reward_archive($1)',[A]),/focus_archive_too_large/);

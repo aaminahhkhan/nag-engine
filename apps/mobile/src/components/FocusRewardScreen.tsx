@@ -1,11 +1,12 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {FOCUS_REWARD_MINUTES,decodeFocusRewardJournal,ownedFocusRewardReceipt,focusRewardPhase,parseFocusRewardHistory,parseFocusRecoverySnapshot,
- type FocusRewardMinutes,type FocusRewardJournal,type FocusRewardReceipt,type FocusRewardHistory,type FocusRecoverySnapshot} from '@foundation/core';
+import {FOCUS_REWARD_MINUTES,decodeFocusRewardJournal,ownedFocusRewardReceipt,focusRewardPhase,parseFocusRecoverySnapshot,
+ type FocusRewardMinutes,type FocusRewardJournal,type FocusRewardReceipt,type FocusRecoverySnapshot} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import storage from '../lib/accountStorage';
 import BlueHourHeader from './BlueHourHeader';
+import FocusHistoryScreen from './FocusHistoryScreen';
 import QuestArtBadge from './QuestArtBadge';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -34,24 +35,23 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  const peerRef=useRef<FocusRecoverySnapshot|null>(null);
  const clearPeer=()=>{peerRef.current=null;setPeerReview(null);};
  const [historyOpen,setHistoryOpen]=useState(false);
- const [history,setHistory]=useState<FocusRewardHistory|null>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
- const historyLock=useRef(false);
+ const historyOpenRef=useRef(false);
  const current=useRef({journal:null as FocusRewardJournal|null,bytes:null as string|null,loaded:false,damaged:false,receipt:null as FocusRewardReceipt|null});
  const life=useRef(0),mounted=useRef(false),locked=useRef(false);
  const walletChanged=useRef(onWalletChanged);walletChanged.current=onWalletChanged;
  const valid=(generation:number)=>mounted.current&&life.current===generation;
 
- const invalidate=useCallback(()=>{
+ const invalidate=useCallback((message='The saved session changed in another window. Check it again before acting.')=>{
   ++life.current;current.current.loaded=false;current.current.receipt=null;
-  locked.current=false;historyLock.current=false;setHistoryBusy(false);setHistory(null);setHistoryOpen(false);setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setDamaged(false);setRecovery(null);recoveryRef.current=null;clearPeer();setPeerError('');setError('The saved session changed in another window. Check it again before acting.');
+  locked.current=false;setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setDamaged(false);setRecovery(null);recoveryRef.current=null;clearPeer();setPeerError('');setError(message);
  },[]);
 
  const perform=useCallback(async(action:Action,minutes?:FocusRewardMinutes)=>{
-  if(locked.current||historyLock.current||!mounted.current)return;
+  if(locked.current||historyOpenRef.current||!mounted.current)return;
   const generation=life.current;
   const live=()=>valid(generation);
   locked.current=true;setBusy(true);setError('');setNotice('');setCancelReview(false);
-  setHistory(null);setHistoryError('');setPeerError('');if(action!=='apply_peer')clearPeer();
+  setPeerError('');if(action!=='apply_peer')clearPeer();
   const confirmOwner=async()=>{
    const session=await supabase?.auth.getSession();
    if(!session||session.error||session.data.session?.user.id!==owner||!live())throw Error('Account changed');
@@ -188,12 +188,12 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
 
  useEffect(()=>{
   mounted.current=true;++life.current;current.current={journal:null,bytes:null,loaded:false,damaged:false,receipt:null};locked.current=false;
-  setReady(false);setReceipt(null);setJournal(null);setDamaged(false);setRecovery(null);setHistoryOpen(false);recoveryRef.current=null;clearPeer();setPeerError('');void perform('view');
+  setReady(false);setReceipt(null);setJournal(null);setDamaged(false);setRecovery(null);historyOpenRef.current=false;setHistoryOpen(false);recoveryRef.current=null;clearPeer();setPeerError('');void perform('view');
   return()=>{mounted.current=false;++life.current;locked.current=false;};
  },[perform]);
  useEffect(()=>{
   const timer=setInterval(()=>setTick(elapsed()),1000);
-  const resume=()=>{if(current.current.loaded&&!locked.current&&!peerRef.current&&!recoveryRef.current)void perform('view');};
+  const resume=()=>{if(historyOpenRef.current){invalidate('Check your current saved session again after returning. History is read-only.');return;}if(current.current.loaded&&!locked.current&&!peerRef.current&&!recoveryRef.current)void perform('view');};
   const native=AppState.addEventListener('change',s=>{if(s==='active')resume();});
   const visible=()=>{if(typeof document!=='undefined'&&document.visibilityState==='visible')resume();};
   const peer=(e:StorageEvent)=>{if(e.key===key||e.key===null)invalidate();};
@@ -201,22 +201,6 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
   return()=>{clearInterval(timer);native.remove();if(Platform.OS==='web'&&typeof window!=='undefined'){window.removeEventListener('storage',peer);document.removeEventListener('visibilitychange',visible);}};
  },[key,perform,invalidate]);
 
- const loadHistory=async()=>{
-  if(!supabase||!mounted.current||historyLock.current||locked.current)return;
-  const generation=life.current;
-  historyLock.current=true;setHistoryBusy(true);setHistoryError('');setHistory(null);
-  try{
-   const before=await supabase.auth.getSession();
-   if(before.error||before.data.session?.user.id!==owner||!valid(generation))return;
-   const {data,error}=await supabase.rpc('reviewed_focus_reward_history',{expected_owner:owner,p_limit:20});
-   const after=await supabase.auth.getSession();
-   if(!valid(generation))return;
-   const saved=!error&&!after.error&&after.data.session?.user.id===owner?parseFocusRewardHistory(data,owner):null;
-   if(!saved)throw Error('Unverified history');
-   setHistory(saved);
-  }catch{if(valid(generation))setHistoryError('Couldn’t verify your saved focus history. Nothing was changed.');}
-  finally{if(valid(generation)){historyLock.current=false;setHistoryBusy(false);}}
- };
  const active:Receipt|null=ready&&receipt&&'id'in receipt?receipt:null;
  const phase=active?focusRewardPhase(active,Math.max(0,tick-anchor)):null;
  const remaining=active?Math.max(0,active.endsAt-active.serverNow-Math.max(0,tick-anchor)):0;
@@ -226,21 +210,23 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  // This is elapsed time estimated from the verified receipt's monotonic clock,
  // never evidence of work or permission to claim. The RPC still gates every action.
  const elapsedPercent=active?Math.round(100*Math.max(0,Math.min(1,1-remaining/(active.minutes*60000)))):0;
- const closeHistory=()=>{setHistoryOpen(false);setHistory(null);setHistoryError('');};
- const button=(label:string,press:()=>void,disabled=false,primary=false,selected=false)=><Pressable accessibilityRole="button" accessibilityState={{disabled:busy||historyBusy||disabled,selected}}
-  disabled={busy||historyBusy||disabled} onPress={press} style={({pressed})=>[styles.button,primary?buttons.primary:buttons.tile,selected&&buttons.selected,(busy||historyBusy||disabled)&&styles.disabled,pressed&&buttons.pressed]}>
-  <Text style={[selected?buttons.selectedLabel:buttons.label,(busy||historyBusy||disabled)&&styles.disabledLabel]}>{label}</Text></Pressable>;
+ const closeHistory=()=>{historyOpenRef.current=false;setHistoryOpen(false);};
+ const openHistory=()=>{if(locked.current||historyOpenRef.current)return;historyOpenRef.current=true;setHistoryOpen(true);};
+ const button=(label:string,press:()=>void,disabled=false,primary=false,selected=false)=><Pressable accessibilityRole="button" accessibilityState={{disabled:busy||disabled,selected}}
+  disabled={busy||disabled} onPress={press} style={({pressed})=>[styles.button,primary?buttons.primary:buttons.tile,selected&&buttons.selected,(busy||disabled)&&styles.disabled,pressed&&buttons.pressed]}>
+  <Text style={[selected?buttons.selectedLabel:buttons.label,(busy||disabled)&&styles.disabledLabel]}>{label}</Text></Pressable>;
+ if(historyOpen)return <View style={styles.root} testID="focus-reward-screen"><FocusHistoryScreen key={owner} owner={owner} onClose={closeHistory}/></View>;
  return <View style={styles.root} testID="focus-reward-screen">
-  <BlueHourHeader title={historyOpen?'Focus history':'Focus & earn'} back={{label:historyOpen?'Focus':backLabel,onPress:historyOpen?closeHistory:onBack,disabled:busy||historyBusy}} action={historyOpen?undefined:{label:'Check',onPress:()=>void perform('view'),disabled:busy||historyBusy}}/>
-  <ScrollView key={historyOpen?'history':'session'} contentContainerStyle={styles.content}>
+  <BlueHourHeader title="Focus & earn" back={{label:backLabel,onPress:onBack,disabled:busy}} action={{label:'Check',onPress:()=>void perform('view'),disabled:busy}}/>
+  <ScrollView contentContainerStyle={styles.content}>
    <View style={styles.hero}>
     <View style={styles.heroRow}><QuestArtBadge id="focus" tone={semantic.pending}/><View style={styles.heroText}>
-     <Text style={styles.eyebrow}>{historyOpen?'YOUR FOCUS RECORD':'A MOMENT WITH X'}</Text>
-     <Text accessibilityRole="header" style={styles.title}>{historyOpen?'Focus history':running?'One thing at a time.':peerReview?'Resume your focus.':peerError?'Check your session.':'Make time for yourself.'}</Text>
+     <Text style={styles.eyebrow}>A MOMENT WITH X</Text>
+     <Text accessibilityRole="header" style={styles.title}>{running?'One thing at a time.':peerReview?'Resume your focus.':peerError?'Check your session.':'Make time for yourself.'}</Text>
     </View></View>
     <Text numberOfLines={1} style={styles.wallet}>{coins!==undefined&&level!==undefined?'Lv. '+level+' · '+coins+' Coins':'Wallet not loaded'}</Text>
    </View>
-   {!historyOpen&&<View style={styles.panel} testID="focus-session-panel">
+   <View style={styles.panel} testID="focus-session-panel">
     <Text accessibilityRole="header" style={styles.heading}>{damaged||peerReview||peerError?'Your saved session':running?'Your focus session':'Choose your time'}</Text>
     {!running&&!damaged&&!peerReview&&!peerError&&<Text style={styles.copy}>Set aside a little time. Check in in the second half, then claim when time is up.</Text>}
     {!ready&&!error&&!damaged&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Checking the saved session…</Text>}
@@ -269,7 +255,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
       </>}
     </View>}
     {pending&&<><Text style={styles.copy}>The earlier {journal?.minutes}-minute start was not found. Retry its exact ID to avoid duplicate sessions.</Text>{button('Retry saved start',()=>void perform('start'),false,true)}</>}
-    {safeStart&&<><View style={styles.choices}>{FOCUS_REWARD_MINUTES.map((n,i)=><Pressable key={n} accessibilityRole="button" accessibilityLabel={n+' min'} accessibilityHint={n+' XP and '+coinText(Math.floor(n/15))+' after a verified session'} aria-pressed={choice===n} accessibilityState={{selected:choice===n,disabled:busy||historyBusy}} disabled={busy||historyBusy}
+    {safeStart&&<><View style={styles.choices}>{FOCUS_REWARD_MINUTES.map((n,i)=><Pressable key={n} accessibilityRole="button" accessibilityLabel={n+' min'} accessibilityHint={n+' XP and '+coinText(Math.floor(n/15))+' after a verified session'} aria-pressed={choice===n} accessibilityState={{selected:choice===n,disabled:busy}} disabled={busy}
        onPress={()=>setChoice(n)} style={({pressed})=>[styles.duration,i===0?styles.short:i===1?styles.medium:styles.long,choice===n&&styles.durationSelected,pressed&&buttons.pressed]}>
       <Text style={styles.durationMinutes}>{n}</Text><Text style={styles.durationUnit}>MIN</Text>
       <Text style={styles.durationLabel}>{i===0?'A little':i===1?'Settle in':'Deep focus'}</Text>
@@ -290,26 +276,10 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
      <Text style={styles.copy}>X isn’t monitoring your work. You can leave and return; the server never claims automatically.</Text>
     </>}
     {!!notice&&!peerReview&&!peerError&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
-   </View>}
-   {!historyOpen?<Pressable accessibilityRole="button" accessibilityLabel="Show focus history" disabled={busy||historyBusy} accessibilityState={{disabled:busy||historyBusy}}
-    onPress={()=>{setHistoryOpen(true);void loadHistory();}} style={({pressed})=>[styles.historyEntry,pressed&&buttons.pressed]}>
-    <QuestArtBadge id="focus" tone={semantic.plan} compact/><View style={styles.historyEntryCopy}><Text style={styles.historyTitle}>Focus history</Text><Text style={styles.historyHint}>Read your saved check-ins and rewards</Text></View><View style={styles.chevron}/></Pressable>:
-   <View style={styles.panel} testID="focus-history-panel">
-    <Text style={styles.copy}>Your last 20 saved sessions, shown in UTC. These are timed check-in records, not proof of work. Reading them does not change anything.</Text>
-    {historyBusy&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Checking history…</Text>}
-    {!history&&!historyBusy&&!historyError&&<Text style={styles.copy}>Refresh to see the latest saved records.</Text>}
-    {!!historyError&&<Text accessibilityLiveRegion="polite" style={styles.error}>{historyError}</Text>}
-    {history&&<>
-      {!history.rows.length&&<Text style={styles.copy}>No saved focus sessions yet.</Text>}
-      {history.rows.map(row=><View key={row.id} style={[styles.result,row.status==='claimed'?styles.earned:row.status==='active'?styles.medium:styles.neutral]}><Text style={styles.heading}>{row.minutes} minutes · {row.status==='active'?'Last saved: active':row.status==='claimed'?'Claimed':row.status==='cancelled'?'Cancelled':'Expired'}</Text>
-       <Text style={styles.copy}>{new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(row.start)} UTC</Text>
-       <Text style={styles.copy}>{row.confirmed===null?'No halfway check-in':'Halfway check-in saved'}{row.status==='claimed'?' · +'+row.xp+' XP · +'+coinText(row.coins):' · No credited reward'}</Text>
-      </View>)}
-      {history.hasMore&&<Text style={styles.copy}>Only the latest 20 sessions are shown.</Text>}
-    </>}
-    {button('Refresh focus history',()=>void loadHistory(),historyBusy)}
-    {button('Close focus history',closeHistory,false,true)}
-   </View>}
+   </View>
+   <Pressable accessibilityRole="button" accessibilityLabel="Show focus history" disabled={busy} accessibilityState={{disabled:busy}}
+    onPress={openHistory} style={({pressed})=>[styles.historyEntry,pressed&&buttons.pressed]}>
+    <QuestArtBadge id="focus" tone={semantic.plan} compact/><View style={styles.historyEntryCopy}><Text style={styles.historyTitle}>Focus history</Text><Text style={styles.historyHint}>Read your saved check-ins and rewards</Text></View><View style={styles.chevron}/></Pressable>
   </ScrollView>
  </View>;
 }

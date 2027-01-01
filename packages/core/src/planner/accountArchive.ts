@@ -1,4 +1,4 @@
-import {parseFocusRewardHistory} from '../game/focusRewardSession';
+import {parseFocusRewardArchive,parseFocusRewardHistory} from '../game/focusRewardSession';
 import {parseMemorySyncView} from './memorySyncPolicy';
 /** An explicit, lossless export of selected, account-owned app records.
  * Never enumerate arbitrary installation keys or infer ownership by suffix.
@@ -99,22 +99,13 @@ export function validateArchiveMemory(value:unknown,owner:string):ArchiveRow[]{
  * contract and additionally check identity/order across page-sized chunks. */
 export function validateArchiveFocus(value:unknown,owner:string):ArchiveRow[]{
  if(!value||typeof value!=='object')throw Error('Cloud focus history returned unreadable account records.');
- const v=value as Record<string,unknown>;
- if(v.owner_id!==owner||!parseFocusRewardHistory({owner_id:owner,rows:[],has_more:false},owner))throw Error('Cloud account changed. Nothing was prepared.');
- if(!Array.isArray(v.rows)||v.rows.length>5000)throw Error('Cloud focus history returned an unreadable or oversized snapshot. No partial file was prepared.');
- const rows:ArchiveRow[]=[],seen=new Set<string>();let previous=Infinity;
- for(let offset=0;offset<v.rows.length;offset+=20){
-  const chunk=v.rows.slice(offset,offset+20);
-  const parsed=parseFocusRewardHistory({owner_id:owner,rows:chunk,has_more:false},owner);
-  if(!parsed)throw Error('Cloud focus history returned unreadable sessions. No partial file was prepared.');
-  for(let i=0;i<parsed.rows.length;i++){
-   const p=parsed.rows[i],raw=chunk[i];
-   if((raw.user_id!==undefined&&raw.user_id!==owner)||seen.has(p.id)||p.start>previous)throw Error('Cloud focus history returned duplicate or unordered sessions. No partial file was prepared.');
-   seen.add(p.id);previous=p.start;
-   rows.push({user_id:owner,id:p.id,duration_minutes:p.minutes,starts_at:raw.starts_at,confirmed_at:raw.confirmed_at,closed_at:raw.closed_at,status:p.status,xp_awarded:p.xp,coins_awarded:p.coins});
-  }
- }
- return rows;
+ const envelope=value as Record<string,unknown>;
+ if(envelope.owner_id!==owner||!parseFocusRewardHistory({owner_id:owner,rows:[],has_more:false},owner))throw Error('Cloud account changed. Nothing was prepared.');
+ if(!Array.isArray(envelope.rows)||envelope.rows.length>5000)throw Error('Cloud focus history returned an unreadable or oversized snapshot. No partial file was prepared.');
+ const parsed=parseFocusRewardArchive(value,owner);
+ if(!parsed)throw Error('Cloud focus history returned unreadable sessions. No partial file was prepared.');
+ const raw=(value as {rows:Record<string,unknown>[]}).rows;
+ return parsed.rows.map((row,i)=>({user_id:owner,id:row.id,duration_minutes:row.minutes,starts_at:raw[i].starts_at,confirmed_at:raw[i].confirmed_at,closed_at:raw[i].closed_at,status:row.status,xp_awarded:row.xp,coins_awarded:row.coins}));
 }
 export function makeAccountArchive(sections:ArchiveSection[],createdAt:Date):{archive:AccountArchive;serialized:string}{
  if(!sections.length||!Number.isFinite(createdAt.getTime())||new Set(sections.map(s=>s.id)).size!==sections.length)

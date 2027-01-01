@@ -1146,6 +1146,8 @@ def focus_earning():
     ui.scroll_find("Reward received");ui.scroll_find("+15 XP · +1 Coin")
     button("Show focus history",scroll=True);ui.scroll_find("15 minutes · Claimed")
     ui.scroll_find("Halfway check-in saved · +15 XP · +1 Coin");ui.capture("focus-reward-history")
+    button("Filter focus history",scroll=True);button("Claimed",scroll=True)
+    ui.scroll_find("15 minutes · Claimed");ui.capture("focus-reward-history-filtered")
     button("Close focus history",scroll=True);ui.scroll_find("Reward received")
     # A separate fictional credential client starts another genuine server
     # session. The installed app must discover it without starting or claiming.

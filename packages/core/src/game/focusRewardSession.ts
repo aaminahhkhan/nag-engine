@@ -64,7 +64,7 @@ export function parseFocusRewardHistory(value:unknown,owner:string):FocusRewardH
  for(const item of v.rows){
   if(!item||typeof item!=='object')return null;
   const r=item as Record<string,unknown>,start=instant(r.starts_at),confirmed=r.confirmed_at===null?null:instant(r.confirmed_at),closed=r.closed_at===null?null:instant(r.closed_at);
-  if(!uuid(r.id)||seen.has(r.id)||!FOCUS_REWARD_MINUTES.includes(r.duration_minutes as FocusRewardMinutes)||start===null||
+  if(!uuid(r.id)||seen.has(r.id.toLowerCase())||(r.user_id!==undefined&&r.user_id!==owner)||!FOCUS_REWARD_MINUTES.includes(r.duration_minutes as FocusRewardMinutes)||start===null||
    (confirmed===null&&r.confirmed_at!==null)||(closed===null&&r.closed_at!==null)||
    !['active','claimed','cancelled','expired'].includes(String(r.status)))return null;
   const prev=rows.at(-1);if(prev&&start>prev.start)return null;
@@ -74,9 +74,35 @@ export function parseFocusRewardHistory(value:unknown,owner:string):FocusRewardH
   if(r.status==='claimed'){
    if(closed===null||closed<start+mins*60000||confirmed===null||r.xp_awarded!==mins||r.coins_awarded!==Math.floor(mins/15))return null;
   }else if(r.xp_awarded!==0||r.coins_awarded!==0)return null;
-  seen.add(r.id);rows.push({id:r.id,minutes:mins,start,confirmed,closed,status:r.status as FocusHistoryRow['status'],xp:r.xp_awarded as number,coins:r.coins_awarded as number});
+  seen.add(r.id.toLowerCase());rows.push({id:r.id,minutes:mins,start,confirmed,closed,status:r.status as FocusHistoryRow['status'],xp:r.xp_awarded as number,coins:r.coins_awarded as number});
  }
  return {rows,hasMore:v.has_more};
+}
+
+/** Existing complete archive RPC returns at most 5,000 account-owned rows,
+ * newest first. Verify every row and ordering across the old 20-row parser's
+ * chunk boundaries; don't infer missing records or expose unknown fields. */
+export function parseFocusRewardArchive(value:unknown,owner:string):FocusRewardHistory|null{
+ if(!value||typeof value!=='object'||!uuid(owner))return null;
+ const v=value as Record<string,unknown>;
+ if(v.owner_id!==owner||v.has_more===true||!Array.isArray(v.rows)||v.rows.length>5000)return null;
+ const rows:FocusHistoryRow[]=[],seen=new Set<string>();
+ let previous:{ms:number;sub:number;id:string}|null=null;
+ for(let offset=0;offset<v.rows.length;offset+=20){
+  const raw=v.rows.slice(offset,offset+20),part=parseFocusRewardHistory({owner_id:owner,rows:raw,has_more:false},owner);
+  if(!part)return null;
+  for(let i=0;i<part.rows.length;i++){
+   const row=part.rows[i],id=row.id.toLowerCase(),fraction=(raw[i].starts_at as string).match(/\.(\d+)(?:Z|[+-]\d{2}:\d{2})$/)?.[1]??'';
+   if(fraction.length>6||seen.has(id))return null;
+   // PostgreSQL timestamptz may carry microseconds beyond JS Date's ms.
+   // Compare those before the UUID tie-breaker, rather than rounding a
+   // distinct start into a false equal-instant UUID-order violation.
+   const sub=Number(fraction.padEnd(6,'0').slice(3,6)),cur={ms:row.start,sub,id};
+   if(previous&&(cur.ms>previous.ms||cur.ms===previous.ms&&(cur.sub>previous.sub||cur.sub===previous.sub&&cur.id>previous.id)))return null;
+   seen.add(id);previous=cur;rows.push(row);
+  }
+ }
+ return {rows,hasMore:false};
 }
 
 export type FocusRecoverySnapshot={active:FocusHistoryRow|null;latest:FocusHistoryRow|null};

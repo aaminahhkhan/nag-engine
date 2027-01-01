@@ -128,6 +128,27 @@ def prayer_day_rows(owner, day):
 
 
 ACCOUNTS = {EXISTING: account(EXISTING, "Returning River"), PRAYER_USER: prayer_account()}
+# A deliberately opt-in, fictional history spanning more than the original
+# 20-row UI limit. Records use the same valid session shapes as the action
+# contract, and the one active row is not artificially expired on view.
+if os.environ.get("LIFEQUEST_QA_FOCUS_DENSE")=="1":
+    account_history=ACCOUNTS[EXISTING]
+    for i in range(27):
+        minutes=(15,25,45)[i%3]
+        start=now()-timedelta(minutes=2) if i==0 else now()-timedelta(days=i if i<26 else 25,minutes=10)
+        half=start+timedelta(minutes=minutes/2)
+        end=start+timedelta(minutes=minutes)
+        status="active" if i==0 else ("claimed","cancelled","expired")[i%3]
+        sid=str(uuid.uuid5(uuid.NAMESPACE_URL,account_history["user"]["id"]+"-focus-"+str(i)))
+        row={"id":sid,"minutes":minutes,"starts":start,"half":half,"ends":end,
+             "confirmed":half if status=="claimed" else None,
+             "closed":None if status=="active" else start+timedelta(minutes=3) if status=="cancelled" else end,
+             "status":status,"xp":minutes if status=="claimed" else 0,"coins":minutes//15 if status=="claimed" else 0}
+        account_history["focus_sessions"][sid]=row
+    account_history["state"]["xp_total"]=sum(row["xp"] for row in account_history["focus_sessions"].values())
+    account_history["state"]["coins"]=sum(row["coins"] for row in account_history["focus_sessions"].values())
+    account_history["state"]["level"]=int((account_history["state"]["xp_total"]/50)**0.5)+1
+    account_history["state"]["title_level_reached"]=account_history["state"]["level"]
 if os.environ.get("LIFEQUEST_QA_PRAYER_HISTORY")=="1":
     ACCOUNTS[EXISTING]["profile"]["prayer_location"]={"enabled":False,"method":1,"school":1}
 if os.environ.get("LIFEQUEST_QA_TONE_PREVIEW")=="1":
@@ -2575,11 +2596,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reject("Exact focus history owner required",403)
             if type(b["p_limit"]) is not int or not 1<=b["p_limit"]<=20:
                 return self.reject("Invalid focus history limit")
-            sessions=sorted(a["focus_sessions"].values(),key=lambda row:row["starts"],reverse=True)
+            sessions=sorted(a["focus_sessions"].values(),key=lambda row:(row["starts"],row["id"]),reverse=True)
             rows=[{"id":r["id"],"duration_minutes":r["minutes"],"starts_at":r["starts"].isoformat(),
                    "confirmed_at":r["confirmed"].isoformat() if r["confirmed"] else None,"closed_at":r["closed"].isoformat() if r.get("closed") else None,
                    "status":r["status"],"xp_awarded":r["xp"],"coins_awarded":r["coins"]} for r in sessions[:b["p_limit"]]]
             return self.respond({"owner_id":a["user"]["id"],"has_more":len(sessions)>b["p_limit"],"rows":rows})
+        if action == "reviewed_focus_reward_archive":
+            if set(b)!={"expected_owner"} or b["expected_owner"]!=a["user"]["id"]:
+                return self.reject("Exact focus archive owner required",403)
+            sessions=sorted(a["focus_sessions"].values(),key=lambda row:(row["starts"],row["id"]),reverse=True)
+            if len(sessions)>5000: return self.reject("focus_archive_too_large",400)
+            rows=[{"id":r["id"],"duration_minutes":r["minutes"],"starts_at":r["starts"].isoformat(),
+                   "confirmed_at":r["confirmed"].isoformat() if r["confirmed"] else None,
+                   "closed_at":r["closed"].isoformat() if r.get("closed") else None,
+                   "status":r["status"],"xp_awarded":r["xp"],"coins_awarded":r["coins"]} for r in sessions]
+            return self.respond({"owner_id":a["user"]["id"],"rows":rows})
         if action == "reviewed_focus_reward_action":
             if set(b)!={"expected_owner","p_action","p_session_id","p_minutes"} or b.get("expected_owner")!=a["user"]["id"]:
                 return self.reject("Exact focus owner and request required",403)

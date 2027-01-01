@@ -687,6 +687,11 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual([(r["id"],r["status"],r["coins_awarded"]) for r in receipt["rows"]],[(sid,"claimed",1)])
         self.assertIsNotNone(receipt["rows"][0]["closed_at"])
         self.assertEqual(self.call(history,other_token,{"expected_owner":other,"p_limit":20})[1]["rows"],[])
+        archive="/rest/v1/rpc/reviewed_focus_reward_archive"
+        self.assertEqual(self.call(archive,token,{"expected_owner":owner}), (200,{"owner_id":owner,"rows":receipt["rows"]}))
+        self.assertEqual(self.call(archive,other_token,{"expected_owner":owner})[0],403)
+        self.assertEqual(self.call(archive,token,{"expected_owner":owner,"p_limit":20})[0],403)
+        self.assertEqual(self.call(archive,other_token,{"expected_owner":other}),(200,{"owner_id":other,"rows":[]}))
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
 
     def test_focus_peer_review_preserves_terminal_and_current_sessions(self):
