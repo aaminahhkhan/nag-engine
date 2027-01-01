@@ -1,4 +1,6 @@
 import ChatChapterPlanChoices from './ChatChapterPlanChoices';
+import ChatStudyReminderReview from './ChatStudyReminderReview';
+import {chatStudyReminderRead,studyReminderRangeCurrent,studyReminderChoices,validStudyReminderReadSource,diagnoseStudyReminder,type StudyReminderRequest,type StudyReminderChoice,type StudyReminderReadSource,type StudyReminderPhoneStatus,type StudyReminderDiagnosis} from '@foundation/core';
 import ChatChapterPracticeEvidence from './ChatChapterPracticeEvidence';
 import {parseChapterPracticeRequest,chapterPracticeEvidence,makeNamedRecallSeedForChapter,type ChapterPracticeEvidence} from '@foundation/core';
 import {parseChatNamedRecall,namedRecallChoices,verifyNamedRecallSeed,type NamedRecallSeed} from '@foundation/core';
@@ -99,7 +101,7 @@ import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraf
 import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,recentRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,gentleReturnIntent,returnChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,type ProgressRange,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseDatedChatTaskList, parseDatedChatTask, validateChatTaskBatch,taskBatchCalendarCurrent,parseTimedChatCreation,naturalPracticeRoutine,isTaskReminderRequest,plainTaskReminderTitle,taskReminderClockFollowup,ambiguousTaskClockChoice,taskClockChoiceReply,type TaskClockChoice,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch,type TaskBatchCalendar } from '@foundation/core';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import {isAppForeground} from '../lib/notifications';
+import {isAppForeground,readPhoneAlertAvailability} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, type TodayConversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, captureCardBatch, newCardBatchConflict, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeActivity,makeStudyFocusSeed,verifyStudyFocusSeed,type StudyFocusSeed,type FreeTimeStudyChoice,type FreeTimeLearningChoice, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,resolveChatNamedStudyWindow,profileDayKey, selectMemory, parseMemoryTopicIntent, selectTopicMemory, memoryNoteStatus, sameMemoryNote, studyCreditRead, studyCreditRecap, studyCreditReply, validateProject, type CheckInStage, type MemoryCaptureReview, isPrivateMemoryText, privateMemoryHistoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
@@ -169,6 +171,7 @@ type ChatProps = {
   onPrayerHistory?:(window:ProgressWindow,anchor?:string)=>void;
   onFocusEarn?:()=>void;
   reminderReadSource?:ChatTaskReminderSource;
+  studyReminderReadSource?:StudyReminderReadSource;
   onTaskReminderSettings?:()=>boolean;
   rewardRules?:ProgressionRules|null;
   onCoinHistory?:()=>boolean;
@@ -202,7 +205,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,onTaskReminderSettings,rewardRules,onCoinHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,studyReminderReadSource,onTaskReminderSettings,rewardRules,onCoinHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -247,7 +250,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const listeningActive=!!listeningScope&&active&&listeningScope.owner===ownerId&&listeningScope.day===today&&listeningScope.zone===timeZone&&profileDayKey(new Date(),timeZone)===today;
   useEffect(()=>{if(listeningScope&&!listeningActive)setListeningScope(null);},[listeningScope,listeningActive]);
 
-  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateTaskReminderQuestion(input)||isPrivateAchievementMemoryText(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||isPrivateCardCompletionText(input)||isPrivateNamedFocusText(input)||parseChatChapterPlan(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateTaskReminderQuestion(input)||chatStudyReminderRead(input,today)||isPrivateAchievementMemoryText(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||isPrivateCardCompletionText(input)||isPrivateNamedFocusText(input)||parseChatChapterPlan(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   // Only verified, owner-scoped metadata leaves the already-mounted history
@@ -736,7 +739,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const [chapterChoices,setChapterChoices]=useState<{owner:string;day:string;zone:string;snapshot:string;choices:(ChatChapterPlanSeed|NamedRecallSeed)[];selected:number|null;mode?:'recall'}|null>(null);
   const [chapterEvidence,setChapterEvidence]=useState<{owner:string;day:string;zone:string;snapshot:string;evidence:ChapterPracticeEvidence}|null>(null);
   const chapterEvidenceRef=useRef(chapterEvidence);chapterEvidenceRef.current=chapterEvidence;
-  const cardReviewOpen=!!deadlineChoices||!!chapterChoices||!!chapterEvidence;
+  type StudyReminderContext={owner:string;day:string;zone:string;source:StudyReminderReadSource;snapshot:string;request:StudyReminderRequest;choices:StudyReminderChoice[];selected:number|null;result:StudyReminderDiagnosis|null};
+  const [studyReminderReview,setStudyReminderReview]=useState<StudyReminderContext|null>(null);
+  const studyReminderReviewRef=useRef(studyReminderReview);studyReminderReviewRef.current=studyReminderReview;
+  const studyReminderSourceRef=useRef(studyReminderReadSource);studyReminderSourceRef.current=studyReminderReadSource;
+  const cardReviewOpen=!!deadlineChoices||!!chapterChoices||!!chapterEvidence||!!studyReminderReview;
   const chapterChoicesRef=useRef(chapterChoices);chapterChoicesRef.current=chapterChoices;
   const [deadlineOpening,setDeadlineOpening]=useState<'exam'|'project'|'project-date'|'next-step'|'progress'|'file'|'revision'|'learning-task'|'card-next-task'|'check-in'|'completion'|'named-focus'|false>(false);
   const deadlineSerial=useRef(0),deadlineLock=useRef(false);
@@ -768,8 +775,39 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     }catch{if(serial===deadlineSerial.current)say('I couldn’t verify the saved chapters. Nothing changed.');}
     finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}
   }
+  function studyReminderContextCurrent(context:StudyReminderContext){
+    const live=learningDraftLive.current,source=studyReminderSourceRef.current;
+    return live.active&&live.projectsReady&&!live.busy&&!live.offlineAgenda&&!live.agendaLoading&&!live.taskError&&!live.input.trim()&&
+      validStudyReminderReadSource(source,live.ownerId,live.today,live.timeZone,new Date())&&JSON.stringify(source)===JSON.stringify(context.source)&&
+      context.owner===live.ownerId&&context.day===live.today&&context.zone===live.timeZone&&JSON.stringify(live.projects)===context.snapshot;
+  }
+  async function readStudyPhone():Promise<StudyReminderPhoneStatus>{
+    try{const status=await readPhoneAlertAvailability();return status.kind==='allowed'?{kind:'allowed',channel:status.task,timing:status.timing}:{kind:status.kind};}
+    catch{return {kind:'unknown'};}
+  }
+  async function checkStudyReminderChoice(context:StudyReminderContext){
+    if(deadlineLock.current||context.selected===null||!onVerifyCards||projectsSaving)return;
+    if(studyReminderReviewRef.current!==context||!studyReminderContextCurrent(context)){say('Your saved study plan, settings or calendar changed. Close and ask again. Nothing changed.');return;}
+    const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening('exam');
+    try{
+      const phone=await readStudyPhone();
+      if(serial!==deadlineSerial.current)return;
+      const ok=await onVerifyCards(projects);
+      if(serial!==deadlineSerial.current)return;
+      if(!ok||studyReminderReviewRef.current!==context||!studyReminderContextCurrent(context)){say('Your saved study plan, settings or calendar changed. Reload Cards and ask again. Nothing changed.');setStudyReminderReview(null);return;}
+      const result=diagnoseStudyReminder(projects,context.request,context.choices[context.selected],context.source,phone,{owner:ownerId,today,zone:timeZone,now:new Date()});
+      if(!result){say('I couldn’t verify that exact saved study block. Nothing changed.');setStudyReminderReview(null);return;}
+      composerRef.current?.blur();Keyboard.dismiss();setStudyReminderReview({...context,result});
+      revealNewTaskReview.current=true;requestAnimationFrame(()=>goToTaskReview());
+    }catch{if(serial===deadlineSerial.current)say('I couldn’t verify the saved study reminder. Nothing changed.');}
+    finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}
+  }
+  function openStudyReminderSettings(){
+    if(deadlineLock.current||learningDraftLive.current.input.trim()||!active||!ownerId||!onTaskReminderSettings?.()){say('Clear any unsent message and finish checking the saved reminder first. Nothing changed.');return;}
+    closeDeadlineChoices();composerRef.current?.blur();Keyboard.dismiss();say('Here are the reminder controls. Nothing was switched on or off.');
+  }
   function closeDeadlineChoices(){
-    ++deadlineSerial.current;deadlineLock.current=false;setDeadlineOpening(false);setDeadlineChoices(null);setChapterChoices(null);setChapterEvidence(null);
+    ++deadlineSerial.current;deadlineLock.current=false;setDeadlineOpening(false);setDeadlineChoices(null);setChapterChoices(null);setChapterEvidence(null);setStudyReminderReview(null);
   }
   useEffect(()=>{closeDeadlineChoices();return()=>{++deadlineSerial.current;deadlineLock.current=false;};},[ownerId,active]);
   async function openCardReview(card:ProjectCard,intent:CardReviewIntent){
@@ -1073,7 +1111,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     composerRef.current?.blur();Keyboard.dismiss();
     const node=webFeed();
     const anchor=taskReviewAnchor.current;
-    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':workload?'[data-testid="chat-workload-review-anchor"]':checkIn?'[data-testid="chat-check-in-anchor"]':chapterEvidence?'[data-testid="chapter-practice-evidence"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
+    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':workload?'[data-testid="chat-workload-review-anchor"]':checkIn?'[data-testid="chat-check-in-anchor"]':chapterEvidence?'[data-testid="chapter-practice-evidence"]':studyReminderReview?'[data-testid="study-reminder-review"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
     if(node&&typeof document!=='undefined'){
       const focused=document.activeElement as HTMLElement|null;
       if(focused&&(node.contains(focused)||['Go to task review','Go to task file review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to chapter update','Go to syllabus review','Go to card review','Go to check-in review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
@@ -1483,7 +1521,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     advance();
     const id=setInterval(advance,1000);
     return()=>clearInterval(id);
-  },[liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,chapterChoices,chapterEvidence,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
+  },[liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,chapterChoices,chapterEvidence,studyReminderReview,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   useEffect(()=>{
     if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
   },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
@@ -1510,7 +1548,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     setRestSuggestionPending(null);
     if(liveProgress||mixed||!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||cardReviewOpen||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
     suggestWork(pending.until,true);
-  },[restSuggestionPending,liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,chapterChoices,chapterEvidence,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
+  },[restSuggestionPending,liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,chapterChoices,chapterEvidence,studyReminderReview,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
@@ -1580,6 +1618,13 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       setInput('');socialSeed.current=null;
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       say(chatModeReply(modeQuestion,!!aiConfig));startFollowing(true);return;
+    }
+    if(studyReminderReview&&!detectChatSupport(trimmed)){
+      setInput('');startFollowing(true);
+      if(/^(cancel|close|discard|stop)(?: (?:the |my )?study reminder check)?[.!?]?$/i.test(trimmed)){closeDeadlineChoices();say('Closed the study reminder check. Nothing changed.');}
+      else if(chatTaskReminderRead(trimmed,today)?.kind==='settings'&&studyReminderReview.result&&!deadlineLock.current&&active&&ownerId&&onTaskReminderSettings?.()){closeDeadlineChoices();composerRef.current?.blur();Keyboard.dismiss();say('Here are the reminder controls. Nothing was switched on or off.');}
+      else say('Choose the saved study block or close the study reminder check first. Nothing changed.');
+      return;
     }
     if(chapterEvidence&&!detectChatSupport(trimmed)){
       setInput('');startFollowing(true);
@@ -1801,7 +1846,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!topic){say('Try “Talk with local AI: [your message]”. Nothing was sent.');return;}
       if(!socialReady){say('Finish or close your current review first. Nothing was sent.');return;}
       if(!aiConfig){say('Local AI is off or not configured. We can still talk with rules. Nothing was sent.');return;}
-      if(isPrivateCardReferenceText(topic)||isPrivateReportedStudyText(topic)||isPrivateCardCompletionText(topic)||isPrivateNamedFocusText(topic)||parseChatChapterPlan(topic)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
+      if(isPrivateCardReferenceText(topic)||isPrivateReportedStudyText(topic)||isPrivateCardCompletionText(topic)||isPrivateNamedFocusText(topic)||parseChatChapterPlan(topic)||chatStudyReminderRead(topic,today)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
         say('Keep that request in the private planner or memory review instead. Nothing was sent.');return;
       }
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
@@ -1841,6 +1886,29 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       say('Take your time. You can choose or end a quiet break here. Your phone alerts and saved plans stay as they are.');
       return;
+    }
+    const studyReminderIntent=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?chatStudyReminderRead(trimmed,today):null;
+    if(studyReminderIntent){
+      setMessages(previous=>[...previous,{from:'you',text:'Review a saved study reminder'}]);
+      if(learningDraftLive.current.blocked||breakRef.current||liveStudyStatus){say('Finish or close the current review first. Nothing changed.');return;}
+      if(studyReminderIntent.kind==='clarify'){say('Tell me one exact study topic, like “Check study reminder for Networks: Routing | Networks exam | tomorrow”. Nothing changed.');return;}
+      if(!studyReminderRangeCurrent(studyReminderIntent.request,today)){say('I can check today and the next 365 days of the current saved study plan, not past delivery or older settings. Nothing changed.');return;}
+      if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!onVerifyCards||!validStudyReminderReadSource(studyReminderReadSource,ownerId,today,timeZone,new Date())){say('I can’t verify your saved study reminder plan right now. Reload Cards and ask again. Nothing changed.');return;}
+      const choices=studyReminderChoices(projects,studyReminderIntent.request,today);
+      if(!choices){say('Some saved study identities could not be verified. Reload Cards and ask again. Nothing changed.');return;}
+      const context:StudyReminderContext={owner:ownerId,day:today,zone:timeZone,source:studyReminderReadSource,snapshot:JSON.stringify(projects),request:studyReminderIntent.request,choices,selected:choices.length===1?0:null,result:null};
+      const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening('exam');
+      void (async()=>{try{
+        const phone=choices.length===1?await readStudyPhone():null;
+        if(serial!==deadlineSerial.current)return;const ok=await onVerifyCards(projects);
+        if(serial!==deadlineSerial.current)return;
+        if(!ok||!studyReminderContextCurrent(context)){say('Your saved study plan, settings or calendar changed. Reload Cards and ask again. Nothing changed.');return;}
+        if(!choices.length){say('I couldn’t find that exact study block in today’s or upcoming active exam plans. Check its saved topic and date in Cards. Nothing changed.');setShowCardsLink(true);return;}
+        const result=phone?diagnoseStudyReminder(projects,context.request,choices[0],context.source,phone,{owner:ownerId,today,zone:timeZone,now:new Date()}):null;
+        if(phone&&!result){say('I couldn’t verify the exact saved study reminder. Nothing changed.');return;}
+        composerRef.current?.blur();Keyboard.dismiss();say(result?'Here is the current saved study reminder plan. I can’t verify whether a phone delivered a past reminder.':'More than one study block matches. Choose the exact one before checking its reminder.');revealNewTaskReview.current=true;setStudyReminderReview({...context,result});
+      }catch{if(serial===deadlineSerial.current)say('I couldn’t verify your saved study reminder. Nothing changed.');}
+      finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}})();return;
     }
     const reminderRead=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?chatTaskReminderRead(trimmed,today):null;
     if(reminderRead){
@@ -3638,6 +3706,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       {section:'cards',label:'Show my projects',keywords:["project goals list"],action:()=>quickSubmit('Show my projects')},
       ...(historyProjects&&onCardArchive?[{section:'cards',label:'Archived cards',keywords:["closed completed history"],disabled:!projectsReady||projectsSaving||busy||agendaLoading||offlineAgenda,action:()=>quickSubmit('Show my archived cards')}]:[]),
       {section:'recall',label:'Revisit missed recall',hint:'Choose questions missed in your last saved attempts.',keywords:['incorrect quiz flashcards questions wrong'],disabled:!projectsReady||busy,action:()=>quickSubmit('Show missed recall questions')},
+      {section:'work',label:'Check a study reminder',hint:'Check a saved study clock, alert choice and current phone permissions.',keywords:['study alert reminder notification why quiet hours'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Check study reminder for ','Enter the exact study topic. Add | Exam name | tomorrow if needed. Nothing is switched on or off.')},
       ...(onNamedRecall?[{section:'recall',label:'Review chapter practice',hint:'See actual latest answers, due dates and your own confidence.',keywords:['weak topics practise missed confidence study review'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>quickSubmit('Which topics should I practise?')}]:[]),
       ...(onNamedRecall?[{section:'recall',label:'Quiz on saved chapters',hint:'Choose exact authored questions; early practice keeps review dates.',keywords:['quiz chapters topic recall saved questions'],disabled:!projectsReady||projectsSaving||busy||offlineAgenda,action:()=>fillComposer('Quiz me on ','Enter a saved chapter name or range, e.g. chapters 3–4. No questions are generated.')}]:[]),
       {section:'recall',label:'Review due recall',hint:'See saved questions that are due.',keywords:["flashcards quiz revision revise"],disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
@@ -4142,6 +4211,14 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             </>}
           </>}
         </View>}
+        {studyReminderReview&&studyReminderReview.owner===ownerId&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }}><ChatStudyReminderReview choices={studyReminderReview.choices} selected={studyReminderReview.selected} result={studyReminderReview.result}
+          stale={!projectsReady||studyReminderReview.day!==today||studyReminderReview.zone!==timeZone||studyReminderReview.snapshot!==JSON.stringify(projects)||JSON.stringify(studyReminderReview.source)!==JSON.stringify(studyReminderReadSource)}
+          disabled={!!deadlineOpening||busy||agendaLoading||offlineAgenda||projectsSaving||!!taskError}
+          onSelect={index=>setStudyReminderReview(current=>current?{...current,selected:index}:null)}
+          onCheck={()=>void checkStudyReminderChoice(studyReminderReview)} onSettings={openStudyReminderSettings}
+          onClose={()=>{closeDeadlineChoices();say('Closed the study reminder check. Nothing changed.');}}/></View>}
         {chapterEvidence&&chapterEvidence.owner===ownerId&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
         }}><ChatChapterPracticeEvidence evidence={chapterEvidence.evidence}

@@ -314,6 +314,7 @@ export * from "./planner/routineHistory";
 export * from './game/levelProgress';
 export * from './game/chatRewardExplanation';
 export * from './notifications/chatTaskReminderRead';
+export * from './notifications/chatStudyReminderRead';
 
 export * from './planner/weeklyPlanCopy';
 

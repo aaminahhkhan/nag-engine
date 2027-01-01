@@ -2072,6 +2072,9 @@ def named_chapter_revision():
 
     button("← Home");ui.find("0 Coins");button("Chat with X",scroll=True)
     fill_chat_command(command);button("Send message");ui.scroll_find("already has a saved study block on that date",exact=False)
+    fill_chat_command("Check study reminder for Networking: Subnetting | Cedar revision exam | tomorrow");button("Send message")
+    ui.scroll_find("Study reminder check");ui.scroll_find("A study clock is saved, but no study reminder was chosen.")
+    ui.scroll_find("not proof of registration or delivery",exact=False);ui.capture("native-study-reminder-diagnosis");button("Close study reminder check",scroll=True)
     button("Home");ui.find("0 Coins")
     print("PASS: installed named chapter revision from authored recall, cancellation, one reviewed saved block, duplicate refusal and zero Coins.",flush=True)
 
