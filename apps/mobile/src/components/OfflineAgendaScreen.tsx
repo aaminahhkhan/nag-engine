@@ -21,7 +21,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type Props={owner:string;online:boolean;refreshing:boolean;adviceContext?:TaskAdviceContext;groups:readonly OfflineWorkGroup[];snapshot:AgendaReadback|null;today:string|null;zone:string|null;
  drafts:ReturnType<typeof useOfflineAgendaDraft>;statusIntent:ReturnType<typeof useOfflineTaskStatus>;moveIntent:ReturnType<typeof useOfflineMoveIntent>;onRetry:()=>void;onHome:()=>void;onOpen:()=>void;onChat:()=>void;onCards:()=>void;onAgenda:()=>void;onSignOut:()=>void;
- onHealth?:()=>void;onSettings?:()=>void;onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;explicit:boolean};
+ onHealth?:()=>void;onSettings?:()=>void;onPrivacy:()=>void;onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;explicit:boolean};
 const rowsOf=(record:OfflineAgendaDraft|null):ChatTaskReviewRow[]=>record?.batch.rows.map((row,index)=>({...row,key:String(index),duration:row.durationMinutes===null?'':String(row.durationMinutes),selected:true}))??[];
 
 export default function OfflineAgendaScreen(props:Props){
@@ -145,8 +145,9 @@ export default function OfflineAgendaScreen(props:Props){
       </View>
       <View style={styles.quickRow}>
         {statusButton('Study & project cards','Study & project cards',props.onCards,busy,'plan',true)}
-        {!!props.onHealth&&statusButton('Private health log','Health log',props.onHealth,busy,'care',true)}
+        {props.onHealth?statusButton('Private health log','Health log',props.onHealth,busy,'care',true):statusButton('Your data & privacy','Your data & privacy',props.onPrivacy,busy,'care',true)}
       </View>
+      {!!props.onHealth&&statusButton('Your data & privacy','Your data & privacy',props.onPrivacy,busy,'care',true)}
     </View>
     <View style={styles.snapshotHeading}><Text accessibilityRole="header" style={review.heading}>Your last confirmed plan</Text>
     <Text style={review.body}>Keep notes for today’s verified tasks. Nothing sends automatically.</Text></View>

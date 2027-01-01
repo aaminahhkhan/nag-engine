@@ -1,7 +1,7 @@
 import {readAlarmTiming,type AlarmTiming} from '../../modules/reminder-access';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  computeAllNotificationSchedules,inspectMedicationPhoneQueue,validMedicationAlertOwner,medicationAlertIdentifier,type MedicationPhoneQueueSnapshot,parsePrayerReminderTarget,prayerReminderIdentifier,type PrayerReminderItem,type DeviceAlertCategory,inspectAndroidPhoneQueue,type AndroidPhoneQueueSnapshot,
+  computeAllNotificationSchedules,inspectMedicationPhoneQueue,validMedicationAlertOwner,medicationAlertIdentifier,type MedicationPhoneQueueSnapshot,parsePrayerReminderTarget,prayerReminderIdentifier,type PrayerReminderItem,deviceAlertCategories,type DeviceAlertCategory,type DeviceAlertPreferences,inspectAndroidPhoneQueue,type AndroidPhoneQueueSnapshot,
   parseTaskReminderTarget,parsePlannerReminderTarget,plannerReminderResponse,plannerReminderFresh,type PlannerReminderTarget,
   computeMedicationNotificationSchedules,
   diffMedicationNotificationSchedules,
@@ -535,9 +535,21 @@ export function scheduleMedicationSnooze(owner:string,target:MedicationSlotTarge
  * does not undo the saved preference or masquerade as successful delivery
  * control. No medication, visible tray content, or account records are touched. */
 export async function confirmPausedPhoneCategories(categories:readonly DeviceAlertCategory[],isCurrent:()=>boolean){
- if(Platform.OS==='web')return true;
- const outcomes=await Promise.allSettled(categories.map(category=>category==='task'?clearTaskReminders(isCurrent):category==='study'?syncStudyReminders([],isCurrent):category==='prayer'?syncPrayerReminders([],isCurrent):syncProtectedReminders([],isCurrent)));
- return isCurrent()&&outcomes.every(r=>r.status==='fulfilled'&&r.value==='ok');
+ if(!isCurrent())return false;
+ if(Platform.OS==='web'||!categories.length)return true;
+ const exact=[...new Set(categories)];
+ const outcomes=await Promise.allSettled(exact.map(category=>category==='task'?clearTaskReminders(isCurrent):category==='study'?syncStudyReminders([],isCurrent):category==='prayer'?syncPrayerReminders([],isCurrent):syncProtectedReminders([],isCurrent)));
+ if(!isCurrent()||!outcomes.every(r=>r.status==='fulfilled'&&r.value==='ok'))return false;
+ // A resolved OS cancellation request is not proof that its alarm is gone.
+ // Read back the same known identifiers before offering a verified result.
+ try{
+  const ids=(await Notifications.getAllScheduledNotificationsAsync()).map(row=>row.identifier);
+  if(!isCurrent())return false;
+  return !exact.some(category=>category==='task'?ids.some(id=>taskReminderId.test(id)):category==='study'?diffStudyReminders(ids,[]).cancel.length>0:category==='prayer'?ids.some(id=>id.startsWith('lq-prayer:')):diffProtectedReminders(ids,[]).cancel.length>0);
+ }catch{return false;}
+}
+export function verifySavedPausedPhoneCategories(preferences:DeviceAlertPreferences,isCurrent:()=>boolean){
+ return confirmPausedPhoneCategories(deviceAlertCategories.filter(category=>!preferences[category]),isCurrent);
 }
 
 /** Clear queued and visible app notifications only when no new signed-in

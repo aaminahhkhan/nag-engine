@@ -112,6 +112,7 @@ import PrayerLocationModal from './src/components/PrayerLocationModal';
 import DailyCareScreen from './src/components/DailyCareScreen';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import PrivacyCheckupScreen from './src/components/PrivacyCheckupScreen';
+import PrivacyDeviceControlScreen from './src/components/PrivacyDeviceControlScreen';
 import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
 import ProtectedBatchReview from './src/components/ProtectedBatchReview';
 import {useTomorrowPrayerReview} from './src/lib/useTomorrowPrayerReview';
@@ -140,7 +141,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'player' | 'agenda-batch' | 'agenda-week' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'prayer-history' | 'routine-records' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'written-memories' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'player' | 'agenda-batch' | 'agenda-week' | 'agenda-find' | 'agenda-later' | 'study-focus' | 'study-recall' | 'focus-earn' | 'prayer-break' | 'prayer-history' | 'routine-records' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'written-memories' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'privacy-checkup' | 'privacy-chat' | 'privacy-memory' | 'privacy-usage' | 'privacy-ai' | 'privacy-phone' | 'privacy-categories' | 'protected' | 'progress' | 'help' | 'starter' | 'starter-protected' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -167,6 +168,10 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/privacy-checkup') return 'privacy-checkup';
   if (hash === '#/privacy-chat') return 'privacy-chat';
   if (hash === '#/privacy-memory') return 'privacy-memory';
+  if (hash === '#/privacy-usage') return 'privacy-usage';
+  if (hash === '#/privacy-ai') return 'privacy-ai';
+  if (hash === '#/privacy-phone') return 'privacy-phone';
+  if (hash === '#/privacy-categories') return 'privacy-categories';
   if (hash === '#/protected') return 'protected';
   if (hash === '#/progress') return 'progress';
   if (hash === '#/player') return 'player';
@@ -354,6 +359,7 @@ function SignedInShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsEntry,setSettingsEntry]=useState<SettingsSection>('profile');
   const [timezoneSettingsOrigin,setTimezoneSettingsOrigin]=useState<'home'|'help'>('home');
+  const [privacyBack,setPrivacyBack]=useState<'home'|'offline-plan'|'settings'>('settings');
   const [chatPrivacyStatus,setChatPrivacyStatus]=useState<DeviceChatPrivacyStatus|null>(null);
   useEffect(()=>{if(route!=='privacy-checkup'&&route!=='privacy-chat')setChatPrivacyStatus(null);},[route]);
   const [quietPauseEntry,setQuietPauseEntry]=useState<QuietPauseEntry|undefined>();
@@ -377,7 +383,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-week'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='prayer-history'||route==='routine-records'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='memory'||route==='written-memories'||route==='protected'||route==='care'||route==='progress'||route==='player'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet||!!agendaRoutineStop;
+  const suspendNags=!!plannerAlert||route==='agenda-batch'||route==='agenda-week'||route==='agenda-find'||route==='agenda-later'||route==='study-focus'||route==='study-recall'||route==='focus-earn'||route==='prayer-break'||route==='prayer-history'||route==='routine-records'||route==='offline-plan'||route==='starter'||route==='starter-protected'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='privacy-checkup'||route==='privacy-chat'||route==='privacy-memory'||route==='privacy-usage'||route==='privacy-ai'||route==='privacy-phone'||route==='privacy-categories'||route==='memory'||route==='written-memories'||route==='protected'||route==='care'||route==='progress'||route==='player'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet||!!agendaRoutineStop;
   const protectedPlan=useProtectedTime(session.user.id);
   const deviceAlerts=useDeviceAlertPreferences(session.user.id);
   const quietPause=useInAppQuietPause(session.user.id);
@@ -811,7 +817,7 @@ function SignedInShell({
       const next=readInitialWebRoute();
       if(next!==route){
         setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy((route==='study-focus'||route==='study-recall')&&next==='agenda');
-        if(!setRoute(next)&&(route==='memory'||route==='achievements'||route==='written-memories'||route==='starter'||route==='study-focus'||route==='study-recall')){
+        if(!setRoute(next)){
           // A browser Back/hash change must not unmount an unfinished private note.
           // Replace the URL rather than inserting a new history entry.
           window.history.replaceState(null,'',window.location.pathname+window.location.search+'#/'+route);
@@ -1074,7 +1080,7 @@ function SignedInShell({
           onHome={()=>setRoute('home')} onOpen={()=>setRoute('offline-plan')} onRetry={()=>void data.refreshData()}
           onChat={()=>setRoute('chat')} onCards={()=>setRoute('cards')} onAgenda={()=>setRoute('agenda')} onSignOut={onLocalSignOut}
           onHealth={data.profile?()=>{setMedicationFromAgenda(false);setRoute('medications');}:undefined}
-          onSettings={data.profile?()=>setSettingsOpen(true):undefined} onSubmit={data.submitReviewedTaskBatch}/>
+          onSettings={data.profile?()=>setSettingsOpen(true):undefined} onPrivacy={()=>{setPrivacyBack(route==='offline-plan'?'offline-plan':'home');setRoute('privacy');}} onSubmit={data.submitReviewedTaskBatch}/>
       ) : route==='prayer-break'&&prayerBreakDraft?(
         <PrayerBreakReview draft={prayerBreakDraft} owner={session.user.id} today={data.todayDate} zone={data.timezone} now={data.now}
           row={data.prayerOccurrences.find(row=>row.id===prayerBreakDraft.window.id)??null}
@@ -1107,9 +1113,11 @@ function SignedInShell({
             return decodeCloudTimezoneReview(result,session.user.id,data.profile.timezone,zone);
           }}/>
       ) : route === 'privacy' ? (
-        <AccountPrivacyScreen key={session.user.id} owner={session.user.id} onDeleteAccount={onDeleteAccount} onCheckup={()=>setRoute('privacy-checkup')} onBack={()=>{setRoute('home');setSettingsOpen(true);}}/>
+        <AccountPrivacyScreen key={session.user.id} owner={session.user.id} onDeleteAccount={onDeleteAccount} onCheckup={()=>setRoute('privacy-checkup')} backLabel={privacyBack!=='settings'||data.agendaUnavailable||!data.profile?'Plan':'Settings'} onBack={()=>{if(privacyBack==='offline-plan'){setRoute('offline-plan');return;}setRoute('home');if(privacyBack==='settings'&&!data.agendaUnavailable&&data.profile)setSettingsOpen(true);}}/>
       ) : route==='privacy-checkup'? (
-        <PrivacyCheckupScreen owner={session.user.id} today={data.todayDate} calendarReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable} memory={memory} localAI={localAI} chat={chatPrivacyStatus} onBack={()=>setRoute('privacy')} onMemory={()=>{setMemoryManageSeed(undefined);setMemoryDraft(undefined);setMemoryRecallSeed(undefined);setRoute('privacy-memory');}} onChat={()=>setRoute('privacy-chat')} onAI={()=>{data.clearError();setSettingsEntry('localAI');setSettingsOpen(true);}}/>
+        <PrivacyCheckupScreen owner={session.user.id} today={data.todayDate} calendarReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable} memory={memory} localAI={localAI} chat={chatPrivacyStatus} onBack={()=>setRoute('privacy')} onMemory={()=>{setMemoryManageSeed(undefined);setMemoryDraft(undefined);setMemoryRecallSeed(undefined);setRoute('privacy-memory');}} onChat={()=>setRoute('privacy-chat')} onAI={()=>{if(!data.profile||data.agendaUnavailable||data.calendarChanging){setRoute('privacy-ai');return;}data.clearError();setSettingsEntry('localAI');setSettingsOpen(true);}} alerts={deviceAlerts} accountReminders={data.calendarSnapshotReady&&!data.error?data.profile?.nags_enabled??null:null} onReminderSettings={()=>{if(!data.profile||data.agendaUnavailable||data.calendarChanging){setRoute('privacy-phone');return;}data.clearError();setQuietPauseEntry(undefined);setSettingsEntry('reminders');setSettingsOpen(true);}} onAlertCategories={()=>{if(!data.profile||data.agendaUnavailable||data.calendarChanging){setRoute('privacy-categories');return;}data.clearError();setSettingsEntry('categories');setSettingsOpen(true);}} onUsage={()=>setRoute('privacy-usage')}/>
+      ) : route==='privacy-ai'||route==='privacy-phone'||route==='privacy-categories'?(
+        <PrivacyDeviceControlScreen key={session.user.id+':'+route} mode={route==='privacy-ai'?'ai':route==='privacy-phone'?'phone':'categories'} alerts={deviceAlerts} localAI={localAI} accountReminders={data.calendarSnapshotReady&&!data.error?data.profile?.nags_enabled??null:null} onBack={()=>setRoute('privacy-checkup')}/>
       ) : route === 'medications' ? (
         <MedicationScreen key={session.user.id+':'+(medicationChatSeed?'chat-reminder':'reminders')} owner={session.user.id} chatSeed={medicationChatSeed} onChatSaved={()=>{medicationChatReply.current?.();setMedicationChatSeed(undefined);setRoute('chat');}} log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget} profileReady={!!data.profile&&!data.calendarChanging} onShowToday={()=>setMedicationTarget(undefined)}
           onOpenCare={()=>{setCareFromChat(false);setCareChatSeed(undefined);setCareReadSeed(undefined);careChatReply.current=null;setRoute('care');}} backLabel={medicationFromChat?'Chat':medicationFromAgenda?'Agenda':'Home'} onHome={()=>{setMedicationTarget(undefined);setMedicationChatSeed(undefined);setMedicationFromAgenda(false);setRoute(medicationFromChat?'chat':medicationFromAgenda?'agenda':'home');}}/>
@@ -1300,8 +1308,8 @@ function SignedInShell({
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles} onOpenMorningCheckIn={openMorningCheckIn}
         />
-      ) : route === 'usage' ? (
-        <SelectedUsageScreen key={session.user.id} owner={session.user.id} onBack={()=>setRoute('promises')} />
+      ) : route === 'usage' || route === 'privacy-usage' ? (
+        <SelectedUsageScreen key={session.user.id} owner={session.user.id} backLabel={route==='privacy-usage'?'Privacy':'Promises'} onBack={()=>setRoute(route==='privacy-usage'?'privacy-checkup':'promises')} />
       ) : route === 'promises' ? (
         <PromisesScreen key={session.user.id}
           ownerId={session.user.id} today={data.todayDate} zone={data.timezone} initialChatDraft={promiseChatDraft} onChatDraftConsumed={()=>setPromiseChatDraft(undefined)} backLabel={promiseFromChat?'Chat':'Home'} onReloadPromises={()=>void data.refreshData({silent:true})} onAgendaHistory={date=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(date);setInitialRecoveryOverview(undefined);setInitialRecovery(true);setRecoveryOrigin('promises');setRoute('agenda');}}
@@ -1532,7 +1540,7 @@ function SignedInShell({
         onSave={data.updateProfileSettings}
         onReadCurrentSettings={data.readCurrentProfileSettings} onAdoptCurrentSettings={data.adoptCurrentProfileSettings} onClearError={data.clearError}
         onSignOut={onSignOut}
-        onOpenPrivacy={()=>{setSettingsOpen(false);setSettingsEntry('profile');setQuietPauseEntry(undefined);setRoute('privacy');}}
+        onOpenPrivacy={()=>{setPrivacyBack('settings');setSettingsOpen(false);setSettingsEntry('profile');setQuietPauseEntry(undefined);setRoute('privacy');}}
         onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}
         onOpenTimezoneReview={()=>{setTimezoneSettingsOrigin(route==='help'?'help':'home');setSettingsOpen(false);setSettingsEntry('profile');setQuietPauseEntry(undefined);setRoute('timezone-review');}}
         onOpenDev={() => setRoute('dev')}

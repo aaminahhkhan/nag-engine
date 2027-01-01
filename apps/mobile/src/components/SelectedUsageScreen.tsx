@@ -1,6 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useCallback,useEffect,useRef,useState,type ComponentRef} from 'react';
-import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {AppState,BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {reviewSelectedAppUsage,parseUsageReceiptReview,type SelectedUsageReview,type UsageReceiptReview} from '@foundation/core';
 import {selectedUsageNative,type SelectedUsageNative,type UsageConsent,type UsageStatus,type UsageLiveStatus} from '../../modules/selected-usage';
 import BlueHourHeader from './BlueHourHeader';
@@ -31,10 +31,11 @@ const Action=({label,onPress,disabled=false,primary=false,danger=false}:{label:s
   </Pressable>;
 };
 
-export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNative,isAndroid=Platform.OS==='android',requestNoticeAccess=requestNotificationPermissions}:{
-  owner:string;onBack:()=>void;bridge?:SelectedUsageNative|null;isAndroid?:boolean;requestNoticeAccess?:()=>Promise<boolean>;
+export default function SelectedUsageScreen({owner,onBack,backLabel='Promises',bridge=selectedUsageNative,isAndroid=Platform.OS==='android',requestNoticeAccess=requestNotificationPermissions}:{
+  owner:string;onBack:()=>void;backLabel?:string;bridge?:SelectedUsageNative|null;isAndroid?:boolean;requestNoticeAccess?:()=>Promise<boolean>;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
+  useEffect(()=>{if(Platform.OS==='web')return;const back=BackHandler.addEventListener('hardwareBackPress',()=>{onBack();return true;});return()=>back.remove();},[onBack]);
 
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const [status,setStatus]=useState<UsageStatus|null>(null);
@@ -254,7 +255,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   const supported=!!bridge&&isAndroid&&status?.supported&&configured;
 
   return <View style={styles.root} testID="selected-usage-screen">
-    <BlueHourHeader title="App-use promise" back={{label:'Promises',onPress:onBack}}/>
+    <BlueHourHeader title="App-use promise" back={{label:backLabel,onPress:onBack}}/>
     <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.hero}>
         <View style={styles.heroRow}><QuestArtBadge id="rest" tone={semantic.care}/><View style={styles.heroCopy}>

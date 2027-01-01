@@ -1,7 +1,7 @@
 import TomorrowPrayerReview from './TomorrowPrayerReview';
 import type {useTomorrowPrayerReview} from '../lib/useTomorrowPrayerReview';
 import {useState} from 'react';
-import {Pressable,StyleSheet,Switch,Text,View} from 'react-native';
+import {Platform,Pressable,StyleSheet,Switch,Text,View} from 'react-native';
 import {deviceAlertCategories,type DeviceAlertCategory} from '@foundation/core';
 import type {useDeviceAlertPreferences} from '../lib/useDeviceAlertPreferences';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -15,14 +15,14 @@ const info:Record<DeviceAlertCategory,{title:string;detail:string}>={
  prayer:{title:'Prayer start phone alerts',detail:'Verified starts today, and optionally a reviewed tomorrow. No automatic marking.'},
  care:{title:'Meal & water phone alerts',detail:'Your explicitly requested care-window alarms.'},
 };
-export default function DeviceAlertCategories({settings,savedGlobal,busy,prayerPhoneStatus,tomorrowPrayer}:{prayerPhoneStatus?:string;tomorrowPrayer?:ReturnType<typeof useTomorrowPrayerReview>;settings:ReturnType<typeof useDeviceAlertPreferences>;savedGlobal:boolean;busy:boolean}){
+export default function DeviceAlertCategories({settings,savedGlobal,busy,prayerPhoneStatus,tomorrowPrayer}:{prayerPhoneStatus?:string;tomorrowPrayer?:ReturnType<typeof useTomorrowPrayerReview>;settings:ReturnType<typeof useDeviceAlertPreferences>;savedGlobal:boolean|null;busy:boolean}){
  const styles=usePaletteStyles(base),[reset,setReset]=useState(false);
  const preferences=settings.preferences;
  const count=preferences?deviceAlertCategories.filter(k=>preferences[k]).length:null;
  return <View style={styles.panel} testID="device-alert-categories">
    <Text accessibilityLiveRegion="polite" style={styles.heading}>{count===null?(settings.error?'Selections not verified':'Checking device selections…'):count+' of 4 selected on this device'}</Text>
    <Text style={styles.copy}>Change the alerts you want on this device. Each switch saves immediately, without changing your tasks or X’s tone.</Text>
-   <Text testID="device-alert-global" style={styles.notice}>{savedGlobal?'Saved X reminders: On':'Saved X reminders: Off. These choices apply only when you turn them on.'}</Text>
+   <Text testID="device-alert-global" style={styles.notice}>{savedGlobal===null?'Account reminder setting not verified. Device choices stay local.':savedGlobal?'Saved X reminders: On':'Saved X reminders: Off. These choices apply only when you turn them on.'}</Text>
    {preferences&&deviceAlertCategories.map(k=><View key={k} style={styles.rowContainer}>
     <View style={styles.row}><View style={styles.grow}><Text style={styles.label}>{info[k].title}</Text><Text style={styles.copy}>{info[k].detail}</Text><Text style={[styles.state,!preferences[k]&&styles.paused]}>{preferences[k]?'Selected':'Paused on this device'}</Text></View>
     <Switch accessibilityLabel={info[k].title} value={preferences[k]} accessibilityState={{checked:preferences[k],disabled:busy||settings.saving}} aria-checked={preferences[k]} disabled={busy||settings.saving} onValueChange={()=>void settings.save(k)}
@@ -31,6 +31,8 @@ export default function DeviceAlertCategories({settings,savedGlobal,busy,prayerP
     {k==='prayer'&&tomorrowPrayer&&(preferences.prayer||tomorrowPrayer.hasStored)&&<TomorrowPrayerReview review={tomorrowPrayer} busy={busy||settings.saving}/>}
    </View>)}
    {!!settings.error&&<><Text accessibilityRole="alert" style={styles.warning}>{settings.error}</Text>{!preferences&&<Text style={styles.copy}>LifeQuest will not plan new task, study, prayer or meal/water alerts until these choices are verified. Medication reminders are unaffected.</Text>}<Pressable accessibilityRole="button" disabled={busy||settings.saving} style={styles.secondary} onPress={settings.reload}><Text style={styles.label}>Check categories again</Text></Pressable></>}
+   {preferences&&count!==null&&count<4&&!settings.error&&<Pressable accessibilityRole="button" disabled={busy||settings.saving} style={styles.secondary} onPress={settings.reload}><Text style={styles.label}>{settings.saving?'Checking paused alerts…':'Check paused phone alerts'}</Text></Pressable>}
+   {settings.pauseChecked&&preferences&&count!==null&&count<4&&!settings.error&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{Platform.OS==='web'?'Selections checked. Phone queue requires the installed app.':'No queued alerts found for the paused categories. Already displayed alerts are not removed.'}</Text>}
    {settings.canReset&&!reset&&<Pressable accessibilityRole="button" disabled={busy||settings.saving} style={styles.secondary} onPress={()=>setReset(true)}><Text style={styles.label}>Reset to all paused</Text></Pressable>}
    {settings.canReset&&reset&&<><Text style={styles.notice}>Replace the unreadable selections with all four paused? Medication and saved times are unchanged.</Text><Pressable accessibilityRole="button" disabled={busy||settings.saving} style={styles.primary} onPress={()=>{void settings.save(null).then(ok=>{if(ok)setReset(false);});}}><Text style={styles.primaryLabel}>Confirm all paused</Text></Pressable><Pressable accessibilityRole="button" style={styles.secondary} onPress={()=>setReset(false)}><Text style={styles.label}>Keep saved settings</Text></Pressable></>}
    <Text style={styles.copy}>Medication alerts remain separate. Phone permission, quiet hours, and saved times still matter; selections do not confirm delivery.</Text>

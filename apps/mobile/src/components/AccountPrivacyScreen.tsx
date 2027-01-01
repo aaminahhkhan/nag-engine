@@ -15,7 +15,7 @@ function sectionCount(section:ArchiveSection){
  return n+' '+(section.device?(n===1?'saved section':'saved sections'):(n===1?'record':'records'));
 }
 
-export default function AccountPrivacyScreen({owner,onBack,onCheckup,onDeleteAccount}:{owner:string;onBack:()=>void;onCheckup:()=>void;onDeleteAccount:(password:string,confirmation:string)=>Promise<void>}){
+export default function AccountPrivacyScreen({owner,onBack,onCheckup,onDeleteAccount,backLabel='Settings'}:{owner:string;backLabel?:string;onBack:()=>void;onCheckup:()=>void;onDeleteAccount:(password:string,confirmation:string)=>Promise<void>}){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -68,7 +68,7 @@ export default function AccountPrivacyScreen({owner,onBack,onCheckup,onDeleteAcc
  const discardCopy=()=>{setPrepared(null);setNotice('');setProblem('');};
  const sourceSelected=(kind:'device'|'cloud')=>archiveGroups.filter(g=>g.source===kind&&selection.includes(g.id)).length;
  return <View style={styles.page} testID="account-privacy-screen">
-   <BlueHourHeader title="Your data" back={{label:'Settings',onPress:onBack,disabled:!!busy}}/>
+   <BlueHourHeader title="Your data" back={{label:backLabel,onPress:onBack,disabled:!!busy}}/>
    {deleteOpen?<ScrollView key="delete" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
     <View testID="account-deletion-review" style={styles.card}>
       <View style={[styles.sectionHead,styles.dangerPanel]}><QuestArtBadge id="help" tone={meaning.deadline} inset/><Text accessibilityRole="header" style={[styles.sectionTitle,styles.dangerInk]}>Delete account</Text></View>

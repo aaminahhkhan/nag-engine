@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {computeProtectedReminderPlan,prayerReminderIdentifier,deviceAlertEnabled,applyProjectArchiveChange,type ProjectCard,type UserState} from '@foundation/core';
-import { confirmPausedPhoneCategories, clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
+import { confirmPausedPhoneCategories, verifySavedPausedPhoneCategories, clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
   initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,readAndroidPhoneQueue,readMedicationPhoneQueue,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncTaskPhoneAlertCategory, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, syncPrayerReminders, protectedNotificationResponseData,listenForPlannerReminderOpens,PLANNER_NOTIFICATION_OPEN_KEY } from '../src/lib/notifications';
 
 import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/studyReminderReconciliation';
@@ -509,6 +509,31 @@ it('pauses and resumes each device category without touching the other alarms or
  expect(phone.request).not.toHaveBeenCalled();expect(phone.dismiss).not.toHaveBeenCalled();
 });
 
+
+it('rechecks saved paused categories against the actual OS queue and refuses a false cancellation receipt',async()=>{
+ const preferences={task:false,study:true,care:false,prayer:false};
+ const unchanged=['lq-study:keep','lq-med:keep','lq-med-snooze:keep','external:keep'];
+ for(const identifier of [id,'lq-protected:stale','lq-prayer:stale',...unchanged])phone.records.set(identifier,{identifier,content:{title:'QA',body:'Fictional',data:{}}});
+ // The task cancellation resolves, but the OS still returns that identifier.
+ phone.cancel.mockImplementation(async identifier=>{if(identifier!==id)phone.records.delete(identifier);});
+ expect(await verifySavedPausedPhoneCategories(preferences,()=>true)).toBe(false);
+ expect(phone.records.has(id)).toBe(true);
+ expect([...phone.records.keys()].sort()).toEqual([id,...unchanged].sort());
+ phone.cancel.mockImplementation(async identifier=>{phone.records.delete(identifier);});
+ expect(await verifySavedPausedPhoneCategories(preferences,()=>true)).toBe(true);
+ expect([...phone.records.keys()].sort()).toEqual(unchanged.sort());
+ expect(phone.request).not.toHaveBeenCalled();expect(phone.dismiss).not.toHaveBeenCalled();expect(phone.schedule).not.toHaveBeenCalled();
+ const before=phone.cancel.mock.calls.length;
+ expect(await verifySavedPausedPhoneCategories(preferences,()=>false)).toBe(false);
+ expect(phone.cancel.mock.calls.length).toBe(before);
+ // A readback failure cannot be mistaken for successful removal.
+ let reads=0;phone.read.mockImplementation(async()=>{if(++reads>3)throw Error('OS readback unavailable');return [...phone.records.values()];});
+ expect(await verifySavedPausedPhoneCategories(preferences,()=>true)).toBe(false);
+ expect([...phone.records.keys()].sort()).toEqual(unchanged.sort());
+ phone.platform.OS='web';phone.read.mockClear();
+ expect(await verifySavedPausedPhoneCategories(preferences,()=>true)).toBe(true);
+ expect(phone.read).not.toHaveBeenCalled();
+});
 
 describe('owner-bound task and study tray navigation adapter',()=>{
  const owner='tray-fixture-owner';

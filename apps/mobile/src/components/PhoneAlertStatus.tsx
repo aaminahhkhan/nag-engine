@@ -6,7 +6,7 @@ import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {visualSemantics as tone} from '../theme/visualSemantics';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 
-type Props={saved:boolean;draft:boolean;busy:boolean};
+type Props={saved:boolean|null;draft:boolean|null;busy:boolean};
 const channelCopy:Record<PhoneAlertChannel,string>={available:'Allowed by channel',blocked:'Blocked in phone settings',unknown:'Could not verify'};
 
 export default function PhoneAlertStatus({saved,draft,busy}:Props){
@@ -53,7 +53,7 @@ export default function PhoneAlertStatus({saved,draft,busy}:Props){
  const blocked=current==='permission-blocked'||current==='permission-needed'||current==='limited-ios'||channelIssue||timing==='approximate'||current==='unknown';
  const appearance=current==='browser'?tone.plan:blocked?tone.pending:current==='allowed'?tone.care:tone.muted;
  const heading=current==='browser'?'Phone alerts · browser':current==='permission-needed'?'Phone permission needed':current==='permission-blocked'?'Phone alerts blocked':current==='allowed'?(channelIssue?'Check phone channels':'Phone permission allowed'):current==='limited-ios'?'Limited phone alerts':current==='unknown'?'Phone status unavailable':'Checking phone alerts…';
- const copy=current==='browser'?'This browser cannot deliver phone alerts. Check them in the installed app.':current==='permission-needed'?'LifeQuest does not have phone notification permission yet.':current==='permission-blocked'?'Notifications are disabled in your phone settings.':current==='limited-ios'?'The phone allows limited delivery. Banners or sounds may still be disabled.':current==='allowed'?(channelIssue?'Review LifeQuest notifications in phone settings, then check again. Allowed channels do not guarantee delivery.':'A saved reminder still needs a valid time. Quiet hours and phone settings can affect delivery.'):current==='unknown'?'The phone could not report its current permission. No delivery is assumed.':'Reading current device permission without requesting it.';
+ const copy=current==='browser'?'This browser cannot deliver phone alerts. Check them in the installed app.':current==='permission-needed'?'LifeQuest does not have phone notification permission yet.':current==='permission-blocked'?'Notifications are disabled in your phone settings.':current==='limited-ios'?'The phone allows limited delivery. Banners or sounds may still be disabled.':current==='allowed'?(channelIssue?'Review LifeQuest notifications in phone settings, then check again. Allowed channels do not guarantee delivery.':'Saved times and quiet hours affect delivery. Open phone settings to change or turn off permission.'):current==='unknown'?'The phone could not report its current permission. No delivery is assumed.':'Reading current device permission without requesting it.';
  const disabled=busy||action!==null;
  const control=(label:string,onPress:()=>void,primary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} accessibilityState={{disabled}} onPress={onPress}
     style={({pressed})=>[primary?styles.primary:styles.secondary,disabled&&styles.disabled,pressed&&styles.pressed]}><Text style={primary?styles.primaryLabel:styles.secondaryLabel}>{label}</Text></Pressable>;
@@ -61,7 +61,7 @@ export default function PhoneAlertStatus({saved,draft,busy}:Props){
   <Text accessibilityRole="header" accessibilityLiveRegion="polite" testID="phone-alert-heading" style={[styles.title,{color:appearance.ink}]}>{heading}</Text>
   <Text style={[styles.copy,{color:appearance.ink}]}>{copy}</Text>
   <View style={[styles.saved,{borderColor:appearance.border}]}>
-   <Text testID="phone-alert-saved" style={[styles.label,{color:appearance.ink}]}>Saved X reminders: {saved?'On':'Off'}</Text>
+   <Text testID="phone-alert-saved" style={[styles.label,{color:appearance.ink}]}>{saved===null?'Account reminder setting not verified':'Saved X reminders: '+(saved?'On':'Off')}</Text>
    {saved!==draft&&<Text testID="phone-alert-draft" style={[styles.copy,{color:appearance.ink}]}>Draft: {draft?'On':'Off'} · Save changes to apply.</Text>}
    <Text style={[styles.copy,{color:appearance.ink}]}>Medication alerts are separate.</Text>
   </View>
@@ -72,7 +72,7 @@ export default function PhoneAlertStatus({saved,draft,busy}:Props){
   </View>}
   {current!=='browser'&&<View style={styles.controls}>
    {current==='permission-needed'&&saved&&draft&&control('Allow phone alerts',()=>void refresh(true),true)}
-   {current!=='permission-needed'&&(current==='permission-blocked'||current==='limited-ios'||channelIssue)&&control('Open phone settings',()=>void openSettings(),true)}
+   {current!=='permission-needed'&&(current==='permission-blocked'||current==='limited-ios'||current==='allowed')&&control('Open phone settings',()=>void openSettings(),current!=='allowed'||channelIssue)}
    {timing==='approximate'&&control('Open alarm timing settings',()=>void openSettings(true),!channelIssue)}
    {control(action==='read'?'Checking phone alerts…':'Check phone alerts',()=>void refresh())}
   </View>}
