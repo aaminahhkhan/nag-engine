@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {applyProjectTaskLinkChange,inspectProjectCardDocument,projectTaskCandidateStillMatches,projectTaskLinkFromRow,projectTaskLinkQuery,projectBriefIntent,projectBrief,projectCardsForAgendaTask,readProjectTaskLinks,readProjectTaskRecord,makeProjectTaskOpenSeed,verifyProjectTaskOpenSeed,sameProjectTaskRead,validProjectTaskLinks,type ProjectCard,type SavedTaskRow} from '../src';
+import {applyProjectTaskLinkChange,inspectProjectCardDocument,projectTaskCandidateStillMatches,projectTaskLinkFromRow,projectTaskLinkQuery,projectBriefIntent,projectBrief,projectCardsForAgendaTask,readProjectTaskLinks,readProjectTaskRecord,makeProjectTaskOpenSeed,makeSavedTaskRecordOpenSeed,verifyAgendaRecordOpenSeed,verifyProjectTaskOpenSeed,sameProjectTaskRead,validProjectTaskLinks,type ProjectCard,type SavedTaskRow} from '../src';
 const owner='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002',today='2026-12-23';
 const candidate:SavedTaskRow={id:'00000000-0000-4000-8000-000000000003',task_id:'00000000-0000-4000-8000-000000000004',day:today,title:'Prepare unit notes',kind:'one_off',status:'pending',archived:false,important:true,minutes:25,clock:null,at:null,corrected_status:null,carried_on:null};
 const link=projectTaskLinkFromRow(candidate,owner)!;
@@ -46,6 +46,15 @@ describe('Agenda references on a long-term card',()=>{
   expect(verifyProjectTaskOpenSeed(seed,owner,'2026-12-24','UTC',[original])).toBe(false);
   expect(verifyProjectTaskOpenSeed(seed,owner,today,'Asia/Karachi',[original])).toBe(false);
   expect(makeProjectTaskOpenSeed(original,{...current,current:null},owner,today,'UTC')).toBeNull();
+ });
+ it('opens a selected ordinary one-off without any saved card reference',()=>{
+  const seed=makeSavedTaskRecordOpenSeed(candidate,owner,today,'UTC')!;
+  expect(seed).toMatchObject({source:'lookup',selected:{link,current:{title:candidate.title,day:today,status:'pending',archived:false}}});
+  expect(verifyAgendaRecordOpenSeed(seed,owner,today,'UTC',[])).toBe(true);
+  expect(verifyAgendaRecordOpenSeed(seed,other,today,'UTC',[])).toBe(false);
+  expect(verifyAgendaRecordOpenSeed(seed,owner,'2026-12-24','UTC',[])).toBe(false);
+  expect(verifyAgendaRecordOpenSeed({...seed,row:{...candidate,title:'changed'}},owner,today,'UTC',[])).toBe(false);
+  expect(makeSavedTaskRecordOpenSeed({...candidate,kind:'routine'},owner,today,'UTC')).toBeNull();
  });
  it('uses only exact canonical task details, preserving historical and moved records',()=>{
   const t={...task,effort:3,important:true,duration_min:25,schedule_time:'09:30:00'};

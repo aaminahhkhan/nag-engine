@@ -129,7 +129,7 @@ type TaskDraft = {title:string;duration:string;day:string;calendar:TaskBatchCale
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 export type DeviceChatPrivacyStatus={owner:string;mode:'loading'|'off'|'on'|'damaged'|'stale';saving:boolean;messages:number|null;hasDraft:boolean|null};
 type ChatProps = {
-  linkedRecordOpen?:boolean;onOpenLinkedRecord?:(card:ProjectCard,row:import('@foundation/core').ProjectTaskRead,guard:()=>boolean)=>Promise<boolean>;
+  linkedRecordOpen?:boolean;onOpenLinkedRecord?:(card:ProjectCard,row:import('@foundation/core').ProjectTaskRead,guard:()=>boolean)=>Promise<boolean>;onOpenSavedRecord?:(row:SavedTaskRow,guard:()=>boolean)=>Promise<boolean>;
   privacyHistoryView?:boolean;onPrivacyBack?:()=>void;onHistoryPrivacyStatus?:(status:DeviceChatPrivacyStatus)=>void;
   active?: boolean;
   restCheckInAllowed?:boolean;
@@ -219,7 +219,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenLinkedRecord,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,studyReminderReadSource,onSaveStudyReminder,onReadNagReceipts,onTaskReminderSettings,rewardRules,onCoinHistory,onTrustHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureLearningDate, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenLinkedRecord,onOpenSavedRecord,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,studyReminderReadSource,onSaveStudyReminder,onReadNagReceipts,onTaskReminderSettings,rewardRules,onCoinHistory,onTrustHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureLearningDate, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -613,7 +613,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     setMixedPlan(null);say('Closed the mixed review. Any confirmed changes stay saved. '+(mixed.taskResult.kind==='unconfirmed'||mixed.cardResult.kind==='unconfirmed'?'Check the unconfirmed group before retrying.':'No remaining draft was saved.'));
   }
 
-  const [taskLookup,setTaskLookup]=useState<{owner:string;day:string;zone:string;query:SavedTaskQuery;serial:number;reported?:ChatTaskStatusRequest['desired']}|null>(null);
+  const [taskLookup,setTaskLookup]=useState<{owner:string;day:string;zone:string;query:SavedTaskQuery;serial:number;reported?:ChatTaskStatusRequest['desired'];selectedRecordId?:string}|null>(null);
   const lookupSerial=useRef(0),taskReference=useRef<TaskReference|null>(null);
   useEffect(()=>{taskReference.current=null;return()=>{taskReference.current=null;};},[ownerId,today,timeZone,active]);
   useEffect(()=>{const listener=AppState.addEventListener('change',state=>{if(state!=='active')taskReference.current=null;});return()=>listener.remove();},[]);
@@ -4453,12 +4453,19 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
             void openCardReview(card,deadlineChoices.intent);
           }}}
           onClose={()=>{closeDeadlineChoices();say('Closed the '+(reviewLabel(choiceKind(deadlineChoices.intent)))+' review. Nothing was saved.');}}/>}
-        {taskLookup&&active&&<ChatSavedTaskLookup key={taskLookup.serial} owner={taskLookup.owner} today={taskLookup.day} zone={taskLookup.zone} query={taskLookup.query} reported={taskLookup.reported}
+        {taskLookup&&active&&<ChatSavedTaskLookup key={taskLookup.serial} owner={taskLookup.owner} today={taskLookup.day} zone={taskLookup.zone} query={taskLookup.query} reported={taskLookup.reported} initialSelectedId={taskLookup.selectedRecordId}
           ready={taskLookup.owner===ownerId&&taskLookup.day===today&&taskLookup.zone===timeZone&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError}
           canOpen={day=>day<today?!!onRecovery:weeklyOverviewContainsDate(today,day)?!!onWeeklyTimeline:laterAgendaOffset(today,day)!==null&&!!onLaterAgenda}
           onReference={row=>{if(lookupSerial.current===taskLookup.serial&&taskLookup.owner===ownerId&&taskLookup.day===today&&taskLookup.zone===timeZone&&active){
             taskReference.current=row?makeTaskReference(referenceScope(taskLookup.serial),row,Date.now()):null;
           }}}
+          onOpenRecord={!taskLookup.reported&&onOpenSavedRecord?async(row,childGuard)=>{
+            const serial=taskLookup.serial,scope=taskLookup;
+            const current=()=>{const live=archiveLive.current;return childGuard()&&lookupSerial.current===serial&&live.active&&live.ownerId===scope.owner&&live.today===scope.day&&live.timeZone===scope.zone&&!live.offlineAgenda&&!live.agendaLoading&&!live.busy&&profileDayKey(new Date(),scope.zone)===scope.day;};
+            if(!current())return false;
+            setTaskLookup(previous=>previous?.serial===serial?{...previous,selectedRecordId:row.id}:previous);
+            return onOpenSavedRecord(row,current);
+          }:undefined}
           onClose={()=>{taskReference.current=null;++lookupSerial.current;setTaskLookup(null);}} onOpen={(day,row)=>{
             if(taskLookup.owner!==ownerId||taskLookup.day!==today||taskLookup.zone!==timeZone||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today)return;
             taskReference.current=null;++lookupSerial.current;setTaskLookup(null);if(day<today)onRecovery?.(day,false,taskLookup.reported&&row?{owner:ownerId,today,zone:timeZone,day,row,reported:taskLookup.reported}:undefined);else if(weeklyOverviewContainsDate(today,day))onWeeklyTimeline?.(day);else if(laterAgendaOffset(today,day)!==null)onLaterAgenda?.(day,true);

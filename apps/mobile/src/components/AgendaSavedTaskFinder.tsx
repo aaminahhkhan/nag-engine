@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {AppState,BackHandler,Keyboard,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {agendaSavedTaskQuery,formatProjectDate,laterAgendaClock,profileDayKey,sameProjectTaskRead,type AgendaSavedTaskRange,type SavedTaskQuery,type ProjectTaskOpenSeed,type ProjectTaskRecord} from '@foundation/core';
+import {agendaSavedTaskQuery,formatProjectDate,laterAgendaClock,profileDayKey,sameProjectTaskRead,type AgendaSavedTaskRange,type SavedTaskQuery,type AgendaRecordOpenSeed,type ProjectTaskRecord,type SavedTaskRow} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -8,18 +8,23 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-type Props={owner:string;today:string;zone:string;ready:boolean;onBack:()=>void;onOpen:(day:string)=>void;canOpen:(day:string)=>boolean};
-export type LinkedAgendaRecordProps={seed:ProjectTaskOpenSeed;backLabel:'Chat'|'Card';read:(seed:ProjectTaskOpenSeed,signal:AbortSignal,guard:()=>boolean)=>Promise<ProjectTaskRecord>;onOpenDay?:(record:ProjectTaskRecord,guard:()=>boolean)=>Promise<boolean>};
+type Props={owner:string;today:string;zone:string;ready:boolean;onBack:()=>void;onOpen:(day:string)=>void;canOpen:(day:string)=>boolean;onOpenRecord?:(row:SavedTaskRow,guard:()=>boolean)=>Promise<boolean>};
+export type LinkedAgendaRecordProps={seed:AgendaRecordOpenSeed;backLabel:'Chat'|'Card'|'Search';read:(seed:AgendaRecordOpenSeed,signal:AbortSignal,guard:()=>boolean)=>Promise<ProjectTaskRecord>;onOpenDay?:(record:ProjectTaskRecord,guard:()=>boolean)=>Promise<boolean>};
 
 const choices:{id:AgendaSavedTaskRange;label:string}[]=[
  {id:'all',label:'All saved dates'},{id:'past',label:'Past 30 days'},{id:'upcoming',label:'Today & later'},{id:'date',label:'One date'},
 ];
 /** One transient form, one explicit read. A changed field cancels its open
  * result instead of presenting old matches under a new query. */
-export default function AgendaSavedTaskFinder({owner,today,zone,ready,onBack,onOpen,canOpen,linkedRecord}:Props&{linkedRecord?:LinkedAgendaRecordProps}){
+export default function AgendaSavedTaskFinder({owner,today,zone,ready,onBack,onOpen,canOpen,onOpenRecord,linkedRecord}:Props&{linkedRecord?:LinkedAgendaRecordProps}){
  const scope=JSON.stringify([owner,today,zone]);
- if(linkedRecord)return <LinkedRecordForm key={scope+':'+linkedRecord.seed.selected.link.occurrenceId} owner={owner} today={today} zone={zone} ready={ready} onBack={onBack} onOpen={onOpen} canOpen={canOpen} linked={linkedRecord}/>;
- return <FinderForm key={scope} owner={owner} today={today} zone={zone} ready={ready} onBack={onBack} onOpen={onOpen} canOpen={canOpen}/>;
+ const preserveFinder=!linkedRecord||linkedRecord.backLabel==='Search';
+ return <View style={{flex:1}}>
+  {preserveFinder&&<View style={{flex:1,...(linkedRecord?{display:'none' as const}:{})}} aria-hidden={!!linkedRecord} accessibilityElementsHidden={!!linkedRecord} importantForAccessibility={linkedRecord?'no-hide-descendants':'auto'}>
+   <FinderForm key={scope} owner={owner} today={today} zone={zone} ready={ready} onBack={onBack} onOpen={onOpen} canOpen={canOpen} onOpenRecord={onOpenRecord} visible={!linkedRecord}/>
+  </View>}
+  {linkedRecord&&<LinkedRecordForm key={scope+':'+linkedRecord.seed.selected.link.occurrenceId} owner={owner} today={today} zone={zone} ready={ready} onBack={onBack} onOpen={onOpen} canOpen={canOpen} linked={linkedRecord}/>}
+ </View>;
 }
 /** Exact saved-record mode of the existing Agenda finder. Same owner/ID
  * reader as Cards and X; there is no name search or second task store. */
@@ -81,7 +86,7 @@ function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{
    <View style={s.hero} testID="linked-agenda-record">
     <Text style={s.kicker}>YOUR SAVED AGENDA · ONE-OFF</Text>
     <Text accessibilityRole="header" style={s.title}>Exact saved task</Text>
-    <Text style={s.copy}>Read only. This opens the linked occurrence, not another task with the same name.</Text>
+    <Text style={s.copy}>Read only. This opens the {'original'in seed?'linked':'selected'} occurrence, not another task with the same name.</Text>
    </View>
    {!scopeCurrent?<View style={s.form}><Text accessibilityRole="alert" style={s.warning}>Your account or calendar changed. Return to {backLabel} and reopen the current reference.</Text></View>:
     loading?<View style={s.form}><Text accessibilityLiveRegion="polite" style={s.copy}>Checking the exact Agenda record…</Text></View>:
@@ -90,9 +95,10 @@ function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{
      <Text accessibilityRole="header" style={[s.title,{color:tone.ink}]}>{current.title}</Text>
      <Text style={[s.recordDate,{color:tone.ink}]}>{formatProjectDate(current.day)} · {status}{current.archived?' · Archived':''}</Text>
      <Text style={[s.copy,{color:tone.ink}]}>{laterAgendaClock({at:detail.at,clock:detail.clock,day:current.day},zone)} · {detail.minutes===null?'No estimate saved':detail.minutes+' min'} · Effort {detail.effort}/5{detail.important?' · Important':''}</Text>
-     <Text style={[s.copy,{color:tone.ink}]}>Linked from: {seed.original.title}</Text>
+     {'original'in seed?<Text style={[s.copy,{color:tone.ink}]}>Linked from: {seed.original.title}</Text>:<Text style={[s.copy,{color:tone.ink}]}>Selected from saved tasks.</Text>}
      {(current.title!==shown.read.link.titleAtLink||current.day!==shown.read.link.dayAtLink)&&<Text style={[s.copy,{color:tone.ink}]}>Originally linked: {shown.read.link.titleAtLink} · {formatProjectDate(shown.read.link.dayAtLink)}</Text>}
      {current.archived&&<Text style={[s.copy,{color:tone.ink}]}>Archived history. The original saved result is retained.</Text>}
+     {'source'in seed&&(seed.row.corrected_status||seed.row.carried_on)&&<Text style={[s.copy,{color:tone.ink}]}>Original saved status only. Open full saved day for later personal corrections or carry history.</Text>}
      <Text style={[s.hint,{color:tone.ink}]}>Verified when opened. Refresh if you change it elsewhere.</Text>
      {button('Refresh exact record',refresh,opening)}
      {linked.onOpenDay&&canOpen(current.day)&&button('Open full saved day',()=>void openDay(),opening,true)}
@@ -101,7 +107,7 @@ function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{
   </ScrollView>
  </View>;
 }
-function FinderForm({owner,today,zone,ready,onBack,onOpen,canOpen}:Props){
+function FinderForm({owner,today,zone,ready,onBack,onOpen,canOpen,onOpenRecord,visible=true}:Props&{visible?:boolean}){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art),serial=useRef(0);
  const [term,setTerm]=useState(''),[range,setRange]=useState<AgendaSavedTaskRange>('all'),[day,setDay]=useState(today);
  const [request,setRequest]=useState<{query:SavedTaskQuery;serial:number}|null>(null),[error,setError]=useState('');
@@ -114,7 +120,7 @@ function FinderForm({owner,today,zone,ready,onBack,onOpen,canOpen}:Props){
   if(!query){setRequest(null);setError(term.trim().length<2?'Enter at least two characters from the saved task name.':'Choose a valid task name and date from the past 30 days through 365 days ahead.');return;}
   Keyboard.dismiss();setError('');setRequest({query,serial:++serial.current});
  };
- return <View style={s.root} testID="agenda-saved-task-finder">
+ return <View style={s.root} testID={visible?'agenda-saved-task-finder':undefined}>
   <BlueHourHeader title="Find a task" back={{label:'Agenda',onPress:onBack}}/>
   <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
    {!request&&<><View style={s.hero}><Text style={s.kicker}>YOUR SAVED AGENDA</Text><Text accessibilityRole="header" style={s.title}>Find the day you need</Text>
@@ -138,7 +144,7 @@ function FinderForm({owner,today,zone,ready,onBack,onOpen,canOpen}:Props){
       style={({pressed})=>[buttons.primary,s.primary,!current&&s.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>Search saved tasks</Text></Pressable>
    </View></>}
    {request&&<ChatSavedTaskLookup key={request.serial} owner={owner} today={today} zone={zone} query={request.query} matchMode="contains"
-    ready={current} onClose={()=>setRequest(null)} onOpen={onOpen} canOpen={canOpen}/>}
+    ready={current} onClose={()=>setRequest(null)} onOpen={onOpen} canOpen={canOpen} onOpenRecord={onOpenRecord}/>}
    {!request&&<Text style={s.note}>Only existing saved entries are searched. Uncreated future routines, notes and other people’s records are not included. Nothing is changed.</Text>}
   </ScrollView>
  </View>;

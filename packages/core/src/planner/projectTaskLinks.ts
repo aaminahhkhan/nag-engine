@@ -14,6 +14,11 @@ export type ProjectTaskLink={owner:string;taskId:string;occurrenceId:string;titl
 export type ProjectTaskRead={link:ProjectTaskLink;current:{title:string;day:string;status:'pending'|'done'|'skipped';archived:boolean}|null};
 /** Transient exact-reference navigation, never persisted or a write seed. */
 export type ProjectTaskOpenSeed={owner:string;today:string;zone:string;original:ProjectCard;selected:ProjectTaskRead};
+/** The same exact read-only identity for a selected one-off in ordinary
+ * Agenda or X lookup. This transient reference is not saved on a card. */
+export type SavedTaskRecordOpenSeed={owner:string;today:string;zone:string;source:'lookup';row:SavedTaskRow;selected:ProjectTaskRead};
+export type AgendaRecordOpenSeed=ProjectTaskOpenSeed|SavedTaskRecordOpenSeed;
+
 export type ProjectTaskRecord={read:ProjectTaskRead;detail:{effort:number;important:boolean;minutes:number|null;clock:string|null;at:string|null}|null};
 const validCurrent=(value:ProjectTaskRead['current'])=>!!value&&validTitle(value.title)&&validProjectDate(value.day)&&status(value.status)&&typeof value.archived==='boolean';
 export function sameProjectTaskRead(a:ProjectTaskRead,b:ProjectTaskRead,owner:string):boolean{
@@ -33,6 +38,18 @@ export function verifyProjectTaskOpenSeed(seed:ProjectTaskOpenSeed,owner:string,
 }
 
 
+export function makeSavedTaskRecordOpenSeed(row:SavedTaskRow,owner:string,today:string,zone:string):SavedTaskRecordOpenSeed|null{
+ const link=projectTaskLinkFromRow(row,owner),current={title:row.title,day:row.day,status:row.status,archived:row.archived};
+ if(!owner||!zone||!validProjectDate(today)||!link||!validCurrent(current))return null;
+ return {owner,today,zone,source:'lookup',row:{...row},selected:{link,current}};
+}
+export function verifyAgendaRecordOpenSeed(seed:AgendaRecordOpenSeed,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):boolean{
+ if(!seed)return false;
+ if('original'in seed)return verifyProjectTaskOpenSeed(seed,owner,today,zone,cards);
+ if(seed.source!=='lookup'||seed.owner!==owner||seed.today!==today||seed.zone!==zone)return false;
+ const current=makeSavedTaskRecordOpenSeed(seed.row,owner,today,zone);
+ return !!current&&sameProjectTaskRead(seed.selected,current.selected,owner);
+}
 /** Account-scoped local references only; the canonical Agenda remains the
  * sole status source. Do not store a second completion or reward record. */
 export function validProjectTaskLinks(value:unknown,owner:string):value is ProjectTaskLink[]{
