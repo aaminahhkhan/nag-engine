@@ -51,14 +51,14 @@ export default function ChatSavedTaskLookup({owner,today,zone,query,reported,mat
  const open=!opening&&!!chosen&&(promisePick?eligiblePromiseOneOff(chosen,today):canOpen?.(chosen.day)===true),currentDay=profileDayKey(new Date(),zone)===today;
  const describe=(row:SavedTaskRow)=>formatProjectDate(row.day)+' · '+laterAgendaClock(row,zone)+(row.minutes!==null?' · '+row.minutes+' min':'')+(row.important?' · Important':'')+(rows.length>1?' · saved entry '+(rows.findIndex(item=>item.id===row.id)+1)+' of '+rows.length:'');
  const openExactRecord=async()=>{
-  if(!chosen||chosen.kind!=='one_off'||reported||promisePick||!onOpenRecord||openingRef.current||!ready)return;
+  if(!chosen||reported||promisePick||!onOpenRecord||openingRef.current||!ready)return;
   const origin=key,row=chosen,guard=()=>alive.current&&openingRef.current&&liveKey.current===origin&&selectedLive.current===row.id&&profileDayKey(new Date(),zone)===today;
   openingRef.current=true;setOpening(true);
   try{const ok=await onOpenRecord(row,guard);if(!ok&&guard()){setResult(null);setFailed(true);setSelected(null);}}
   catch{if(guard()){setResult(null);setFailed(true);setSelected(null);}}
   finally{openingRef.current=false;if(alive.current)setOpening(false);}
  };
- const exactRecordButton=()=>chosen&&chosen.kind==='one_off'&&!reported&&!promisePick&&onOpenRecord?<Pressable accessibilityRole="button" accessibilityState={{disabled:opening}} disabled={opening} onPress={()=>void openExactRecord()} style={[s.secondary,opening&&s.disabled]}><Text style={s.link}>{opening?'Checking exact record…':'Open exact record'}</Text></Pressable>:null;
+ const exactRecordButton=()=>chosen&&!reported&&!promisePick&&onOpenRecord?<Pressable accessibilityRole="button" accessibilityState={{disabled:opening}} disabled={opening} onPress={()=>void openExactRecord()} style={[s.secondary,opening&&s.disabled]}><Text style={s.link}>{opening?'Checking exact record…':'Open exact record'}</Text></Pressable>:null;
  const openButton=()=> <Pressable accessibilityRole="button" accessibilityState={{disabled:!open}} disabled={!open} onPress={()=>{if(chosen&&open&&liveKey.current===key&&profileDayKey(new Date(),zone)===today){if(onChoosePromiseTask)onChoosePromiseTask(chosen,describe(chosen));else onOpen?.(chosen.day,chosen);}}} style={({pressed})=>[s.primary,open?buttons.primary:s.disabled,pressed&&open&&buttons.pressed]}>
      <Text style={open?buttons.label:s.disabledLabel}>{promisePick?(chosen?'Use this saved task':'Choose a saved task'):chosen?'Open '+formatProjectDate(chosen.day):'Choose an entry to open its day'}</Text>
     </Pressable>;

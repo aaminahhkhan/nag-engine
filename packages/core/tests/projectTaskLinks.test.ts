@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {applyProjectTaskLinkChange,inspectProjectCardDocument,projectTaskCandidateStillMatches,projectTaskLinkFromRow,projectTaskLinkQuery,projectBriefIntent,projectBrief,projectCardsForAgendaTask,readProjectTaskLinks,readProjectTaskRecord,makeProjectTaskOpenSeed,makeSavedTaskRecordOpenSeed,verifyAgendaRecordOpenSeed,verifyProjectTaskOpenSeed,sameProjectTaskRead,validProjectTaskLinks,type ProjectCard,type SavedTaskRow} from '../src';
+import {applyProjectTaskLinkChange,inspectProjectCardDocument,projectTaskCandidateStillMatches,projectTaskLinkFromRow,projectTaskLinkQuery,projectBriefIntent,projectBrief,projectCardsForAgendaTask,readProjectTaskLinks,readProjectTaskRecord,readRoutineTaskReference,readRoutineTaskRecord,agendaRecordReadStillMatches,makeProjectTaskOpenSeed,makeSavedTaskRecordOpenSeed,verifyAgendaRecordOpenSeed,verifyProjectTaskOpenSeed,sameProjectTaskRead,validProjectTaskLinks,type ProjectCard,type SavedTaskRow} from '../src';
 const owner='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002',today='2026-12-23';
 const candidate:SavedTaskRow={id:'00000000-0000-4000-8000-000000000003',task_id:'00000000-0000-4000-8000-000000000004',day:today,title:'Prepare unit notes',kind:'one_off',status:'pending',archived:false,important:true,minutes:25,clock:null,at:null,corrected_status:null,carried_on:null};
 const link=projectTaskLinkFromRow(candidate,owner)!;
@@ -54,7 +54,10 @@ describe('Agenda references on a long-term card',()=>{
   expect(verifyAgendaRecordOpenSeed(seed,other,today,'UTC',[])).toBe(false);
   expect(verifyAgendaRecordOpenSeed(seed,owner,'2026-12-24','UTC',[])).toBe(false);
   expect(verifyAgendaRecordOpenSeed({...seed,row:{...candidate,title:'changed'}},owner,today,'UTC',[])).toBe(false);
-  expect(makeSavedTaskRecordOpenSeed({...candidate,kind:'routine'},owner,today,'UTC')).toBeNull();
+  expect(makeSavedTaskRecordOpenSeed({...candidate,kind:'routine'},owner,today,'UTC')).toMatchObject({row:{kind:'routine'},source:'lookup'});
+  expect(projectTaskLinkFromRow({...candidate,kind:'routine'},owner)).toBeNull();
+  expect(makeSavedTaskRecordOpenSeed({...candidate,day:'2026-11-22'},owner,today,'UTC')).toBeNull();
+  expect(makeSavedTaskRecordOpenSeed({...candidate,archived:true},owner,today,'UTC')).toBeNull();
  });
  it('uses only exact canonical task details, preserving historical and moved records',()=>{
   const t={...task,effort:3,important:true,duration_min:25,schedule_time:'09:30:00'};
@@ -68,6 +71,39 @@ describe('Agenda references on a long-term card',()=>{
   expect(readProjectTaskRecord(link,owner,[{...o,scheduled_at:'2026-12-23T09:30:00'}],[t])).toBeNull();
   expect(readProjectTaskRecord(link,owner,[{...o,user_id:other}],[t])).toBeNull();
   expect(readProjectTaskRecord(link,owner,[o],[{...t,id:other}])).toBeNull();
+ });
+ it('verifies one exact routine occurrence without widening card-link eligibility or confusing same-day series',()=>{
+  const day='2026-12-19',row:SavedTaskRow={...candidate,kind:'routine',day,status:'skipped',corrected_status:'done'};
+  const seed=makeSavedTaskRecordOpenSeed(row,owner,today,'UTC')!,ref=seed.selected.link;
+  const t={...task,kind:'routine',effort:2,important:true,duration_min:25,schedule_time:'09:30:00'};
+  const o={...occurrence,occurrence_date:day,status:'skipped',scheduled_at:null,planned_clock:null,clock_override:false};
+  expect(verifyAgendaRecordOpenSeed(seed,owner,today,'UTC',[])).toBe(true);
+  expect(verifyAgendaRecordOpenSeed(seed,other,today,'UTC',[])).toBe(false);
+  expect(projectTaskLinkFromRow(row,owner)).toBeNull();
+  expect(readProjectTaskLinks([ref],owner,[o],[t])).toBeNull();
+  expect(readProjectTaskRecord(ref,owner,[o],[t])).toBeNull();
+  expect(readRoutineTaskReference(ref,owner,[o],[t])).toEqual(seed.selected);
+  expect(readRoutineTaskReference(ref,owner,[o],[{...t,kind:'one_off'}])).toBeNull();
+  expect(readRoutineTaskReference(ref,owner,[{...o,task_id:other}],[t])).toBeNull();
+  const receipt={user_id:owner,occurrence_id:ref.occurrenceId,task_id:ref.taskId,source_day:day,original_status:'skipped',reported_status:'done',revision:2};
+  const result=readRoutineTaskRecord(ref,owner,[o],[t],[receipt],today);
+  expect(result).toEqual({read:seed.selected,detail:{effort:2,important:true,minutes:25,clock:null,at:null,routine:{clockOverride:false,correction:{reportedStatus:'done',revision:2}}}});
+  expect(agendaRecordReadStillMatches(seed,result!,owner)).toBe(true);
+  const missing=readRoutineTaskRecord(ref,owner,[o],[t],[],today)!;
+  expect(missing.detail?.routine?.correction).toBeNull();
+  expect(agendaRecordReadStillMatches(seed,missing,owner)).toBe(false);
+  const amended=readRoutineTaskRecord(ref,owner,[o],[t],[{...receipt,reported_status:'pending',revision:3}],today)!;
+  expect(agendaRecordReadStillMatches(seed,amended,owner)).toBe(true);
+  expect(agendaRecordReadStillMatches({...seed,row:{...row,corrected_status:null}},result!,owner)).toBe(true);
+  expect(agendaRecordReadStillMatches(seed,result!,other)).toBe(false);
+  const override={...o,planned_clock:'13:45:00',scheduled_at:day+'T13:45:00Z',clock_override:true};
+  expect(readRoutineTaskRecord(ref,owner,[override],[t],[receipt],today)?.detail).toMatchObject({clock:'13:45',at:override.scheduled_at,routine:{clockOverride:true}});
+  expect(readRoutineTaskRecord(ref,owner,[{...o,planned_clock:'08:00:00'}],[{...t,archived_at:today+'T00:00Z'}],[],today)).toMatchObject({read:{current:{archived:true,status:'skipped'}},detail:{clock:'08:00',at:null,routine:{clockOverride:false}}});
+  for(const changed of [{user_id:other},{occurrence_id:other},{task_id:other},{source_day:today},{original_status:'done'},{reported_status:'unknown'},{revision:0},{revision:1.5}])expect(readRoutineTaskRecord(ref,owner,[o],[t],[{...receipt,...changed}],today)).toBeNull();
+  expect(readRoutineTaskRecord(ref,owner,[o],[t],[receipt,receipt],today)).toBeNull();
+  expect(readRoutineTaskRecord(ref,owner,[o],[t],[receipt],day)).toBeNull();
+  expect(readRoutineTaskRecord(ref,owner,[],[t],[receipt],today)).toBeNull();
+  expect(readRoutineTaskRecord(ref,owner,[],[t],[],today)).toMatchObject({read:{current:null},detail:null});
  });
  it('exposes only a saved reference count for exact named X chat, not an inferred task status',()=>{
   const named=projectBriefIntent('Show related Agenda tasks for project Teaching project');

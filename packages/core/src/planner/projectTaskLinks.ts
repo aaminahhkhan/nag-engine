@@ -14,12 +14,13 @@ export type ProjectTaskLink={owner:string;taskId:string;occurrenceId:string;titl
 export type ProjectTaskRead={link:ProjectTaskLink;current:{title:string;day:string;status:'pending'|'done'|'skipped';archived:boolean}|null};
 /** Transient exact-reference navigation, never persisted or a write seed. */
 export type ProjectTaskOpenSeed={owner:string;today:string;zone:string;original:ProjectCard;selected:ProjectTaskRead};
-/** The same exact read-only identity for a selected one-off in ordinary
- * Agenda or X lookup. This transient reference is not saved on a card. */
+/** The same exact read-only identity for a selected saved occurrence in ordinary
+ * Agenda or X lookup. Routine identities are transient and never saved on a card. */
 export type SavedTaskRecordOpenSeed={owner:string;today:string;zone:string;source:'lookup';row:SavedTaskRow;selected:ProjectTaskRead};
 export type AgendaRecordOpenSeed=ProjectTaskOpenSeed|SavedTaskRecordOpenSeed;
 
-export type ProjectTaskRecord={read:ProjectTaskRead;detail:{effort:number;important:boolean;minutes:number|null;clock:string|null;at:string|null}|null};
+export type RoutineRecordFacts={clockOverride:boolean;correction:{reportedStatus:SavedTaskRow['status'];revision:number}|null};
+export type ProjectTaskRecord={read:ProjectTaskRead;detail:{effort:number;important:boolean;minutes:number|null;clock:string|null;at:string|null;routine?:RoutineRecordFacts}|null};
 const validCurrent=(value:ProjectTaskRead['current'])=>!!value&&validTitle(value.title)&&validProjectDate(value.day)&&status(value.status)&&typeof value.archived==='boolean';
 export function sameProjectTaskRead(a:ProjectTaskRead,b:ProjectTaskRead,owner:string):boolean{
  return validProjectTaskLinks([a.link],owner)&&validProjectTaskLinks([b.link],owner)&&JSON.stringify(a.link)===JSON.stringify(b.link)&&
@@ -39,8 +40,8 @@ export function verifyProjectTaskOpenSeed(seed:ProjectTaskOpenSeed,owner:string,
 
 
 export function makeSavedTaskRecordOpenSeed(row:SavedTaskRow,owner:string,today:string,zone:string):SavedTaskRecordOpenSeed|null{
- const link=projectTaskLinkFromRow(row,owner),current={title:row.title,day:row.day,status:row.status,archived:row.archived};
- if(!owner||!zone||!validProjectDate(today)||!link||!validCurrent(current))return null;
+ const link=taskOccurrenceReference(row,owner),current={title:row.title,day:row.day,status:row.status,archived:row.archived};
+ if(!owner||!zone||!validProjectDate(today)||!link||!validCurrent(current)||row.day<shift(today,-30)||row.day>shift(today,365)||row.archived&&row.day>=today)return null;
  return {owner,today,zone,source:'lookup',row:{...row},selected:{link,current}};
 }
 export function verifyAgendaRecordOpenSeed(seed:AgendaRecordOpenSeed,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):boolean{
@@ -49,6 +50,15 @@ export function verifyAgendaRecordOpenSeed(seed:AgendaRecordOpenSeed,owner:strin
  if(seed.source!=='lookup'||seed.owner!==owner||seed.today!==today||seed.zone!==zone)return false;
  const current=makeSavedTaskRecordOpenSeed(seed.row,owner,today,zone);
  return !!current&&sameProjectTaskRead(seed.selected,current.selected,owner);
+}
+/** A known historical correction cannot silently become “none” in a later
+ * exact read. A newer valid correction can replace its displayed value, but
+ * evidence disappearing requires the user to refresh the source. */
+export function agendaRecordReadStillMatches(seed:AgendaRecordOpenSeed,record:ProjectTaskRecord,owner:string):boolean{
+ if(!record.detail||!sameProjectTaskRead(seed.selected,record.read,owner))return false;
+ const routine='source'in seed&&seed.row.kind==='routine';
+ if(routine!==!!record.detail.routine)return false;
+ return !routine||!seed.row.corrected_status||!!record.detail.routine?.correction;
 }
 /** Account-scoped local references only; the canonical Agenda remains the
  * sole status source. Do not store a second completion or reward record. */
@@ -75,7 +85,10 @@ export function projectTaskLinkQuery(title:string,date:string,today:string):Save
  return {title:name,start:day||start,end:day||end};
 }
 export function projectTaskLinkFromRow(row:SavedTaskRow,owner:string):ProjectTaskLink|null{
- if(row.kind!=='one_off')return null;
+ return row.kind==='one_off'?taskOccurrenceReference(row,owner):null;
+}
+function taskOccurrenceReference(row:SavedTaskRow,owner:string):ProjectTaskLink|null{
+ if(row.kind!=='one_off'&&row.kind!=='routine')return null;
  const candidate:ProjectTaskLink={owner,taskId:row.task_id,occurrenceId:row.id,titleAtLink:row.title,dayAtLink:row.day};
  return validProjectTaskLinks([candidate],owner)?candidate:null;
 }
@@ -83,6 +96,14 @@ export function projectTaskLinkFromRow(row:SavedTaskRow,owner:string):ProjectTas
  * Missing rows are unknown, not a completed task. Reject an unexpected
  * owner, identity, duplicate or malformed result before exposing titles. */
 export function readProjectTaskLinks(links:readonly ProjectTaskLink[],owner:string,occurrences:unknown,tasks:unknown):ProjectTaskRead[]|null{
+ return readTaskOccurrenceReferences(links,owner,occurrences,tasks,'one_off');
+}
+/** Only a single transient routine occurrence can use the shared exact reader.
+ * Project card links remain strictly one-offs. */
+export function readRoutineTaskReference(link:ProjectTaskLink,owner:string,occurrences:unknown,tasks:unknown):ProjectTaskRead|null{
+ return readTaskOccurrenceReferences([link],owner,occurrences,tasks,'routine')?.[0]??null;
+}
+function readTaskOccurrenceReferences(links:readonly ProjectTaskLink[],owner:string,occurrences:unknown,tasks:unknown,kind:SavedTaskRow['kind']):ProjectTaskRead[]|null{
  if(!validProjectTaskLinks(links,owner)||!Array.isArray(occurrences)||!Array.isArray(tasks)||
     occurrences.length>links.length||tasks.length>links.length)return null;
  const expectedTasks=new Map(links.map(link=>[link.taskId,link]));
@@ -91,7 +112,7 @@ export function readProjectTaskLinks(links:readonly ProjectTaskLink[],owner:stri
  const occurrenceRows=new Map<string,{day:string;status:'pending'|'done'|'skipped'}>();
  for(const row of tasks){
   if(!row||typeof row!=='object'||row.user_id!==owner||!expectedTasks.has(row.id)||taskRows.has(row.id)||
-     row.kind!=='one_off'||!validTitle(row.title)||
+     row.kind!==kind||!validTitle(row.title)||
      !(row.archived_at===null||(typeof row.archived_at==='string'&&Number.isFinite(Date.parse(row.archived_at)))))return null;
   taskRows.set(row.id,{title:row.title,archived:row.archived_at!==null});
  }
@@ -109,7 +130,29 @@ export function readProjectTaskLinks(links:readonly ProjectTaskLink[],owner:stri
  * when opening the actual record. Status-only lists still read minimal columns.
  * Never infer a clock, estimate or title from a different occurrence. */
 export function readProjectTaskRecord(link:ProjectTaskLink,owner:string,occurrences:unknown,tasks:unknown):ProjectTaskRecord|null{
- const rows=readProjectTaskLinks([link],owner,occurrences,tasks);
+ return readExactTaskRecord(link,owner,occurrences,tasks,'one_off');
+}
+/** Routine history shows the stored occurrence clock, not today’s series
+ * clock, and separately verifies the newest exact historical correction. */
+export function readRoutineTaskRecord(link:ProjectTaskLink,owner:string,occurrences:unknown,tasks:unknown,corrections:unknown,today:string):ProjectTaskRecord|null{
+ const base=readExactTaskRecord(link,owner,occurrences,tasks,'routine');
+ if(!base||!validProjectDate(today)||!Array.isArray(corrections)||corrections.length>1)return null;
+ if(!base.read.current||!base.detail)return corrections.length?null:base;
+ const current=base.read.current;
+ if(current.archived&&current.day>=today)return null;
+ let correction:RoutineRecordFacts['correction']=null;
+ if(corrections.length){
+  const row=corrections[0];
+  if(!row||typeof row!=='object'||row.user_id!==owner||row.occurrence_id!==link.occurrenceId||row.task_id!==link.taskId||
+     row.source_day!==current.day||current.day>=today||row.original_status!==current.status||!status(row.reported_status)||
+     !Number.isSafeInteger(row.revision)||row.revision<1)return null;
+  correction={reportedStatus:row.reported_status,revision:row.revision};
+ }
+ const occurrence=(occurrences as Record<string,unknown>[])[0];
+ return {...base,detail:{...base.detail,routine:{clockOverride:occurrence.clock_override===true,correction}}};
+}
+function readExactTaskRecord(link:ProjectTaskLink,owner:string,occurrences:unknown,tasks:unknown,kind:SavedTaskRow['kind']):ProjectTaskRecord|null{
+ const rows=readTaskOccurrenceReferences([link],owner,occurrences,tasks,kind);
  if(!rows||rows.length!==1)return null;
  const read=rows[0];
  if(!read.current)return {read,detail:null};
@@ -124,7 +167,7 @@ export function readProjectTaskRecord(link:ProjectTaskLink,owner:string,occurren
  };
  const taskClock=clockValue(task.schedule_time),occClock=clockValue(occ.planned_clock),at=occ.scheduled_at;
  if(taskClock===undefined||occClock===undefined||!(at===null||typeof at==='string'&&Number.isFinite(Date.parse(at))&&/T/.test(at)&&/(?:Z|[+-]\d{2}:\d{2})$/.test(at)))return null;
- return {read,detail:{effort:task.effort,important:task.important,minutes:task.duration_min,clock:occ.clock_override?occClock:occClock??taskClock,at}};
+ return {read,detail:{effort:task.effort,important:task.important,minutes:task.duration_min,clock:kind==='routine'?occClock:occ.clock_override?occClock:occClock??taskClock,at}};
 }
 export function projectTaskCandidateStillMatches(candidate:SavedTaskRow,read:ProjectTaskRead,owner:string):boolean{
  const expected=projectTaskLinkFromRow(candidate,owner),current=read.current;

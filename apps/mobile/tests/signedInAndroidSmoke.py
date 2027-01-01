@@ -760,9 +760,31 @@ def reviewed_agenda_schedule(include_exceptions=True):
     ui.capture("native-chat-routine-stop-review");button("Stop routine",scroll=True)
     ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stopped")
     ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up");button("Routines");ui.scroll_find("No routines yet");ui.capture("reviewed-routine-stop-restart")
+    button("← Home");ui.find("0 Coins");button("Chat with X",scroll=True)
+    # Authored untimed routine creates a real saved today occurrence, not a
+    # projection or pre-seeded history. Read the exact ID from both entry paths.
+    fill_chat_command("Add routine: Birch native exact practice every day for 12 minutes");button("Send message")
+    assert ui.editable_input("Task title").get("text")=="Birch native exact practice"
+    assert ui.editable_input("Work time in minutes").get("text")=="12"
+    button("Add task",scroll=True);ui.scroll_find("Saved “Birch native exact practice”",exact=False)
+    button("Agenda");ui.scroll_find("Birch native exact practice");button("← Home");button("Chat with X",scroll=True)
+    fill_chat_command("Task status: Birch native exact practice today");button("Send message")
+    ui.scroll_find("Pending · Routine");button("Open exact record",scroll=True)
+    ui.scroll_find("Exact saved routine day");ui.scroll_find("Birch native exact practice")
+    ui.scroll_find("Original: Pending",exact=False);ui.scroll_find("Current routine settings: 12 min",exact=False)
+    ui.scroll_find("No clock saved for this occurrence");ui.capture("native-x-routine-exact-record");button("Chat")
+    ui.scroll_find("Pending · Routine");button("Close task lookup",scroll=True)
+    button("Agenda");button("Find saved task across dates",scroll=True)
+    fill("Search saved task names","Birch native exact practice",clear=True);button("Search saved tasks",scroll=True)
+    ui.scroll_find("Pending · Routine");button("Open exact record",scroll=True)
+    ui.scroll_find("Exact saved routine day");ui.scroll_find("Current routine settings: 12 min",exact=False)
+    ui.capture("native-finder-routine-exact-record");button("Search");ui.scroll_find("Pending · Routine")
+    button("Agenda");button("← Home");button("Chat with X",scroll=True)
+    fill_chat_command("Stop routine: Birch native exact practice");button("Send message")
+    ui.scroll_find("Stop this routine?");button("Stop routine",scroll=True);ui.scroll_find("No routines yet")
     button("← Home");ui.find("0 Coins");sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
-    print("PASS: installed exact ordinary routine cancel, X stop handoff and confirmed stop, cold restart and unchanged wallet.",flush=True)
+    print("PASS: installed exact ordinary routine cancel, X stop handoff and confirmed stop, exact saved routine occurrence from X and Finder, cold restart and unchanged wallet.",flush=True)
 
 
 def reviewed_protected_exceptions():

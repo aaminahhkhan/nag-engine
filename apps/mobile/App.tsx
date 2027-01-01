@@ -91,8 +91,8 @@ import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
 import AgendaBatchPlannerScreen,{type SingleDayPlannerSeed} from './src/components/AgendaBatchPlannerScreen';
 import AgendaSavedTaskFinder from './src/components/AgendaSavedTaskFinder';
-import {readProjectAgendaLinks,readProjectAgendaRecord} from './src/lib/projectTaskLinkReads';
-import {makeProjectTaskOpenSeed,makeSavedTaskRecordOpenSeed,verifyAgendaRecordOpenSeed,sameProjectTaskRead,historyDays,type AgendaRecordOpenSeed,type SavedTaskRow,type ProjectTaskRead,type ProjectTaskRecord} from '@foundation/core';
+import {readProjectAgendaLinks,readProjectAgendaRecord,readRoutineAgendaReference,readRoutineAgendaRecord} from './src/lib/projectTaskLinkReads';
+import {makeProjectTaskOpenSeed,makeSavedTaskRecordOpenSeed,verifyAgendaRecordOpenSeed,sameProjectTaskRead,agendaRecordReadStillMatches,historyDays,type AgendaRecordOpenSeed,type SavedTaskRow,type ProjectTaskRead,type ProjectTaskRecord} from '@foundation/core';
 import LaterAgendaScreen from './src/components/LaterAgendaScreen';
 import ReviewedOneOffEditor from './src/components/ReviewedOneOffEditor';
 import TaskMoveForm from './src/components/TaskMoveForm';
@@ -555,7 +555,8 @@ function SignedInShell({
     linkedRecordOpening.current=true;const timer=setTimeout(()=>controller.abort(),10000);
     try{
       if(!current()||cardScoped&&!await before.verify(before.cards)||!current())return false;
-      const reads=await readProjectAgendaLinks({owner:seed.owner,today:seed.today,zone:seed.zone},[seed.selected.link],current,controller.signal);
+      const scope={owner:seed.owner,today:seed.today,zone:seed.zone};
+      const reads='source'in seed&&seed.row.kind==='routine'?[await readRoutineAgendaReference(scope,seed.selected.link,current,controller.signal)]:await readProjectAgendaLinks(scope,[seed.selected.link],current,controller.signal);
       if(!current()||reads.length!==1||!sameProjectTaskRead(seed.selected,reads[0],seed.owner)||cardScoped&&!await before.verify(before.cards)||!current())return false;
       return guardedRoute('agenda-find',()=>{setLinkedTaskRecord({seed,back,cardBackToChat:checkinCardReturn||!!cardDeadlineSeed||!!learningRoadmapSeed||!!revisionBatchSeed||!!dueRecallSeed,agendaReturn:relatedAgendaReturn,laterReturn:laterCardReturn});setLinkedRecordDayOpen(false);setRouteRaw('agenda-find');});
     }catch{return false;}
@@ -573,8 +574,10 @@ function SignedInShell({
     const before=linkedRecordLive.current,cardScoped='original'in seed;
     const current=()=>{const live=linkedRecordLive.current;return childGuard()&&!signal.aborted&&live.route==='agenda-find'&&live.nav?.seed===seed&&live.agendaReady&&live.owner===before.owner&&live.today===before.today&&live.zone===before.zone&&(!cardScoped||live.ready&&live.cards===before.cards)&&profileDayKey(new Date(),live.zone)===live.today&&verifyAgendaRecordOpenSeed(seed,live.owner,live.today,live.zone,live.cards);};
     if(!current()||cardScoped&&!await before.verify(before.cards)||!current())throw Error('Card or calendar changed');
-    const record=await readProjectAgendaRecord({owner:seed.owner,today:seed.today,zone:seed.zone},seed.selected.link,current,signal);
-    if(!current()||!sameProjectTaskRead(seed.selected,record.read,seed.owner)||!record.detail||cardScoped&&!await before.verify(before.cards)||!current())throw Error('Record changed');
+    const scope={owner:seed.owner,today:seed.today,zone:seed.zone};
+    const reader='source'in seed&&seed.row.kind==='routine'?readRoutineAgendaRecord:readProjectAgendaRecord;
+    const record=await reader(scope,seed.selected.link,current,signal);
+    if(!current()||!agendaRecordReadStillMatches(seed,record,seed.owner)||cardScoped&&!await before.verify(before.cards)||!current())throw Error('Record changed');
     return record;
   };
   const returnFromLinkedTaskRecord=()=>{

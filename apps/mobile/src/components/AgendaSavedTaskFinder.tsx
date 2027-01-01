@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {AppState,BackHandler,Keyboard,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {agendaSavedTaskQuery,formatProjectDate,laterAgendaClock,profileDayKey,sameProjectTaskRead,type AgendaSavedTaskRange,type SavedTaskQuery,type AgendaRecordOpenSeed,type ProjectTaskRecord,type SavedTaskRow} from '@foundation/core';
+import {agendaSavedTaskQuery,formatProjectDate,laterAgendaClock,profileDayKey,agendaRecordReadStillMatches,type AgendaSavedTaskRange,type SavedTaskQuery,type AgendaRecordOpenSeed,type ProjectTaskRecord,type SavedTaskRow} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
 import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -31,6 +31,7 @@ export default function AgendaSavedTaskFinder({owner,today,zone,ready,onBack,onO
 function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{linked:LinkedAgendaRecordProps}){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const {seed,backLabel}=linked,latest=useRef(linked);latest.current=linked;
+ const routine='source'in seed&&seed.row.kind==='routine';
  const back=useRef(onBack);back.current=onBack;
  const scopeCurrent=ready&&owner===seed.owner&&today===seed.today&&zone===seed.zone&&profileDayKey(new Date(),zone)===today;
  const [attempt,setAttempt]=useState(0),[record,setRecord]=useState<ProjectTaskRecord|null>(null),[loading,setLoading]=useState(true),[problem,setProblem]=useState(false),[opening,setOpening]=useState(false);
@@ -52,7 +53,7 @@ function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{
   const timeout=setTimeout(()=>{if(guard()){setProblem(true);setLoading(false);controller.abort();}},12000);
   void latest.current.read(seed,controller.signal,guard).then(value=>{
     if(!guard())return;
-    if(!value.detail||!sameProjectTaskRead(seed.selected,value.read,owner)){setProblem(true);return;}
+    if(!agendaRecordReadStillMatches(seed,value,owner)){setProblem(true);return;}
     setRecord(value);
   }).catch(()=>{if(guard())setProblem(true);}).finally(()=>{clearTimeout(timeout);if(guard())setLoading(false);});
   return()=>{++generation.current;clearTimeout(timeout);controller.abort();};
@@ -66,10 +67,12 @@ function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{
   if(Platform.OS==='web'&&typeof window!=='undefined'){window.addEventListener('storage',storage);document.addEventListener('visibilitychange',visible);}
   return()=>{sub.remove();if(Platform.OS==='web'&&typeof window!=='undefined'){window.removeEventListener('storage',storage);document.removeEventListener('visibilitychange',visible);}};
  },[owner]);
- const shown=scopeCurrent&&record?.detail&&sameProjectTaskRead(seed.selected,record.read,owner)?record:null;
+ const shown=scopeCurrent&&record?.detail&&agendaRecordReadStillMatches(seed,record,owner)?record:null;
  const current=shown?.read.current,detail=shown?.detail;
  const tone=current?.status==='done'?semantic.done:current?.status==='skipped'?semantic.muted:semantic.plan;
- const status=current?.status==='done'?'Checked off':current?.status==='skipped'?'Skipped':'Pending';
+ const statusLabel=(value:SavedTaskRow['status'])=>value==='done'?'Checked off':value==='skipped'?'Skipped':'Pending';
+ const status=current?statusLabel(current.status):'Pending';
+ const routineClock=detail?.routine?(detail.at?'Saved occurrence time: '+laterAgendaClock({at:detail.at,clock:detail.clock,day:current!.day},zone):detail.clock?'Saved clock: '+detail.clock+' · no verified instant':'No clock saved for this occurrence')+(detail.routine.clockOverride?' · individual time':''):null;
  const openDay=async()=>{
   if(!shown||!current||!canOpen(current.day)||!linked.onOpenDay||openingRef.current)return;
   const expected=shown,serial=generation.current;
@@ -84,21 +87,24 @@ function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{
   <BlueHourHeader title="Agenda record" back={{label:backLabel,onPress:onBack}}/>
   <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
    <View style={s.hero} testID="linked-agenda-record">
-    <Text style={s.kicker}>YOUR SAVED AGENDA · ONE-OFF</Text>
-    <Text accessibilityRole="header" style={s.title}>Exact saved task</Text>
-    <Text style={s.copy}>Read only. This opens the {'original'in seed?'linked':'selected'} occurrence, not another task with the same name.</Text>
+    <Text style={s.kicker}>YOUR SAVED AGENDA · {routine?'ROUTINE':'ONE-OFF'}</Text>
+    <Text accessibilityRole="header" style={s.title}>{routine?'Exact saved routine day':'Exact saved task'}</Text>
+    <Text style={s.copy}>{routine?'Read only. This is one real saved occurrence, not a predicted repeat or another routine with the same name.':'Read only. This opens the '+('original'in seed?'linked':'selected')+' occurrence, not another task with the same name.'}</Text>
    </View>
    {!scopeCurrent?<View style={s.form}><Text accessibilityRole="alert" style={s.warning}>Your account or calendar changed. Return to {backLabel} and reopen the current reference.</Text></View>:
     loading?<View style={s.form}><Text accessibilityLiveRegion="polite" style={s.copy}>Checking the exact Agenda record…</Text></View>:
-    !shown||!current||!detail?<View style={s.form}><Text accessibilityRole="alert" style={s.warning}>{problem?'Couldn’t verify the same saved record. Return and refresh the linked status if the task or card changed.':'The saved task is unavailable.'}</Text>{button('Retry exact record',refresh,opening)}</View>:
+    !shown||!current||!detail?<View style={s.form}><Text accessibilityRole="alert" style={s.warning}>{problem?(routine?'Couldn’t verify the same saved record. Return and refresh the selected routine if it changed.':'Couldn’t verify the same saved record. Return and refresh the linked status if the task or card changed.'):'The saved task is unavailable.'}</Text>{button('Retry exact record',refresh,opening)}</View>:
     <View style={[s.form,s.record,{backgroundColor:tone.surface,borderColor:tone.border}]} testID={'linked-agenda-occurrence-'+shown.read.link.occurrenceId}>
      <Text accessibilityRole="header" style={[s.title,{color:tone.ink}]}>{current.title}</Text>
-     <Text style={[s.recordDate,{color:tone.ink}]}>{formatProjectDate(current.day)} · {status}{current.archived?' · Archived':''}</Text>
-     <Text style={[s.copy,{color:tone.ink}]}>{laterAgendaClock({at:detail.at,clock:detail.clock,day:current.day},zone)} · {detail.minutes===null?'No estimate saved':detail.minutes+' min'} · Effort {detail.effort}/5{detail.important?' · Important':''}</Text>
+     <Text style={[s.recordDate,{color:tone.ink}]}>{formatProjectDate(current.day)} · {routine?'Original: ':''}{status}{current.archived?' · Archived':''}</Text>
+     {detail.routine?<><Text style={[s.copy,{color:tone.ink}]}>{routineClock}</Text>
+      <Text style={[s.copy,{color:tone.ink}]}>Current routine settings: {detail.minutes===null?'No estimate saved':detail.minutes+' min'} · Effort {detail.effort}/5{detail.important?' · Important':''}</Text>
+      {current.day<today&&<Text style={[s.copy,{color:tone.ink}]}>{detail.routine.correction?'Personal correction: '+statusLabel(detail.routine.correction.reportedStatus)+' · original stays above':'No personal correction saved.'}</Text>}
+      <Text style={[s.hint,{color:tone.ink}]}>The current series estimate is not a record of time spent on this day.</Text></>:<Text style={[s.copy,{color:tone.ink}]}>{laterAgendaClock({at:detail.at,clock:detail.clock,day:current.day},zone)} · {detail.minutes===null?'No estimate saved':detail.minutes+' min'} · Effort {detail.effort}/5{detail.important?' · Important':''}</Text>}
      {'original'in seed?<Text style={[s.copy,{color:tone.ink}]}>Linked from: {seed.original.title}</Text>:<Text style={[s.copy,{color:tone.ink}]}>Selected from saved tasks.</Text>}
      {(current.title!==shown.read.link.titleAtLink||current.day!==shown.read.link.dayAtLink)&&<Text style={[s.copy,{color:tone.ink}]}>Originally linked: {shown.read.link.titleAtLink} · {formatProjectDate(shown.read.link.dayAtLink)}</Text>}
      {current.archived&&<Text style={[s.copy,{color:tone.ink}]}>Archived history. The original saved result is retained.</Text>}
-     {'source'in seed&&(seed.row.corrected_status||seed.row.carried_on)&&<Text style={[s.copy,{color:tone.ink}]}>Original saved status only. Open full saved day for later personal corrections or carry history.</Text>}
+     {'source'in seed&&(!routine&&seed.row.corrected_status||seed.row.carried_on)&&<Text style={[s.copy,{color:tone.ink}]}>Original saved status only. Open full saved day for later personal corrections or carry history.</Text>}
      <Text style={[s.hint,{color:tone.ink}]}>Verified when opened. Refresh if you change it elsewhere.</Text>
      {button('Refresh exact record',refresh,opening)}
      {linked.onOpenDay&&canOpen(current.day)&&button('Open full saved day',()=>void openDay(),opening,true)}

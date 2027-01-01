@@ -428,6 +428,24 @@ def agenda_account():
                     a["occurrences"][oid]={"id":oid,"task_id":tid,"occurrence_date":date,"status":status,"xp_awarded":0,"coins_awarded":0,
                        "scheduled_at":date+"T"+clock_at+"+00:00" if status=="pending" else None,"planned_clock":clock_at,"clock_override":override,"offline_revision":str(uuid.uuid4())}
                 a["closures"].add((base+timedelta(days=7)).isoformat())
+    if os.environ.get("LIFEQUEST_QA_ROUTINE_RECORD")=="1":
+        base=now().date()
+        # Existing two active same-name series and actual today records are
+        # shared with the history fixture. Seed a real latest correction
+        # separately from the original immutable occurrence status.
+        a["routine_record_corrections"]=[]
+        for oid,reported in a.get("routine_history_corrections",{}).items():
+            occurrence=a["occurrences"][oid];occurrence["qa_corrected_status"]=reported
+            for rev,value in [(1,"pending"),(2,reported)]:
+                a["routine_record_corrections"].append({"user_id":a["user"]["id"],"occurrence_id":oid,"task_id":occurrence["task_id"],
+                    "source_day":occurrence["occurrence_date"],"original_status":occurrence["status"],"reported_status":value,"revision":rev})
+        tid=str(uuid.uuid4());oid=str(uuid.uuid4());old=(base-timedelta(days=12)).isoformat()
+        a["tasks"][tid]={"id":tid,"title":"Birch retired practice","kind":"routine","effort":3,"important":True,
+            "schedule_time":"19:00:00","duration_min":35,"recurrence":{"days":[1,3,5]},"routine_start_date":(base-timedelta(days=35)).isoformat(),
+            "offline_revision":str(uuid.uuid4()),"archived_at":(base-timedelta(days=1)).isoformat()+"T12:00:00+00:00"}
+        a["occurrences"][oid]={"id":oid,"task_id":tid,"occurrence_date":old,"status":"done","xp_awarded":0,"coins_awarded":0,
+            "scheduled_at":None,"planned_clock":"08:00:00","clock_override":False,"offline_revision":str(uuid.uuid4())}
+        a["closures"].add(old)
     # Future-start routine and a later fixed appointment for native series review.
     start=(now().date()+timedelta(days=30)).isoformat()
     tid=str(uuid.uuid4())
@@ -1212,6 +1230,16 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reject("Different fixture occurrence owner",403)
                     filtered=get_filtered([{**row,"user_id":owner} for row in a["occurrences"].values()], q)
                     return self.respond(agenda_read_page(filtered,q),count=len(filtered) if "count=exact" in self.headers.get("Prefer","") else None)
+                if endpoint == "task_history_corrections" and q.get("select")==["user_id,occurrence_id,task_id,source_day,original_status,reported_status,revision"]:
+                    if q.get("user_id")!=["eq."+owner]:return self.reject("Different history correction owner",403)
+                    occurrence=q.get("occurrence_id",[""])[0]
+                    if not occurrence.startswith("eq.") or q.get("order")!=["revision.desc"] or q.get("limit")!=["1"]:
+                        return self.reject("Choose one exact occurrence and newest revision",400)
+                    try:
+                        if str(uuid.UUID(occurrence[3:]))!=occurrence[3:]:return self.reject("Invalid occurrence identity",400)
+                    except (ValueError,TypeError):return self.reject("Invalid occurrence identity",400)
+                    rows=[r for r in a.get("routine_record_corrections",[]) if r["occurrence_id"]==occurrence[3:]]
+                    return self.respond(sorted(rows,key=lambda row:row["revision"],reverse=True)[:1])
                 if endpoint == "promises":
                     if "user_id" in q and q["user_id"]!=["eq."+owner]:
                         return self.reject("Different promise owner",403)

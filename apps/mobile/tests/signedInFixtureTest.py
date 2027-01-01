@@ -50,6 +50,24 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_exact_routine_correction_newest_read_is_owner_and_occurrence_scoped(self):
+        with patch.dict(os.environ,{"LIFEQUEST_QA_ROUTINE_HISTORY":"1","LIFEQUEST_QA_ROUTINE_RECORD":"1"}):
+            token,owner=self.login(fixture.AGENDA_USER)
+            other,other_owner=self.login(fixture.EXISTING)
+            a=fixture.ACCOUNTS[fixture.AGENDA_USER]
+            receipts=a["routine_record_corrections"]
+            self.assertEqual(len(receipts),2)
+            expected=receipts[-1];oid=expected["occurrence_id"]
+            before=json.dumps({"state":a["state"],"occurrences":a["occurrences"],"receipts":receipts},sort_keys=True)
+            path="/rest/v1/task_history_corrections?select=user_id,occurrence_id,task_id,source_day,original_status,reported_status,revision&user_id=eq."+owner+"&occurrence_id=eq."+oid+"&order=revision.desc&limit=1"
+            self.assertEqual(self.call(path,token),(200,[expected]))
+            self.assertEqual(self.call(path,other)[0],403)
+            self.assertEqual(self.call(path.replace(owner,other_owner),other),(200,[]))
+            self.assertEqual(self.call(path.replace("revision.desc","revision.asc"),token)[0],400)
+            self.assertEqual(self.call(path.replace(oid,"missing"),token)[0],400)
+            self.assertEqual(self.call(path.replace(oid,str(uuid.uuid4())),token),(200,[]))
+            self.assertEqual(json.dumps({"state":a["state"],"occurrences":a["occurrences"],"receipts":receipts},sort_keys=True),before)
+
     def test_dense_proof_library_keeps_exact_reference_and_no_rewards(self):
         with patch.dict(os.environ,{"LIFEQUEST_QA_PROOF_LIBRARY":"1"}):
             token,owner=self.login(fixture.AGENDA_USER)
