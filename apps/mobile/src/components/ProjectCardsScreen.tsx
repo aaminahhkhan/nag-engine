@@ -4,6 +4,7 @@ import {verifyChatChapterPlanSeed} from '@foundation/core';
 import ProjectCompletionReview from './ProjectCompletionReview';
 import {applyProjectCompletionReview,verifyChatCardCompletionSeed,projectCompletionSummary,type ChatCardCompletionSeed} from '@foundation/core';
 import NamedStudyCreditScreen from './NamedStudyCreditScreen';
+import NamedCardNotesScreen from './NamedCardNotesScreen';
 import {studyCreditRead,type NamedStudyCreditRequest} from '@foundation/core';
 import type {SelectedLearningTaskReceipt} from '@foundation/core';
 import RecallWorksheetScreen from './RecallWorksheetScreen';
@@ -14,7 +15,7 @@ import QuestArtBadge from './QuestArtBadge';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentRef,type Ref} from 'react';
 import CardCalendarScreen,{type CalendarChoice} from './CardCalendarScreen';
 import ProjectCardLibrary,{type ProjectLibraryFilter} from './ProjectCardLibrary';
 import ProjectCardStatus from './ProjectCardStatus';
@@ -56,6 +57,7 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import DeadlineMoveLoadPanel from './DeadlineMoveLoadPanel';
 import {deadlineMoveLoad,type DeadlineMoveLoad} from '@foundation/core';
 
+type CardNotesReview={owner:string;day:string;zone:string;active:ProjectCard[];library:ProjectCard[]};
 type StudyRecordReview={owner:string;day:string;zone:string;view:string;original:ProjectCard;active:ProjectCard[];library:ProjectCard[];request:NamedStudyCreditRequest;origin:'records'|'archive'};
 type CardSection='overview'|'plan'|'practice'|'records';
 type OrdinaryCardReview={owner:string;day:string;zone:string;original:ProjectCard|null};
@@ -69,12 +71,12 @@ function ordinaryCardMatches(review:OrdinaryCardReview,cards:readonly ProjectCar
 }
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
 
-function Action({ label, visibleLabel, compact=false, comfortable=false, stretch=false, onPress, primary, disabled, danger=false, secondary=false }: {
-  label: string; visibleLabel?:string; compact?:boolean; comfortable?:boolean; stretch?:boolean; onPress: () => void; primary?: boolean; disabled?: boolean; danger?:boolean; secondary?:boolean;
+function Action({ label, visibleLabel, compact=false, comfortable=false, stretch=false, controlRef, onPress, primary, disabled, danger=false, secondary=false }: {
+  label: string; controlRef?:Ref<ComponentRef<typeof Pressable>>; visibleLabel?:string; compact?:boolean; comfortable?:boolean; stretch?:boolean; onPress: () => void; primary?: boolean; disabled?: boolean; danger?:boolean; secondary?:boolean;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
-  return <Pressable accessibilityRole="button" accessibilityLabel={visibleLabel?label:undefined} disabled={disabled} onPress={onPress}
+  return <Pressable ref={controlRef} accessibilityRole="button" accessibilityLabel={visibleLabel?label:undefined} disabled={disabled} onPress={onPress}
     style={[styles.action,compact&&styles.libraryTool,comfortable&&styles.reviewTouch,stretch&&styles.stretchAction, primary && styles.primary, secondary&&styles.secondaryAction, danger&&styles.dangerAction, disabled && styles.disabled]}>
     <Text style={[danger?styles.dangerText:primary?styles.primaryText:secondary?styles.secondaryText:styles.actionText,compact&&styles.libraryToolText]}>{visibleLabel??label}</Text>
   </Pressable>;
@@ -503,6 +505,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const editorOpen=!!editing||!!progress||!!chatRoadmap||!!revisionEditor||!!archiveReview;
   const [calendarOpen,setCalendarOpen]=useState(false),[calendarChoice,setCalendarChoice]=useState<CalendarChoice>({period:'next30',scope:'all-dates',kind:'all'});
   const calendarVisible=calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
+  const [cardNotesReview,setCardNotesReview]=useState<CardNotesReview|null>(null);
   const libraryOpen=!missedSeedPending&&!calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const detailOpen=ready&&!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&shownCards.length===1;
   const [libraryFilter,setLibraryFilter]=useState<ProjectLibraryFilter>('all'),[libraryQuery,setLibraryQuery]=useState(''),[librarySort,setLibrarySort]=useState<ProjectLibrarySort>('deadline'),[libraryPage,setLibraryPage]=useState(0);
@@ -560,7 +563,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   useLayoutEffect(()=>{if(deadlineReview||roadmapDeadlineReview)scroll.current?.scrollTo({y:0,animated:false});},[deadlineReview,roadmapDeadlineReview]);
   useEffect(()=>{setAchievementEvidenceOpen(false);},[focusCard,detailSection,projects.ownerId]);
   useLayoutEffect(()=>{if(achievementEvidenceOpen)scroll.current?.scrollTo({y:0,animated:false});},[achievementEvidenceOpen]);
-  const viewKey=calendarVisible?'calendar':libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:archiveReview?'archive-review:'+archiveReview.original.id:archivedCard?'archived:'+archivedCard.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
+  const viewKey=cardNotesReview?'notes-review':calendarVisible?'calendar':libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:archiveReview?'archive-review:'+archiveReview.original.id:archivedCard?'archived:'+archivedCard.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
   useLayoutEffect(()=>{
     const offset=libraryOpen?libraryOffset.current:0;restoringOffset.current=offset;
     scroll.current?.scrollTo({y:offset,animated:false});
@@ -635,6 +638,40 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       else setValidation('Saved study records could not be verified. Reload Cards before opening them again.');
     }).finally(()=>{studyOpening.current=false;if(studyMounted.current)setOpeningStudy(false);});
   });
+
+  // The ordinary Cards library can read the same private notes as X Chat.
+  // The full account document (including archived cards) must still match
+  // before opening or changing the period/filter/page.
+  const [openingNotes,setOpeningNotes]=useState(false);
+  const notesButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
+  const notesOpening=useRef(false),notesMounted=useRef(false),notesEpoch=useRef(0),notesReturnFocus=useRef(false);
+  const notesScope=useRef({owner:projects.ownerId,day:today,zone:projects.timeZone,profileReady,libraryInteractive,active:cards,library:projects.allCards,review:cardNotesReview,verify:projects.verifyCurrent});
+  notesScope.current={owner:projects.ownerId,day:today,zone:projects.timeZone,profileReady,libraryInteractive,active:cards,library:projects.allCards,review:cardNotesReview,verify:projects.verifyCurrent};
+  useEffect(()=>{notesMounted.current=true;return()=>{notesMounted.current=false;++notesEpoch.current;};},[]);
+  const notesCurrent=(review:CardNotesReview)=>{
+    const live=notesScope.current;
+    return notesMounted.current&&live.profileReady&&live.libraryInteractive&&!libraryPeerChangedRef.current&&live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&profileDayKey(new Date(),review.zone)===review.day&&live.active===review.active&&live.library===review.library;
+  };
+  const verifyCardNotes=async(review:CardNotesReview)=>notesCurrent(review)&&await notesScope.current.verify(review.active).catch(()=>false)&&notesCurrent(review);
+  const openCardNotes=()=>askLeave('read saved progress notes',()=>{
+    if(notesOpening.current||!libraryInteractive||!profileReady||!projects.ownerId)return;
+    const review:CardNotesReview={owner:projects.ownerId,day:today,zone:projects.timeZone,active:cards,library:projects.allCards};
+    const epoch=++notesEpoch.current;notesOpening.current=true;setOpeningNotes(true);setValidation('');
+    void verifyCardNotes(review).then(ok=>{
+      if(!notesMounted.current||epoch!==notesEpoch.current||!notesScope.current.libraryInteractive||notesScope.current.owner!==review.owner)return;
+      if(ok){Keyboard.dismiss();setCardNotesReview(review);}
+      else setValidation('Saved progress notes could not be verified. Reload Cards before opening them again.');
+    }).finally(()=>{notesOpening.current=false;if(notesMounted.current&&epoch===notesEpoch.current)setOpeningNotes(false);});
+  });
+  const closeCardNotes=()=>{++notesEpoch.current;notesReturnFocus.current=true;setCardNotesReview(null);};
+  useLayoutEffect(()=>{
+    if(cardNotesReview||!notesReturnFocus.current)return;
+    notesReturnFocus.current=false;
+    if(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='visible'){
+      const frame=requestAnimationFrame(()=>{(notesButtonRef.current as unknown as {focus?:(opts:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true});});
+      return()=>cancelAnimationFrame(frame);
+    }
+  },[cardNotesReview]);
   const saveAgendaLink=async(card:ProjectCard,review:ProjectAgendaLinkReview,childGuard:()=>boolean,seed?:ChatProjectTaskLinkSeed)=>{
     const owner=projects.ownerId,day=today,zone=projects.timeZone,expected=cards;
     const seedCurrent=(existing:readonly ProjectCard[])=>!seed||!!verifyChatProjectTaskLinkSeed(seed,owner,day,zone,existing)&&review.action==='add'&&!!review.candidate&&chatProjectTaskLinkCandidateMatches(seed,review.candidate,owner)&&JSON.stringify(projectTaskLinkFromRow(review.candidate,owner))===JSON.stringify(review.link);
@@ -661,6 +698,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       onClose={onHome} onOpenCard={()=>{setFocusCard(seed.original.id);setDetailSection('overview');setOpenSavedAgendaLinks(seed.original.id);setValidation('');setChatAgendaLink(undefined);}}/>;
   }
   if(completionReview)return <ProjectCompletionReview key={completionReview.original.id+'-'+completionReview.completionAction} review={completionReview} stale={completionStale} saving={saving} error={completionError} onConfirm={()=>void confirmCompletion()} onCancel={()=>{if(!saving&&!completionLock.current){setCompletionReview(null);setCompletionError('');setValidation('');}}}/>;
+  if(cardNotesReview)return <NamedCardNotesScreen key={JSON.stringify([cardNotesReview.owner,cardNotesReview.day,cardNotesReview.zone])} request={{kind:'all',window:'week',basis:'dated'}} candidates={cardNotesReview.library} day={cardNotesReview.day} origin="cards" stale={!notesCurrent(cardNotesReview)} onVerify={async()=>notesScope.current.review===cardNotesReview&&await verifyCardNotes(cardNotesReview)} onClose={closeCardNotes}/>;
   if(studyRecord)return <NamedStudyCreditScreen key={studyRecord.original.id} owner={studyRecord.owner} day={studyRecord.day} request={studyRecord.request} candidates={[studyRecord.original]} origin={studyRecord.origin} stale={!studyCurrent(studyRecord)} onVerify={()=>verifyStudyRecord(studyRecord)} onClose={()=>setStudyRecord(null)}/>;
 
   if(worksheet){
@@ -718,7 +756,9 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       {libraryOpen&&libraryFilter!=='archived'&&<View style={styles.libraryTools} testID="card-library-tools">
       <Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} visibleLabel={returnToLater?"Saved plan":returnToTimeline?"Timeline":"Agenda"} compact secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/>
       {ready&&<Action label="Open card calendar" visibleLabel="Calendar" compact secondary disabled={saving||!profileReady} onPress={()=>setCalendarOpen(true)}/>}
-      {ready&&(cards.length>0||folderPickerAvailable())&&<Action label="Check project files" visibleLabel="File clues" compact secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
+      {ready&&(cards.length>0||folderPickerAvailable())&&<Action label="Check project files" visibleLabel="File clues" compact secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}
+      {ready&&<Action label="Review progress notes" visibleLabel={openingNotes?"Checking…":"Notes"} controlRef={notesButtonRef} compact secondary onPress={openCardNotes} disabled={!libraryInteractive||!profileReady||openingNotes}/>}</View>}
+      {ready&&libraryOpen&&libraryFilter==='archived'&&<Action label="Review progress notes" visibleLabel={openingNotes?"Checking…":"Progress notes"} controlRef={notesButtonRef} secondary onPress={openCardNotes} disabled={!libraryInteractive||!profileReady||openingNotes}/>}
       {!!focusCard&&!archivedCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&!focusedChapterPlan&&<View style={styles.row}><Action label={calendarOpen?"Back to card calendar":"Show all cards"} secondary onPress={()=>askLeave(calendarOpen?'return to card calendar':'show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
       {ready && !dueQueueOpen && !editorOpen && !!focusCard && !shownCards.length && !archivedCard && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && (!deadlineReview||projects.reminderStatus.tone==='warning') && ((!archiveReview&&!archivedCard)||projects.reminderStatus.tone==='warning') && (!detailOpen||detailSection!=='plan'||shownCards[0]?.kind!=='exam'||shownCards[0]?.completed) && <StudyReminderNotice status={projects.reminderStatus}/>}

@@ -123,7 +123,7 @@ const seed=[
    const utility=page.getByTestId('card-library-tools');
    const controls=await utility.getByRole('button').all();
    const boxes=await Promise.all(controls.map(v=>v.boundingBox()));
-   assert.equal(boxes.length,3);assert(boxes.every(v=>v&&v.height>=44&&v.x>=0&&v.x+v.width<=w&&v.y===boxes[0].y),'utility strip has a single row of reachable 44px controls');
+   assert.equal(boxes.length,4);assert(boxes.every(v=>v&&v.width>=44&&v.height>=44&&v.x>=0&&v.x+v.width<=w&&v.y===boxes[0].y),'utility strip has a single row of reachable 44px controls');
    await r('Completed cards').tap();await b('Open card: Old worksheet').waitFor();await b('Open card: Old worksheet').getByTestId('quest-glyph-achievements').waitFor();assert.equal((await tone(b('Open card: Old worksheet'))).bg,'rgb(220, 235, 220)');assert.equal(await status(b('Open card: Old worksheet')).count(),0,'Completed card is not overdue');await page.screenshot({path:out+'/completed-'+w+'.png'});await b('Open card: Old worksheet').tap();await detail.waitFor();assert.equal(await lib.count(),0);await b('Reopen').waitFor();
    assert.equal(await detail.getByRole('heading',{name:'Old worksheet',exact:true}).count(),1);
    await b('Show all cards').tap();await lib.waitFor();assert.equal(await r('Completed cards').getAttribute('aria-checked'),'true');await r('Current cards').tap();await b('Open card: Networks exam').tap();await detail.getByRole('heading',{name:'Networks exam',exact:true}).waitFor();await detail.getByTestId('quest-glyph-cards').waitFor();assert.equal(await b('Open learning path').count(),0);
