@@ -260,6 +260,7 @@ export {OVERDUE_RULE,OVERDUE_COOLDOWN_MS,overdueTarget,overdueTargetRelevant,ove
 export * from './planner/learningSchedule';
 export * from './planner/namedRevisionBooking';
 export * from './planner/studyRecall';
+export * from './planner/chatNamedRecall';
 
 export * from "./planner/reviewedProtectedBatch";
 

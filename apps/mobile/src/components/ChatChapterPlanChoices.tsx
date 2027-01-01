@@ -1,26 +1,29 @@
 import {useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,type ChatChapterPlanSeed} from '@foundation/core';
+import {formatProjectDate,revisionDue,type ChatChapterPlanSeed,type NamedRecallSeed} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons} from '../theme/blueHourButtons';
 import {theme} from '../theme/theme';
 const PAGE=5;
-export default function ChatChapterPlanChoices({choices,selected,disabled,stale,onSelect,onOpen,onClose}:{
- choices:ChatChapterPlanSeed[];selected:number|null;disabled:boolean;stale:boolean;
+const isNamedRecall=(seed:ChatChapterPlanSeed|NamedRecallSeed):seed is NamedRecallSeed=>'kind'in seed&&seed.kind==='named';
+export default function ChatChapterPlanChoices({choices,selected,disabled,stale,mode,onSelect,onOpen,onClose}:{
+ choices:(ChatChapterPlanSeed|NamedRecallSeed)[];selected:number|null;disabled:boolean;stale:boolean;mode?:'recall';
  onSelect:(index:number)=>void;onOpen:()=>void;onClose:()=>void;
 }){
  const styles=usePaletteStyles(base),[page,setPage]=useState(0);
  const start=page*PAGE,end=Math.min(start+PAGE,choices.length);
- return <View style={styles.panel} testID="chat-chapter-plan-choices">
+ const chosen=selected===null?null:choices[selected];
+ const empty=!!chosen&&isNamedRecall(chosen)&&!chosen.questions.length;
+ return <View style={styles.panel} testID={mode==='recall'?'chat-named-recall-choices':'chat-chapter-plan-choices'}>
   <Text accessibilityRole="header" style={styles.title}>Which saved syllabus?</Text>
-  <Text style={styles.copy}>Choose the exam and subject with every requested chapter available. You’ll review study time next.</Text>
+  <Text style={styles.copy}>{mode==='recall'?'Choose the exam and subject. Only your saved questions are included; no answers are shown yet.':'Choose the exam and subject with every requested chapter available. You’ll review study time next.'}</Text>
   {stale?<Text accessibilityLiveRegion="polite" style={styles.copy}>Your saved chapters or calendar changed. Close and ask again.</Text>:<>
    <Text style={styles.copy}>{start+1}–{end} of {choices.length} matches</Text>
    {choices.slice(start,end).map((seed,i)=>{
     const index=start+i,subject=seed.syllabusChapters[0].subject,card=seed.original;
     const names=seed.syllabusChapters.map(c=>c.title).join(' · ');
-    return <Pressable key={index} accessibilityRole="radio" accessibilityLabel={`Syllabus ${index+1}: ${card.title}, ${subject}, ${formatProjectDate(card.dueDate!)}`} accessibilityState={{checked:selected===index,disabled}} aria-checked={selected===index} disabled={disabled} onPress={()=>onSelect(index)} style={[styles.option,selected===index&&styles.selected]}>
-     <Text style={styles.optionTitle}>{selected===index?'✓ ':''}{index+1}. {card.title}</Text><Text style={styles.subject}>{subject} · {formatProjectDate(card.dueDate!)}</Text><Text style={styles.copy}>{names}</Text>
+    return <Pressable key={index} accessibilityRole="radio" accessibilityLabel={`Syllabus ${index+1}: ${card.title}, ${subject}, ${card.dueDate?formatProjectDate(card.dueDate):'No date'}`} accessibilityState={{checked:selected===index,disabled}} aria-checked={selected===index} disabled={disabled} onPress={()=>onSelect(index)} style={[styles.option,selected===index&&styles.selected]}>
+     <Text style={styles.optionTitle}>{selected===index?'✓ ':''}{index+1}. {card.title}</Text><Text style={styles.subject}>{subject} · {card.dueDate?formatProjectDate(card.dueDate):'No date'}</Text><Text style={styles.copy}>{names}</Text>{isNamedRecall(seed)&&<Text style={styles.copy}>{seed.questions.length?seed.questions.filter(q=>revisionDue(q,seed.day)).length+' due · '+seed.questions.length+' saved questions':'No authored questions yet'}{seed.syllabusChapters.some(c=>!seed.questions.some(q=>q.chapterId===c.id))?' · No questions for: '+seed.syllabusChapters.filter(c=>!seed.questions.some(q=>q.chapterId===c.id)).map(c=>c.title).join(', '):''}</Text>}
     </Pressable>;
    })}
    {choices.length>PAGE&&<View style={styles.row}>
@@ -29,7 +32,8 @@ export default function ChatChapterPlanChoices({choices,selected,disabled,stale,
    </View>}
    {selected!==null&&<Text style={styles.copy}>Selected: {choices[selected].original.title} · {choices[selected].syllabusChapters[0].subject} (match {selected+1})</Text>}
   </>}
-  <Pressable accessibilityRole="button" disabled={disabled||stale||selected===null} onPress={onOpen} style={[styles.tile,styles.primary,(disabled||stale||selected===null)&&styles.disabled]}><Text style={styles.label}>Review selected chapters</Text></Pressable>
+  {empty&&!stale&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Add your own questions in Cards before practising this syllabus.</Text>}
+  <Pressable accessibilityRole="button" disabled={disabled||stale||selected===null||empty} onPress={onOpen} style={[styles.tile,styles.primary,(disabled||stale||selected===null||empty)&&styles.disabled]}><Text style={styles.label}>{mode==='recall'?'Open selected recall':'Review selected chapters'}</Text></Pressable>
   <Pressable accessibilityRole="button" onPress={onClose} style={styles.tile}><Text style={styles.label}>Close chapter choices</Text></Pressable>
  </View>;
 }

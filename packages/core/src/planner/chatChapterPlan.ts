@@ -2,7 +2,7 @@ import {chapterSubjectKey} from './chapterIdentity';
 import {syllabusChapterScope,type ExamChapter} from './revisionPlan';
 import {validProjectDate,type ProjectCard} from './projects';
 
-type ChapterSelection={numbers:number[]}|{titles:string[]};
+export type ChapterSelection={numbers:number[]}|{titles:string[]};
 type Request={exam:string;subject:string;chapters:ChapterSelection};
 export type ChapterPlanIntent={kind:'clarify'}|{kind:'choose';chapters:ChapterSelection}|{kind:'review';request:Request};
 const clean=chapterSubjectKey;
@@ -40,14 +40,20 @@ export function makeChatChapterPlanSeed(cards:readonly ProjectCard[],request:Req
 }
 function seedForSubject(cards:readonly ProjectCard[],card:ProjectCard,subject:string,chapters:ChapterSelection,owner:string,day:string,zone:string):ChatChapterPlanSeed|null{
  if(cards.filter(c=>c.id===card.id).length!==1||!card.dueDate||card.dueDate<=day)return null;
+ const requested=matchRequestedChapters(card,subject,chapters);
+ if(!requested)return null;
+ const scope=syllabusChapterScope(card,day,requested);
+ return scope?{owner,day,zone,original:card,syllabusChapters:requested.map(c=>({...c}))}:null;
+}
+/** Exact authored chapter identity, independent of study-minute eligibility. */
+export function matchRequestedChapters(card:ProjectCard,subject:string,chapters:ChapterSelection):ExamChapter[]|null{
  const pool=(card.chapters??[]).filter(c=>clean(c.subject)===clean(subject));
  const requested='numbers'in chapters?chapters.numbers.map(n=>pool.filter(c=>{
   const m=/^chapter\s+(\d{1,3})(?:\s*[:–—-]\s*.+)?$/i.exec(c.title.trim());
   return !!m&&Number(m[1])===n;
  })):chapters.titles.map(n=>pool.filter(c=>clean(c.title)===clean(n)));
  if(!requested.length||requested.some(r=>r.length!==1))return null;
- const scope=syllabusChapterScope(card,day,requested.map(r=>r[0]));
- return scope?{owner,day,zone,original:card,syllabusChapters:requested.map(r=>({...r[0]}))}:null;
+ return requested.map(r=>r[0]);
 }
 /** Enumerate real exam/subject pairs; never infer missing chapter numbers or partial scope. */
 export function chatChapterPlanChoices(cards:readonly ProjectCard[],chapters:ChapterSelection,owner:string,day:string,zone:string):ChatChapterPlanSeed[]{

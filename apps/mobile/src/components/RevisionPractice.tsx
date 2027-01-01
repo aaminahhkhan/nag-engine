@@ -29,20 +29,20 @@ type Round = {
 
 type PauseControl={ownerId:string;cardId:string;saved?:PausedRevisionRound;problem:string|null;verify:()=>Promise<boolean>;onSave:(expected:PausedRevisionRound|undefined,next:PausedRevisionRound|undefined)=>Promise<{ok:boolean;error?:string}>};
 
-export default function RevisionPractice({ questions, chapters, progress, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,verifyRetry,initialOpen=false,preferMissed=false,onOpenBatch,onWorksheet,initialLibraryView,onLibraryViewRestored,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate }: {
+export default function RevisionPractice({ questions, chapters, progress, today, timeZone, saving:storeSaving,pause, onChange, onLogResult,verifyRetry,initialOpen=false,preferMissed=false,onOpenBatch,onWorksheet,initialLibraryView,onLibraryViewRestored,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false,forecastDate,forecastStale=false,studyDate,namedScope=false }: {
   questions: readonly RevisionQuestion[];
   chapters: readonly ExamChapter[];
   progress?:readonly ProjectProgress[];
   today: string;
   timeZone: string;
-  saving: boolean;pause?:PauseControl;studyDate?:string;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;preferMissed?:boolean;onOpenBatch?:()=>void;onWorksheet?:(view:RecallWorksheetView,questions:readonly RevisionQuestion[])=>void;initialLibraryView?:RecallWorksheetView;onLibraryViewRestored?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
+  saving: boolean;pause?:PauseControl;studyDate?:string;namedScope?:boolean;forecastDate?:string;forecastStale?:boolean;initialOpen?:boolean;preferMissed?:boolean;onOpenBatch?:()=>void;onWorksheet?:(view:RecallWorksheetView,questions:readonly RevisionQuestion[])=>void;initialLibraryView?:RecallWorksheetView;onLibraryViewRestored?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
   onLogResult: (result:RevisionRound) => Promise<{ok:boolean;error?:string}>;
   verifyRetry:()=>Promise<boolean>;
   onChange: (change:RevisionQuestionChange) => Promise<{ok:boolean;error?:string}>;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const restricted=!!forecastDate||!!studyDate;
+  const restricted=!!forecastDate||!!studyDate||namedScope;
   const [open, setOpen] = useState(initialOpen||!!pause?.saved);
   const [pauseBusy,setPauseBusy]=useState(false),[discardPause,setDiscardPause]=useState(false);
   const pauseLock=useRef(false);
@@ -116,7 +116,13 @@ export default function RevisionPractice({ questions, chapters, progress, today,
   const stale=!!round&&(round.day!==today||round.timeZone!==timeZone||forecastStale);
 
 
-  function start(items: readonly RevisionQuestion[]) {
+  async function start(items: readonly RevisionQuestion[]) {
+    if(!namedScope){begin(items);return;}
+    if(!items.length||saving||forecastStale||pauseLock.current)return;
+    const before=roundScope.current;pauseLock.current=true;setPauseBusy(true);
+    try{if(!await verifyRetry()||!mounted.current||before.questions!==roundScope.current.questions||before.today!==roundScope.current.today||before.timeZone!==roundScope.current.timeZone||roundScope.current.forecastStale){if(mounted.current)setError('The saved questions or calendar changed. Reopen this practice from Chat.');return;}begin(items);}catch{if(mounted.current)setError('Could not verify your saved questions. Nothing changed.');}finally{pauseLock.current=false;if(mounted.current)setPauseBusy(false);}
+  }
+  function begin(items: readonly RevisionQuestion[]) {
     if(!items.length||forecastStale||saving||pause?.saved)return;
     setError('');setSelection(null);setAnswersOpen(false);
     const selected=items.slice(0,500);
@@ -131,7 +137,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
     pauseLock.current=true;setPauseBusy(true);setError('');
     try{
       if(!await verifyRetry()||!still()){refuse('The saved questions or calendar changed. Reopen your practice library before retrying.');return;}
-      start(retry.eligible);
+      begin(retry.eligible);
     }catch{refuse('The saved questions could not be checked. Reopen your practice library before retrying.');}
     finally{pauseLock.current=false;if(mounted.current)setPauseBusy(false);}
   }
@@ -207,7 +213,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
             {previousAttempts.missed.length>500&&<Text style={styles.copy}>The first 500 are offered for each round. You can choose fewer before practising.</Text>}
           </View>;
   return <View style={styles.panel}>
-    {(!studyDate||!open)&&(!open||!editor&&!removeId&&!round&&!selection)&&<RecallAction primary={!open&&!secondaryEntry} label={open ? 'Close revision practice' : 'Open revision practice'} disabled={saving} onPress={() => {
+    {(!studyDate&&!namedScope||!open)&&(!open||!editor&&!removeId&&!round&&!selection)&&<RecallAction primary={!open&&!secondaryEntry} label={open ? 'Close revision practice' : 'Open revision practice'} disabled={saving} onPress={() => {
       if (open) {
         setEditor(null);setOriginal(null);setSelection(null);
         setRound(null);
@@ -217,7 +223,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
       setOpen(!open);
     }} />}
     {open && <>
-      {forecastStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>{studyDate?'The saved study block or recall date changed. Return to Agenda and reopen it.':'This recall date changed with your profile calendar. Return to the week and choose again.'}</Text>}
+      {forecastStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>{namedScope?'The saved chapter or recall questions changed. Reopen from Chat.':studyDate?'The saved study block or recall date changed. Return to Agenda and reopen it.':'This recall date changed with your profile calendar. Return to the week and choose again.'}</Text>}
       {!!error&&!editor&&!removeOriginal&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {stale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The LifeQuest day or time zone changed. Restart the round before saving its result.</Text>}
       {round ? current ? <>
@@ -253,7 +259,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
         <View style={styles.resultCard}><Text style={styles.roundKicker}>ROUND FINISHED</Text><Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.resultTitle}>
           {round.questions.length - missed.length} of {round.questions.length} {revisionResultLabel(round.answers)}
         </Text><Text style={styles.resultMeta}>{missed.length?missed.length+' to practise again':'Every question recalled or answered correctly'}</Text></View>
-        <Text style={styles.muted}>{round.logged?(studyDate?'Saved to recall history for today. Not-yet-due cards keep their dates; your study block is unchanged.':'Saved. Due cards now have their next review date.'):'Save to log the result and set the next review dates for cards that were due. Early practice does not advance a date.'}</Text>
+        <Text style={styles.muted}>{round.logged?(namedScope?'Saved to recall history for today. Not-yet-due cards keep their dates; no study credit or rewards were added.':studyDate?'Saved to recall history for today. Not-yet-due cards keep their dates; your study block is unchanged.':'Saved. Due cards now have their next review date.'):'Save to log the result and set the next review dates for cards that were due. Early practice does not advance a date.'}</Text>
         <RecallAction primary label={round.logged ? 'Revision result saved' : 'Log revision result'}
           disabled={saving || round.logged || stale} onPress={() => {
             void onLogResult({id:round.id,day:round.day,timeZone:round.timeZone,answers:round.answers}).then(result => {
@@ -323,12 +329,12 @@ export default function RevisionPractice({ questions, chapters, progress, today,
       </> : <>
         <View testID="revision-card-library" style={styles.library}>
           {missedFirst&&lastAttemptPanel}
-          {!selection&&<View style={[styles.libraryHero,{backgroundColor:libraryTone.surface,borderColor:libraryTone.border}]}><View style={styles.roundHeader}><QuestArtBadge id="cards" tone={libraryTone}/><View style={styles.headerText}><Text style={[styles.roundKicker,{color:libraryTone.ink}]}>STUDY DESK</Text><Text accessibilityRole="header" style={[styles.libraryTitle,{color:libraryTone.ink}]}>{studyDate?'Chapter recall':forecastDate?'Selected date recall':'Your recall cards'}</Text></View></View>
+          {!selection&&<View style={[styles.libraryHero,{backgroundColor:libraryTone.surface,borderColor:libraryTone.border}]}><View style={styles.roundHeader}><QuestArtBadge id="cards" tone={libraryTone}/><View style={styles.headerText}><Text style={[styles.roundKicker,{color:libraryTone.ink}]}>STUDY DESK</Text><Text accessibilityRole="header" style={[styles.libraryTitle,{color:libraryTone.ink}]}>{namedScope?'Your saved questions':studyDate?'Chapter recall':forecastDate?'Selected date recall':'Your recall cards'}</Text></View></View>
             {searchField}
             <Text accessibilityLiveRegion="polite" style={[styles.dueCount,{color:libraryTone.ink}]}>{due.length} due · {scoped.length} total</Text>
-            <Text style={[styles.heroCopy,{color:libraryTone.ink}]}>{studyDate?('Only this chapter’s questions due by '+formatProjectDate(studyDate)+'. ' +(studyDate>today?'Early reviews do not advance future review dates.':'Your study block stays unchanged.')):forecastDate?('Questions scheduled for '+formatProjectDate(forecastDate)+'. '+(forecastDate===today?'Only currently due cards are included.':'Early practice keeps the original dates.')):questions.length?'Review due cards, practise a whole filter, or choose a few yourself.':'Add your first question and answer to start practising.'}</Text>
+            <Text style={[styles.heroCopy,{color:libraryTone.ink}]}>{namedScope?'Early practice keeps the original review dates.':studyDate?('Only this chapter’s questions due by '+formatProjectDate(studyDate)+'. ' +(studyDate>today?'Early reviews do not advance future review dates.':'Your study block stays unchanged.')):forecastDate?('Questions scheduled for '+formatProjectDate(forecastDate)+'. '+(forecastDate===today?'Only currently due cards are included.':'Early practice keeps the original dates.')):questions.length?'Review due cards, practise a whole filter, or choose a few yourself.':'Add your first question and answer to start practising.'}</Text>
             {!selection&&!!due.length&&<RecallAction primary label="Review due cards" disabled={saving} onPress={()=>{setRemoveOriginal(null);start(due)}}/>}
-            {!selection&&!!scoped.length&&filter!=='due'&&(!restricted||!due.length)&&<RecallAction primary={!due.length&&!missedFirst} label="Start revision" disabled={saving} onPress={()=>{setRemoveOriginal(null);start(scoped)}}/>}
+            {!selection&&!!scoped.length&&filter!=='due'&&(!restricted||!due.length)&&<RecallAction primary={!due.length&&!missedFirst} label={namedScope?'Practise early':'Start revision'} disabled={saving} onPress={()=>{setRemoveOriginal(null);void start(scoped)}}/>}
             {!selection&&!!available.length&&<RecallAction label="Choose questions" disabled={saving||forecastStale} onPress={()=>{setError('');setRemoveOriginal(null);setSelection([]);setChosenOpen(false);setChosenLimit(12);}}/>}
             {!selection&&scoped.length>500&&<Text style={[styles.heroCopy,{color:libraryTone.ink}]}>Each round covers up to 500 cards. Filter for smaller rounds.</Text>}
           </View>}
@@ -347,7 +353,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
 
             {selection.length>=500&&<Text style={styles.selectionCopy}>500-card limit reached. Remove a card before adding another.</Text>}
             {!!selection.length&&!selectedSet&&<Text accessibilityLiveRegion="polite" style={styles.scheduleNotice}>One or more selected cards changed. Clear your selection and choose again.</Text>}
-            <RecallAction primary label="Start selected practice" disabled={saving||forecastStale||!selectedSet} onPress={()=>{const exact=reviewedRevisionSet(available,selection);if(exact&&!forecastStale)start(exact);else setError('The selected cards changed. Choose again.');}}/>
+            <RecallAction primary label={namedScope&&selection.some(q=>!revisionDue(q,today))?'Practise selected (includes early)':'Start selected practice'} disabled={saving||forecastStale||!selectedSet} onPress={()=>{const exact=reviewedRevisionSet(available,selection);if(exact&&!forecastStale)start(exact);else setError('The selected cards changed. Choose again.');}}/>
             <View style={styles.actions}><RecallAction grow label="Clear selection" disabled={saving||!selection.length} onPress={()=>{setSelection([]);setChosenOpen(false);setChosenLimit(12);}}/><RecallAction grow label="Cancel selection" disabled={saving} onPress={()=>{setSelection(null);setError('');}}/></View>
           </View>}
           {removeOriginal&&!removalSource&&<View style={styles.removalReview}><Text accessibilityLiveRegion="polite" style={styles.removalText}>This recall card is no longer saved. The old removal review cannot be confirmed.</Text><RecallAction label="Dismiss removal review" onPress={()=>{setRemoveOriginal(null);setError('');}}/></View>}
@@ -355,13 +361,13 @@ export default function RevisionPractice({ questions, chapters, progress, today,
             <RecallAction grow label="Add question" primary={!questions.length} disabled={saving} onPress={()=>{setError('');setRemoveOriginal(null);setOriginal(null);setEditorChaptersOpen(false);setEditor({id:Crypto.randomUUID(),prompt:'',answer:'',chapterId:activeScope??undefined});}}/>
             {!!onOpenBatch&&<RecallAction grow label="Add several recall cards" disabled={saving||!!removeId||batchDisabled} onPress={onOpenBatch}/>}
           </View>}
-          {restricted&&!available.length&&!forecastStale&&<Text style={styles.empty}>{studyDate?'No questions remain due for this chapter on this study date.':'No questions remain on this saved recall date.'}</Text>}
+          {restricted&&!available.length&&!forecastStale&&<Text style={styles.empty}>{namedScope?'No authored questions in these chapters.':studyDate?'No questions remain due for this chapter on this study date.':'No questions remain on this saved recall date.'}</Text>}
           {!!available.length&&<>
             {selection&&searchField}
             {!restricted&&<View accessibilityRole="radiogroup" accessibilityLabel="Filter recall cards" style={styles.filterRow}>
               {revisionFilters.map(item=><Pressable key={item.id} ref={node=>{filterRefs.current[item.id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===item.id?0:-1,onKeyDown:(event:KeyEvent)=>filterKey(event,item.id)}:{})} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{checked:filter===item.id,disabled:saving}} aria-checked={filter===item.id} disabled={saving} onPress={()=>{setFilter(item.id);resetList();}} style={[styles.filter,filter===item.id&&{backgroundColor:item.tone.surface,borderColor:item.tone.ink,borderBottomColor:item.tone.ink}]}><Text style={[styles.filterText,filter===item.id&&{color:item.tone.ink,fontWeight:'800'}]}>{filter===item.id?'✓ ':''}{item.short}</Text></Pressable>)}
             </View>}
-            {!studyDate&&!!chapters.length&&<>
+            {!studyDate&&!namedScope&&!!chapters.length&&<>
               {chapters.length>3&&<RecallAction label="Choose chapter" displayLabel={activeScope?('Chapter: '+chapters.find(c=>c.id===activeScope)?.title):'Choose chapter'} disabled={saving} onPress={()=>setChaptersOpen(o=>!o)} expanded={chaptersOpen}/>}
               {(chapters.length<=3||chaptersOpen)&&<View style={styles.chapterList}>
                 <RecallAction grow label="All chapters" displayLabel={activeScope?'All chapters':'✓ All chapters'} disabled={saving} selected={!activeScope} onPress={()=>{setScope(null);setChaptersOpen(false);resetList();}}/>
@@ -383,7 +389,7 @@ export default function RevisionPractice({ questions, chapters, progress, today,
                 {selection?<Pressable accessibilityRole="checkbox" aria-checked={selectedIds.has(question.id)} accessibilityLabel={'Select question: '+question.prompt} accessibilityState={{checked:selectedIds.has(question.id),disabled:saving||selection.length>=500&&!selectedIds.has(question.id)}} disabled={saving||selection.length>=500&&!selectedIds.has(question.id)} onPress={()=>toggleQuestion(question)} style={[styles.selectionChoice,selectedIds.has(question.id)&&styles.selectionChecked]}><Text style={styles.selectionChoiceText}>{selectedIds.has(question.id)?'✓ Selected':'□ Select question'}</Text></Pressable>:removeId===question.id?<View style={styles.removalReview}><Text style={styles.removalTitle}>Remove this recall card?</Text><Text style={styles.removalText}>{removeOriginal?.prompt}</Text><Text style={styles.removalText}>It won't appear in future practice. Past results stay in progress history.</Text>{(removalStale||!!error)&&<Text accessibilityLiveRegion="polite" style={styles.editorError}>{removalStale?staleReviewText:error}</Text>}
                   <View style={styles.actions}><RecallAction grow danger label="Confirm remove question" disabled={saving||removalStale} onPress={()=>{if(!removeOriginal||removalStale)return;void onChange({kind:'remove',original:removeOriginal}).then(result=>{if(result.ok){setRemoveOriginal(null);setError('');}else setError(result.error??'Could not verify the removal. Reload the cards.');});}}/>
                     <RecallAction grow label="Keep question" disabled={saving} onPress={()=>{setRemoveOriginal(null);setError('');}}/></View></View>:
-                  <View style={styles.libraryActions}><RecallAction rowMinWidth={74} primary label={'Practice only: '+question.prompt} displayLabel="Practise" disabled={saving} onPress={()=>{setRemoveOriginal(null);start([question]);}}/>
+                  <View style={styles.libraryActions}><RecallAction rowMinWidth={74} primary label={(namedScope&&!isDue?'Practise early: ':'Practice only: ')+question.prompt} displayLabel={namedScope&&!isDue?'Practise early':'Practise'} disabled={saving} onPress={()=>{setRemoveOriginal(null);void start([question]);}}/>
                     {!restricted&&<><RecallAction rowMinWidth={44} label={'Edit question: '+question.prompt} displayLabel="Edit" disabled={saving} onPress={()=>{setError('');setOriginal(question);setEditorChaptersOpen(false);setEditor(question);}}/>
                     <RecallAction rowMinWidth={70} label={'Remove question: '+question.prompt} displayLabel="Remove" disabled={saving} onPress={()=>{setError('');setRemoveOriginal(question);}}/></>}</View>}
               </View>;})}

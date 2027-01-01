@@ -2041,6 +2041,10 @@ def named_chapter_revision():
     fill_exact("Message X","Add recall cards to Cedar revision exam: Q: Addresses? | A: 32");button("Send message")
     button("Review recall cards",scroll=True);button("Recall batch Networking: Subnetting",scroll=True)
     button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved.",exact=False);button("Chat")
+    fill_chat_command("Quiz me on Subnetting");button("Send message");ui.scroll_find("Which saved syllabus?")
+    button("Syllabus 1: Cedar revision exam, Networking, "+datetime.fromisoformat(deadline).strftime("%-d %b %Y"),scroll=True)
+    button("Open selected recall",scroll=True);ui.scroll_find("Chapter quiz");ui.scroll_find("Addresses?")
+    ui.capture("native-named-quiz-library");button("Back to Chat");ui.find("Message X")
     command="Plan revision for Cedar revision exam chapter Subnetting tomorrow from 20:00 to 22:00"
     def open_named_revision():
         fill_chat_command(command);button("Send message");ui.scroll_find("Plan chapter revision")
