@@ -4,7 +4,7 @@ import {routineScheduleSource,type RoutineScheduleSource} from './routineSchedul
 import {readRoutineDays} from './routineDays';
 import type {ProgressWindow} from './progressHistory';
 
-export type RoutineCalendarQuery={title:string;mode:'schedule'|'history';window:ProgressWindow};
+export type RoutineCalendarQuery={title:string;mode:'schedule'|'history'|'overview';window:ProgressWindow};
 export type RoutineCalendarSeed={owner:string;day:string;zone:string;query:RoutineCalendarQuery};
 export type RoutineCalendarCandidate={source:RoutineScheduleSource;effort:number;important:boolean};
 type Intent={kind:'read';query:RoutineCalendarQuery}|{kind:'clarify'};
@@ -14,6 +14,18 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * never a new task or an edit. A quoted name can contain date-like words. */
 export function routineCalendarIntent(message:string):Intent|null{
  const text=message.trim(),clarify={kind:'clarify'} as const;
+ // A whole active-routine review is distinct from a named routine. Never
+ // interpret the period as a task title or silently turn a week into 7 dates.
+ const overview=/^(?:(?:please\s+)?(?:show(?:\s+me)?|open|view|check|review)\s+(?:(?:my|all(?: my)?)\s+)?(?:routine|habit)\s+(?:progress|history)|(?:how did my (?:routines|habits) go|how (?:are|were) my (?:routines|habits) doing|how did i do with my (?:routines|habits))|(?:all (?:my )?(?:routine|habit) (?:progress|history)|routine progress))(?:\s+(?:in |for |over |during )?(?:the )?((?:last|past|next) .+|this (?:calendar )?week|last week|\d+ days?))?[.!?]?$/i.exec(text);
+ if(overview){
+  const period=overview[1]?.trim().replace(/[.!?]+$/,'').toLowerCase();
+  if(!period)return {kind:'read',query:{title:'',mode:'overview',window:7}};
+  const parsed=/^(?:last |past )?(7|14|30|seven|fourteen|thirty) days?$/.exec(period);
+  if(!parsed)return clarify;
+  const word:Record<string,ProgressWindow>={seven:7,fourteen:14,thirty:30};
+  return {kind:'read',query:{title:'',mode:'overview',window:word[parsed[1]]??Number(parsed[1]) as ProgressWindow}};
+ }
+
  const a=/^(?:please\s+)?(?:(?:show(?:\s+me)?|open|view|check)\s+(?:my\s+)?(?:the\s+)?)?routine\s+(calendar|schedule|history)\b\s*(?:for\s+(?:my\s+)?)?:?\s*(.*)$/i.exec(text);
  const b=a?null:/^(?:please\s+)?(?:show(?:\s+me)?|open|view|check)\s+(?:the\s+)?(calendar|schedule|history)\s+(?:for|of)\s+(?:my\s+)?routine\b\s*:?\s*(.*)$/i.exec(text);
  const m=a??b;if(!m)return null;
@@ -34,24 +46,24 @@ export function routineCalendarIntent(message:string):Intent|null{
 }
 /** Source is exactly the existing routine reader's source, not the edit
  * transaction (an unresolved repeat pattern can still show saved records). */
-export function matchingRoutineCalendarSources(tasks:readonly EditableTask[],title:string):RoutineCalendarCandidate[]|null{
- const found=tasks.filter(t=>t.kind==='routine'&&exactMoveTitle(t.title)===exactMoveTitle(title));
- if(found.length>12||new Set(found.map(t=>t.task_id.toLowerCase())).size!==found.length)return null;
+export function matchingRoutineCalendarSources(tasks:readonly EditableTask[],title:string|null):RoutineCalendarCandidate[]|null{
+ const found=tasks.filter(t=>t.kind==='routine'&&(title===null||exactMoveTitle(t.title)===exactMoveTitle(title)));
+ if(found.length>(title===null?500:12)||new Set(found.map(t=>t.task_id.toLowerCase())).size!==found.length)return null;
  const rows:RoutineCalendarCandidate[]=[];
  for(const task of found){
   const source=routineScheduleSource(task);
   if(!source||!Number.isInteger(task.effort)||task.effort<1||task.effort>5||typeof task.important!=='boolean')return null;
   rows.push({source,effort:task.effort,important:task.important});
  }
- return rows.sort((a,b)=>a.source.id.localeCompare(b.source.id));
+ return rows.sort((a,b)=>(title===null?a.source.title.localeCompare(b.source.title):0)||a.source.id.localeCompare(b.source.id));
 }
-export function parseLiveRoutineCalendarSources(value:unknown,owner:string,title:string):RoutineCalendarCandidate[]|null{
+export function parseLiveRoutineCalendarSources(value:unknown,owner:string,title:string|null):RoutineCalendarCandidate[]|null{
  if(!uuid.test(owner)||!Array.isArray(value)||value.length>500)return null;
  const tasks:EditableTask[]=[],seen=new Set<string>();
  for(const row of value){
   if(!row||row.user_id!==owner||row.kind!=='routine'||row.archived_at!==null||typeof row.title!=='string'||!uuid.test(row.id)||seen.has(row.id.toLowerCase()))return null;
   seen.add(row.id.toLowerCase());
-  if(exactMoveTitle(row.title)!==exactMoveTitle(title))continue;
+  if(title!==null&&exactMoveTitle(row.title)!==exactMoveTitle(title))continue;
   if(!(row.schedule_time===null||typeof row.schedule_time==='string')||!(row.duration_min===null||typeof row.duration_min==='number')||
      !(row.routine_start_date===null||typeof row.routine_start_date==='string')||typeof row.offline_revision!=='string'||!Object.hasOwn(row,'recurrence'))return null;
   tasks.push({task_id:row.id,title:row.title,kind:'routine',effort:row.effort,important:row.important,schedule_time:row.schedule_time,routineScheduleTime:row.schedule_time,duration_min:row.duration_min,routineDays:readRoutineDays(row.recurrence),routineStartDate:row.routine_start_date,routineRevision:row.offline_revision});

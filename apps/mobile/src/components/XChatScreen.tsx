@@ -2431,10 +2431,10 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     if(routineRead){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||routineReview||routineLock.current||cardReviewOpen){say('Finish or close your current review first. Nothing changed.');return;}
-      if(routineRead.kind==='clarify'){say('Tell me the exact saved routine and 7, 14 or 30 dates. Try “Routine history: Read notes | 14 days” or “Show routine calendar for Read notes”.');return;}
+      if(routineRead.kind==='clarify'){say('Tell me the exact saved routine or ask for all active routine progress over the last 7, 14 or 30 dates. Try “Routine history: Read notes | 14 days”.');return;}
       if(!active||!ownerId||!onRoutineCalendar||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved routines right now. Refresh Agenda and try again. Nothing changed.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
-      if(onRoutineCalendar({owner:ownerId,day:today,zone:timeZone,query:routineRead.query}))say('Let’s look at the exact saved routine. I won’t change the series or mark anything complete.');
+      if(onRoutineCalendar({owner:ownerId,day:today,zone:timeZone,query:routineRead.query}))say(routineRead.query.mode==='overview'?'Let’s look at recorded progress on your active routines, one page at a time. No missing day is counted as a failure.':'Let’s look at the exact saved routine. I won’t change the series or mark anything complete.');
       else say('I couldn’t open the saved routine calendar. Nothing changed.');
       return;
     }

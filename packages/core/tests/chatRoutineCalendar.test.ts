@@ -12,6 +12,18 @@ describe('explicit exact routine calendar reader',()=>{
   for(const text of ['Edit routine: Read notes','I have a routine','Show prayer history','Show my progress'])expect(routineCalendarIntent(text)).toBeNull();
   for(const text of ['Routine history','Routine calendar: Read notes | 90 days','Show history of routine Read notes for next 14 days','Routine calendar: Read notes; Other','Routine history: Read notes for last week'])expect(routineCalendarIntent(text)).toEqual({kind:'clarify'});
  });
+ it('recognizes all-active routine progress separately from the named reader and clarifies ambiguous periods',()=>{
+  for(const [message,window] of [['How did my routines go in the last 7 days?',7],['Show my routine history for the last 7 days',7],['Review all my habit progress over the past fourteen days',14],['Routine progress',7],['How are my habits doing for the last 30 days?',30]] as const)expect(routineCalendarIntent(message)).toEqual({kind:'read',query:{title:'',mode:'overview',window}});
+  for(const message of ['How did my routines go in the last 90 days?','Show my routine history for next 7 days','How did my routines go this week?','Show my routine history for last week'])expect(routineCalendarIntent(message)).toEqual({kind:'clarify'});
+  expect(routineCalendarIntent('Routine history: “The last 7 days”')).toEqual({kind:'read',query:{title:'The last 7 days',mode:'history',window:7}});
+  const second={...task,task_id:id(4),routineRevision:id(5),title:'Another habit'};
+  const secondRow={...row,id:id(4),offline_revision:id(5),title:'Another habit'};
+  const all=matchingRoutineCalendarSources([task,second],null)!;
+  expect(all.map(r=>r.source.id)).toEqual([id(4),id(2)]);
+  expect(sameRoutineCalendarSources(all,parseLiveRoutineCalendarSources([row,secondRow],owner,null)!)).toBe(true);
+  expect(parseLiveRoutineCalendarSources([row,{...secondRow,user_id:id(9)}],owner,null)).toBeNull();
+  expect(parseLiveRoutineCalendarSources([row,{...secondRow,archived_at:'2026-12-01'}],owner,null)).toBeNull();
+ });
  it('requires complete exact-name, same owner, no duplicate ID and matches original source revisions',()=>{
   const local=matchingRoutineCalendarSources([task], ' READ  NOTES ')!;
   const live=parseLiveRoutineCalendarSources([row],owner,'Read notes')!;

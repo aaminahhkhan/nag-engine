@@ -1,5 +1,7 @@
 import LargeAgendaRows,{useLargeAgendaRows} from './LargeAgendaRows';
 import RoutineHistoryScreen from './RoutineHistoryScreen';
+import RoutineCalendarLookupScreen from './RoutineCalendarLookupScreen';
+import type {RoutineCalendarSeed} from '@foundation/core';
 import {routineScheduleSource,type RoutineScheduleSource} from '@foundation/core';
 import type {StudyRecallSeed} from '@foundation/core';
 import type {NamedRevisionSeed} from '@foundation/core';
@@ -215,6 +217,7 @@ export default function AgendaScreen({
   const [deleteRoutine,setDeleteRoutine] = useState<{review:ReviewedRoutineStop;attempted:boolean;message:string;blocked:boolean}|null>(()=>initialRoutineStop&&initialStopCurrent?{review:initialRoutineStop,attempted:false,message:'',blocked:false}:null);
   useEffect(()=>{if(initialRoutineStop)onInitialRoutineStopConsumed?.(initialRoutineStop.requestId);},[initialRoutineStop,onInitialRoutineStopConsumed]);
   const [routineHistory,setRoutineHistory]=useState<{source:RoutineScheduleSource;owner:string;day:string;zone:string}|null>(null);
+  const [routineOverview,setRoutineOverview]=useState<RoutineCalendarSeed|null>(null);
   const stopping=useRef(false);
   const stopOpen=!!deleteRoutine||!!routineHistory;
   useEffect(()=>{onRoutineStopActive?.(stopOpen);return()=>onRoutineStopActive?.(false);},[stopOpen,onRoutineStopActive]);
@@ -375,6 +378,7 @@ export default function AgendaScreen({
             onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
             onViewToday={()=>{setPlannerOpen(false);setIncomingWindow(undefined);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>:null;
+  if(routineOverview&&recoveryOwner){return <RoutineCalendarLookupScreen key={JSON.stringify(routineOverview)} seed={routineOverview} owner={recoveryOwner} today={todayDate} zone={timeZone} routines={routines} ready={!loading&&!busy&&!error&&projects.ownerId===recoveryOwner} blocked={!!error} origin="routines" onClose={()=>setRoutineOverview(null)}/>;}
   if(routineHistory){
     const scope=routineHistory,live=routines.filter(r=>r.task_id===scope.source.id);
     const current=live.length===1?routineScheduleSource(live[0]):null;
@@ -543,6 +547,7 @@ export default function AgendaScreen({
           </View>}
           {showRoutines&&!deleteRoutine && !loading && savedRoutines.rows.length>0 && <View testID="agenda-upcoming-routines" style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
             <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>Your routines</Text>
+            {blueHourReview&&!!recoveryOwner&&<Pressable accessibilityRole="button" accessibilityLabel="Review routine progress" disabled={busy||loading||!!error} onPress={()=>setRoutineOverview({owner:recoveryOwner,day:todayDate,zone:timeZone,query:{title:'',mode:'overview',window:7}})} style={[review.lightButton,{minHeight:44,justifyContent:'center',alignItems:'center'}]}><Text style={review.actionText}>Review routine progress</Text></Pressable>}
             {!catalogFocused&&<Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days and future reminder times, even on a day off.</Text>}
             {savedRoutines.rows.map(routine=><View key={routine.task_id} testID={'routine-card-'+routine.task_id} style={styles.routineCard}>
               <Text style={[styles.taskTitle,blueHourReview&&review.ink]}>{routine.title}</Text>
