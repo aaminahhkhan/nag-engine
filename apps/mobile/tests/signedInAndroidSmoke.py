@@ -5862,6 +5862,13 @@ def assert_focused_deadline_keyboard_closed():
 def named_promise_progress():
     credentials(PROMISE_ARCHIVE_USER,"fixturepass123");ui.find("Promise Juniper");ui.find("0 Coins")
     button("Chat with X",scroll=True)
+    fill_chat_command("What did I promise?");button("Send message")
+    assert_result_keyboard_closed();ui.scroll_find("4 saved active promises.")
+    node=ui.scroll_find("Review saved results for Seven daily pages",exact=False)
+    button(node.get("content-desc") or node.get("text"),scroll=True)
+    ui.scroll_find("Seven recorded days kept");ui.capture("native-direct-saved-promise-recap")
+    button("Back to saved promises",scroll=True);ui.scroll_find("4 saved active promises.")
+    button("Close promise recap",scroll=True);ui.find("Message X")
     fill_chat_command("Show promise progress: Seven daily pages");button("Send message")
     assert_result_keyboard_closed()
     ui.scroll_find("Seven recorded days kept")

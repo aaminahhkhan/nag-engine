@@ -254,6 +254,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
   },[guideOpen,closeModeGuide]);
   const [nameMoment,setNameMoment]=useState(false);
   const [promiseRecap,setPromiseRecap]=useState<false|{title?:string}>(false);
+  const promiseReviewLive=useRef(promiseRecap);promiseReviewLive.current=promiseRecap;
   const [breakMenu,setBreakMenu]=useState(false),[breakGame,setBreakGame]=useState<BreakGame|null>(null);
   const breakRef=useRef<BreakGame|null>(null),breakStarts=useRef({riddles:0,truths:0});
   useEffect(()=>{breakStarts.current={riddles:0,truths:0};},[ownerId]);
@@ -1243,21 +1244,28 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
       if(g.view>0){const reached=g.height-g.view-g.y<10;stickToLatest.current=reached;setAtLatest(reached);}
     },settleMs);
   }
-  function goToTaskReview(){
-    if(!scrollActive.current||auxiliaryLive.current||!taskReviewAnchor.current)return;
+  function focusPromiseReview(){
+    const request=promiseRecap,gesture=reviewReturnGesture.current;
+    const stillCurrent=()=>{const live=learningDraftLive.current;return !!request&&promiseReviewLive.current===request&&live.active&&live.ownerId===ownerId&&live.today===today&&live.timeZone===timeZone&&!live.input.trim()&&reviewReturnGesture.current===gesture;};
+    if(!stillCurrent())return;
+    requestAnimationFrame(()=>{if(stillCurrent())goToTaskReviewGuarded(stillCurrent);});
+  }
+  function goToTaskReview(){goToTaskReviewGuarded(()=>true);}
+  function goToTaskReviewGuarded(guard:()=>boolean){
+    if(!guard()||!scrollActive.current||auxiliaryLive.current||!taskReviewAnchor.current)return;
     // A review can be taller than the viewport. End-of-conversation is
     // not its heading; navigate to the actual laid-out review instead.
     stopFollowing();const attempt=latestScrollAttempt.current;
     composerRef.current?.blur();Keyboard.dismiss();
     const node=webFeed();
     const anchor=taskReviewAnchor.current;
-    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':liveStudyStatus.kind==='learning-date'?'[data-testid="chat-learning-date-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':workload?'[data-testid="chat-workload-review-anchor"]':checkIn?'[data-testid="chat-check-in-anchor"]':chapterEvidence?'[data-testid="chapter-practice-evidence"]':studyReminderReview?'[data-testid="study-reminder-review"]':nagReceiptContext?'[data-testid="nag-receipt-review"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
+    const webAnchor=node?.querySelector(batchRows?'[data-testid="chat-task-batch"]':liveTaskFile?'[data-testid="task-list-file-panel"]':liveProgress?'[data-testid="chat-progress-batch"]':liveStudyStatus?(liveStudyStatus.kind==='chapter'?'[data-testid="chat-chapter-update-review"]':liveStudyStatus.kind==='learning'?'[data-testid="chat-learning-status-review"]':liveStudyStatus.kind==='learning-date'?'[data-testid="chat-learning-date-review"]':'[data-testid="chat-study-status-review"]'):mixed?'[data-testid="mixed-plan-hub"]':syllabus.review?'[data-testid="chat-syllabus-review"]':workload?'[data-testid="chat-workload-review-anchor"]':checkIn?'[data-testid="chat-check-in-anchor"]':chapterEvidence?'[data-testid="chapter-practice-evidence"]':studyReminderReview?'[data-testid="study-reminder-review"]':nagReceiptContext?'[data-testid="nag-receipt-review"]':promiseRecap?'[data-testid="chat-promise-review-anchor"]':'[data-testid="chat-workload-review-anchor"]') as HTMLElement|null|undefined;
     if(node&&typeof document!=='undefined'){
       const focused=document.activeElement as HTMLElement|null;
       if(focused&&(node.contains(focused)||['Go to task review','Go to task file review','Go to mixed plan review','Go to progress review','Go to study check','Go to learning check','Go to target date review','Go to chapter update','Go to syllabus review','Go to card review','Go to check-in review','Go to nudge review'].includes(focused.getAttribute('aria-label')??'')))focused.blur();
     }
     const align=()=>{
-      if(attempt!==latestScrollAttempt.current||!scrollActive.current||auxiliaryLive.current||taskReviewAnchor.current!==anchor)return;
+      if(!guard()||attempt!==latestScrollAttempt.current||!scrollActive.current||auxiliaryLive.current||taskReviewAnchor.current!==anchor)return;
       if(node&&webAnchor){
         const target=Math.max(0,Math.min(maxScroll(node),node.scrollTop+webAnchor.getBoundingClientRect().top-node.getBoundingClientRect().top-8));
         // Cancel older compositor motion from the send / reading movement
@@ -2634,7 +2642,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     const promiseRequest=promiseChatIntent(trimmed);
     if(promiseRequest){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+      if(learningDraftLive.current.blocked||liveStudyStatus||breakRef.current){
         say('Finish or close your current review first. I won’t replace it with another one.');return;
       }
       if(promiseRequest.kind==='clarify'){say(/^\s*(?:show|review) (?:my )?promise (?:progress|results)/i.test(trimmed)?'Give me the exact saved wording, for example “Show promise progress: Read my notes”. Nothing was changed.':'Write the promise in your own words, without instructions about rewards or scoring. Nothing was saved.');return;}
@@ -2644,7 +2652,8 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
         // the IME can cover most of the result and intercept scroll gestures.
         // Leave ordinary conversational sends and incomplete commands alone.
         if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
-        setPromiseRecap(promiseRequest.kind==='progress'?{title:promiseRequest.title}:{});
+        setFreeUntil(null);setRestOfferUntil(null);setRestOfferEnds(null);cancelRestFollow();setBreakMenu(false);setShowCardsLink(false);
+        revealNewTaskReview.current=true;setPromiseRecap(promiseRequest.kind==='progress'?{title:promiseRequest.title}:{});
         return;
       }
       if(!onPromises){say('Open Promises from Home to review the actual saved records.');return;}
@@ -4595,7 +4604,9 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
         {statusReview&&(!statusReview.batch||statusReview.batch.index!==null&&statusReview.batch.owner===ownerId&&statusReview.batch.zone===timeZone&&statusReview.day===today)&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError||statusReview.batch&&offlineAgenda?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(current=>current?.batch?{...current,choices:[],selected:null,batch:{...current.batch,index:null}}:null);say('Kept your task unchanged.');}}/>}
-        {promiseRecap&&active&&(promiseRecap.title?<PromiseProgressPanel owner={ownerId} day={today} zone={timeZone} title={promiseRecap.title} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>:<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>)}
+        {promiseRecap&&active&&<View testID="chat-promise-review-anchor" ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;if(revealNewTaskReview.current){revealNewTaskReview.current=false;focusPromiseReview();}
+        }}>{promiseRecap.title?<PromiseProgressPanel owner={ownerId} day={today} zone={timeZone} title={promiseRecap.title} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>:<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onFocusReview={focusPromiseReview} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>}</View>}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
         {archiveContext&&<ChatProjectArchivePanel key={archiveContext.openedAt+'-'+archiveContext.request.action} request={archiveContext.request} rows={archiveContext.rows} checking={archiveChecking} stale={archiveStale} onOpen={card=>void chooseArchiveTarget(archiveContext,card)} onClose={closeArchiveContext}/>}
         {briefContext&&!briefContext.request.deadlineFocus&&(briefContext.request.range?<ProjectHorizonPanel key={JSON.stringify(briefContext.request)} range={briefContext.request.range} summary={horizonRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>:

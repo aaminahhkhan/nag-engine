@@ -623,6 +623,14 @@ def promise_progress_account(archive=False):
                 a["vow_personal_corrections"][cid]={"id":cid,"user_id":owner,"promise_id":active,"result_id":original["id"],"result_date":original["result_date"],"original_result":"kept","original_trust_delta":1,"result":"broken","trust_delta":-1}
                 ledger.append({"id":str(uuid.uuid4()),"user_id":owner,"delta":-1,"reason":"vow_correction","created_at":stamp.replace(microsecond=123457).isoformat(),"ref_id":active})
         a["state"]["trust"]=sum(row["delta"] for row in ledger)
+    if os.environ.get("LIFEQUEST_QA_PROMISE_RECAP_DENSE")=="1" and not archive:
+        # Legacy rows deliberately share wording but have distinct identities,
+        # start dates and saved outcomes. No automatic new promise creation.
+        for n in range(8):
+            pid=promise("Legacy shared promise" if n in (0,7) else f"Other saved promise {n:02d}")
+            stamp=(today-timedelta(days=12+n)).isoformat()+"T00:00:00+00:00"
+            a["promises"][pid].update(starts_at=stamp,created_at=stamp)
+            result(pid,1,"broken" if n==7 else "kept",0)
     if archive:
         # Long-time account: every active promise is older than the recent
         # archive. Tie timestamps exercise the stable UUID keyset.
@@ -1337,7 +1345,7 @@ class Handler(BaseHTTPRequestHandler):
                         rows=[r for r in rows if (r["created_at"],r["id"])<before]
                     if q.get("order")==["created_at.desc,id.desc"]:
                         rows=sorted(rows,key=lambda r:(r["created_at"],r["id"]),reverse=True)
-                    return self.respond(rows[:int(q.get("limit",[len(rows)])[0])])
+                    return self.respond(rows[:int(q.get("limit",[len(rows)])[0])],count=len(rows) if "count=exact" in self.headers.get("Prefer","") else None)
                 if endpoint == "promise_results":
                     rows=[r["result"] for r in a["repeat_receipts"].values()]+list(a.get("progress_results",[]))
                     if a.get("older_vow_result"):rows.append(a["older_vow_result"])

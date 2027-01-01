@@ -6,7 +6,7 @@ fs.mkdirSync(out,{recursive:true});
 const owner='00000000-0000-4000-8000-000000000581',day='2026-12-23',zone='Asia/Karachi';
 const user={id:owner,aud:'authenticated',role:'authenticated',email:'promise-chat@example.invalid',app_metadata:{},user_metadata:{},created_at:day+'T00:00Z'};
 const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
-const p={id:'promise',user_id:owner,text:'Read my notes',check_type:'vow',weight:1,params:{},status:'active',starts_at:day+'T00:00Z',ends_at:null,created_at:day+'T00:00Z'};
+const p={id:'00000000-0000-4000-8000-000000000582',user_id:owner,text:'Read my notes',check_type:'vow',weight:1,params:{},status:'active',starts_at:day+'T00:00:00Z',ends_at:null,created_at:day+'T00:00:00Z'};
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
@@ -25,7 +25,8 @@ const p={id:'promise',user_id:owner,text:'Read my notes',check_type:'vow',weight
       if(u.searchParams.get('status')==='eq.active'){
         assert.equal(u.searchParams.get('user_id'),'eq.'+owner);reads.push(u.toString());
         data=empty?[]:wrong?[{...p,user_id:'other',text:'Other private promise'}]:[p];
-      }else data=[p,{...p,id:'ended',status:'ended',text:'Old ended promise'}];
+        if((route.request().headers().prefer||'').includes('count=exact')){headers['content-range']=data.length?'0-0/1':'*/0';headers['access-control-expose-headers']='Content-Range';}
+      }else data=[p,{...p,id:'00000000-0000-4000-8000-000000000583',status:'ended',text:'Old ended promise'}];
     }
     if(u.pathname.includes('/rpc/')){
       const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
