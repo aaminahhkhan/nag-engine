@@ -1,4 +1,4 @@
-import {datedLearningTargets,validLearningPath,type LearningStep} from './learningPath';
+import {datedLearningTargets,validLearningPath,learningKindLabels,type LearningStep} from './learningPath';
 import {validProjectDate,type ProjectCard} from './projects';
 
 export type LearningTargetFilter='all'|'passed'|'upcoming';
@@ -24,4 +24,16 @@ export function learningTargetReviewRows(cards:readonly ProjectCard[],today:stri
 }
 export function filterLearningTargetReview(rows:readonly LearningTargetReviewRow[],filter:LearningTargetFilter){
  return rows.filter(row=>filter==='all'||(filter==='passed'?row.period==='passed':row.period!=='passed'));
+}
+
+/** The same verified open target rows across planning surfaces. Estimates are
+ * descriptive only: neither a target nor its estimate reserves time. */
+export type SavedRoadmapDate={cardId:string;cardTitle:string;cardDueDate:string|null;stepId:string;stepTitle:string;stepKind:string;day:string;minutes:number|null;waiting:boolean;label:string;canOpen:boolean};
+export function savedRoadmapDates(cards:readonly ProjectCard[],today:string,start:string,end=start):SavedRoadmapDate[]|null{
+ if(!validProjectDate(start)||!validProjectDate(end)||start>end)return null;
+ const rows=learningTargetReviewRows(cards,today);
+ return rows&&rows.filter(row=>row.step.targetDate!>=start&&row.step.targetDate!<=end).map(row=>({
+  cardId:row.card.id,cardTitle:row.card.title,cardDueDate:row.card.dueDate||null,stepId:row.step.id,stepTitle:row.step.title,
+  stepKind:learningKindLabels[row.step.kind],day:row.step.targetDate!,minutes:row.step.minutes,waiting:row.waiting,label:row.label,canOpen:row.canOpen,
+ }));
 }

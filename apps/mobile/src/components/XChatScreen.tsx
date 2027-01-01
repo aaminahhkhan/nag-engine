@@ -739,6 +739,22 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const briefSnapshot=useMemo(()=>JSON.stringify(projects),[projects]);
   const latestBriefSnapshot=useRef(briefSnapshot);latestBriefSnapshot.current=briefSnapshot;
   const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||!!briefContext.request.deadlineOnly&&projectsSaving||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
+  // A displayed period calendar must not keep advertising dates that another
+  // same-owner tab just edited. Recheck only this open, verified review and
+  // never silently reload or overwrite the owner's saved card document.
+  useEffect(()=>{
+    if(!active||!briefContext?.request.range||briefStale||!onVerifyCards)return;
+    let alive=true;
+    const context=briefContext;
+    const recheck=()=>{void onVerifyCards(projects).catch(()=>false).then(ok=>{
+      if(alive&&!ok)setBriefContext(current=>current===context?{...current,verifiedSnapshot:'invalid'}:current);
+    });};
+    const storage=(event:StorageEvent)=>{if(event.key===`@lifequest/project-cards/v1/${context.owner}`||event.key===null)recheck();};
+    const visible=()=>{if(document.visibilityState==='visible')recheck();};
+    const sub=AppState.addEventListener('change',state=>{if(state==='active')recheck();});
+    if(Platform.OS==='web'&&typeof window!=='undefined'){window.addEventListener('storage',storage);document.addEventListener('visibilitychange',visible);}
+    return()=>{alive=false;sub.remove();if(Platform.OS==='web'&&typeof window!=='undefined'){window.removeEventListener('storage',storage);document.removeEventListener('visibilitychange',visible);}};
+  },[active,briefContext,briefStale,onVerifyCards,projects]);
   const horizonRows=useMemo(()=>briefContext?.request.range&&!briefStale?projectHorizon(projects,{kind:briefContext.request.kind,range:briefContext.request.range},today,timeZone):null,[briefContext,briefStale,projects,today,timeZone]);
   const briefRows=useMemo(()=>briefContext&&!briefStale&&!briefContext.request.range?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
   type CardReviewIntent={kind:'named-focus';request:NamedFocusRequest}|{kind:'completion';request:ChatCardCompletionRequest}|{kind:'check-in';request:ChatCardCheckInRequest}|{kind:'file';request:ChatCardFileRequest}|{kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest}|{kind:'learning-task';request:LearningScheduleRequest}|{kind:'card-next-task';request:CardNextTaskRequest};
@@ -1315,11 +1331,11 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     useTemplate(text,hint);
   };
 
-  const openBriefCard=(id:string,type?:ProjectHorizonEntry['type'])=>{
-    if(!briefContext||briefStale||!onVerifyCards||!(briefContext.request.range?horizonRows?.days.some(group=>group.entries.some(entry=>entry.cardId===id&&(!type||entry.type===type))):briefRows.some(row=>row.id===id)))return;
+  const openBriefCard=(id:string,type?:ProjectHorizonEntry['type'],stepId?:string)=>{
+    if(!briefContext||briefStale||!onVerifyCards||!(briefContext.request.range?horizonRows?.days.some(group=>group.entries.some(entry=>entry.cardId===id&&(!type||entry.type===type)&&(type!=='target'||entry.type==='target'&&entry.target.canOpen&&entry.target.stepId===stepId))):briefRows.some(row=>row.id===id)))return;
     const serial=++briefSerial.current,scope=briefScope,verified=briefContext.verifiedSnapshot;
     void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
-      if(ok&&(!briefContext.request.deadlineOnly||archiveLive.current.projectsReady&&!archiveLive.current.projectsSaving&&!archiveLive.current.busy)&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id,type==='check-in'||!!briefContext.request.relatedTasks||!!briefContext.request.deadlineOnly,type==='check-in'||!!briefContext.request.relatedTasks||!!briefContext.request.deadlineOnly);}
+      if(ok&&(!briefContext.request.deadlineOnly||archiveLive.current.projectsReady&&!archiveLive.current.projectsSaving&&!archiveLive.current.busy)&&(verified===undefined||latestBriefSnapshot.current===verified&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);if(type==='target'&&stepId)onCards(id,true,false,true,stepId,'target-review');else onCards(id,type==='check-in'||!!briefContext.request.relatedTasks||!!briefContext.request.deadlineOnly,type==='check-in'||!!briefContext.request.relatedTasks||!!briefContext.request.deadlineOnly);}
       else {if(briefContext.request.deadlineReview||briefContext.request.important||briefContext.request.relatedTasks||briefContext.request.deadlineOnly){setBriefContext(null);setShowCardsLink(true);}say('The saved cards changed. Reload Cards before choosing a card.');}
     }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});
   };

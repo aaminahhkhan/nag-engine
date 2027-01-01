@@ -175,6 +175,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const hasRecall=recallCards.length>0;
 
   const [revealLearningPath,setRevealLearningPath]=useState<string|null>(initialLearningPath?selectedCardId??null:null);
+  const [calendarTarget,setCalendarTarget]=useState<{cardId:string;stepId:string}|null>(null);
   const [revealSyllabus,setRevealSyllabus]=useState<string|null>(null);
   const [chatDeadline,setChatDeadline]=useState<ChatCardEditSeed|undefined>(()=>initialForm?initialEditSeed:undefined);
   const [editing, setEditing] = useState<CardEditing | null>(()=>
@@ -528,8 +529,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     if(!leave||saving)return;
     const run=leave.run;setLeave(null);setEditing(null);setProgress(null);setChatDeadline(undefined);setChatRoadmap(undefined);setRevisionEditor(null);setArchiveReview(null);setValidation('');clearMoves();setChapterPlanSeed(undefined);setDraftReset(n=>n+1);setChildDrafts(new Set());run();
   };
-  const openLibrary=()=>{setCompletionNotice('');setRevealSyllabus(null);setRevealLearningPath(null);setArchiveReview(null);setDetailSection('overview');setFocusCard(undefined);setProgressNotice('');setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
-  const beginNew=()=>{setArchiveReview(null);setCalendarOpen(false);setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank},ordinary:openOrdinaryReview(null)});setProgress(null);setValidation('');};
+  const openLibrary=()=>{setCalendarTarget(null);setCompletionNotice('');setRevealSyllabus(null);setRevealLearningPath(null);setArchiveReview(null);setDetailSection('overview');setFocusCard(undefined);setProgressNotice('');setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
+  const beginNew=()=>{setCalendarTarget(null);setArchiveReview(null);setCalendarOpen(false);setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank},ordinary:openOrdinaryReview(null)});setProgress(null);setValidation('');};
   const openArchiveReview=(original:ProjectCard,action:'archive'|'restore')=>askLeave(action==='archive'?'archive this card':'restore this card',()=>{setValidation('');setArchiveReview({original,action,owner:projects.ownerId,day:today,zone:projects.timeZone});});
   const archiveGuard=(review:NonNullable<typeof archiveReview>)=>focusScope.current.owner===review.owner&&focusScope.current.today===review.day&&focusScope.current.zone===review.zone&&focusScope.current.profileReady&&profileDayKey(new Date(),review.zone)===review.day;
   const archiveStale=!!archiveReview&&(!archiveGuard(archiveReview)||!ready||!projects.allCards.some(c=>c.id===archiveReview.original.id&&JSON.stringify(c)===JSON.stringify(archiveReview.original)));
@@ -656,7 +657,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       {!ready&&!!error&&!projects.recovery&&<><Text style={styles.copy}>Your saved bytes have not been replaced. Export Plans and notes from Your data & privacy in Settings to keep a private copy.</Text><Action label="Try again" onPress={retryLoad} disabled={saving}/></>}
       {(!!projects.recovery||!!projects.retainedCopy||!!projects.recoveryNotice)&&!editorOpen&&!detailOpen&&!dueQueueOpen&&!calendarVisible&&<ProjectCardRecoveryPanel projects={projects}/>}
       {folderOpen&&<Action label="Show all cards" secondary onPress={()=>askLeave('return to cards',openLibrary)} disabled={saving}/>}
-      {calendarVisible&&<CardCalendarScreen projects={projects} today={today} profileReady={profileReady} choice={calendarChoice} onChoice={setCalendarChoice} onClose={()=>setCalendarOpen(false)} onOpen={(id,type)=>{setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(type==='check-in'?'overview':'plan');setRevealLearningPath(null);setRevealRevision(null);}}/>}
+      {calendarVisible&&<CardCalendarScreen projects={projects} today={today} profileReady={profileReady} choice={calendarChoice} onChoice={setCalendarChoice} onClose={()=>setCalendarOpen(false)} onOpen={(id,type,stepId)=>{setArchiveNotice('');setValidation('');setFocusCard(id);setDetailSection(type==='check-in'?'overview':'plan');setCalendarTarget(type==='target'&&stepId?{cardId:id,stepId}:null);setRevealLearningPath(type==='target'?id:null);setRevealRevision(null);}}/>}
       {ready&&libraryOpen&&libraryFilter!=='archived'&&hasRecall&&<View style={styles.card}>
         <View style={styles.detailHeadingRow}><QuestArtBadge id="cards" tone={semantic.prayer}/><Text style={[styles.heading,{flex:1,minWidth:0}]}>Recall practice</Text></View>
         <Text style={styles.copy}>{dueTotal?dueTotal+' due across '+dueRows.length+(dueRows.length===1?' saved card.':' saved cards.'):'Nothing is due today.'}</Text>
@@ -919,7 +920,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
-        {card.kind==='project'&&<LearningPathPanel card={card} initialOpen={revealLearningPath===card.id} initialSelectedStepId={selectedCardId===card.id?initialLearningStepId:undefined} initialSelectionOrigin={selectedCardId===card.id?initialLearningStepOrigin:undefined} owner={projects.ownerId} today={today} zone={projects.timeZone} ready={ready&&profileReady} saving={saving}
+        {card.kind==='project'&&<LearningPathPanel card={card} initialOpen={revealLearningPath===card.id} initialSelectedStepId={calendarTarget?.cardId===card.id?calendarTarget.stepId:selectedCardId===card.id?initialLearningStepId:undefined} initialSelectionOrigin={calendarTarget?.cardId===card.id?'target-review':selectedCardId===card.id?initialLearningStepOrigin:undefined} owner={projects.ownerId} today={today} zone={projects.timeZone} ready={ready&&profileReady} saving={saving}
           onPlanStep={onPlanLearningStep?step=>onPlanLearningStep(card,step.id):undefined} planReceipt={learningTaskReceipt} onOpenPlannedDate={onOpenLearningDate} planActionReady={learningPlanActionsReady}
           onChange={async(change,reviewDay,reviewZone)=>{
             let changed=false,blocker='';

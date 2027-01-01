@@ -1840,6 +1840,16 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     ui.scroll_find("Hide learning path");ui.scroll_find("Ready now (1)");ui.scroll_find("Arrays")
     button("Show all cards",scroll=True);assert ui.editable_input("Search cards").get("text")=="Arrays"
     button("Clear card search",scroll=True)
+    # The ordinary card calendar includes saved teaching/learning targets,
+    # not only exam deadlines and study sessions. Open an exact waiting row.
+    button("Open card calendar",scroll=True);ui.scroll_find("Card dates · Next 30 days")
+    button("Calendar filters",scroll=True);button("Show: Roadmap targets",scroll=True);button("Calendar filters",scroll=True)
+    ui.scroll_find("Roadmap targets · Next 30 days");ui.scroll_find("Waiting for prerequisites")
+    exact="Open roadmap target: Lists · Cedar roadmap · "+lists_target_label
+    button(exact,scroll=True);ui.scroll_find("FROM YOUR ROADMAP TARGETS");ui.scroll_find("Target: "+lists_target_label)
+    assert ui.scroll_find("Complete learning: Lists").get("enabled")=="false"
+    ui.capture("native-roadmap-card-calendar-exact");button("Back to card calendar",scroll=True)
+    ui.scroll_find("Roadmap targets · Next 30 days");button("Cards")
     button("Home");ui.find("0 Coins")
     button("Chat with X",scroll=True);fill_chat_command("Show my project milestones");button("Send message")
     ui.find("Roadmap targets");ui.scroll_find(arrays_target_label,exact=False);ui.scroll_find(lists_target_label,exact=False)

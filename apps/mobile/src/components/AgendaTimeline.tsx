@@ -12,9 +12,9 @@ import { visualSemantics as semantic } from '../theme/visualSemantics';
 
 import {timelineEntryTone} from '../theme/timelineSemantics';
 
-const sourceLabels:Record<TimelineSourceFilter,string>={all:'All entries',task:'Tasks & routines',study:'Study',deadline:'Deadlines','check-in':'X check-ins',personal:'Protected time',prayer:'Prayer','private-reminder':'Private reminders'};
+const sourceLabels:Record<TimelineSourceFilter,string>={all:'All entries',task:'Tasks & routines',study:'Study',deadline:'Deadlines','check-in':'X check-ins',roadmap:'Roadmap targets',personal:'Protected time',prayer:'Prayer','private-reminder':'Private reminders'};
 const filterOptions:TimelineSourceFilter[]=['all',...timelineSources];
-const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,'check-in':semantic.care,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
+const sourceTones={all:null,task:null,study:semantic.plan,deadline:semantic.deadline,'check-in':semantic.care,roadmap:semantic.care,personal:semantic.care,prayer:semantic.prayer,'private-reminder':semantic.muted} as const;
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
 export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,homeWindowFocus,onClearHomeWindowFocus,onClearFocus,onReopenFocus,onOpenWeek,onCancelCardOnlyOpen}:{
@@ -72,7 +72,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <View style={styles.filterSummary}>
         <View style={styles.filterSummaryText}>
           <Text style={styles.filterHeading}>{sourceLabels[source]}</Text>
-          <Text accessibilityLiveRegion="polite" style={styles.filterMeta}>{entries.length} of {counts.all} {ready?(counts['check-in']||cardOnlyVisible?'saved':'scheduled'):'loaded'} entries</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.filterMeta}>{entries.length} of {counts.all} {ready?(counts['check-in']||counts.roadmap||cardOnlyVisible?'saved':'scheduled'):'loaded'} entries</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Filter timeline sources" aria-expanded={filterOpen} accessibilityState={{expanded:filterOpen}}
           onPress={()=>setFilterOpen(v=>!v)} style={[review.lightButton,styles.filterToggle]}>
@@ -80,7 +80,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
         </Pressable>
       </View>
       {filterOpen&&<View style={styles.filterChoices}>
-        {filterOptions.map(option=>{const tone=source!==option?sourceTones[option]:null;const ink=tone?{color:tone.ink}:undefined;return <Pressable key={option} accessibilityRole="radio" aria-checked={source===option} accessibilityState={{checked:source===option}}
+        {filterOptions.filter(option=>option!=='roadmap'||counts.roadmap>0||source==='roadmap').map(option=>{const tone=source!==option?sourceTones[option]:null;const ink=tone?{color:tone.ink}:undefined;return <Pressable key={option} accessibilityRole="radio" aria-checked={source===option} accessibilityState={{checked:source===option}}
           accessibilityLabel={sourceLabels[option]} onPress={()=>selectSource(option)}
           style={[review.lightButton,styles.filterOption,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderBottomColor:tone.ink},source===option&&buttons.selected]}>
           <Text style={[review.actionText,styles.filterOptionText,ink]}>{(source===option?'✓ ':'')+sourceLabels[option]}</Text>
@@ -113,16 +113,16 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       {(index===0 || entries[index-1].day!==entry.day) &&
         <Text accessibilityRole="header" style={styles.date}>{entry.day===today?'Today':formatProjectDate(entry.day)}</Text>}
       <View style={[review.panel,styles.entry,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},!tone&&styles.taskEntry]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Open '+entry.title+' · '+entry.detail+(entry.cardOnlyStudy?' · Card only':'')+(status?' · '+status:'')}
-        accessibilityHint={formatProjectDate(entry.day)+' · '+(entry.clockNeedsReview?'Time needs review':entry.time??(entry.source==='deadline'?'Due on this date':entry.source==='check-in'?'Chosen follow-up day, no time reserved':'Any time'))+(entry.endTime?' to '+entry.endTime:'')}
+      <Pressable accessibilityRole="button" accessibilityLabel={(entry.source==='roadmap'&&!entry.roadmap?.canOpen?'Open Cards for ':'Open ')+entry.title+' · '+entry.detail+(entry.cardOnlyStudy?' · Card only':'')+(status?' · '+status:'')}
+        accessibilityHint={formatProjectDate(entry.day)+' · '+(entry.clockNeedsReview?'Time needs review':entry.time??(entry.source==='deadline'?'Due on this date':entry.source==='check-in'?'Chosen follow-up day, no time reserved':entry.source==='roadmap'?'Personal target date, no time reserved':'Any time'))+(entry.endTime?' to '+entry.endTime:'')}
         onPress={()=>onOpen(entry)} style={({pressed})=>[styles.open,pressed&&buttons.pressed]}>
         <View style={styles.clock}>
-          <Text style={[styles.time,entry.source==='check-in'&&styles.checkInClock,ink]}>{entry.clockNeedsReview?'Review':entry.time??(entry.source==='deadline'?'Due':entry.source==='check-in'?'Check-in':'Any time')}</Text>
+          <Text style={[styles.time,(entry.source==='check-in'||entry.source==='roadmap')&&styles.checkInClock,ink]}>{entry.clockNeedsReview?'Review':entry.time??(entry.source==='deadline'?'Due':entry.source==='check-in'?'Check-in':entry.source==='roadmap'?'Target':'Any time')}</Text>
           {!!entry.endTime && <Text style={[review.body,ink]}>– {entry.endTime}</Text>}
         </View>
         <View style={styles.detail}>
           <Text style={[review.heading,styles.entryTitle,ink]}>{entry.title}</Text>
-          <Text style={[review.body,ink]}>{entry.detail}{entry.duration ? ' · '+entry.duration+' min':''}</Text>{entry.cardOnlyStudy&&<Text style={[styles.cardOnlyBadge,ink]}>Card only · open its card</Text>}{!!status&&<Text style={[styles.status,ink]}>{status==='Done'?'✓ Done':'– Skipped'}</Text>}
+          <Text style={[review.body,ink]}>{entry.detail}{entry.duration ? ' · '+entry.duration+' min':''}</Text>{entry.cardOnlyStudy&&<Text style={[styles.cardOnlyBadge,ink]}>Card only · open its card</Text>}{entry.source==='roadmap'&&!entry.roadmap?.canOpen&&<Text style={[styles.cardOnlyBadge,ink]}>Identical target · choose from Cards</Text>}{!!status&&<Text style={[styles.status,ink]}>{status==='Done'?'✓ Done':'– Skipped'}</Text>}
         </View>
         <Text style={[styles.arrow,ink]}>›</Text>
       </Pressable>

@@ -1,5 +1,6 @@
 import {taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
-import {savedProjectCheckIns,validProjectDate,type ProjectCard} from './projects';
+import {formatProjectDate,savedProjectCheckIns,validProjectDate,type ProjectCard} from './projects';
+import {savedRoadmapDates,type SavedRoadmapDate} from './learningTargetReview';
 import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSchedule';
 import {profileDayKey} from '../clock/profileDay';
 import {privateReminderBlock} from './privateReminderPlanning';
@@ -9,7 +10,7 @@ import { studySessionClock, studyClockNeedsReview,type StudySessionRef } from '.
 
 export type TimelineEntry = {
   key: string;
-  source: 'task' | 'study' | 'prayer' | 'deadline' | 'check-in' | 'personal' | 'private-reminder';
+  source: 'task' | 'study' | 'prayer' | 'deadline' | 'check-in' | 'roadmap' | 'personal' | 'private-reminder';
   title: string;
   detail: string;
   day: string;
@@ -24,16 +25,17 @@ export type TimelineEntry = {
   /** Optional read-only card record; never an Agenda-linked check target. */
   cardOnlyStudy?: true;
   cardId?: string;
+  roadmap?:SavedRoadmapDate;
   protectedId?:string;
   protectedKind?:ProtectedKind;
 };
 
 /** Presentation-only filter over the same dated, sorted canonical projection.
  * Counts are for the currently loaded date scope, not future/hidden records. */
-export const timelineSources = ['task','study','deadline','check-in','personal','prayer','private-reminder'] as const;
+export const timelineSources = ['task','study','deadline','check-in','roadmap','personal','prayer','private-reminder'] as const;
 export type TimelineSourceFilter = 'all' | TimelineEntry['source'];
 export function filterAgendaTimeline(rows:readonly TimelineEntry[],source:TimelineSourceFilter) {
-  const counts:Record<TimelineSourceFilter,number>={all:rows.length,task:0,study:0,deadline:0,'check-in':0,personal:0,prayer:0,'private-reminder':0};
+  const counts:Record<TimelineSourceFilter,number>={all:rows.length,task:0,study:0,deadline:0,'check-in':0,roadmap:0,personal:0,prayer:0,'private-reminder':0};
   const visible:TimelineEntry[]=[];
   for(const row of rows){
     counts[row.source]++;
@@ -80,6 +82,18 @@ export function cardOnlyStudySource(cards:readonly ProjectCard[],ref:StudySessio
   const card=matches[0],sessions=(card.studyPlan?.sessions??[]).filter(s=>s.id===ref.sessionId);
   if(sessions.length!==1||sessions[0].day!==day||sessions[0].onAgenda===true)return null;
   return {card,session:sessions[0]};
+}
+
+export function roadmapTimelineEntry(target:SavedRoadmapDate):TimelineEntry{
+ return {key:JSON.stringify(['roadmap',target.cardId,target.stepId]),source:'roadmap',title:target.stepTitle,
+  detail:'Roadmap target · '+target.cardTitle+(target.cardDueDate?' · Project deadline '+formatProjectDate(target.cardDueDate):'')+' · '+target.stepKind+' · '+(target.waiting?'Waiting for prerequisites':'Ready')+
+   (target.minutes===null?' · No estimate':' · Estimate '+target.minutes+' min')+' · '+target.label+' · No time reserved',
+  day:target.day,time:null,status:'info',cardId:target.cardId,roadmap:target};
+}
+export function currentRoadmapTimelineEntry(cards:readonly ProjectCard[],entry:TimelineEntry,today:string):boolean{
+ if(entry.source!=='roadmap'||!entry.roadmap||entry.day<today)return false;
+ const rows=savedRoadmapDates(cards,today,entry.day);
+ return !!rows&&rows.some(row=>JSON.stringify(roadmapTimelineEntry(row))===JSON.stringify(entry));
 }
 
 /** Read-only projection of existing account data. It never schedules or completes anything. */
@@ -140,6 +154,8 @@ export function agendaTimeline(
   }
   if(validProjectDate(today)){
     const end=new Date(Date.parse(today+'T00:00:00Z')+365*86400000).toISOString().slice(0,10);
+    const targets=savedRoadmapDates(cards,today,today,end);
+    for(const target of targets??[]){const entry=roadmapTimelineEntry(target);rows.set(entry.key,entry);}
     const checkIns=savedProjectCheckIns(cards,today,end),nameKey=(title:string)=>title.trim().replace(/\s+/g,' ').toLocaleLowerCase();
     for(const card of checkIns){
       const same=checkIns.filter(row=>row.checkInOn===card.checkInOn&&row.kind===card.kind&&nameKey(row.title)===nameKey(card.title));

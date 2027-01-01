@@ -65,7 +65,7 @@ export function reopenDatedTimelineFocus(previous:DatedTimelineFocus|undefined,s
  return {...previous,owner:scope.owner,today:scope.today,zone:scope.zone,date:previous.date};
 }
 export type WeeklyOverviewEntry=TimelineEntry&{linkedToAgenda?:boolean};
-export type WeeklyOverviewDay={day:string;entries:WeeklyOverviewEntry[];openTasks:number;checkedTasks:number;skippedTasks:number;studyBlocks:number;studyMinutes:number;protectedWindows:number;deadlines:number;checkIns?:number};
+export type WeeklyOverviewDay={day:string;entries:WeeklyOverviewEntry[];openTasks:number;checkedTasks:number;skippedTasks:number;studyBlocks:number;studyMinutes:number;protectedWindows:number;deadlines:number;checkIns?:number;roadmapTargets?:number};
 export function weeklyOverview(tasks:readonly HomeTaskItem[],cards:readonly ProjectCard[],personal:readonly ProtectedTime[],today:string,zone:string,privateReminders:readonly NamedStudyBlock[]=[]):WeeklyOverviewDay[]{
  if(!validProjectDate(today))return [];
  const at=Date.parse(today+'T00:00:00Z');
@@ -74,11 +74,11 @@ export function weeklyOverview(tasks:readonly HomeTaskItem[],cards:readonly Proj
  const timeline=agendaTimeline(tasks,cards,[],today,zone,personal,privateReminders,true);
  return Array.from({length:7},(_,i)=>{
   const day=new Date(at+i*86400000).toISOString().slice(0,10),entries:WeeklyOverviewEntry[]=timeline.filter(row=>row.day===day).map(row=>row.source==='study'?{...row,linkedToAgenda:!row.cardOnlyStudy}:row);
-  const task=entries.filter(row=>row.source==='task'),study=entries.filter(row=>row.source==='study'),checkIns=entries.filter(row=>row.source==='check-in').length;
+  const task=entries.filter(row=>row.source==='task'),study=entries.filter(row=>row.source==='study'),checkIns=entries.filter(row=>row.source==='check-in').length,roadmapTargets=entries.filter(row=>row.source==='roadmap').length;
   return {day,entries,openTasks:task.filter(row=>row.status==='pending').length,checkedTasks:task.filter(row=>row.status==='done').length,
    skippedTasks:task.filter(row=>row.status==='skipped').length,studyBlocks:study.length,
    studyMinutes:study.filter(row=>row.status==='pending').reduce((sum,row)=>sum+(row.duration??0),0),
-   protectedWindows:entries.filter(row=>row.source==='personal'||row.source==='private-reminder').length,deadlines:entries.filter(row=>row.source==='deadline').length,...(checkIns?{checkIns}:{})};
+   protectedWindows:entries.filter(row=>row.source==='personal'||row.source==='private-reminder').length,deadlines:entries.filter(row=>row.source==='deadline').length,...(checkIns?{checkIns}:{}),...(roadmapTargets?{roadmapTargets}:{})};
  });
 }
 
@@ -88,8 +88,8 @@ export function outstandingDaySections(day:WeeklyOverviewDay){
  const work=day.entries.filter(row=>row.status==='pending'&&(row.source==='task'||row.source==='study'||row.source==='deadline'));
  const schedule=day.entries.filter(row=>row.source==='personal'||row.source==='private-reminder');
  const recorded=day.entries.filter(row=>(row.source==='task'||row.source==='study')&&row.status!=='pending');
- const checkIns=day.entries.filter(row=>row.source==='check-in'&&row.status==='info');
- return {work,schedule,recorded,...(checkIns.length?{checkIns}:{}),taskCount:work.filter(row=>row.source==='task').length,
+ const checkIns=day.entries.filter(row=>row.source==='check-in'&&row.status==='info'),roadmapTargets=day.entries.filter(row=>row.source==='roadmap'&&row.status==='info');
+ return {work,schedule,recorded,...(checkIns.length?{checkIns}:{}),...(roadmapTargets.length?{roadmapTargets}:{}),taskCount:work.filter(row=>row.source==='task').length,
   studyCount:work.filter(row=>row.source==='study').length,deadlineCount:work.filter(row=>row.source==='deadline').length};
 }
 

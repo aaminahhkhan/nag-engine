@@ -65,7 +65,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,initial
  const renderRow=(row:WeeklyOverviewEntry)=>{
        const tone=timelineEntryTone(row);const ink=tone?{color:tone.ink}:undefined;
        return <View key={row.key} testID={'week-entry-'+row.source} style={[styles.detail,tone?{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink}:styles.taskDetail]}>
-        <Text style={[styles.date,ink]}>{row.time??(row.clockNeedsReview?'Clock needs review':row.source==='deadline'?'Due this date':row.source==='check-in'?'Follow-up day':'No time chosen')} · {row.title}</Text>
+        <Text style={[styles.date,ink]}>{row.time??(row.clockNeedsReview?'Clock needs review':row.source==='deadline'?'Due this date':row.source==='check-in'?'Follow-up day':row.source==='roadmap'?'Target date':'No time chosen')} · {row.title}</Text>
         <Text style={[styles.copy,ink]}>{row.detail}{row.duration!=null?' · '+row.duration+' min':''}{row.status==='done'?' · Checked':row.status==='skipped'?' · Skipped':''}</Text>
         {row.endTime&&<Text style={[styles.detailNote,ink]}>Until {row.endTime}</Text>}
         {row.source==='study'&&row.linkedToAgenda===false&&<Text style={[styles.detailNote,ink]}>In Cards only · not linked to Agenda</Text>}
@@ -90,7 +90,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,initial
    </View>}
    {!focusedDate&&!workloadMap&&renderActions()}
    {outstanding&&shown[0]?(()=>{
-    const {work,schedule,recorded,checkIns=[],taskCount,studyCount,deadlineCount}=outstandingDaySections(shown[0]);
+    const {work,schedule,recorded,checkIns=[],roadmapTargets=[],taskCount,studyCount,deadlineCount}=outstandingDaySections(shown[0]);
     return <View style={styles.dueBody}>
      <View style={styles.dueHero}><Text accessibilityRole="header" style={styles.dueTitle}>{work.length?work.length+' open '+(work.length===1?'item':'items'):'No open saved work'}</Text>
       <Text style={styles.dueCopy}>{taskCount} task{taskCount===1?'':'s'} · {studyCount} study · {deadlineCount} deadline{deadlineCount===1?'':'s'}</Text>
@@ -98,6 +98,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,initial
      </View>
      {dueRows.visible.map(renderRow)}<LargeAgendaRows shown={dueRows.visible.length} total={dueRows.total} long={dueRows.long} showMore={dueRows.showMore}/>
      {checkIns.length>0&&<View style={styles.dueSchedule}><Text accessibilityRole="header" style={styles.date}>Chosen X check-ins</Text><Text style={styles.copy}>Optional follow-ups, not open work.</Text>{checkIns.map(renderRow)}</View>}
+     {roadmapTargets.length>0&&<View style={styles.dueSchedule}><Text accessibilityRole="header" style={styles.date}>Roadmap targets</Text><Text style={styles.copy}>Personal goals, not booked time or task checkmarks.</Text>{roadmapTargets.map(renderRow)}</View>}
      {schedule.length>0&&<View style={styles.dueSchedule}><Text accessibilityRole="header" style={styles.date}>Fixed time & reminders</Text><Text style={styles.copy}>Saved schedule, not a completion check.</Text>{schedule.map(renderRow)}</View>}
      {renderActions()}
      {recorded.length>0&&<View style={styles.dueSchedule}>
@@ -121,13 +122,13 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,initial
       </View>
       <Text style={styles.copy}>{load.openCount?load.taskMinutes+' min tasks · '+load.studyMinutes+' min study':'No open task or study estimates'}</Text>
       {!!load.unknownCount&&<Text style={styles.workWarning}>{load.unknownCount} without an estimate</Text>}
-      {(day.protectedWindows>0||day.deadlines>0||!!day.checkIns)&&<Text style={styles.copy}>{day.protectedWindows} protected or reminder {day.protectedWindows===1?'entry':'entries'} · {day.deadlines} deadline{day.deadlines===1?'':'s'}{day.checkIns?' · '+day.checkIns+' X check-in'+(day.checkIns===1?'':'s'):''}</Text>}
+      {(day.protectedWindows>0||day.deadlines>0||!!day.checkIns||!!day.roadmapTargets)&&<Text style={styles.copy}>{day.protectedWindows} protected or reminder {day.protectedWindows===1?'entry':'entries'} · {day.deadlines} deadline{day.deadlines===1?'':'s'}{day.checkIns?' · '+day.checkIns+' X check-in'+(day.checkIns===1?'':'s'):''}{day.roadmapTargets?' · '+day.roadmapTargets+' roadmap target'+(day.roadmapTargets===1?'':'s'):''}</Text>}
      </View>}
      {focusedDate===day.day&&workloadMap&&renderActions()}
      {day.entries.length===0?(!workloadMap||isOpen?<Text style={styles.empty}>No saved entries</Text>:null):<>
       {!workloadMap&&<View style={styles.summaries}>
        <View style={styles.taskSummary}><Text style={styles.taskSummaryText}>{day.openTasks} open task{day.openTasks===1?'':'s'} · {day.checkedTasks} checked{day.skippedTasks?' · '+day.skippedTasks+' skipped':''}</Text></View>
-       <View style={styles.planSummary}><Text style={styles.planSummaryText}>{day.studyBlocks} study block{day.studyBlocks===1?'':'s'} · {day.studyMinutes} min left · {day.protectedWindows} protected · {day.deadlines} deadline{day.deadlines===1?'':'s'}{day.checkIns?' · '+day.checkIns+' X check-in'+(day.checkIns===1?'':'s'):''}</Text></View>
+       <View style={styles.planSummary}><Text style={styles.planSummaryText}>{day.studyBlocks} study block{day.studyBlocks===1?'':'s'} · {day.studyMinutes} min left · {day.protectedWindows} protected · {day.deadlines} deadline{day.deadlines===1?'':'s'}{day.checkIns?' · '+day.checkIns+' X check-in'+(day.checkIns===1?'':'s'):''}{day.roadmapTargets?' · '+day.roadmapTargets+' roadmap target'+(day.roadmapTargets===1?'':'s'):''}</Text></View>
       </View>}
       {isOpen&&<>{expandedRows.visible.map(renderRow)}<LargeAgendaRows shown={expandedRows.visible.length} total={expandedRows.total} long={expandedRows.long} showMore={expandedRows.showMore}/></>}
      </>}
@@ -139,7 +140,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,initial
    {!copyReview?action('Save plan as text',()=>{reviewedCopySource.current={bytes:reviewBytes,zone};chooseCopyScope({day:selectedDay,includeProtected:false});}):<>
     <Text accessibilityRole="header" style={styles.date}>Save a private plan copy</Text>
     <Text style={styles.copy}>{copyReview.day?formatProjectDate(copyReview.day):formatProjectDate(days[0].day)+' – '+formatProjectDate(days[6].day)} · {zone}</Text>
-    <Text style={styles.copy}>Task, study and deadline titles and saved status are included. Nothing is uploaded. Keep this file private if it contains personal information.</Text>
+    <Text style={styles.copy}>Task, study, deadline and roadmap target titles and saved status are included. Nothing is uploaded. Keep this file private if it contains personal information.</Text>
     {!selectedDay&&<View style={styles.copyChoices}>
      <Pressable accessibilityRole="radio" accessibilityState={{checked:!copyReview.day,disabled:copySaving||!sourceMatches}} disabled={copySaving||!sourceMatches} onPress={()=>{chooseCopyScope({...copyReview,day:undefined});}} style={[styles.button,!copyReview.day&&styles.dayHeadSelected]}><Text style={styles.buttonLabel}>All 7 days</Text></Pressable>
      {!!expanded&&<Pressable accessibilityRole="radio" accessibilityState={{checked:copyReview.day===expanded,disabled:copySaving||!sourceMatches}} disabled={copySaving||!sourceMatches} onPress={()=>{chooseCopyScope({...copyReview,day:expanded});}} style={[styles.button,copyReview.day===expanded&&styles.dayHeadSelected]}><Text style={styles.buttonLabel}>{formatProjectDate(expanded)}</Text></Pressable>}

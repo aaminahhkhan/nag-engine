@@ -118,12 +118,12 @@ export default function MonthPlanPanel(props:Props){
       {!shown.laterVerified&&<Text accessibilityLiveRegion="polite" style={s.status}>Later task starts could not be verified.</Text>}
       {!shown.routineVerified&&<Text accessibilityLiveRegion="polite" style={s.status}>Later routine starts could not be verified.</Text>}
     </>}
-    <Text style={s.copy}>First seven dates: saved task entries. Later dates separate one-off starts, repeating plans and saved routine entries (all statuses). Plans are not new occurrences. Active-card dates and protected windows count separately. Open the date for earlier windows, private reminders and prayer times. This is not remaining workload or free time; refresh to check changes.</Text>
+    <Text style={s.copy}>First seven dates: saved task entries. Later dates separate one-off starts, repeating plans and saved routine entries (all statuses). Plans are not new occurrences. Active-card dates, advisory roadmap targets and protected windows count separately. Open the date for earlier windows, private reminders and prayer times. This is not remaining workload or free time; refresh to check changes.</Text>
     {button('Refresh saved dates',()=>setReload(n=>n+1),opening,!shown.laterVerified||!shown.routineVerified)}
    </View>
    {shown.rows.slice(week*7,week*7+7).map(row=>{
     const routine=row.routine;
-    const hasOther=!!(row.study||row.deadlines||row.protected||row.checkIns||row.unresolvedProtected||routine?.planned||routine?.saved||routine?.unresolved);
+    const hasOther=!!(row.study||row.deadlines||row.protected||row.checkIns||row.targets||row.unresolvedProtected||routine?.planned||routine?.saved||routine?.unresolved);
     const unknown=row.tasks===null||!row.near&&routine==null;
     const hasKnown=!!row.tasks||hasOther;
     return <View key={row.day} testID={'month-day-'+row.day} style={[s.paper,!hasKnown&&!unknown&&s.quietDay]}>
@@ -137,6 +137,7 @@ export default function MonthPlanPanel(props:Props){
      {!!row.study&&<View style={[s.chip,s.study]}><Text style={s.studyText}>{count(row.study,'study session')}</Text></View>}
      {!!row.deadlines&&<View style={[s.chip,s.deadline]}><Text style={s.deadlineText}>{count(row.deadlines,'deadline')}</Text></View>}
      {!!row.protected&&<View style={[s.chip,s.care]}><Text style={s.careText}>{count(row.protected,'protected window')}</Text></View>}
+     {!!row.targets&&<View style={[s.chip,s.routine]}><Text style={s.routineText}>{count(row.targets,'roadmap target')}</Text></View>}
      {!!row.checkIns&&<View style={[s.chip,s.care]}><Text style={s.careText}>{count(row.checkIns,'check-in')}</Text></View>}
      {!!row.unresolvedProtected&&<View style={[s.chip,s.deadline]}><Text style={s.deadlineText}>{count(row.unresolvedProtected,'protected clock needs review','protected clocks need review')}</Text></View>}
     </View>

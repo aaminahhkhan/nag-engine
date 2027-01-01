@@ -13,7 +13,7 @@ export function monthPlanIntent(text:string):boolean{
 }
 export const MONTH_PLAN_PAGE_LIMIT=10;
 export type MonthRoutineDay={day:string;planned:number;saved:number;exceptions:number;unresolved:number};
-export type MonthPlanDay={day:string;near:boolean;tasks:number|null;study:number;deadlines:number;checkIns:number;protected:number;unresolvedProtected:number;routine?:MonthRoutineDay|null};
+export type MonthPlanDay={day:string;near:boolean;tasks:number|null;study:number;deadlines:number;checkIns:number;targets?:number;protected:number;unresolvedProtected:number;routine?:MonthRoutineDay|null};
 /** An atomic aggregate must describe precisely the 23 later profile dates.
  * No titles, times, mutable entries or partial date arrays are accepted. */
 export function parseMonthRoutineSummary(value:unknown,owner:string,today:string,zone:string):MonthRoutineDay[]|null{
@@ -41,9 +41,10 @@ export function monthPlanDays(today:string,zone:string,near:readonly HomeTaskIte
  const base=Date.parse(today+'T00:00:00Z'),resolve=scopedUniqueWallTimeResolver();
  return Array.from({length:30},(_,i)=>{
   const day=new Date(base+i*86400000).toISOString().slice(0,10),cardRows=calendar.days.find(r=>r.day===day)?.entries??[];
+  const targets=cardRows.filter(r=>r.type==='target').length;
   const protectedOnDay=laterProtectedDay(protectedRows,day,zone,resolve);
   return {day,near:i<7,tasks:i<7?new Set(near.filter(r=>r.occurrence_date===day).map(r=>r.id)).size:later===null?null:new Set(later.filter(r=>r.day===day).map(r=>r.id)).size,
-   study:cardRows.filter(r=>r.type==='study').length,deadlines:cardRows.filter(r=>r.type==='deadline').length,checkIns:cardRows.filter(r=>r.type==='check-in').length,
+   study:cardRows.filter(r=>r.type==='study').length,deadlines:cardRows.filter(r=>r.type==='deadline').length,checkIns:cardRows.filter(r=>r.type==='check-in').length,...(targets?{targets}:{}),
    protected:protectedOnDay.filter(r=>r.startsAt&&r.endsAt).length,unresolvedProtected:protectedOnDay.filter(r=>!r.startsAt||!r.endsAt).length,...(i>=7&&routineSummary!==undefined?{routine:routineSummary?.find(r=>r.day===day)??null}:{})};
  });
 }

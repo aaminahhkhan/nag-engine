@@ -24,7 +24,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, profileDayKey, currentCardOnlyStudyEntry, type TimelineEntry, savedProjectCheckIns, sortTasksUrgentFirst, unresolvedStudySessions, studyAgendaPresentation, taskClockNeedsReview, taskPlannedPhase, taskPlannedPhaseLabel, verifiedTaskPlannedStart, scopedUniqueWallTimeResolver, type AgendaSuggestion, type AgendaPlanningWindow, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, profileDayKey, currentCardOnlyStudyEntry, currentRoadmapTimelineEntry, type TimelineEntry, savedProjectCheckIns, sortTasksUrgentFirst, unresolvedStudySessions, studyAgendaPresentation, taskClockNeedsReview, taskPlannedPhase, taskPlannedPhaseLabel, verifiedTaskPlannedStart, scopedUniqueWallTimeResolver, type AgendaSuggestion, type AgendaPlanningWindow, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -74,7 +74,7 @@ type AgendaScreenProps = {
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?:StudyAlertStatus };
-  onOpenCards: (cardId?: string,overview?:boolean,source?:'Today'|'Coming up',learningStepId?:string) => void;
+  onOpenCards: (cardId?: string,overview?:boolean,source?:'Today'|'Coming up',learningStepId?:string,learningStepOrigin?:'target-review') => void;
   onFocusStudy?:(seed:StudyFocusSeed)=>void;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
@@ -165,6 +165,17 @@ export default function AgendaScreen({
     if(checkInSerial.current!==serial||checkInLive.current.section!=='Timeline')return;
     if(ok&&exact())onOpenCards(id,true);
     else setMoveNotice('That saved check-in or calendar changed. Reload before opening it. Nothing changed.');
+  }
+
+  async function openRoadmapTarget(entry:TimelineEntry,serial:number){
+    const start=checkInLive.current,cards=start.projects.cards,ref=entry.roadmap;
+    const exact=()=>{const current=checkInLive.current;return !!ref&&entry.source==='roadmap'&&checkInSerial.current===serial&&current.section==='Timeline'&&current.timelineFocus?.date===start.timelineFocus?.date&&current.timelineFocus?.valid===start.timelineFocus?.valid&&(!current.timelineFocus||(current.timelineFocus.valid&&current.timelineFocus.date===entry.day))&&!current.loading&&!current.busy&&!current.error&&current.projects.ready&&!current.projects.error&&!current.projects.saving&&current.projects.ownerId===start.projects.ownerId&&current.projects.cards===cards&&current.todayDate===start.todayDate&&current.timeZone===start.timeZone&&profileDayKey(new Date(),current.timeZone)===current.todayDate&&currentRoadmapTimelineEntry(cards,entry,current.todayDate);};
+    const stale=()=>setMoveNotice('That roadmap target or calendar changed. Reload before opening its card. Nothing changed.');
+    if(!exact()){stale();return;}
+    const ok=await start.projects.verifyCurrent(cards).catch(()=>false);
+    if(checkInSerial.current!==serial||checkInLive.current.section!=='Timeline')return;
+    if(ok&&exact()&&ref){if(ref.canOpen)onOpenCards(ref.cardId,false,undefined,ref.stepId,'target-review');else onOpenCards();}
+    else stale();
   }
 
   async function openCardOnlyStudy(entry:TimelineEntry,serial:number){
@@ -589,6 +600,7 @@ export default function AgendaScreen({
               if(entry.source==='study'&&entry.studyRef){if(entry.cardOnlyStudy)void openCardOnlyStudy(entry,serial);else{setSelectedStudy(entry.studyRef);setSection('Study');}}
               else if(entry.source==='deadline'&&entry.cardId)onOpenCards(entry.cardId);
               else if(entry.source==='check-in'&&entry.cardId)void openChosenCheckIn(entry.cardId,entry.day,serial);
+              else if(entry.source==='roadmap')void openRoadmapTarget(entry,serial);
               else if(entry.source==='private-reminder'){onPrivateReminders?.(true);}
               else if(entry.source==='personal'&&entry.protectedId){onProtectedTime?.(entry.protectedId,true);}
               else if(entry.source==='prayer'){if(entry.prayerId&&onOpenPrayer)onOpenPrayer(entry.prayerId);else onBackHome();}
