@@ -2,7 +2,7 @@ import QuestArtBadge from './QuestArtBadge';
 import ProjectCardStatus,{cardStatusHint} from './ProjectCardStatus';
 import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import {Keyboard,Platform,Pressable,StyleSheet,Text,TextInput,View,type LayoutChangeEvent,type ViewProps} from 'react-native';
-import {sortProjectLibrary,projectLibraryPage,importantProjectCards,formatProjectDate,projectDeadlineReviewCards,projectLibraryMatch,projectFollowUpReview,savedProjectCheckIns,type CardLibraryMatch,type ProjectCard,type ProjectLibrarySort} from '@foundation/core';
+import {sortProjectLibrary,projectLibraryPage,PROJECT_LIBRARY_PAGE_SIZE,importantProjectCards,formatProjectDate,projectDeadlineReviewCards,projectLibraryMatch,projectFollowUpReview,savedProjectCheckIns,type CardLibraryMatch,type ProjectCard,type ProjectLibrarySort} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
@@ -11,6 +11,7 @@ import {theme} from '../theme/theme';
 export type ProjectLibraryFilter='all'|'attention'|'followups'|'important'|'exam'|'project'|'complete'|'archived';
 const filterTone=(id:ProjectLibraryFilter)=>(id==='attention'||id==='important')?semantic.pending:id==='exam'?semantic.plan:(id==='project'||id==='followups')?semantic.care:id==='complete'?semantic.done:semantic.muted;
 const cardTone=(card:ProjectCard)=>card.archived?semantic.muted:card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care;
+const primaryFilters:readonly ProjectLibraryFilter[]=['all','exam','project'];
 const defaultFilters:readonly {id:ProjectLibraryFilter;label:string}[]=[{id:'all',label:'Current'},{id:'attention',label:'Date review'},{id:'followups',label:'X check-ins'},{id:'important',label:'Important'},{id:'exam',label:'Exams'},{id:'project',label:'Projects'},{id:'complete',label:'Completed'},{id:'archived',label:'Archived'}];
 
 /** A concise library, not a duplicate detail editor. All actions and reviews
@@ -22,14 +23,23 @@ export default function ProjectCardLibrary({cards,today,disabled,preparing=false
  const followups=useMemo(()=>projectFollowUpReview(cards,today),[cards,today]);
  const followUpGroups=useMemo(()=>new Map((followups??[]).map(row=>[row.card.id,row.group])),[followups]);
  const filters=defaultFilters.filter(f=>(f.id!=='archived'||filter==='archived'||cards.some(c=>c.archived))&&(f.id!=='important'||filter==='important'||important.length>0)&&(f.id!=='followups'||filter==='followups'||savedFollowUps.length>0));
+ // The full collection, not a search's temporary result or category,
+ // determines the layout. A selected review category always remains
+ // visible even when the additional choices are collapsed or remounted.
+ const dense=cards.length>PROJECT_LIBRARY_PAGE_SIZE;
+ const [reviewOpen,setReviewOpen]=useState(false);
+ const mainFilters=filters.filter(f=>primaryFilters.includes(f.id));
+ const extraFilters=filters.filter(f=>!primaryFilters.includes(f.id));
+ const visibleFilters=dense?[...mainFilters,...extraFilters.filter(f=>reviewOpen||f.id===filter)]:filters;
+ useEffect(()=>setReviewOpen(false),[dense]);
  const radioRefs=useRef<Partial<Record<ProjectLibraryFilter,ComponentRef<typeof Pressable>|null>>>({});
  type KeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
  const radioKey=(event:KeyEvent,id:ProjectLibraryFilter)=>{
   if(disabled||!('key' in event))return;
-  const key=event.key,at=filters.findIndex(item=>item.id===id);
-  const next=key==='ArrowRight'||key==='ArrowDown'?(at+1)%filters.length:key==='ArrowLeft'||key==='ArrowUp'?(at+filters.length-1)%filters.length:key==='Home'?0:key==='End'?filters.length-1:key===' '||key==='Spacebar'||key==='Enter'?at:-1;
+  const key=event.key,at=visibleFilters.findIndex(item=>item.id===id);
+  const next=key==='ArrowRight'||key==='ArrowDown'?(at+1)%visibleFilters.length:key==='ArrowLeft'||key==='ArrowUp'?(at+visibleFilters.length-1)%visibleFilters.length:key==='Home'?0:key==='End'?visibleFilters.length-1:key===' '||key==='Spacebar'||key==='Enter'?at:-1;
   if(next<0)return;event.preventDefault();event.stopPropagation();
-  const choice=filters[next].id;onFilter(choice);
+  const choice=visibleFilters[next].id;onFilter(choice);
   requestAnimationFrame(()=>{(radioRefs.current[choice] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});
  };
 
@@ -45,7 +55,10 @@ export default function ProjectCardLibrary({cards,today,disabled,preparing=false
  const window=projectLibraryPage(rows,page);
  const [sortOpen,setSortOpen]=useState(false);
  useEffect(()=>setSortOpen(false),[filter,query]);
- const compactSort=reorder&&rows.length>1&&window.pages===1;
+ const canSort=reorder&&rows.length>1;
+ const compactSort=canSort&&(dense||window.pages===1);
+ const toggleSort=()=>{Keyboard.dismiss();if(dense&&!sortOpen)setReviewOpen(false);setSortOpen(value=>!value);};
+ const toggleReview=()=>{Keyboard.dismiss();if(!reviewOpen)setSortOpen(false);setReviewOpen(value=>!value);};
  useEffect(()=>{if(page!==window.page)onPage(window.page,false);},[page,window.page,onPage]);
  const topPrev=useRef<ComponentRef<typeof Pressable>>(null),topNext=useRef<ComponentRef<typeof Pressable>>(null),focusPage=useRef<'previous'|'next'|null>(null);
  const sortRefs=useRef<Partial<Record<ProjectLibrarySort,ComponentRef<typeof Pressable>|null>>>({});
@@ -70,10 +83,22 @@ export default function ProjectCardLibrary({cards,today,disabled,preparing=false
    {cards.length>0&&<View style={styles.searchField}>
     <TextInput accessibilityLabel="Search cards" placeholder="Find a card, subject or topic…" placeholderTextColor={theme.colors.textMuted} value={query} onChangeText={onQuery} editable={!disabled} style={styles.search} maxLength={100}/>
     {!!query&&<Pressable accessibilityRole="button" accessibilityLabel="Clear card search" disabled={disabled} onPress={()=>onQuery('')} style={({pressed})=>[styles.clear,pressed&&buttonArt.pressed]}><Text style={styles.clearLabel}>Clear</Text></Pressable>}
-    {compactSort&&<Pressable accessibilityRole="button" accessibilityLabel="Sort cards" accessibilityState={{expanded:sortOpen,disabled}} disabled={disabled} onPress={()=>{Keyboard.dismiss();setSortOpen(value=>!value);}} style={({pressed})=>[styles.clear,pressed&&buttonArt.pressed]}><Text style={styles.clearLabel}>{sortOpen?'Close':sort==='name'?'A–Z':'Sort'}</Text></Pressable>}
+    {compactSort&&!dense&&<Pressable accessibilityRole="button" accessibilityLabel="Sort cards" aria-expanded={sortOpen} accessibilityState={{expanded:sortOpen,disabled}} disabled={disabled} onPress={toggleSort} style={({pressed})=>[styles.clear,pressed&&buttonArt.pressed]}><Text style={styles.clearLabel}>{sortOpen?'Close':sort==='name'?'A–Z':'Sort'}</Text></Pressable>}
+   </View>}
+   {dense&&<View style={styles.denseBrowseBar} testID="dense-card-browse-controls">
+    <Pressable accessibilityRole="button" accessibilityLabel="Review and history filters" aria-expanded={reviewOpen} accessibilityState={{expanded:reviewOpen,disabled}} disabled={disabled}
+      accessibilityHint={counts.attention+' date review, '+counts.followups+' X check-ins, '+counts.important+' important, '+counts.complete+' completed, '+counts.archived+' archived cards'}
+      onPress={toggleReview} style={({pressed})=>[styles.denseReview,reviewOpen&&styles.denseReviewOpen,disabled&&styles.disabled,pressed&&buttonArt.pressed]}>
+      <Text style={styles.denseReviewTitle}>Review &amp; history {reviewOpen?'↑':'↓'}</Text>
+      <Text style={styles.denseReviewCount}>Date review {counts.attention} · Check-ins {counts.followups}</Text>
+    </Pressable>
+    {compactSort&&<Pressable accessibilityRole="button" accessibilityLabel="Sort cards" aria-expanded={sortOpen} accessibilityState={{expanded:sortOpen,disabled}} disabled={disabled}
+      onPress={toggleSort} style={({pressed})=>[styles.denseSort,sortOpen&&styles.denseReviewOpen,disabled&&styles.disabled,pressed&&buttonArt.pressed]}>
+      <Text style={styles.denseReviewTitle}>{sortOpen?'Close sort':'Sort · '+(sort==='name'?'A–Z':'Deadline')}</Text>
+    </Pressable>}
    </View>}
    <View style={styles.filters} accessibilityRole="radiogroup" accessibilityLabel="Filter cards">
-    {filters.map(({id,label})=><Pressable key={id} ref={node=>{radioRefs.current[id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===id?0:-1,onKeyDown:(event:KeyEvent)=>radioKey(event,id)}:{})} disabled={disabled} accessibilityRole="radio" accessibilityLabel={id==='followups'?'X check-ins':(id==='exam'?'Exam':id==='project'?'Project':label)+' cards'} accessibilityState={{checked:filter===id,disabled}} aria-checked={filter===id} onPress={()=>onFilter(id)} style={({pressed})=>[styles.filter,filter===id&&[styles.selectedFilter,{backgroundColor:filterTone(id).surface,borderColor:filterTone(id).ink,borderBottomColor:filterTone(id).ink}],pressed&&buttonArt.pressed]}>
+    {visibleFilters.map(({id,label})=><Pressable key={id} ref={node=>{radioRefs.current[id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===id?0:-1,onKeyDown:(event:KeyEvent)=>radioKey(event,id)}:{})} disabled={disabled} accessibilityRole="radio" accessibilityLabel={id==='followups'?'X check-ins':(id==='exam'?'Exam':id==='project'?'Project':label)+' cards'} accessibilityState={{checked:filter===id,disabled}} aria-checked={filter===id} onPress={()=>onFilter(id)} style={({pressed})=>[styles.filter,dense&&!reviewOpen&&!primaryFilters.includes(id)&&styles.visibleReviewSelection,filter===id&&[styles.selectedFilter,{backgroundColor:filterTone(id).surface,borderColor:filterTone(id).ink,borderBottomColor:filterTone(id).ink}],pressed&&buttonArt.pressed]}>
      <Text style={[styles.filterText,filter===id&&{color:filterTone(id).ink,fontWeight:'800'}]}>{label} {counts[id]}</Text>
     </Pressable>)}
    </View>
@@ -119,6 +144,7 @@ const paletteBase=StyleSheet.create({
  pager:{flexDirection:'row',alignItems:'center',gap:8,justifyContent:'space-between',paddingVertical:4},pageButton:{...buttonArt.tile,flex:1,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:5},pageButtonText:{...buttonArt.label,fontSize:12,textAlign:'center'},disabled:{opacity:.48},
 
  followUpHint:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},followUpInk:{color:semantic.care.ink},followUpGroup:{fontSize:14,fontWeight:'800',color:theme.colors.textPrimary,paddingTop:6},reviewHint:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:10,gap:4},reviewTitle:{fontWeight:'800',color:semantic.pending.ink,fontSize:14},reviewCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:19},library:{gap:10},header:{flexDirection:'row',alignItems:'center',gap:9},headerCopy:{flex:1,minWidth:0,gap:2},heading:{fontSize:20,fontWeight:'800',color:theme.colors.textPrimary},summary:{fontSize:13,color:theme.colors.textSecondary},
+ denseBrowseBar:{flexDirection:'row',gap:6,alignItems:'stretch'},denseReview:{flex:1,minWidth:0,minHeight:44,borderWidth:1,borderColor:semantic.care.border,backgroundColor:semantic.care.surface,borderRadius:8,justifyContent:'center',paddingHorizontal:8,paddingVertical:4,gap:1},denseReviewOpen:{borderColor:semantic.plan.ink,borderWidth:2},denseReviewTitle:{fontSize:12,fontWeight:'800',color:semantic.plan.ink},denseReviewCount:{fontSize:11,lineHeight:15,color:semantic.care.ink},denseSort:{minHeight:44,minWidth:88,borderWidth:1,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface,borderRadius:8,paddingHorizontal:7,justifyContent:'center',alignItems:'center'},visibleReviewSelection:{flexBasis:'100%'},
  filters:{flexDirection:'row',flexWrap:'wrap',gap:6},filter:{...buttonArt.tile,backgroundColor:theme.colors.surface,borderColor:theme.colors.border,borderBottomColor:theme.colors.border,flexBasis:'30%',flexGrow:1,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:5},filterText:{...buttonArt.label,color:theme.colors.textPrimary,fontSize:12,textAlign:'center'},selectedFilter:{borderBottomWidth:3},
  searchField:{flexDirection:'row',alignItems:'center',borderWidth:1,borderColor:theme.colors.border,borderRadius:10,backgroundColor:theme.colors.surface},
  search:{flex:1,minWidth:0,minHeight:46,paddingHorizontal:10,color:theme.colors.textPrimary},clear:{minHeight:44,minWidth:52,justifyContent:'center',alignItems:'center',paddingHorizontal:6},clearLabel:{color:semantic.plan.ink,fontSize:12,fontWeight:'800'},

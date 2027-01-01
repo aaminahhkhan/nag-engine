@@ -13,6 +13,7 @@ async function openProjectCard(page,title,{completed=false,section}={}){
  if(!await library.isVisible()&&await page.getByRole('button',{name:'Show all cards',exact:true}).isVisible())await page.getByRole('button',{name:'Show all cards',exact:true}).tap();
  await library.waitFor();
  const filter=library.getByRole('radio',{name:completed?'Completed cards':'Current cards',exact:true});
+ if(completed&&!await filter.isVisible()){const review=library.getByRole('button',{name:'Review and history filters',exact:true});if(await review.isVisible()&&await review.getAttribute('aria-expanded')!=='true')await review.tap();}
  if(await filter.getAttribute('aria-checked')!=='true')await filter.tap();
  const open=library.getByRole('button',{name:'Open card: '+title,exact:true});await open.tap();await detail.waitFor();
  assert.equal(await library.isVisible(),false);

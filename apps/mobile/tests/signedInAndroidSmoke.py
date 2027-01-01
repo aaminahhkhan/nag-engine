@@ -138,6 +138,18 @@ def button(label, scroll=False):
     raise AssertionError(f"No enabled actionable {label!r} button")
 
 
+def card_library_filter(label):
+    # A large library puts secondary review/history filters behind an
+    # explicit disclosure. Small libraries and the selected group keep
+    # their original directly visible radio targets.
+    ui.scroll_find("Your cards")
+    tree=ui.ui_tree()
+    if (not ui.matching_node(tree,label,exact=True,checkable=True) and
+            ui.matching_node(tree,"Review and history filters",exact=True,checkable=False)):
+        button("Review and history filters")
+    button(label,scroll=True)
+
+
 def credentials(email, password):
     # Use the real password field's submit action. A stale IME visibility
     # flag can cause an injected Back to leave the app (022d native artifact).
@@ -1429,7 +1441,7 @@ def multi_day_study(review_free_study=False,study_only=False):
     assert ui.find("Mark card important",checkable=True).get("checked")=="true"
     ui.capture("native-ordinary-card-important")
     button("Save card",scroll=True);ui.scroll_find("★ Important")
-    button("Show all cards",scroll=True);button("Important cards",scroll=True)
+    button("Show all cards",scroll=True);card_library_filter("Important cards")
     ui.scroll_find("Marked important by you");ui.scroll_find("Open card: Cedar study week")
     ui.capture("native-important-card-filter");button("Open card: Cedar study week",scroll=True)
     ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
@@ -2247,7 +2259,7 @@ def project_chat_capture():
     button("Keep card active",scroll=True);button("Archive card",scroll=True);button("Archive this card",scroll=True)
     ui.scroll_find("Card archived. Your original records are retained.");button("Open card: Cedar QA",scroll=True);ui.scroll_find("PROJECT · ARCHIVED")
     button("Read saved notes",scroll=True);ui.scroll_find("Reviewed the report outline.");ui.capture("native-project-archive")
-    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True);button("Archived cards",scroll=True);button("Open card: Cedar QA",scroll=True)
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Cards",scroll=True);card_library_filter("Archived cards");button("Open card: Cedar QA",scroll=True)
     button("Restore card",scroll=True);button("Keep archived",scroll=True);button("Restore card",scroll=True);button("Restore this card",scroll=True)
     ui.scroll_find("Card restored. Pending study clocks and alerts have not been reinstated.");button("Open card: Cedar QA",scroll=True);ui.scroll_find("Next: Review the evidence")
     ui.study_card_section("Records");ui.scroll_find("Reviewed the report outline.");ui.capture("native-project-restored")
@@ -4525,7 +4537,7 @@ def native_deadline_review():
     button("Home");ui.find("Fresh Cedar");button("Cards",scroll=True);button("Open card: Cedar date review",scroll=True)
     button("Edit Cedar date review",scroll=True);fill("Deadline",(now-timedelta(days=1)).isoformat(),clear=True)
     button("Save card",scroll=True);ui.scroll_find("1 day past deadline")
-    button("Show all cards",scroll=True);button("Date review cards",scroll=True);ui.scroll_find("Review saved dates")
+    button("Show all cards",scroll=True);card_library_filter("Date review cards");ui.scroll_find("Review saved dates")
     ui.scroll_find("Cedar date review",exact=False);ui.capture("native-deadline-review-library")
     button("Home");ui.find("Fresh Cedar");button("Chat with X",scroll=True)
     fill_chat_command("Which deadlines are overdue?");button("Send message");ui.scroll_find("Past saved deadlines");ui.scroll_find("Cedar date review")
@@ -4829,7 +4841,7 @@ def planning_review_phase(existing=False):
         ui.scroll_find("Cedar cue");ui.scroll_find("Log progress")
         button("Back to Timeline",scroll=True);button("← Chat");ui.find("Message X")
         button("Home");ui.find("0 Coins")
-        button("Cards");button("X check-ins",scroll=True);ui.scroll_find("Review your X check-ins")
+        button("Cards");card_library_filter("X check-ins");ui.scroll_find("Review your X check-ins")
         review_day=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date()
         ui.scroll_find("Upcoming check-ins" if chat_cue_day>review_day else "Today" if chat_cue_day==review_day else "Earlier check-ins")
         button("Open card: Cedar cue",scroll=True)
