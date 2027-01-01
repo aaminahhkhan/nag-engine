@@ -1789,7 +1789,7 @@ def readonly_task_title(expected):
     assert node.get("text")==expected,"Selected learning task title did not match its exact source"
 
 
-def learning_roadmap_recall(review_free_study=True,current=None):
+def learning_roadmap_recall(review_free_study=True,current=None,today_home=False):
     # This roadmap creates its project and all its practice records through
     # the real screens. It does not need an already-authored study card.
     current=current if current is not None else native_now().date()
@@ -1799,7 +1799,7 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     button("New card");button("Project",scroll=True);fill("Card name","Cedar roadmap",clear=True);button("Save card",scroll=True)
     ui.scroll_find("Cedar roadmap");button("Home");button("Chat with X",scroll=True)
     roadmap_day=native_now().date()
-    arrays_target=(roadmap_day+timedelta(days=2)).isoformat()
+    arrays_target=(roadmap_day+timedelta(days=0 if today_home else 2)).isoformat()
     lists_target=(roadmap_day+timedelta(days=4)).isoformat()
     arrays_target_label=datetime.fromisoformat(arrays_target).strftime("%-d %b %Y")
     lists_target_label=datetime.fromisoformat(lists_target).strftime("%-d %b %Y")
@@ -1815,10 +1815,30 @@ def learning_roadmap_recall(review_free_study=True,current=None):
     button("Require each selected step in order",scroll=True);ui.scroll_find("Requires Arrays")
     ui.capture("chat-roadmap-reviewed");button("Save selected learning steps",scroll=True)
     ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
+    if today_home:
+        button("Chat");button("Home");ui.find("0 Coins")
+        # Only this independent fresh-owner phase has no competing deadline.
+        # If the actual clock rolled across midnight, explicitly review the
+        # same stored step's current-date target through the real editor.
+        if native_now().date()!=roadmap_day:
+            ui.capture("native-home-roadmap-day-rolled")
+            new_target=native_now().date().isoformat()
+            button("Cards",scroll=True);button("Open card: Cedar roadmap",scroll=True)
+            ui.study_card_section("Plan");button("Open learning path",scroll=True)
+            button("Edit learning: Arrays",scroll=True)
+            fill("Learning step target date",new_target,clear=True);button("Save learning step",scroll=True)
+            arrays_target=new_target;arrays_target_label=datetime.fromisoformat(arrays_target).strftime("%-d %b %Y")
+            ui.scroll_find("Target today: "+arrays_target_label);button("Home");ui.find("0 Coins")
+        button("Open saved roadmap target: Arrays · Cedar roadmap",scroll=True)
+        ui.scroll_find("FROM YOUR ROADMAP TARGETS");ui.scroll_find("Target today: "+arrays_target_label)
+        assert ui.scroll_find("Complete learning: Arrays").get("enabled")=="true"
+        ui.capture("native-home-roadmap-exact");button("Home");ui.find("0 Coins")
     restart_online_owner("Fresh Cedar","native-roadmap-cold-offline-transport");button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");ui.study_card_section("Plan");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
-    ui.scroll_find("Target: "+arrays_target_label);ui.scroll_find("Target: "+lists_target_label)
+    now_day=native_now().date().isoformat()
+    arrays_prefix="Target passed: " if arrays_target<now_day else "Target today: " if arrays_target==now_day else "Target: "
+    ui.scroll_find(arrays_prefix+arrays_target_label);ui.scroll_find("Target: "+lists_target_label)
     ui.capture("chat-roadmap-restored")
     # The ordinary card library can now find a saved step by its own label,
     # rather than requiring the owner to remember the project title.
@@ -3930,7 +3950,7 @@ def learning_recall_phase():
     # limit after actual missed-recall success. The project and recall cards
     # form one independent end-to-end chain, authored on a fresh owner.
     fresh_cedar()
-    learning_roadmap_recall()
+    learning_roadmap_recall(today_home=True)
     sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
     ui.capture("learning-recall-signed-out-after-restart")
@@ -4882,8 +4902,34 @@ def planning_review_phase(existing=False):
             ui.capture("native-card-cue-phone-permission")
             ui.touch(ui.find("Allow"))
         ui.find("Fresh Cedar",timeout=60)
+        # Exercise a real today roadmap step before the existing project-date
+        # cue. A genuine midnight may make its original deadline today; in
+        # that case the actual editor establishes a new upcoming deadline
+        # before exercising the target, rather than skipping this scenario.
+        target_today=native_now().date().isoformat()
+        if target_today==cue_day:
+            ui.capture("native-card-cue-day-rolled")
+            cue_day=(native_now().date()+timedelta(days=1)).isoformat()
+            button("Cards",scroll=True);button("Open card: Cedar cue",scroll=True)
+            ui.study_card_section("Overview");button("Edit Cedar cue",scroll=True)
+            fill("Deadline",cue_day,clear=True);button("Save card",scroll=True);ui.scroll_find("Cedar cue")
+            button("Home");ui.find("0 Coins")
         button("Chat with X",scroll=True)
-        fill_chat_command("Morning check-in");button("Send message")
+        fill_chat_command("Add learning steps to Cedar cue: Practice: Sketch cue notes | target: "+target_today)
+        button("Send message");button("Review learning steps",scroll=True)
+        button("Save selected learning steps",scroll=True)
+        ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
+        button("Chat");button("Home");ui.find("0 Coins")
+        button("Open saved roadmap target: Sketch cue notes · Cedar cue",scroll=True)
+        ui.scroll_find("FROM YOUR ROADMAP TARGETS");button("Home");ui.find("0 Coins")
+        button("Chat with X",scroll=True);fill_chat_command("Morning check-in");button("Send message")
+        ui.scroll_find("YOUR ROADMAP · TODAY");ui.scroll_find("Personal target, not booked time.",exact=False)
+        ui.capture("native-daily-roadmap-cue");button("Review saved roadmap target",scroll=True)
+        ui.scroll_find("FROM YOUR ROADMAP TARGETS")
+        button("Complete learning: Sketch cue notes",scroll=True);button("Confirm learning completion",scroll=True)
+        ui.scroll_find("Learning step checked.");button("Chat")
+        # The existing upcoming-date suggestion now replaces the checked
+        # roadmap target without a second task or reward.
         cue_today=datetime.fromtimestamp(int(ui.adb("shell","date","+%s").decode().strip()),timezone.utc).date().isoformat()
         title="Cedar cue has a saved date today." if cue_today==cue_day else "Cedar cue is due tomorrow."
         ui.scroll_find(title);ui.scroll_find("Your saved next step: Review outline")

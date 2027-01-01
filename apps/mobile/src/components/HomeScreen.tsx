@@ -417,7 +417,7 @@ export default function HomeScreen({
               <View style={[styles.stateBox,styles.quietState,styles.restPanel]}>
                 <View style={styles.restEmblem}><HomeQuestGlyph id="rest"/></View>
                 <View style={styles.restCopy}><Text style={styles.emptyTitle}>No tasks today</Text>
-                <Text style={styles.quietCopy}>{!scheduleKnown?'Schedule not verified. Check Agenda before choosing work.':activeProtected?'Keep this saved window free.':schedule.kind==='upcoming'?'Keep your saved window in mind.':cardDate?cardDate.source==='check-in'?'Your saved card below has an optional X check-in. No Agenda task is added automatically.':'Your saved card below has a deadline. No Agenda task is added automatically.':'A little breathing room. Add a task only if you need to.'}</Text></View>
+                <Text style={styles.quietCopy}>{!scheduleKnown?'Schedule not verified. Check Agenda before choosing work.':activeProtected?'Keep this saved window free.':schedule.kind==='upcoming'?'Keep your saved window in mind.':cardDate?cardDate.source==='check-in'?'Your saved card below has an optional X check-in. No Agenda task is added automatically.':cardDate.source==='roadmap'?'You have a personal roadmap target below, not a booked task.':'Your saved card below has a deadline. No Agenda task is added automatically.':'A little breathing room. Add a task only if you need to.'}</Text></View>
               </View>
             ) : (
               <View style={styles.taskList}>
@@ -493,21 +493,30 @@ export default function HomeScreen({
             )}
 
             {totalCount>0&&!densePreview&&agendaPreviewLink(false)}
-            {!!cardDate&&!!onOpenCardDate&&<Pressable testID={cardDate.source==='deadline'?'home-card-deadline':'home-card-checkin'} accessibilityRole="button"
-              accessibilityLabel={(cardDate.source==='deadline'?'Open saved deadline: ':'Open saved X check-in: ')+cardDate.title}
-              accessibilityHint={(cardDate.kind==='exam'?'Exam':'Project')+' · '+(cardDate.source==='deadline'?formatProjectDate(cardDate.dueDate)+(cardDate.checkInToday?' · X check-in today':''):'Optional follow-up · '+formatProjectDate(cardDate.checkInOn))}
+            {!!cardDate&&!!onOpenCardDate&&<Pressable testID={cardDate.source==='deadline'?'home-card-deadline':cardDate.source==='check-in'?'home-card-checkin':'home-card-roadmap'} accessibilityRole="button"
+              accessibilityLabel={cardDate.source==='roadmap'?'Open saved roadmap target: '+cardDate.target.stepTitle+' · '+cardDate.title:(cardDate.source==='deadline'?'Open saved deadline: ':'Open saved X check-in: ')+cardDate.title}
+              accessibilityHint={cardDate.source==='roadmap'?'Personal target · '+formatProjectDate(cardDate.target.day)+' · '+(cardDate.target.waiting?'Waiting for prerequisites':'Ready')+' · No time reserved':(cardDate.kind==='exam'?'Exam':'Project')+' · '+(cardDate.source==='deadline'?formatProjectDate(cardDate.dueDate)+(cardDate.checkInToday?' · X check-in today':''):'Optional follow-up · '+formatProjectDate(cardDate.checkInOn))}
               accessibilityState={{disabled:busy||cardDateOpening}} disabled={busy||cardDateOpening} onPress={()=>void openCardDate()}
               onPressIn={holdDestinations} onPressOut={releaseDestinations} onTouchStart={holdDestinations} onTouchEnd={releaseDestinations} onTouchCancel={finishDestinations}
-              style={({pressed})=>[styles.savedWindow,cardDate.source==='deadline'?styles.deadlineWindow:styles.checkinWindow,pressed&&buttonArt.pressed]}>
+              style={({pressed})=>[styles.savedWindow,cardDate.source==='deadline'?styles.deadlineWindow:cardDate.source==='roadmap'?(cardDate.target.waiting?styles.deadlineWindow:styles.roadmapWindow):styles.checkinWindow,pressed&&buttonArt.pressed]}>
               <View style={styles.savedEmblem}><HomeQuestGlyph id="cards" size={28}/></View>
               <View style={styles.savedCopy}>
-                <Text style={[styles.deadlineLabel,cardDate.source==='check-in'&&styles.checkinInk]}>{cardDate.kind==='exam'?'Exam':'Project'} · {cardDate.source==='check-in'?'X check-in today':cardDate.days===0?'Due today':cardDate.days===1?'Tomorrow':cardDate.days<0?'Date passed':'In '+cardDate.days+' days'}</Text>
-                <Text numberOfLines={2} style={[styles.deadlineTitle,cardDate.source==='check-in'&&styles.checkinInk]}>{cardDate.title}</Text>
-                <Text style={[styles.deadlineDate,cardDate.source==='check-in'&&styles.checkinInk]}>{cardDate.source==='deadline'?formatProjectDate(cardDate.dueDate):'Optional follow-up · '+formatProjectDate(cardDate.checkInOn)}{cardDate.otherCount?' · '+cardDate.otherCount+' other saved '+(cardDate.countKind==='cards'?'card':'date')+(cardDate.otherCount===1?'':'s'):''}</Text>
-                {cardDate.source==='deadline'&&cardDate.checkInToday&&<Text style={styles.deadlineDate}>X check-in today</Text>}
-                {cardDate.source==='check-in'&&!!cardDate.nearbyDeadline&&<Text style={[styles.deadlineDate,styles.checkinInk]}>Deadline · {formatProjectDate(cardDate.nearbyDeadline)}</Text>}
+                {cardDate.source==='roadmap'?<>
+                  <Text style={[styles.deadlineLabel,!cardDate.target.waiting&&styles.roadmapInk]}>Roadmap target · Today</Text>
+                  <Text numberOfLines={2} style={[styles.deadlineTitle,!cardDate.target.waiting&&styles.roadmapInk]}>{cardDate.target.stepTitle}</Text>
+                  <Text style={[styles.deadlineDate,!cardDate.target.waiting&&styles.roadmapInk]}>{cardDate.title}</Text>
+                  <Text style={[styles.deadlineDate,!cardDate.target.waiting&&styles.roadmapInk]}>{cardDate.target.waiting?'Waiting for prerequisites':'Ready'}{cardDate.target.minutes!==null?' · '+cardDate.target.minutes+' min estimate':''}</Text>
+                  <Text style={[styles.deadlineDate,!cardDate.target.waiting&&styles.roadmapInk]}>Personal target · No time reserved{cardDate.otherTargets?' · '+cardDate.otherTargets+' other target'+(cardDate.otherTargets===1?'':'s')+' today':''}</Text>
+                </>:<>
+                  <Text style={[styles.deadlineLabel,cardDate.source==='check-in'&&styles.checkinInk]}>{cardDate.kind==='exam'?'Exam':'Project'} · {cardDate.source==='check-in'?'X check-in today':cardDate.days===0?'Due today':cardDate.days===1?'Tomorrow':cardDate.days<0?'Date passed':'In '+cardDate.days+' days'}</Text>
+                  <Text numberOfLines={2} style={[styles.deadlineTitle,cardDate.source==='check-in'&&styles.checkinInk]}>{cardDate.title}</Text>
+                  <Text style={[styles.deadlineDate,cardDate.source==='check-in'&&styles.checkinInk]}>{cardDate.source==='deadline'?formatProjectDate(cardDate.dueDate):'Optional follow-up · '+formatProjectDate(cardDate.checkInOn)}{cardDate.otherCount?' · '+cardDate.otherCount+' other saved '+(cardDate.countKind==='cards'?'card':'date')+(cardDate.otherCount===1?'':'s'):''}</Text>
+                  {cardDate.source==='deadline'&&cardDate.checkInToday&&<Text style={styles.deadlineDate}>X check-in today</Text>}
+                  {cardDate.source==='check-in'&&!!cardDate.nearbyDeadline&&<Text style={[styles.deadlineDate,styles.checkinInk]}>Deadline · {formatProjectDate(cardDate.nearbyDeadline)}</Text>}
+                  {!!cardDate.todayTargetCount&&<Text style={[styles.deadlineDate,cardDate.source==='check-in'&&styles.checkinInk]}>{cardDate.todayTargetCount} roadmap target{cardDate.todayTargetCount===1?'':'s'} today in Cards</Text>}
+                </>}
               </View>
-              {cardDateOpening?<ActivityIndicator color={cardDate.source==='deadline'?meaning.pending.ink:meaning.plan.ink}/>:<Text accessible={false} importantForAccessibility="no" style={styles.savedChevron}>›</Text>}
+              {cardDateOpening?<ActivityIndicator color={cardDate.source==='deadline'?meaning.pending.ink:cardDate.source==='roadmap'?(cardDate.target.waiting?meaning.pending.ink:meaning.care.ink):meaning.plan.ink}/>:<Text accessible={false} importantForAccessibility="no" style={styles.savedChevron}>›</Text>}
             </Pressable>}
             {!!cardDateNotice&&<Text accessibilityLiveRegion="polite" style={styles.attentionCopy}>{cardDateNotice}</Text>}
           </View>
@@ -738,6 +747,7 @@ const styles = StyleSheet.create({
   savedWindow:{minHeight:54,flexDirection:'row',alignItems:'center',gap:7,padding:7,borderWidth:1,borderRadius:9},
   savedActive:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},
   savedUpcoming:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},
+  roadmapWindow:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},roadmapInk:{color:meaning.care.ink},
   checkinWindow:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},checkinInk:{color:meaning.plan.ink},
   deadlineWindow:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},deadlineLabel:{fontSize:11,lineHeight:15,fontWeight:'800',color:meaning.pending.ink},deadlineTitle:{fontSize:14,lineHeight:19,fontWeight:'800',color:meaning.pending.ink},deadlineDate:{fontSize:12,lineHeight:17,color:meaning.pending.ink},
   savedEmblem:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:8,backgroundColor:blue.paper},

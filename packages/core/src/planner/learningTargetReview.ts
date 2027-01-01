@@ -37,3 +37,15 @@ export function savedRoadmapDates(cards:readonly ProjectCard[],today:string,star
   stepKind:learningKindLabels[row.step.kind],day:row.step.targetDate!,minutes:row.step.minutes,waiting:row.waiting,label:row.label,canOpen:row.canOpen,
  }));
 }
+
+/** One exact factual target for today's small Home/check-in slot. Do not
+ * turn old/undated targets into obligations or guess between identical rows.
+ * Prefer ready work, then a user-marked important project, then saved labels.
+ */
+export function todayRoadmapFocus(cards:readonly ProjectCard[],today:string){
+ const rows=savedRoadmapDates(cards,today,today);
+ if(!rows?.length)return null;
+ const important=new Set(cards.filter(c=>c.important===true).map(c=>c.id));
+ const target=rows.filter(row=>row.canOpen).sort((a,b)=>Number(a.waiting)-Number(b.waiting)||Number(important.has(b.cardId))-Number(important.has(a.cardId))||a.cardTitle.localeCompare(b.cardTitle)||a.stepTitle.localeCompare(b.stepTitle)||a.cardId.localeCompare(b.cardId)||a.stepId.localeCompare(b.stepId))[0];
+ return target?{target,otherTargets:rows.length-1,cardIds:[...new Set(rows.map(row=>row.cardId))]}:null;
+}

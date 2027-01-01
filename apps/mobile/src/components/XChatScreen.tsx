@@ -4525,7 +4525,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} historyProjects={historyProjects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError&&(!dailyReview.waitingForCalendar||weekCalendarReady)}
           examCueAllowed={restAllowedNow()&&protectedReady&&!offlineAgenda&&isAppForeground()&&!(restOfferEnds!==null&&restOfferEnds>now.getTime())&&!(restFollowUp&&restFollowUp.restEndsAt>now.getTime())&&!(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')&&!protectedBlocks.some(row=>Date.parse(row.starts_at)<=now.getTime()&&Date.parse(row.ends_at)>now.getTime())}
-          verifyCards={onVerifyCards} onReviewCard={(id,overview)=>onCards(id,true,overview)}
+          verifyCards={onVerifyCards} onReviewCard={(id,overview,stepId)=>onCards(id,true,overview,!!stepId,stepId,stepId?'target-review':undefined)}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
           onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined} onCarryOver={reviewCarryover}
           onYesterday={onRecovery?()=>openCheckinDay('morning'):undefined} onTomorrow={onWeeklyTimeline?()=>openCheckinDay('evening'):undefined}

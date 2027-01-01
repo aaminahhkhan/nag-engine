@@ -1,6 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import AsyncStorage from '../lib/accountStorage';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {dailyCarryoverTasks,dailyCardCue,formatProjectDate,dailyReviewSnapshot,dailyReviewProtectedSummary,dailyReviewHistory,validProjectDate,protectedLabels,careDuration,careSummary,inspectDailyReviewDocument,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewRecoveryReview,type DailyReviewEnergy,type DailyReviewHistoryFilter,type DailyReviewStage,type HomeTaskItem,type ProjectCard,type ProtectedTime,type ProtectedKind} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -15,7 +15,7 @@ import DailyReviewRecoveryPanel from './DailyReviewRecoveryPanel';
 const energyTone={low:meaning.care,steady:meaning.plan,high:meaning.pending,unspecified:meaning.muted} as const;
 const historySections=[{id:'all',label:'All'},{id:'morning',label:'Morning'},{id:'evening',label:'Evening'}] as const;
 
-type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];historyProjects?:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;examCueAllowed?:boolean;verifyCards?:(cards:ProjectCard[])=>Promise<boolean>;onReviewCard?:(id:string,overview?:boolean)=>void;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
+type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];historyProjects?:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;examCueAllowed?:boolean;verifyCards?:(cards:ProjectCard[])=>Promise<boolean>;onReviewCard?:(id:string,overview?:boolean,stepId?:string)=>void;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
 export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,historyProjects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,examCueAllowed=false,verifyCards,onReviewCard,onTimeline,onCare,onCarryOver,onYesterday,onTomorrow,onClose,onAgenda,onCards,onSaved}:Props){
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -69,7 +69,8 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const snapshot=dailyReviewSnapshot(tasks,historyProjects??projects,day,now);
   const current=day===today&&dataReady&&profileDayKey(new Date(),timeZone)===day,opened=loadedScope.current===scope&&history!==null;
   const pacing=useDailyCardCuePacing(ownerId,day,timeZone,active&&mode!=='history');
-  const candidate=mode!=='history'&&current&&active&&examCueAllowed&&opened&&energy!=='low'&&pacing.allowed&&onReviewCard&&verifyCards?dailyCardCue(projects,day):null;
+  const canOfferCard=mode!=='history'&&current&&active&&examCueAllowed&&opened&&energy!=='low'&&pacing.allowed&&!!onReviewCard&&!!verifyCards;
+  const candidate=useMemo(()=>canOfferCard?dailyCardCue(projects,day):null,[canOfferCard,projects,day]);
   // Bind the suggestion to the exact loaded card array, owner, day and zone.
   // Only a verified current snapshot earns an actionable line.
   const candidateIdentity=candidate?JSON.stringify([scope,candidate]):null;
@@ -99,7 +100,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
    examLock.current=true;setExamOpening(true);setExamNotice('');
    try{
     if(!still()||!await verifyCards(projects)||!still()){if(serial===examSerial.current){setVerifiedExam(null);setExamNotice('The saved card changed. Reopen the check-in to review it.');}return;}
-    onReviewCard(chosen,cue.type==='card-check-in');
+    onReviewCard(chosen,cue.type==='card-check-in',cue.type==='roadmap-target'?cue.target.stepId:undefined);
    }catch{if(serial===examSerial.current){setVerifiedExam(null);setExamNotice('Could not confirm that saved card. Nothing changed.');}}
    finally{if(serial===examSerial.current){examLock.current=false;setExamOpening(false);}}
   };
@@ -248,7 +249,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
             {([{label:'Done',count:snapshot.counts.done,tone:'done'},{label:'Left',count:snapshot.counts.pending,tone:'pending'},{label:'Skipped',count:snapshot.counts.skipped,tone:'muted'}] as const).map(({label,count,tone})=><View key={label} style={[styles.stat,{backgroundColor:meaning[tone].surface,borderColor:meaning[tone].border}]}><Text style={[styles.number,{color:meaning[tone].ink}]}>{count}</Text><Text style={[styles.statLabel,{color:meaning[tone].ink}]}>{label}</Text></View>)}
           </View>
           <Text style={styles.workNote}>Study: {snapshot.counts.studyDoneMinutes} min logged today · {snapshot.counts.studyPendingMinutes} min left today</Text>
-          {snapshot.deadline&&(!cue||cue.type==='card-check-in'||(cue.type==='upcoming-exam'?cue.cue.title!==snapshot.deadline.title||cue.cue.day!==snapshot.deadline.day:cue.title!==snapshot.deadline.title||cue.day!==snapshot.deadline.day))&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
+          {snapshot.deadline&&(!cue||cue.type==='card-check-in'||cue.type==='roadmap-target'||(cue.type==='upcoming-exam'?cue.cue.title!==snapshot.deadline.title||cue.cue.day!==snapshot.deadline.day:cue.title!==snapshot.deadline.title||cue.day!==snapshot.deadline.day))&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
           {!!(examNotice||pacing.notice)&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{examNotice||pacing.notice}</Text>}
           <Text style={styles.workNote}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. Rest is allowed.'}</Text>
         </View>
@@ -265,7 +266,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
         </View>
         <View style={styles.historyFilter} testID="daily-review-focus">
         <Text style={styles.workTitle}>{mode==='morning'?'One thing to focus on':'One thing to revisit later'}</Text>
-        {snapshot.focus.length===0&&<Text style={styles.workNote}>Nothing pending today.</Text>}
+        {snapshot.focus.length===0&&<Text style={styles.workNote}>No pending tasks or study blocks today.</Text>}
         <View style={styles.focusChoices} accessibilityRole="radiogroup" accessibilityLabel={mode==='morning'?'Focus choice':'Revisit choice'}>{snapshot.focus.slice(0,visibleCount).map(item=><Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={'Focus '+item.title}
           accessibilityState={{checked:focus===item.id,disabled:saving}} aria-checked={focus===item.id} disabled={saving} onPress={()=>{setFocus(item.id);setSavedFocus(null);setSaved(false);setDirty(true);}} style={[styles.button,styles.secondaryButton,styles.focusChoice,focus===item.id&&{borderColor:meaning.plan.ink,borderBottomColor:meaning.plan.ink}]}>
           <Text style={[styles.secondaryLabel,styles.focusLabel]}>{focus===item.id?'✓ ':''}{item.kind==='study'?'Study · ':''}{item.title}{item.minutes?' · '+item.minutes+' min':''}{time(item.scheduledAt)?' · '+time(item.scheduledAt):''}</Text>
@@ -285,6 +286,16 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
             <Text style={styles.workNote}>{formatProjectDate(cue.cue.day)} · {cue.cue.beforeExam?cue.cue.beforeExam+' unchecked study block'+(cue.cue.beforeExam===1?'':'s')+' saved before the exam.':'No upcoming study blocks are saved before the exam.'} Take a look only if you want to. Nothing new is scheduled.</Text>
             <View style={styles.actions}>
               {button('Review saved exam plan',()=>void reviewCard(),false,examOpening,'Review exam plan',true,true)}
+              <Pressable accessibilityRole="button" accessibilityLabel="Skip card check-in today" disabled={examOpening||saving} onPress={()=>void pacing.dismiss()} style={[styles.disclosure,styles.cueTarget,(examOpening||saving)&&styles.disabled]}><Text style={styles.paperLink}>Not today</Text></Pressable>
+            </View>
+          </View>:cue?.type==='roadmap-target'?<View style={styles.cardCue} testID="daily-roadmap-cue">
+            <Text style={styles.cardCueKicker}>YOUR ROADMAP · TODAY</Text>
+            <Text style={styles.cardCueTitle}>{cue.target.stepTitle}</Text>
+            <Text style={styles.workNote}>{cue.title} · {formatProjectDate(cue.day)}</Text>
+            <Text style={styles.workNote}>{cue.target.waiting?'Waiting for prerequisites. No need to skip ahead.':'Ready to review, if you have time.'}{cue.target.minutes!==null?' · '+cue.target.minutes+' min estimate.':''}</Text>
+            <Text style={styles.workNote}>Personal target, not booked time. Nothing new is scheduled.{cue.otherTargets?' '+cue.otherTargets+' other target'+(cue.otherTargets===1?'':'s')+' today in Cards.':''}</Text>
+            <View style={styles.actions}>
+              {button('Review saved roadmap target',()=>void reviewCard(),false,examOpening,'Open step',true,true)}
               <Pressable accessibilityRole="button" accessibilityLabel="Skip card check-in today" disabled={examOpening||saving} onPress={()=>void pacing.dismiss()} style={[styles.disclosure,styles.cueTarget,(examOpening||saving)&&styles.disabled]}><Text style={styles.paperLink}>Not today</Text></Pressable>
             </View>
           </View>:(cue?.type==='card-date'||cue?.type==='card-check-in')?<View style={styles.cardCue} testID="daily-card-cue">

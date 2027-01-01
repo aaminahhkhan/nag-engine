@@ -570,7 +570,7 @@ function SignedInShell({
     setCardLearningStep(card&&receipt&&card.learningPath?.some(s=>s.id===receipt.stepId)?{id:card.id,stepId:receipt.stepId,back:'cards',origin:'agenda-task'}:undefined);
     setRoute('cards');
   };
-  const homeCardDate=homeCardDatePreview(projects.cards,data.todayDate,deadlineReady);
+  const homeCardDate=useMemo(()=>homeCardDatePreview(projects.cards,data.todayDate,deadlineReady),[projects.cards,data.todayDate,deadlineReady]);
   const deadlineRouteEpoch=useRef({route,epoch:0});
   if(deadlineRouteEpoch.current.route!==route)deadlineRouteEpoch.current={route,epoch:deadlineRouteEpoch.current.epoch+1};
   const homeCardDateLive=useRef({owner:session.user.id,day:data.todayDate,zone:data.timezone,cards:projects.cards,preview:homeCardDate,ready:deadlineReady,epoch:deadlineRouteEpoch.current.epoch});
@@ -580,6 +580,7 @@ function SignedInShell({
     const current=()=>{const now=homeCardDateLive.current;return routeRef.current==='home'&&now.ready&&now.epoch===before.epoch&&now.owner===before.owner&&now.day===before.day&&now.zone===before.zone&&now.cards===before.cards&&profileDayKey(new Date(),now.zone)===now.day&&sameHomeCardDate(now.preview,expected);};
     if(!current()||!await projects.verifyCurrent(before.cards)||!current())return false;
     setTimelineCardId(expected.id);setReturnToTimeline(false);setReturnToStudy(false);setCheckinCardReturn(false);setCardOverviewRequested(expected.source==='check-in');setLaterCardReturn(undefined);
+    setCardLearningRequested(expected.source==='roadmap');setCardLearningStep(expected.source==='roadmap'?{id:expected.id,stepId:expected.target.stepId,back:'cards',origin:'target-review'}:undefined);
     setCardDeadlineSeed(undefined);setCardArchiveSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);setFolderReviewRequested(false);
     return setRoute('cards');
   };
