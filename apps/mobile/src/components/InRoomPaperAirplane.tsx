@@ -219,10 +219,21 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   const walkTop = routeProgress.interpolate({inputRange:[0,1],
     outputRange:[routeStart,routeEnd].map(point=>
       `${(point.top+height)*100/Math.max(1,size.height)}%`)});
+  const holdSceneFocus=(retiringControls:string)=>{
+    if(!web)return;
+    const dialog=panel.current as unknown as HTMLElement|null;
+    const focused=dialog?.ownerDocument.activeElement;
+    // Move focus before the active control is disabled or unmounted. Keep
+    // independent controls, such as Back, focused if the player chose them.
+    if(dialog&&focused&&dialog.contains(focused)&&focused.matches(retiringControls)){
+      dialog.focus({preventScroll:true});
+    }
+  };
   const requestThrow=useRef<(power?:number,angle?:number)=>void>(()=>{});
   requestThrow.current=(nextPower,nextAngle)=>{
     if(phase!=='folded'||launching.current||exitRequested.current||windowBlurred.current||!readRoomForeground())return;
     launching.current=true;
+    holdSceneFocus('[data-testid="plane-next-action"], [data-testid="plane-in-hand"], [data-testid="plane-aim"]');
     setInterrupted(false);
     setPower(nextPower ?? aim.power);
     setAngle(nextAngle ?? aim.angle);
@@ -436,16 +447,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const retry=()=>{
     if(phase!=='landed'||exitRequested.current)return;
-    if(web){
-      const dialog=panel.current as unknown as HTMLElement|null;
-      const focused=dialog?.ownerDocument.activeElement;
-      // The two pickup controls disappear or become disabled during retrieval.
-      // Move focus before that commit so the browser can keep it in the scene.
-      if(dialog&&focused&&dialog.contains(focused)&&
-        focused.matches('[data-testid="plane-next-action"], [data-testid="plane-waits-on-floor"]')){
-        dialog.focus({preventScroll:true});
-      }
-    }
+    holdSceneFocus('[data-testid="plane-next-action"], [data-testid="plane-waits-on-floor"]');
     if(!reduceMotion)refreshWebRoomSize();
     launching.current=false;
     retrieveProgress.setValue(0);
@@ -579,7 +581,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {phase==='folded' && <View pointerEvents="box-none"
         {...(web?{}:nativeFlick)} style={[styles.planeTrigger,paperAtWrist(holdWrist,26,22.5)]}>
         <Pressable ref={heldPlane} accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
-          onPress={()=>requestThrow.current()} style={styles.planePress}>
+          testID="plane-in-hand" onPress={()=>requestThrow.current()} style={styles.planePress}>
           <PaperPlane/>
           <Text accessible={false} pointerEvents="none" testID="plane-hand-cue" style={styles.worldCue}>Tap or flick</Text>
         </Pressable>
@@ -631,7 +633,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
       {!landed&&<Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>}
       {phase==='paper'&&button('Fold the paper',startFolding)}
       {phase==='folded'&&<View style={styles.aimRow} pointerEvents="box-none">
-        <Pressable accessibilityRole="button" accessibilityLabel={`Aim: ${aim.label}`}
+        <Pressable accessibilityRole="button" accessibilityLabel={`Aim: ${aim.label}`} testID="plane-aim"
           accessibilityHint="Switches between balanced, high arc, low glide, and side table"
           onPress={()=>setAimIndex(index=>(index+1)%aimPresets.length)}
           style={({pressed})=>[styles.action,styles.aimAction,pressed&&styles.pressed]}>

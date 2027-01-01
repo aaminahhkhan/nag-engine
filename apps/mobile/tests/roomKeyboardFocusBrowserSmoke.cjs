@@ -26,6 +26,23 @@ async function verifyPlaneAiming(page, width) {
   const button = name => plane.getByRole('button', {name,exact:true});
   const folded = button('Throw folded airplane into room');
   const pickup = button('Pick up airplane from the floor');
+  const pickupAction = button('Pick it up and try again');
+  const expectArrivalFocus = async (target, message) => {
+    await target.waitFor();
+    assert.equal(await target.evaluate(node=>node===node.ownerDocument.activeElement),true,message);
+  };
+  const activateFrom = async (target, message) => {
+    await target.evaluate(node=>{
+      if(node!==node.ownerDocument.activeElement)throw new Error('Expected the initiating control to own focus');
+      const dialog=node.closest('[data-testid="room-plane-dialog"]');
+      node.addEventListener('blur',event=>{
+        dialog.dataset.planeFocusHandoff=event.relatedTarget===dialog?'scene':'lost';
+      },{once:true});
+      delete dialog.dataset.planeFocusHandoff;
+    });
+    await page.keyboard.press('Enter');
+    assert.equal(await plane.getAttribute('data-plane-focus-handoff'),'scene',message);
+  };
   const focusLabel = label => page.waitForFunction(label =>
     document.activeElement?.getAttribute('aria-label') === label,label,{timeout:3000});
   const landFraction = target => target.evaluate(node => {
@@ -48,7 +65,8 @@ async function verifyPlaneAiming(page, width) {
     await page.screenshot({path:path.join(process.env.LIFEQUEST_PLANE_SHOTS,`aim-high-${width}.png`)});
   }
   await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter');
+  await activateFrom(button('Tap to throw · or flick the plane'),
+    'Launching from the dock hands focus to the room before the throw control is removed');
   if (width!==430) {
     await plane.getByRole('img',{name:"Paper airplane flying across X's room"}).waitFor();
     assert.equal(await plane.evaluate(node=>node.contains(document.activeElement)),true);
@@ -56,31 +74,20 @@ async function verifyPlaneAiming(page, width) {
       await page.screenshot({path:path.join(process.env.LIFEQUEST_PLANE_SHOTS,`in-flight-${width}.png`)});
     }
   }
-  await focusLabel('Pick it up and try again');
+  await expectArrivalFocus(pickupAction,'Landing focuses the pickup control when it becomes available');
   const far = await landFraction(pickup);
-  if(width===390)await pickup.focus();
-  await plane.evaluate(node=>{
-    const focused=node.ownerDocument.activeElement;
-    focused.addEventListener('blur',event=>{
-      node.dataset.pickupFocusHandoff=event.relatedTarget===node?'scene':'lost';
-    },{once:true});
-  });
-  await page.keyboard.press('Enter');
-  assert.equal(await plane.getAttribute('data-pickup-focus-handoff'),'scene',
-    'Pickup moves focus into the room before the initiating control disappears');
-  // Retrieval has three animation phases. Check focus at the actual return
-  // of the throw control, independently of how slowly the browser renders X.
-  const throwAgain=button('Tap to throw · or flick the plane');
-  await throwAgain.waitFor();
-  assert.equal(await throwAgain.evaluate(node=>node===node.ownerDocument.activeElement),true,
+  const activePickup = width===390 ? pickup : pickupAction;
+  if(width===390)await activePickup.focus();
+  await activateFrom(activePickup,'Pickup moves focus into the room before the initiating control disappears');
+  await expectArrivalFocus(button('Tap to throw · or flick the plane'),
     'The returned throw control receives focus as soon as it is available');
   await page.keyboard.press('Shift+Tab');
   await focusLabel('Aim: High arc');
   await page.keyboard.press('Enter');
   await focusLabel('Aim: Low glide');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter');
-  await focusLabel('Pick it up and try again');
+  await folded.focus();
+  await activateFrom(folded,'Launching from X’s hand hands focus to the room before the plane is removed');
+  await expectArrivalFocus(pickupAction,'A second landing focuses the pickup control');
   const near = await landFraction(pickup);
   if (process.env.LIFEQUEST_PLANE_SHOTS) {
     await page.screenshot({path:path.join(process.env.LIFEQUEST_PLANE_SHOTS,`landed-${width}.png`)});
