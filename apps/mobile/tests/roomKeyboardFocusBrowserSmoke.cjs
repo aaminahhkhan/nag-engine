@@ -125,6 +125,66 @@ async function verifyFlightCancellation(page, opener) {
     'Canceling in flight must keep the recorded best byte-for-byte');
 }
 
+async function verifyNapReplay(page, width) {
+  const button = name => page.getByRole('button', {name,exact:true});
+  const activate = async target => {
+    await target.focus();
+    await page.keyboard.press('Enter');
+  };
+  const replay = button('Replay mat nap');
+  const desk = button('Desk');
+  await activate(desk);
+  if (!await replay.isVisible()) await activate(button('More moments'));
+  await activate(replay);
+
+  const nap = page.getByRole('dialog', {name:'X’s mat nap',exact:true});
+  const back = nap.getByRole('button', {name:'Back to room',exact:true});
+  const nudge = nap.getByRole('button', {name:'X is asleep on his back. Wake X gently',exact:true});
+  await nudge.waitFor();
+  assert.equal(await desk.count(),0,'Ordinary room actions stay behind the nap replay');
+  const expectBack = () => back.evaluate(node=>node===node.ownerDocument.activeElement);
+  const monitorHandoff = target => target.evaluate(node=>{
+    if (node!==node.ownerDocument.activeElement) throw Error('Expected the nap action to own focus');
+    const dialog = node.closest('[data-testid="rug-nap-moment"]');
+    delete dialog.dataset.napFocusHandoff;
+    node.addEventListener('blur',event=>{
+      dialog.dataset.napFocusHandoff=event.relatedTarget?.getAttribute('data-testid')??'lost';
+    },{once:true});
+  });
+  const expectHandoff = async () => {
+    assert.equal(await nap.getAttribute('data-nap-focus-handoff'),'nap-replay-exit',
+      'The disappearing nap action hands focus to Back before changing pose or controls');
+    assert.equal(await expectBack(),true);
+  };
+
+  if (width===360) {
+    await nudge.focus();
+    await monitorHandoff(nudge);
+  } else {
+    const choice = width===390 ? nudge : nap.getByRole('button', {name:'Let him sleep',exact:true});
+    await choice.focus();
+    await monitorHandoff(choice);
+    await page.keyboard.press('Enter');
+    await expectHandoff();
+    if (width!==390) await nap.getByText('Letting him sleep',{exact:true}).waitFor();
+  }
+  await nap.getByText(width===390 ? 'Oh. I was only going to close my eyes for a second.'
+    : 'You were here the whole time? …Did I snore?',{exact:true}).waitFor();
+  await nap.getByRole('img',{name:'X is awake and standing on the rug'}).waitFor();
+  await expectHandoff();
+  await page.keyboard.press('Tab');
+  if (width===430) await page.keyboard.press('Tab');
+  const reply = nap.getByRole('button',{name:width===430 ? 'I didn’t see a thing' : 'You looked comfy',exact:true});
+  await monitorHandoff(reply);
+  await page.keyboard.press('Enter');
+  await expectHandoff();
+  await nap.getByText(width===430 ? 'Good. Then you definitely didn’t hear me snore.' : 'I was. Might nap here again.',{exact:true}).waitFor();
+  await page.keyboard.press(width===430 ? 'Escape' : 'Enter');
+  await nap.waitFor({state:'detached'});
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Desk');
+  console.log('PASS '+width+'px: nap choices, natural or gentle wake, reply and return keep keyboard focus in the room');
+}
+
 async function verifyDesktopPlane(browser) {
   const page = await browser.newPage({viewport:{width:1280,height:900}});
   try {
@@ -572,6 +632,8 @@ async function verify(browser, width, height) {
       await focusId('room-rain-opener');
       console.log(`PASS ${width}px: rainy-window Escape cancels trace and clear, leaves zoom, restores focus and keeps saved art`);
     }
+
+    await verifyNapReplay(page,width);
 
     console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);
   } finally {

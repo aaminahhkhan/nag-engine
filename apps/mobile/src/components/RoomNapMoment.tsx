@@ -1,5 +1,5 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomPoseLayout } from './roomPoseLayout';
 import type {WardrobeItemId} from '@foundation/core';
@@ -26,6 +26,14 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,repl
     [phase, letSleep, reply].join(':'));
   const breath = useRef(new Animated.Value(.38)).current;
   const rise = useRef(new Animated.Value(0)).current;
+  const keepReplayFocus = useCallback(() => {
+    if (!replay || Platform.OS !== 'web') return;
+    const panel = panelRef.current as unknown as HTMLElement | null;
+    const active = panel?.ownerDocument.activeElement;
+    if (!panel || !active || !panel.contains(active) || !active.matches('[data-testid^="nap-phase-"]')) return;
+    // Back remains actionable during sleep, stirring and the reply.
+    panel.querySelector<HTMLElement>('[data-testid="nap-replay-exit"]')?.focus({preventScroll:true});
+  }, [panelRef, replay]);
 
   useEffect(()=>{
     if(phase === 'awake') return;
@@ -47,11 +55,12 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,repl
         if (!readRoomForeground()) { pause(); return; }
         timer = undefined;
         finished = true;
+        keepReplayFocus();
         setPhase(phase === 'asleep' ? 'stirring' : 'awake');
       }, remaining);
     });
     return () => { stopObserving(); pause(); };
-  },[phase]);
+  },[phase,keepReplayFocus]);
 
   useEffect(()=>{
     if(!foreground || reduceMotion || phase !== 'asleep') return;
@@ -73,8 +82,14 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,repl
 
   function nudge() {
     if(phase !== 'asleep' || letSleep || !readRoomForeground()) return;
+    keepReplayFocus();
     setNudged(true);
     setPhase('stirring');
+  }
+
+  function answer(choice: Reply) {
+    keepReplayFocus();
+    setReply(choice);
   }
 
   const line = phase === 'stirring' ? (nudged ? 'Mm. I’m up…' : '…Hm?')
@@ -92,7 +107,7 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,repl
     {phase === 'awake' ? <Animated.View style={[styles.awake,
       !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.7,1]})}]}
       accessible accessibilityRole="image" accessibilityLabel="X is awake and standing on the rug"><OutfittedX source={awakeX} outfit={outfit} style={styles.full}/></Animated.View>
-      : <Pressable style={styles.figure} accessibilityRole="button"
+      : <Pressable style={styles.figure} accessibilityRole="button" testID="nap-phase-figure"
         accessibilityLabel={phase === 'asleep' ? (letSleep ? 'X is asleep on his back' : 'X is asleep on his back. Wake X gently') : 'X is sitting up on the rug'}
         disabled={phase !== 'asleep' || letSleep} onPress={nudge}>
         <Image source={phase === 'asleep' ? sleepingX : sittingX} style={styles.sprite} resizeMode="contain" accessible={false} />
@@ -104,20 +119,20 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,repl
     </View>}
     <View style={styles.actions}>
       {phase === 'awake' && reply === null && <>
-        <Pressable accessibilityRole="button" style={styles.button} onPress={()=>setReply('comfy')}>
+        <Pressable accessibilityRole="button" style={styles.button} testID="nap-phase-comfy" onPress={()=>answer('comfy')}>
           <Text style={styles.label}>You looked comfy</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" style={styles.button} onPress={()=>setReply('nothing')}>
+        <Pressable accessibilityRole="button" style={styles.button} testID="nap-phase-nothing" onPress={()=>answer('nothing')}>
           <Text style={styles.label}>I didn’t see a thing</Text>
         </Pressable>
       </>}
       {phase === 'asleep' && !letSleep && <Pressable accessibilityRole="button" style={styles.button}
-        onPress={()=>setLetSleep(true)}>
+        testID="nap-phase-let-sleep" onPress={()=>{keepReplayFocus();setLetSleep(true);}}>
         <Text style={styles.label}>Let him sleep</Text>
       </Pressable>}
       {phase === 'asleep' && letSleep && <Text style={styles.quiet} accessibilityLiveRegion="polite">Letting him sleep</Text>}
       {(replay || phase === 'awake') && <Pressable accessibilityRole="button"
-        style={[styles.button, phase === 'awake' && styles.exit]} onPress={onEnd}>
+        testID="nap-replay-exit" style={[styles.button, phase === 'awake' && styles.exit]} onPress={onEnd}>
         <Text style={styles.label}>Back to room</Text>
       </Pressable>}
     </View>

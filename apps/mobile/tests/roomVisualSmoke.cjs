@@ -436,9 +436,11 @@ async function checkRoom(browser,width,height){
     } else {
       await page.getByRole('button',{name:'Let him sleep'}).click();
       await page.getByText('Letting him sleep',{exact:true}).waitFor({state:'visible'});
+      // Pause while X is still asleep. A screenshot can take longer than
+      // the remaining foreground nap on a busy runner.
+      if(width===390) await simulateVisibility('hidden');
       await page.screenshot({path:path.join(output,prefix+'-quiet-nap.png')});
       if(width===390){
-        await simulateVisibility('hidden');
         await page.waitForTimeout(4050);
         await page.getByRole('button',{name:'X is asleep on his back',exact:true}).waitFor({timeout:500});
         assert.equal(await page.getByText('Letting him sleep',{exact:true}).isVisible(),true);
