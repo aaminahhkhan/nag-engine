@@ -337,3 +337,5 @@ export * from "./planner/chatMode";
 
 export * from "./planner/historicalStudyDay";
 export * from './planner/monthPlan';
+
+export * from './planner/chatChapterPlan';

@@ -2028,6 +2028,11 @@ def named_chapter_revision():
     button("Cancel chapter edit",scroll=True);button("Show all cards",scroll=True)
     assert ui.editable_input("Search cards").get("text")=="Networking Data rates"
     button("Clear card search",scroll=True);button("Chat")
+    fill_chat_command("Study chapters 3–5");button("Send message");ui.scroll_find("Which saved exam and subject?",exact=False)
+    fill_chat_command('Study chapters "Subnetting" for exam Cedar revision exam | Networking');button("Send message")
+    ui.scroll_find("1 selected chapter");ui.scroll_find("Networking: Subnetting");assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None
+    ui.capture("native-chat-chapter-planner")
+    button("Chat");ui.find("Leave this unfinished draft?");button("Discard draft and continue");ui.find("Message X")
     fill_exact("Message X","Add recall cards to Cedar revision exam: Q: Addresses? | A: 32");button("Send message")
     button("Review recall cards",scroll=True);button("Recall batch Networking: Subnetting",scroll=True)
     button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved.",exact=False);button("Chat")

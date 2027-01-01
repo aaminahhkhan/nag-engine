@@ -1,3 +1,4 @@
+import {verifyChatChapterPlanSeed} from '@foundation/core';
 import ProjectCompletionReview from './ProjectCompletionReview';
 import {applyProjectCompletionReview,verifyChatCardCompletionSeed,projectCompletionSummary,type ChatCardCompletionSeed} from '@foundation/core';
 import NamedStudyCreditScreen from './NamedStudyCreditScreen';
@@ -105,7 +106,11 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const archivedCard=focusCard?projects.allCards.find(c=>c.id===focusCard&&c.archived):undefined;
   const [recordReviewActive,setRecordReviewActive]=useState(false);
   const [achievementEvidenceOpen,setAchievementEvidenceOpen]=useState(false);
-  const [detailSection,setDetailSection]=useState<CardSection>(initialArchiveSeed||initialCardOverview||initialDeadlineSeed&&'completionAction'in initialDeadlineSeed?'overview':initialLearningPath?'plan':cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
+  const initialSyllabusSeed=initialDeadlineSeed&&'syllabusChapters'in initialDeadlineSeed?initialDeadlineSeed:undefined;
+  const initialSyllabusValid=ready&&profileReady&&verifyChatChapterPlanSeed(initialSyllabusSeed,projects.ownerId,today,projects.timeZone,cards);
+  const [chapterPlanSeed,setChapterPlanSeed]=useState(()=>initialSyllabusValid?initialSyllabusSeed:undefined);
+  const [detailSection,setDetailSection]=useState<CardSection>(initialSyllabusSeed?'plan':initialArchiveSeed||initialCardOverview||initialDeadlineSeed&&'completionAction'in initialDeadlineSeed?'overview':initialLearningPath?'plan':cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
+  const focusedChapterPlan=!!chapterPlanSeed&&chapterPlanSeed.original.id===focusCard&&detailSection==='plan';
   const [practiceNotice,setPracticeNotice]=useState('');
   useLayoutEffect(()=>setPracticeNotice(''),[focusCard]);
   const shownCards=focusCard?cards.filter(card=>card.id===focusCard):[];
@@ -205,7 +210,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const fileOriginalCurrent=!!progress?.original&&!progress.original.completed&&cards.filter(c=>c.id===progress.id&&JSON.stringify(c)===JSON.stringify(progress.original)).length===1;
   const fileReviewScope=JSON.stringify([progress?.entryId,progress?.owner,progress?.day,progress?.noteDate??null,progress?.zone,progress?.original??null,fileOriginalCurrent,progressStale]);
   const [progressNotice,setProgressNotice]=useState('');
-  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress&&!initialFileCard&&!initialCompletion?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!missedSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
+  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress&&!initialFileCard&&!initialCompletion&&!initialSyllabusValid?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!missedSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
   // A route selected from Chat may mount while the profile/calendar is
   // briefly refreshing. Keep the exact seed private and unavailable until
   // owner/day/zone and saved source bytes are verified, then open once.
@@ -521,7 +526,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const askLeave=(label:string,run:()=>void)=>{if(saving||dueRoundActive||leave)return;if(hasDraft)setLeave({label,run});else run();};
   const discardAndLeave=()=>{
     if(!leave||saving)return;
-    const run=leave.run;setLeave(null);setEditing(null);setProgress(null);setChatDeadline(undefined);setChatRoadmap(undefined);setRevisionEditor(null);setArchiveReview(null);setValidation('');clearMoves();setDraftReset(n=>n+1);setChildDrafts(new Set());run();
+    const run=leave.run;setLeave(null);setEditing(null);setProgress(null);setChatDeadline(undefined);setChatRoadmap(undefined);setRevisionEditor(null);setArchiveReview(null);setValidation('');clearMoves();setChapterPlanSeed(undefined);setDraftReset(n=>n+1);setChildDrafts(new Set());run();
   };
   const openLibrary=()=>{setCompletionNotice('');setRevealSyllabus(null);setRevealLearningPath(null);setArchiveReview(null);setDetailSection('overview');setFocusCard(undefined);setProgressNotice('');setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
   const beginNew=()=>{setArchiveReview(null);setCalendarOpen(false);setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank},ordinary:openOrdinaryReview(null)});setProgress(null);setValidation('');};
@@ -606,6 +611,24 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     };
     return <RecallWorksheetScreen key={worksheet.original.id} seed={worksheet} verify={verify} onBack={()=>{setWorksheetRestore({cardId:worksheet.original.id,view:worksheet.view});setRevealRevision(worksheet.original.id);setDetailSection('practice');setWorksheet(null);}}/>;
   }
+  const renderSyllabusPlanner=(card:ProjectCard)=>card.kind==='exam'&&!card.completed&&!!card.chapters?.length&&
+    <SyllabusStudyReview cards={cards} card={card} today={today} zone={projects.timeZone} saving={saving}
+      initialSelection={chapterPlanSeed?.original.id===card.id?chapterPlanSeed.syllabusChapters:undefined} onDismissInitial={()=>setChapterPlanSeed(undefined)}
+      onSave={async review=>{
+        let blocker='';
+        const owner=projects.ownerId,day=today,zone=projects.timeZone;
+        const guard=()=>focusScope.current.profileReady&&focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&profileDayKey(new Date(),zone)===day;
+        if(!guard())return {ok:false,error:'The profile day or zone changed. Open a fresh study review.'};
+        const ok=await write(existing=>{
+          if(chapterPlanSeed?.original.id===card.id&&!verifyChatChapterPlanSeed(chapterPlanSeed,owner,day,zone,existing)){
+            blocker='The saved chapters changed. Ask X for a fresh review. Nothing was saved.';return existing;
+          }
+          const result=applySyllabusReview(existing,card.id,review,day,zone);
+          if('error'in result){blocker=result.error;return existing;}return result.cards;
+        },guard);
+        if(ok&&!blocker)setChapterPlanSeed(undefined);
+        return {ok:ok&&!blocker,error:blocker||undefined};
+      }}/>;
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>
     <BlueHourHeader title={archiveReview?(archiveReview.action==='archive'?"Archive card":"Restore card"):archivedCard?"Archived card":dueQueueOpen?"Recall practice":calendarVisible?"Card calendar":"Project cards"} back={{label:calendarVisible?'Cards':returnToLater?'Saved plan':returnToFreeAgenda?'Agenda':returnToCheckin||initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>calendarVisible?setCalendarOpen(false):askLeave(returnToLater?'return to saved plan':returnToFreeAgenda?'return to Agenda':returnToCheckin||initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',returnToFreeAgenda?onAgenda:onHome),disabled:saving||dueRoundActive||!!leave}}
       action={keyboardVisible?{label:'Hide keyboard',visibleLabel:'Done typing',onPress:()=>Keyboard.dismiss()}:(!missedSeedPending&&!calendarVisible&&!dueQueueOpen&&!folderOpen&&!editorOpen&&!archivedCard&&(!libraryOpen||libraryFilter!=='archived'))?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
@@ -625,7 +648,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       <Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} visibleLabel={returnToLater?"Saved plan":returnToTimeline?"Timeline":"Agenda"} compact secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/>
       {ready&&<Action label="Open card calendar" visibleLabel="Calendar" compact secondary disabled={saving||!profileReady} onPress={()=>setCalendarOpen(true)}/>}
       {ready&&(cards.length>0||folderPickerAvailable())&&<Action label="Check project files" visibleLabel="File clues" compact secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
-      {!!focusCard&&!archivedCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label={calendarOpen?"Back to card calendar":"Show all cards"} secondary onPress={()=>askLeave(calendarOpen?'return to card calendar':'show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
+      {!!focusCard&&!archivedCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&!focusedChapterPlan&&<View style={styles.row}><Action label={calendarOpen?"Back to card calendar":"Show all cards"} secondary onPress={()=>askLeave(calendarOpen?'return to card calendar':'show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
       {ready && !dueQueueOpen && !editorOpen && !!focusCard && !shownCards.length && !archivedCard && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && (!deadlineReview||projects.reminderStatus.tone==='warning') && ((!archiveReview&&!archivedCard)||projects.reminderStatus.tone==='warning') && (!detailOpen||detailSection!=='plan'||shownCards[0]?.kind!=='exam'||shownCards[0]?.completed) && <StudyReminderNotice status={projects.reminderStatus}/>}
       {!!error && (!projects.recovery||editorOpen||dueQueueOpen||calendarVisible) && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
@@ -821,12 +844,12 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
 
       {sortProjectCards(chatRoadmap||revisionEditor||dueQueueOpen||folderOpen?[]:shownCards).map((card: ProjectCard) => <View key={card.id+'-'+draftReset} testID="project-card-detail" style={[styles.card,editorOpen&&styles.hidden]} accessibilityElementsHidden={editorOpen} importantForAccessibility={editorOpen?'no-hide-descendants':'auto'} aria-hidden={editorOpen}>
-        <View style={[styles.detailHero,(detailSection==='records'||detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&styles.compactRecallHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
+        <View style={[styles.detailHero,(focusedChapterPlan||detailSection==='records'||detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&styles.compactRecallHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
           <View style={styles.detailHeadingRow}><QuestArtBadge id={card.completed?'achievements':card.kind==='exam'?'cards':'plan'} tone={card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care} inset/><View style={styles.detailHeadingCopy}><Text style={[styles.label,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
-          <Text style={[styles.detailHeading,(detailSection==='records'||detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&styles.compactRecallTitle,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
+          <Text style={[styles.detailHeading,(focusedChapterPlan||detailSection==='records'||detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&styles.compactRecallTitle,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
           {!(detailSection==='records'||detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&<>
           <ProjectCardStatus card={card} today={profileReady?today:null} showProgress={detailSection==='overview'}/>
-          <Text style={[styles.copy,styles.nextStep,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
+          {!focusedChapterPlan&&<Text style={[styles.copy,styles.nextStep,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>}
           </>}
         </View>
         {detailSection==='overview'&&<View style={styles.row}>
@@ -857,6 +880,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           {card.focusSession?<Text style={styles.muted}>Log or discard the focus session before archiving.</Text>:<Action label="Archive card" secondary disabled={saving||!ready||!profileReady||childDrafts.size>0} onPress={()=>openArchiveReview(card,'archive')}/>}
         </View>}
         {detailSection==='plan'&&<>
+        {initialSyllabusSeed?.original.id===card.id&&renderSyllabusPlanner(card)}
         {card.kind==='exam'&&<ExamSyllabus card={card} initialOpen={revealSyllabus===card.id} today={today} timeZone={projects.timeZone} saving={saving}
           onSave={async(chapter,expected)=>{
             let blocker='',changed=false;
@@ -889,15 +913,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             }));
             return {ok:ok&&!blocker,error:blocker||undefined};
           }}/>}
-        {card.kind==='exam'&&!card.completed&&!!card.chapters?.length&&<SyllabusStudyReview cards={cards} card={card} today={today} zone={projects.timeZone} saving={saving}
-          onSave={async review=>{
-            let blocker='';
-            const ok=await write(existing=>{
-              const result=applySyllabusReview(existing,card.id,review,profileDayKey(new Date(),projects.timeZone)??today,projects.timeZone);
-              if('error'in result){blocker=result.error;return existing;}return result.cards;
-            });
-            return {ok:ok&&!blocker,error:blocker||undefined};
-          }}/>}
+        {initialSyllabusSeed?.original.id!==card.id&&renderSyllabusPlanner(card)}
         {card.kind === 'exam' && !card.completed && <WeeklyStudyPlan plan={card.studyPlan} reminderStatus={projects.reminderStatus}
           deadline={card.dueDate} today={today} timeZone={projects.timeZone} saving={saving}
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}

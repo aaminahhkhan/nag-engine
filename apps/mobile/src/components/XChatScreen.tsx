@@ -1,3 +1,4 @@
+import {parseChatChapterPlan,makeChatChapterPlanSeed,verifyChatChapterPlanSeed} from '@foundation/core';
 import {chatTaskReminderRead,explainTaskReminder,isPrivateTaskReminderQuestion,type ChatTaskReminderSource} from '@foundation/core';
 import {chatRewardRead,chatRewardExplanation,type ProgressionRules} from '@foundation/core';
 import MonthPlanPanel from './MonthPlanPanel';
@@ -241,7 +242,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const listeningActive=!!listeningScope&&active&&listeningScope.owner===ownerId&&listeningScope.day===today&&listeningScope.zone===timeZone&&profileDayKey(new Date(),timeZone)===today;
   useEffect(()=>{if(listeningScope&&!listeningActive)setListeningScope(null);},[listeningScope,listeningActive]);
 
-  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateTaskReminderQuestion(input)||isPrivateAchievementMemoryText(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||isPrivateCardCompletionText(input)||isPrivateNamedFocusText(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateTaskReminderQuestion(input)||isPrivateAchievementMemoryText(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||isPrivateCardCompletionText(input)||isPrivateNamedFocusText(input)||parseChatChapterPlan(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   // Only verified, owner-scoped metadata leaves the already-mounted history
@@ -736,7 +737,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     return intent.kind==='named-focus'?{owner,day,zone,original:card,focusMinutes:intent.request.minutes}:intent.kind==='completion'?{owner,day,zone,original:card,completionAction:intent.request.action}:intent.kind==='check-in'?{owner,day,zone,original:card,checkInOn:intent.request.checkInOn}:intent.kind==='card-next-task'?makeCardNextTaskSeed(card,owner,day,zone,intent.request):intent.kind==='learning-task'?makeLearningScheduleSeed(card,owner,day,zone,intent.request.targetDay):intent.kind==='file'?{owner,day,zone,original:card,fileReview:true}:intent.kind==='progress'?{owner,day,zone,original:card,progressNote:intent.request.progressNote,...(intent.request.reportedStudy?{reportedStudy:intent.request.reportedStudy}:{})}:intent.kind==='next-step'?{owner,day,zone,original:card,nextStep:intent.request.nextStep}:intent.kind==='deadline'?{owner,day,zone,original:card,deadline:intent.request.deadline}:intent.kind==='revision'?{owner,day,zone,original:card,revisionText:intent.request.text}:{owner,day,zone,original:card,text:intent.request.text,...(intent.request.template?{template:intent.request.template}:{})};
   }
   function verifyCardSeed(seed:ChatCardReviewSeed|ChatLearningRoadmapSeed|ChatRevisionBatchSeed|LearningScheduleSeed|CardNextTaskSeed|NamedFocusSeed,owner:string,day:string,zone:string,cards:readonly ProjectCard[]){
-    return 'focusMinutes'in seed?verifyNamedFocusSeed(seed,owner,day,zone,cards):'completionAction'in seed?verifyChatCardCompletionSeed(seed,owner,day,zone,cards):'nextTaskTitle'in seed?verifyCardNextTaskSeed(seed,owner,day,zone,cards):'targetDay'in seed?verifyLearningScheduleSeed(seed,owner,day,zone,cards):'fileReview'in seed?verifyChatCardFileSeed(seed,owner,day,zone,cards):'progressNote'in seed?verifyChatCardProgressSeed(seed,owner,day,zone,cards):('deadline'in seed||'nextStep'in seed||'checkInOn'in seed)?verifyChatCardReviewSeed(seed,owner,day,zone,cards):'revisionText'in seed?verifyChatRevisionBatchSeed(seed,owner,day,zone,cards):verifyChatLearningRoadmapSeed(seed,owner,day,zone,cards);
+    return 'syllabusChapters'in seed?verifyChatChapterPlanSeed(seed,owner,day,zone,cards):'focusMinutes'in seed?verifyNamedFocusSeed(seed,owner,day,zone,cards):'completionAction'in seed?verifyChatCardCompletionSeed(seed,owner,day,zone,cards):'nextTaskTitle'in seed?verifyCardNextTaskSeed(seed,owner,day,zone,cards):'targetDay'in seed?verifyLearningScheduleSeed(seed,owner,day,zone,cards):'fileReview'in seed?verifyChatCardFileSeed(seed,owner,day,zone,cards):'progressNote'in seed?verifyChatCardProgressSeed(seed,owner,day,zone,cards):('deadline'in seed||'nextStep'in seed||'checkInOn'in seed)?verifyChatCardReviewSeed(seed,owner,day,zone,cards):'revisionText'in seed?verifyChatRevisionBatchSeed(seed,owner,day,zone,cards):verifyChatLearningRoadmapSeed(seed,owner,day,zone,cards);
   }
   const deadlineStale=!!deadlineChoices&&(deadlineChoices.owner!==ownerId||deadlineChoices.day!==today||deadlineChoices.zone!==timeZone||!projectsReady||
     deadlineChoices.cards.some(card=>!verifyCardSeed(seedFor(card,deadlineChoices.intent,deadlineChoices.owner,deadlineChoices.day,deadlineChoices.zone),ownerId,today,timeZone,projects)));
@@ -806,6 +807,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         if(hasSameProgressNote(card,seed.day,seed.progressNote)){say('That progress note is already saved for today. Nothing changed.');return;}
         say('Here’s your note for “'+card.title+'”. Check it before saving to today’s progress history. It won’t mark anything complete.');
         onCardDeadline?.(seed);
+      }else if('syllabusChapters'in seed){onCardDeadline?.(seed);
       }else if('revisionText'in seed){
         say('I’ve opened the recall cards for “'+card.title+'”. Review your questions and answers before saving.');
         onRevisionBatch?.(seed);
@@ -1625,6 +1627,25 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setMonthContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setDatedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
+    const chapterPlan=parseChatChapterPlan(trimmed);
+    if(chapterPlan){
+      setMessages(previous=>[...previous,{from:'you',text:'Review a private chapter study plan'}]);
+      if(learningDraftLive.current.blocked||liveStudyStatus||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(chapterPlan.kind==='clarify'){say('Which saved exam and subject? Try “Study chapters 3–5 in Algorithms for exam Midterm” or “Study chapters "Sorting", "Graphs" for exam Midterm | Algorithms”. I won’t guess chapter numbers or study time.');return;}
+      if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!onCardDeadline||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved cards right now. Reload Cards and ask again. Nothing changed.');return;}
+      const seed=makeChatChapterPlanSeed(projects,chapterPlan.request,ownerId,today,timeZone);
+      if(!seed){say('I couldn’t find every requested chapter uniquely available in that saved exam and subject. Check Cards for the exact names, remaining study and exam date. Nothing changed.');setShowCardsLink(true);return;}
+      const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening('exam');
+      const exact=()=>{const live=learningDraftLive.current;return live.active&&live.projectsReady&&!live.busy&&!live.offlineAgenda&&!live.agendaLoading&&!live.taskError&&!live.input.trim()&&profileDayKey(new Date(),seed.zone)===seed.day&&verifyChatChapterPlanSeed(seed,live.ownerId,live.today,live.timeZone,live.projects);};
+      void (async()=>{try{
+        const ok=await onVerifyCards(projects);
+        if(serial!==deadlineSerial.current)return;
+        if(!ok||!exact()){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');return;}
+        composerRef.current?.blur();Keyboard.dismiss();say('I found those saved chapters. Choose the days and minutes you can spare, then review. Nothing has been scheduled yet.');onCardDeadline(seed);
+      }catch{if(serial===deadlineSerial.current)say('I couldn’t verify the saved chapters. Nothing changed.');}
+      finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}})();
+      return;
+    }
     const statusBatch=parseChatTaskStatusBatch(trimmed);
     if(statusBatch){
       // Invalid mixed statements may include a private card command.
@@ -1715,7 +1736,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!topic){say('Try “Talk with local AI: [your message]”. Nothing was sent.');return;}
       if(!socialReady){say('Finish or close your current review first. Nothing was sent.');return;}
       if(!aiConfig){say('Local AI is off or not configured. We can still talk with rules. Nothing was sent.');return;}
-      if(isPrivateCardReferenceText(topic)||isPrivateReportedStudyText(topic)||isPrivateCardCompletionText(topic)||isPrivateNamedFocusText(topic)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
+      if(isPrivateCardReferenceText(topic)||isPrivateReportedStudyText(topic)||isPrivateCardCompletionText(topic)||isPrivateNamedFocusText(topic)||parseChatChapterPlan(topic)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
         say('Keep that request in the private planner or memory review instead. Nothing was sent.');return;
       }
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
