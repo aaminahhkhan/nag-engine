@@ -8,7 +8,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 const PREVIEW_LIMIT=4;
 /** Read-only spotlight of the same rows shown in today's Agenda. Keep the
  * complete list and all real task controls in the canonical Agenda screen. */
-export default function TaskSpotlightPanel({seed,rows,allRows,onOpen,onClose}:{seed:TaskSpotlightSeed;rows:HomeTaskItem[]|null;allRows:readonly HomeTaskItem[];onOpen:()=>void;onClose:()=>void}){
+export default function TaskSpotlightPanel({seed,rows,allRows,onOpen,onClose,checking=false}:{seed:TaskSpotlightSeed;rows:HomeTaskItem[]|null;allRows:readonly HomeTaskItem[];onOpen:()=>void;onClose:()=>void;checking?:boolean}){
  const styles=usePaletteStyles(base),art=usePaletteStyles(buttons);
  const pick=taskSpotlightSelection(seed.kind);
  const tone=seed.kind==='done'?meaning.done:seed.kind==='skipped'?meaning.muted:seed.kind==='important'?meaning.pending:seed.kind==='needs-details'?meaning.deadline:seed.kind==='light'?meaning.care:meaning.plan;
@@ -24,8 +24,8 @@ export default function TaskSpotlightPanel({seed,rows,allRows,onOpen,onClose}:{s
    <Text accessibilityLiveRegion="polite" style={styles.count}>{rows.length} matching task{rows.length===1?'':'s'}</Text>}
   {/* The canonical route is the one primary action. Keep it beside the
       result count, above a preview that may exceed a narrow phone's feed. */}
-  <Pressable accessibilityRole="button" disabled={rows===null} accessibilityState={{disabled:rows===null}} onPress={onOpen} style={({pressed})=>[styles.open,art.primary,rows===null&&styles.disabled,pressed&&art.pressed]}>
-   <Text style={styles.buttonText}>Open these in Agenda</Text>
+  <Pressable accessibilityRole="button" disabled={rows===null||checking} accessibilityState={{disabled:rows===null||checking,busy:checking}} onPress={onOpen} style={({pressed})=>[styles.open,art.primary,(rows===null||checking)&&styles.disabled,pressed&&art.pressed]}>
+   <Text style={styles.buttonText}>{checking?'Checking saved tasks…':'Open these in Agenda'}</Text>
   </Pressable>
   {rows!==null&&<>
    {preview.map(task=>{

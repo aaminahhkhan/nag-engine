@@ -26,7 +26,7 @@ export function conversationIntent(message:string):ConversationIntent|null {
  // explicit list request. Require today's task/list context; do not treat
  // an unqualified "how many?" as a reference to a previous review.
  const counts=s.replace(/^x,? /,'').replace(/ please$/,'');
- if(/^how many (?:tasks|to-dos) (?:(?:are )?(?:still )?(?:left|pending|unfinished|open|done|completed|skipped)|do i (?:still )?have left|have i (?:checked off|skipped|not finished))(?: (?:for )?today)$/.test(counts)
+ if(/^how many (?:tasks|to-dos) (?:(?:are )?(?:still )?(?:left|pending|unfinished|open|done|completed|skipped)|do i (?:still )?have left|have i (?:checked off|skipped|not finished|finished|done|completed))(?: (?:for )?today)$/.test(counts)
    ||/^how many (?:pending|unfinished|open|remaining|completed|done|skipped) (?:tasks|to-dos)(?: (?:do i (?:still )?have|are there))? (?:for )?today$/.test(counts))return 'today_count';
  if(/^(i'm stuck|im stuck|i am stuck|i can't focus|i cant focus|i cannot focus|i keep procrastinating|i don't know where to start|i dont know where to start|too much to do|i have too much to do)( right now| today)?$/.test(s))return 'stuck';
  if(/^(i'm|im|i am|i feel|feeling) (really |so |very |a bit )?(sad|lonely|upset|down)( today| right now)?$/.test(s))return 'low_mood';

@@ -358,3 +358,4 @@ export * from './planner/roadmapDeadline';
 export * from './planner/nowPlan';
 
 export * from './prayers/prayerToday';
+export * from './planner/todayListFollowup';

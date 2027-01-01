@@ -37,6 +37,8 @@ import {parseNamedCardNotes,namedNotesCandidates,type CardNotesReadRequest} from
 import {chatQuietPauseIntent,type QuietPauseMinutes} from '@foundation/core';
 import {taskSpotlightIntent,taskSpotlightRows,taskSpotlightScopeCurrent,taskSpotlightReply,validTodayTaskSource,type TaskSpotlightSeed} from '@foundation/core';
 import TaskSpotlightPanel from './TaskSpotlightPanel';
+import {todayListKind,todayListSignature,todayListFollowup,todayListReferenceCurrent,TODAY_LIST_LIFETIME,type TodayListReference} from '@foundation/core';
+import {verifyTodayListReference} from '../lib/todayListFollowupReads';
 import {parseMemoryManagement,makeMemoryManagementSeed,type MemoryManagementSeed} from '@foundation/core';
 import {parseProtectedDateRequest,protectedDateChoices,type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
 import {parseChatStudyStatus,makeStudyStatusReview,verifyStudyStatusReview,type StudyStatusReview,type StudyStatusChoice} from '@foundation/core';
@@ -1728,28 +1730,50 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
   useEffect(()=>{if(!clockChoice)return;const timer=setTimeout(()=>{if(clockChoiceRef.current===clockChoice)keepClockChoice(null);},Math.max(0,120_000-(Date.now()-clockChoice.openedAt)));return()=>clearTimeout(timer);},[clockChoice]);
   const [taskSpotlight,setTaskSpotlight]=useState<TaskSpotlightSeed|null>(null);
   const spotlightRef=useRef<TaskSpotlightSeed|null>(null);
-  const keepTaskSpotlight=(seed:TaskSpotlightSeed|null)=>{spotlightRef.current=seed;setTaskSpotlight(seed);};
-  const spotlightReady=()=>{const live=learningDraftLive.current;return live.active&&!live.blocked&&!live.agendaLoading&&!live.busy&&!live.taskError&&!live.offlineAgenda&&weekCalendarReady;};
+  const todayReference=useRef<TodayListReference|null>(null);
+  const followupController=useRef<AbortController|null>(null);
+  const [verifiedFollowup,setVerifiedFollowup]=useState<TodayListReference|null>(null);
+  const [followupInvalid,setFollowupInvalid]=useState(false);
+  const [followupChecking,setFollowupChecking]=useState(false);
+  const cancelListRead=()=>{followupController.current?.abort();followupController.current=null;setFollowupChecking(false);};
+  const keepTaskSpotlight=(seed:TaskSpotlightSeed|null)=>{spotlightRef.current=seed;setTaskSpotlight(seed);setVerifiedFollowup(null);setFollowupInvalid(false);};
+  const clearListContext=()=>{todayReference.current=null;cancelListRead();keepTaskSpotlight(null);};
+  const spotlightCalendarReady=useRef(weekCalendarReady);spotlightCalendarReady.current=weekCalendarReady;
+  const spotlightReady=()=>{const live=learningDraftLive.current;return live.active&&!live.blocked&&!live.agendaLoading&&!live.busy&&!live.taskError&&!live.offlineAgenda&&spotlightCalendarReady.current;};
   const verifySpotlightScope=(seed:TaskSpotlightSeed)=>{const live=learningDraftLive.current;return live.active&&taskSpotlightScopeCurrent(seed,live.ownerId,live.today,live.timeZone,new Date());};
   // The lightweight count/plan reply and filtered read use the same loaded
   // canonical day. A partial, unavailable, foreign-day or duplicate source
   // must not masquerade as a valid empty list. Count-only reads may happen
   // while another review is open without displacing that review.
-  const readTodayReply=(intent:TodayConversationIntent,recent:readonly string[])=>{
+  const readTodayReply=(intent:TodayConversationIntent,recent:readonly string[],question:string)=>{
     const live=learningDraftLive.current,seed:TaskSpotlightSeed={owner:ownerId,day:today,zone:timeZone,kind:'open'};
     if(!live.active||live.agendaLoading||live.busy||live.taskError||live.offlineAgenda||!weekCalendarReady||
        !verifySpotlightScope(seed)||!validTodayTaskSource(live.tasks,today,new Date()))
       return 'I can’t see your complete Agenda right now. Refresh it and ask me again.';
-    return todayChatReply(intent,live.tasks,now,recent,voice);
+    const reply=todayChatReply(intent,live.tasks,now,recent,voice);
+    const signature=todayListSignature(live.tasks,today,new Date());
+    if(spotlightReady()&&signature!==null){
+      todayReference.current={owner:ownerId,day:today,zone:timeZone,at:Date.now(),question,answer:reply,messages:messages.length+2,signature,kind:todayListKind(question,intent)};
+    }
+    return reply;
   };
-  useEffect(()=>{keepTaskSpotlight(null);return()=>{spotlightRef.current=null;};},[ownerId,today,timeZone,active]);
-  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active'){keepClockChoice(null);keepTaskSpotlight(null);}});return()=>subscription.remove();},[]);
-  const spotlightMatches=taskSpotlight&&verifySpotlightScope(taskSpotlight)&&spotlightReady()?taskSpotlightRows(tasks,today,taskSpotlight.kind,now):null;
+  useEffect(()=>{clearListContext();return()=>{todayReference.current=null;followupController.current?.abort();spotlightRef.current=null;};},[ownerId,today,timeZone,active]);
+  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active'){keepClockChoice(null);clearListContext();}});return()=>subscription.remove();},[]);
+  const followupSourceCurrent=(ref:TodayListReference)=>{
+    const live=learningDraftLive.current,at=new Date();
+    return spotlightReady()&&live.ownerId===ref.owner&&live.today===ref.day&&live.timeZone===ref.zone&&profileDayKey(at,ref.zone)===ref.day&&+at>=ref.at&&+at-ref.at<TODAY_LIST_LIFETIME&&todayListSignature(live.tasks,ref.day,at)===ref.signature;
+  };
+  useEffect(()=>{if(!verifiedFollowup)return;const timer=setTimeout(()=>{cancelListRead();setFollowupInvalid(true);},Math.max(0,TODAY_LIST_LIFETIME-(Date.now()-verifiedFollowup.at)));return()=>clearTimeout(timer);},[verifiedFollowup]);
+  const spotlightMatches=taskSpotlight&&verifySpotlightScope(taskSpotlight)&&spotlightReady()&&(!verifiedFollowup||!followupInvalid&&followupSourceCurrent(verifiedFollowup))?taskSpotlightRows(tasks,today,taskSpotlight.kind,now):null;
   const reminderContext=useRef<{title:string;owner:string;day:string;zone:string;openedAt:number}|null>(null);
   useEffect(()=>{reminderContext.current=null;return()=>{reminderContext.current=null;};},[ownerId,today,timeZone,active]);
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    // Any submitted turn consumes the earlier reference and aborts an
+    // outstanding private read. The last authored pair is checked below.
+    const priorList=todayReference.current;
+    todayReference.current=null;cancelListRead();if(verifiedFollowup)keepTaskSpotlight(null);
     // An exact question about X is informational. Answer before consuming
     // a pending review, model offer or task reference. No action or request.
     const modeQuestion=chatModeQuestion(trimmed);
@@ -2120,7 +2144,37 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     const countToday=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic&&conversationIntent(trimmed)==='today_count';
     if(countToday){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      say(readTodayReply('today_count',messages.filter(m=>m.from==='x').map(m=>m.text)));return;
+      say(readTodayReply('today_count',messages.filter(m=>m.from==='x').map(m=>m.text),trimmed));return;
+    }
+    const listKind=priorList&&!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?todayListFollowup(trimmed,priorList.kind):null;
+    if(priorList&&listKind){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(!todayListReferenceCurrent(priorList,ownerId,today,timeZone,new Date(),messages)||!followupSourceCurrent(priorList)||!onTaskSpotlight||breakRef.current){
+        say('That task list is no longer current. Ask me for today’s saved tasks again. Nothing changed.');return;
+      }
+      // A count alone doesn't displace an optional choice. Once the user
+      // explicitly asks for its list, keep only that review, like the
+      // ordinary task spotlight. No remaining free-time action may compete.
+      setRestOfferUntil(null);setRestOfferEnds(null);setFreeUntil(null);cancelRestFollow();setBreakMenu(false);setShowCardsLink(false);
+      if(listKind==='clarify'){
+        const answer='Which list do you mean: tasks left, completed, or skipped?';
+        todayReference.current={...priorList,question:trimmed,answer,messages:messages.length+2,kind:'clarify'};
+        say(answer);return;
+      }
+      const controller=new AbortController();followupController.current=controller;setFollowupChecking(true);
+      const current=()=>followupController.current===controller&&!controller.signal.aborted&&followupSourceCurrent(priorList);
+      void verifyTodayListReference(priorList,current,controller.signal).then(ok=>{
+        if(followupController.current!==controller||controller.signal.aborted)return;
+        const stillCurrent=current();followupController.current=null;setFollowupChecking(false);
+        if(!ok||!stillCurrent){say('Your saved task list may have changed. Refresh Agenda and ask again. Nothing changed.');return;}
+        const seed:TaskSpotlightSeed={owner:priorList.owner,day:priorList.day,zone:priorList.zone,kind:listKind};
+        const matches=taskSpotlightRows(learningDraftLive.current.tasks,seed.day,seed.kind,new Date());
+        if(!matches){say('I can’t verify those saved tasks. Ask again after refreshing Agenda.');return;}
+        if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
+        revealNewTaskReview.current=true;keepTaskSpotlight(seed);setVerifiedFollowup(priorList);
+        say(taskSpotlightReply(seed.kind,matches.length));
+      });
+      return;
     }
     const spotlightKind=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?taskSpotlightIntent(trimmed):null;
     if(spotlightKind){
@@ -3036,7 +3090,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     if(syllabus.review){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       const casual=conversationIntent(trimmed);
-      if(casual==='today_plan'||casual==='today_progress'||casual==='today_count')say(readTodayReply(casual,messages.filter(m=>m.from==='x').map(m=>m.text)));
+      if(casual==='today_plan'||casual==='today_progress'||casual==='today_count')say(readTodayReply(casual,messages.filter(m=>m.from==='x').map(m=>m.text),trimmed));
       else if(casual)say(chooseVoice(casual,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
       else say('Your syllabus review is still open. Use the review below to add or discard the chapters. Nothing was changed.');
       return;
@@ -3296,7 +3350,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     if(conversational){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(conversational==='today_plan'||conversational==='today_progress'||conversational==='today_count'){
-        say(readTodayReply(conversational,recentReplies));
+        say(readTodayReply(conversational,recentReplies,trimmed));
       }else {
         if(conversational==='story_invite'&&!socialReady){say('Your review is still open. Finish or close it first, then we can talk. Nothing changed.');return;}
         saySocial(conversational,recentReplies);
@@ -4327,15 +4381,27 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
           </View>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={()=>{if(historyChoiceRef.current===historyChoice){keepHistoryChoice(null);say('Okay. We can leave the history for later.');}}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
         </View>}
+        {followupChecking&&!taskSpotlight&&<Text accessibilityLiveRegion="polite" style={styles.freeChoiceHint}>Checking your saved tasks…</Text>}
         {taskSpotlight&&verifySpotlightScope(taskSpotlight)&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;
           if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
-        }}><TaskSpotlightPanel seed={taskSpotlight} rows={spotlightMatches} allRows={tasks}
-          onClose={()=>{if(spotlightRef.current===taskSpotlight){keepTaskSpotlight(null);say('Okay. Your saved Agenda is unchanged.');}}}
+        }}><TaskSpotlightPanel seed={taskSpotlight} rows={spotlightMatches} allRows={tasks} checking={followupChecking}
+          onClose={()=>{if(spotlightRef.current===taskSpotlight){clearListContext();say('Okay. Your saved Agenda is unchanged.');}}}
           onOpen={()=>{
             if(spotlightRef.current!==taskSpotlight||!verifySpotlightScope(taskSpotlight)||!spotlightReady())return;
             if(learningDraftLive.current.input.trim()){say('You still have an unsent message. Send it or clear it before opening Agenda.');return;}
             const current=taskSpotlightRows(learningDraftLive.current.tasks,today,taskSpotlight.kind,new Date());
+            if(verifiedFollowup){
+              if(followupInvalid||!followupSourceCurrent(verifiedFollowup)||followupController.current)return;
+              const controller=new AbortController();followupController.current=controller;setFollowupChecking(true);
+              const stillCurrent=()=>followupController.current===controller&&!controller.signal.aborted&&spotlightRef.current===taskSpotlight&&followupSourceCurrent(verifiedFollowup)&&!learningDraftLive.current.input.trim();
+              void verifyTodayListReference(verifiedFollowup,stillCurrent,controller.signal).then(ok=>{
+                if(followupController.current!==controller||controller.signal.aborted)return;
+                const valid=stillCurrent();followupController.current=null;setFollowupChecking(false);
+                if(ok&&valid&&onTaskSpotlight?.(taskSpotlight)){keepTaskSpotlight(null);return;}
+                setFollowupInvalid(true);say('Your saved task list may have changed. Refresh Agenda and ask again. Nothing changed.');
+              });return;
+            }
             if(current&&onTaskSpotlight?.(taskSpotlight))keepTaskSpotlight(null);
             else say('I can’t open that view right now. Try again when Agenda is ready.');
           }}/></View>}

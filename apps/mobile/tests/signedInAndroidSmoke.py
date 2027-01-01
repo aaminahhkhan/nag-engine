@@ -1370,6 +1370,11 @@ def quick_chat_tools():
     # Today source without a model, reward or task status write.
     fill_chat_command("How many tasks are still pending today?");button("Send message")
     ui.scroll_find("in today’s saved task list.",exact=False);ui.capture("native-task-natural-count")
+    fill_chat_command("Which ones?");button("Send message")
+    ui.scroll_find("Open tasks");ui.scroll_find("Open these in Agenda");ui.capture("native-task-count-followup")
+    button("Open these in Agenda",scroll=True);ui.scroll_find("Open tasks");button("Filter & find",scroll=True)
+    ui.scroll_find("Show open tasks");assert ui.find("Show open tasks",checkable=True).get("checked")=="true"
+    ui.capture("native-task-count-followup-agenda");button("← Chat");ui.find("Message X")
     # Standard native fixture supplies no task earning model. Explain
     # that verified rules are unavailable; never invent focus-mode credit.
     fill_chat_command("Why didn't I get coins for finishing my tasks?");button("Send message")
