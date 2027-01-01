@@ -1256,6 +1256,15 @@ class Handler(BaseHTTPRequestHandler):
             if endpoint.startswith("rpc/") and self.command == "POST":
                 return self.rpc(endpoint[4:], a, b)
             if self.command == "GET":
+                # Explicit isolated export contract. Normal startup and other
+                # fixture journeys retain their own narrower read handlers.
+                if os.environ.get("LIFEQUEST_QA_ACCOUNT_ARCHIVE")=="1" and endpoint in ("events","nag_log") and q.get("select")==["*"]:
+                    if q.get("user_id")!=["eq."+owner] or q.get("order")!=["id.asc"] or q.get("limit")!=["200"] or "offset" in q:
+                        return self.reject("Exact owner archive read required",403)
+                    count=205 if email==EXISTING and endpoint=="events" else 1 if email==PRAYER_USER and endpoint=="events" else 0
+                    rows=[{"id":"00000000-0000-4000-8000-"+str(i+1).zfill(12),"user_id":owner,"event_type":"fictional_archive_event","payload":{"label":("River" if email==EXISTING else "Willow")+" archive "+str(i+1)}} for i in range(count)]
+                    filtered=get_filtered(rows,q)
+                    return self.respond(filtered[:200],count=len(filtered) if "count=exact" in self.headers.get("Prefer","") else None)
                 if endpoint == "profiles":
                     return self.respond(a["profile"])
                 if endpoint == "user_state":

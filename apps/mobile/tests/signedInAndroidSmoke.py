@@ -1497,7 +1497,13 @@ def quick_chat_tools():
         assert ui.matching_node(tree,label,exact=True,checkable=False) is None
     ui.capture("chat-local-history-deleted-restart")
     button("Home")
-    button("Settings");button("Your data & privacy",scroll=True);button("Privacy checkup",scroll=True)
+    button("Settings");button("Your data & privacy",scroll=True)
+    button("Saved in your account");button("Cloud X interaction history",scroll=True);button("Prepare export")
+    ui.scroll_find("Cloud X interaction history: 0 records")
+    button("Show record breakdown",scroll=True);ui.scroll_find("X activity events: 0 records");ui.scroll_find("Nag history: 0 records")
+    ui.capture("native-archive-exact-empty-review");button("Discard prepared copy",scroll=True)
+    button("Only on this device",scroll=True)
+    button("Privacy checkup",scroll=True)
     ui.scroll_find("Off on this device");ui.capture("native-privacy-checkup")
     button("Manage saved chat",scroll=True);ui.scroll_find("History is off");ui.find("Saved chat")
     assert ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False) is None

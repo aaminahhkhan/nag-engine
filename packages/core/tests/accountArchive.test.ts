@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {archiveDeviceKeys,archiveCloudTables,validateArchivePage,validateArchiveMemory,validateArchiveFocus,makeAccountArchive,checkArchiveSize} from '../src/planner/accountArchive';
+import {archiveDeviceKeys,archiveCloudTables,validateArchivePage,validateCountedArchivePage,archiveRecordBreakdown,validateArchiveMemory,validateArchiveFocus,makeAccountArchive,checkArchiveSize} from '../src/planner/accountArchive';
 
 describe('account privacy archive',()=>{
  const a='owner-a',b='owner-ab',key=(kind:string,owner:string)=>`@lifequest/${kind}/v1/${owner}`;
@@ -41,6 +41,23 @@ describe('account privacy archive',()=>{
   for(const invalid of [null,[{user_id:b,id:'1'}],[{user_id:a,id:1}],[rows[1],rows[0]],[rows[0],rows[0]]])
    expect(()=>validateArchivePage(invalid,a,'id',null)).toThrow();
   expect(()=>validateArchivePage([rows[1]],a,'id','2')).toThrow();
+ });
+ it('verifies exact remaining counts, short pages, empty and boundary pages',()=>{
+  const rows=[{user_id:a,id:'1'},{user_id:a,id:'2'}];
+  expect(validateCountedArchivePage(rows,a,'id',null,3,null,2,10)).toEqual({rows,remaining:1});
+  const last=[{user_id:a,id:'3'}];
+  expect(validateCountedArchivePage(last,a,'id','2',1,1,2,10)).toEqual({rows:last,remaining:0});
+  expect(validateCountedArchivePage([],a,'id',null,0,null,2,10)).toEqual({rows:[],remaining:0});
+  expect(validateCountedArchivePage(rows,a,'id',null,2,null,2,10).remaining).toBe(0);
+  for(const value of [null,undefined,'2',NaN,-1,1.5,Infinity,11])expect(()=>validateCountedArchivePage(rows,a,'id',null,value,null,2,10)).toThrow('No partial file');
+  expect(()=>validateCountedArchivePage(rows.slice(0,1),a,'id',null,3,null,2,10)).toThrow('No partial file');
+  expect(()=>validateCountedArchivePage([],a,'id','2',1,1,2,10)).toThrow('No partial file');
+  expect(()=>validateCountedArchivePage(last,a,'id','2',1,2,2,10)).toThrow('No partial file');
+  expect(()=>validateCountedArchivePage([{...last[0],user_id:b}],a,'id','2',1,1,2,10)).toThrow('Nothing was prepared');
+ });
+ it('describes selected counts without exposing a row value or its identity',()=>{
+  expect(archiveRecordBreakdown({id:'cloud-activity',cloud:{events:[{id:'secret',payload:'private'}],nag_log:[]}})).toEqual([{key:'events',label:'X activity events',count:1},{key:'nag_log',label:'Nag history',count:0}]);
+  expect(archiveRecordBreakdown({id:'device-chat',device:[]})).toEqual([]);
  });
  it('only exports owner-checked, unexpired, explicitly shared note fields',()=>{
   const n={id:'rest-1',text:'A private rest preference',scope:'rest',kind:'temporary',updatedAt:'2026-12-23T00:00:00Z',expiresOn:'2026-12-24',useInChat:false,plannerRestMinutes:15};

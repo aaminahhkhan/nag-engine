@@ -28,6 +28,7 @@ if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == planning-review || "${LIFEQUEST_NAT
 fi
 if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "chat-tools" || "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "all" ]]; then
   export LIFEQUEST_QA_PASSWORD_RECOVERY=1
+  export LIFEQUEST_QA_ACCOUNT_ARCHIVE=1
 fi
 if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == personal-history || "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == all ]]; then
   # Fictional receipts are visible without changing any existing fixture balance.

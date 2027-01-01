@@ -1,7 +1,7 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {archiveGroups,type ArchiveGroup,type ArchiveSection} from '@foundation/core';
+import {archiveGroups,archiveRecordBreakdown,type ArchiveGroup,type ArchiveSection} from '@foundation/core';
 import {prepareAccountArchive,verifyArchiveOwner,type PreparedArchive} from '../lib/accountArchive';
 import {canSaveArchive,saveArchiveFile} from '../lib/archiveFile';
 import BlueHourHeader from './BlueHourHeader';
@@ -22,6 +22,7 @@ export default function AccountPrivacyScreen({owner,onBack,onCheckup,onDeleteAcc
  const [selection,setSelection]=useState<ArchiveGroup[]>([]);
  const [source,setSource]=useState<'device'|'cloud'>('device');
  const [prepared,setPrepared]=useState<PreparedArchive|null>(null);
+ const [breakdown,setBreakdown]=useState(false);
  const [busy,setBusy]=useState<'prepare'|'save'|'delete'|null>(null);
  const [notice,setNotice]=useState('');
  const [problem,setProblem]=useState('');
@@ -39,7 +40,7 @@ export default function AccountPrivacyScreen({owner,onBack,onCheckup,onDeleteAcc
  };
  const prepare=async()=>{
    if(inFlight.current||!selection.length)return;
-   inFlight.current=true;setBusy('prepare');setPrepared(null);setProblem('');setNotice('');
+   inFlight.current=true;setBusy('prepare');setPrepared(null);setBreakdown(false);setProblem('');setNotice('');
    try{
      const result=await prepareAccountArchive(owner,selection,sameOwner);
      if(sameOwner())setPrepared(result);
@@ -65,7 +66,7 @@ export default function AccountPrivacyScreen({owner,onBack,onCheckup,onDeleteAcc
    finally{inFlight.current=false;if(sameOwner())setBusy(null);}
  };
  const formatBytes=(text:string)=>{const size=Math.round(text.length*3/1024);return size<1?'Under 1 KB':size<1024?'Up to '+size+' KB':'Up to '+(size/1024).toFixed(1)+' MB';};
- const discardCopy=()=>{setPrepared(null);setNotice('');setProblem('');};
+ const discardCopy=()=>{setPrepared(null);setBreakdown(false);setNotice('');setProblem('');};
  const sourceSelected=(kind:'device'|'cloud')=>archiveGroups.filter(g=>g.source===kind&&selection.includes(g.id)).length;
  return <View style={styles.page} testID="account-privacy-screen">
    <BlueHourHeader title="Your data" back={{label:backLabel,onPress:onBack,disabled:!!busy}}/>
@@ -92,10 +93,11 @@ export default function AccountPrivacyScreen({owner,onBack,onCheckup,onDeleteAcc
     <ScrollView key="review" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
      <View style={styles.card} testID="account-archive-review">
       <View style={[styles.sectionHead,styles.devicePanel]}><QuestArtBadge id="cards" tone={meaning.plan} inset/><Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.sectionTitle,styles.deviceInk]}>Ready to save</Text></View>
-      <Text style={styles.copy}>Review exactly what is in your copy.</Text>
+      <Text style={styles.copy}>Review the selected categories before saving. This is the prepared copy, not a live backup.</Text>
+      {prepared.archive.sections.some(section=>!!section.cloud)&&<Pressable accessibilityRole="button" accessibilityLabel={breakdown?'Hide record breakdown':'Show record breakdown'} accessibilityState={{expanded:breakdown}} onPress={()=>setBreakdown(value=>!value)} style={styles.secondary}><Text style={styles.secondaryLabel}>{breakdown?'Hide':'Show'} record breakdown {breakdown?'⌃':'⌄'}</Text></Pressable>}
       {prepared.archive.sections.map(section=><View key={section.id} style={[styles.receipt,section.device?styles.devicePanel:styles.cloudPanel]}><Text style={[styles.receiptText,section.device?styles.deviceInk:styles.cloudInk]}>
         {archiveGroups.find(g=>g.id===section.id)?.label}: {sectionCount(section)}
-      </Text></View>)}
+      </Text>{breakdown&&archiveRecordBreakdown(section).map(row=><Text key={row.key} style={[styles.caption,styles.breakdownRow]}>{row.label}: {row.count} {row.count===1?'record':'records'}</Text>)}</View>)}
       <Text style={styles.caption}>{formatBytes(prepared.serialized)} · JSON · read-only copy</Text>
       <Text style={[styles.cautionBox,styles.cautionPanel,styles.cautionInk]}>Save only to a location you trust. This file may include the private categories you selected. It is not encrypted.</Text>
       {!canSaveArchive&&<Text style={styles.caption}>File saving is supported on Android and web in this build.</Text>}
@@ -157,7 +159,7 @@ const styles=StyleSheet.create({
  scroll:{padding:12,gap:10,paddingBottom:18},
  actionDock:{backgroundColor:blue.paper,borderTopWidth:1,borderColor:blue.paperBorder,padding:12,gap:6},
  sourceTabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingTop:8},sourceTab:{...buttons.tile,flex:1,minHeight:52,justifyContent:'center',alignItems:'center',padding:8},
- receipt:{borderWidth:1,borderRadius:7,padding:8},receiptText:{fontSize:14,lineHeight:20,fontWeight:'700'},sectionHead:{flexDirection:'row',alignItems:'center',gap:8,borderRadius:8,padding:6,borderWidth:1},sectionTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:'800'},devicePanel:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},cloudPanel:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},dangerPanel:{backgroundColor:meaning.deadline.surface,borderColor:meaning.deadline.border},cautionPanel:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},deviceInk:{color:meaning.plan.ink},cloudInk:{color:meaning.care.ink},dangerInk:{color:meaning.deadline.ink},cautionInk:{color:meaning.pending.ink,fontWeight:'700'},cautionBox:{borderWidth:1,borderRadius:7,padding:8,fontSize:13,lineHeight:18},deviceSelected:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.ink,borderBottomColor:meaning.plan.ink},cloudSelected:{backgroundColor:meaning.care.surface,borderColor:meaning.care.ink,borderBottomColor:meaning.care.ink},deviceTabText:{color:meaning.plan.ink,fontWeight:'800'},cloudTabText:{color:meaning.care.ink,fontWeight:'800'},deviceOption:{borderColor:meaning.plan.ink,borderWidth:2,padding:9,backgroundColor:meaning.plan.surface},cloudOption:{borderColor:meaning.care.ink,borderWidth:2,padding:9,backgroundColor:meaning.care.surface},deviceChecked:{backgroundColor:meaning.plan.ink,borderColor:meaning.plan.ink},cloudChecked:{backgroundColor:meaning.care.ink,borderColor:meaning.care.ink},
+ breakdownRow:{paddingLeft:8,paddingTop:4},receipt:{borderWidth:1,borderRadius:7,padding:8},receiptText:{fontSize:14,lineHeight:20,fontWeight:'700'},sectionHead:{flexDirection:'row',alignItems:'center',gap:8,borderRadius:8,padding:6,borderWidth:1},sectionTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:'800'},devicePanel:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},cloudPanel:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},dangerPanel:{backgroundColor:meaning.deadline.surface,borderColor:meaning.deadline.border},cautionPanel:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},deviceInk:{color:meaning.plan.ink},cloudInk:{color:meaning.care.ink},dangerInk:{color:meaning.deadline.ink},cautionInk:{color:meaning.pending.ink,fontWeight:'700'},cautionBox:{borderWidth:1,borderRadius:7,padding:8,fontSize:13,lineHeight:18},deviceSelected:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.ink,borderBottomColor:meaning.plan.ink},cloudSelected:{backgroundColor:meaning.care.surface,borderColor:meaning.care.ink,borderBottomColor:meaning.care.ink},deviceTabText:{color:meaning.plan.ink,fontWeight:'800'},cloudTabText:{color:meaning.care.ink,fontWeight:'800'},deviceOption:{borderColor:meaning.plan.ink,borderWidth:2,padding:9,backgroundColor:meaning.plan.surface},cloudOption:{borderColor:meaning.care.ink,borderWidth:2,padding:9,backgroundColor:meaning.care.surface},deviceChecked:{backgroundColor:meaning.plan.ink,borderColor:meaning.plan.ink},cloudChecked:{backgroundColor:meaning.care.ink,borderColor:meaning.care.ink},
  checkupButton:{flexDirection:'row',gap:8,alignItems:'center',backgroundColor:meaning.care.surface,borderColor:meaning.care.border,borderBottomColor:meaning.care.ink},checkupLabel:{fontSize:15,fontWeight:'800',color:meaning.care.ink},
  card:{backgroundColor:blue.paper,padding:12,borderRadius:12,borderWidth:1,borderColor:blue.paperBorder,gap:9},
  heading:{fontSize:18,fontWeight:'800',color:blue.ink},

@@ -50,6 +50,30 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_counted_account_archive_uses_exact_remaining_rows_and_owner(self):
+        with patch.dict(os.environ,{"LIFEQUEST_QA_ACCOUNT_ARCHIVE":"1"}):
+            token,owner=self.login(fixture.EXISTING)
+            fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
+            other,other_owner=self.login(fixture.PRAYER_USER)
+            def read(token,owner,table="events",cursor=None):
+                path="/rest/v1/"+table+"?select=*&user_id=eq."+owner+"&order=id.asc&limit=200"
+                if cursor:path+="&id=gt."+cursor
+                request=Request(f"http://127.0.0.1:{self.server.server_port}"+path,headers={"apikey":fixture.KEY,"Authorization":"Bearer "+token,"Prefer":"count=exact"})
+                with urlopen(request,timeout=4) as response:
+                    return response.headers["Content-Range"],json.load(response)
+            first,rows=read(token,owner)
+            self.assertEqual((first,len(rows)),("0-199/205",200))
+            last,tail=read(token,owner,cursor=rows[-1]["id"])
+            self.assertEqual((last,len(tail)),("0-4/5",5))
+            self.assertEqual(len({r["id"] for r in rows+tail}),205)
+            self.assertTrue(all(r["user_id"]==owner for r in rows+tail))
+            self.assertEqual(read(token,owner,"nag_log"),("*/0",[]))
+            header,other_rows=read(other,other_owner)
+            self.assertEqual((header,len(other_rows)),("0-0/1",1))
+            self.assertEqual(other_rows[0]["user_id"],other_owner)
+            with self.assertRaises(HTTPError) as denied:read(token,other_owner)
+            self.assertEqual(denied.exception.code,403)
+
     def test_native_wardrobe_view_counts_real_claim_not_cancelled_peer(self):
         with patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":"domain-outcomes"}):
             token,owner=self.login(fixture.EXISTING)

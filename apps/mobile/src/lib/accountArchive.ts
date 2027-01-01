@@ -1,5 +1,5 @@
 import AsyncStorage from './accountStorage';
-import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateArchivePage,validateArchiveMemory,validateArchiveFocus,validateProofArchive,makeAccountArchive,checkArchiveSize,
+import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateCountedArchivePage,validateArchiveMemory,validateArchiveFocus,validateProofArchive,makeAccountArchive,checkArchiveSize,
  type ArchiveRow,type ArchiveSection,type ArchiveGroup,type ArchiveCloudTable} from '@foundation/core';
 import {supabase} from './supabase';
 
@@ -21,19 +21,21 @@ async function readTable(spec:ArchiveCloudTable,owner:string,stillCurrent:()=>bo
  const collected:ArchiveRow[]=[];
  let cursor:string|null=null;
  let estimated=0;
+ let expectedRemaining:number|null=null;
  for(let page=0;page<MAX_PAGES;page++){
   await assertOwner(owner,stillCurrent);
-  let query=supabase!.from(spec.table).select('*').eq('user_id',owner).order(spec.key,{ascending:true}).limit(PAGE);
+  let query=supabase!.from(spec.table).select('*',{count:'exact'}).eq('user_id',owner).order(spec.key,{ascending:true}).limit(PAGE);
   if(cursor!==null)query=query.gt(spec.key,cursor);
-  const {data,error}=await query;
+  const {data,error,count}=await query;
   if(error)throw Error('Cloud records could not be read. No partial file was prepared. Try again or select only device records.');
   await assertOwner(owner,stillCurrent);
-  const rows=validateArchivePage(data,owner,spec.key,cursor);
-  if(rows.length>PAGE)throw Error('Cloud returned an unexpected page. No export was prepared.');
+  const checked=validateCountedArchivePage(data,owner,spec.key,cursor,count,expectedRemaining,PAGE,MAX_PAGES*PAGE);
+  const rows=checked.rows;
+  expectedRemaining=checked.remaining;
   estimated+=JSON.stringify(rows).length;
   if(estimated*3>24*1024*1024)throw Error('The cloud category is too large for one file. Select fewer categories.');
   collected.push(...rows);
-  if(rows.length<PAGE)return collected;
+  if(expectedRemaining===0)return collected;
   cursor=rows[rows.length-1][spec.key] as string;
  }
  throw Error('The cloud history is too large for one file. No records were silently omitted.');

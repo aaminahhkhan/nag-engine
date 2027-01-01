@@ -82,6 +82,32 @@ export function validateArchivePage(rows:unknown,owner:string,key:string,previou
  }
  return rows as ArchiveRow[];
 }
+/** A successful HTTP response is not evidence of a complete page. Verify
+ * the exact remaining count on every keyset query, including the empty table.
+ * A concurrent insertion/deletion or short response must not become a
+ * plausible-looking partial export. Counts do not make separate reads atomic. */
+export function validateCountedArchivePage(rows:unknown,owner:string,key:string,previous:string|null,count:unknown,expectedRemaining:number|null,pageSize:number,maxRows:number){
+ const validated=validateArchivePage(rows,owner,key,previous);
+ if(typeof count!=='number'||!Number.isSafeInteger(count)||count<0||count>maxRows||
+    expectedRemaining!==null&&count!==expectedRemaining||
+    validated.length!==Math.min(count,pageSize))throw Error('Cloud record counts changed or could not be verified. No partial file was prepared. Try again.');
+ return {rows:validated,remaining:count-validated.length};
+}
+
+/** Human-facing labels only; never surface raw IDs or record values in the
+ * scope receipt. The exact data remains in the deliberately downloaded file. */
+const archiveTableLabels:Readonly<Record<string,string>>={
+ profiles:'Profile settings',tasks:'Task definitions',task_occurrences:'Agenda entries',task_carry_forward_receipts:'Carry-forward history',
+ task_history_corrections:'Task history corrections',prayer_occurrences:'Prayer records',promises:'Promises',promise_results:'Promise results',
+ vow_result_corrections:'Vow corrections',prayer_promise_corrections:'Prayer promise corrections',proof_promise_links:'Promise proof links',
+ user_state:'Player progress',x_rewards:'Room and gift ownership',xp_ledger:'XP receipts',coin_ledger:'Coin receipts',trust_ledger:'Trust receipts',
+ streak_grace_tokens:'Streak grace records',user_unlocks:'Earned unlocks',day_closures:'Daily closures',focus_reward_sessions:'Focus earning sessions',
+ memory_notes:'Shared memory notes',achievement_backups:'Private achievement backups',events:'X activity events',nag_log:'Nag history',
+};
+export function archiveRecordBreakdown(section:ArchiveSection):{key:string;label:string;count:number}[]{
+ return Object.entries(section.cloud??{}).map(([key,rows])=>({key,label:archiveTableLabels[key]??'Other selected records',count:rows.length}));
+}
+
 /** A dedicated snapshot has an explicit owner and authoritative profile day.
  * Never use the regular sync read (which may purge expired notes). Export only
  * approved note fields, not the internal revision or the bank's metadata. */

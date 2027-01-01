@@ -61,7 +61,9 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
       if(failCloud)return reply({message:'simulated outage'},503);
       if(wrongOwner&&table==='tasks')return reply([{user_id:owner===A?B:A,id:'00000',title:'wrong account row'}]);
       const rows=table==='profiles'?[profile(owner)]:table==='tasks'?exportRows(owner):table==='task_carry_forward_receipts'?[{user_id:owner,source_occurrence_id:'previous-'+owner,successor_occurrence_id:'next-'+owner,target_day:today}]:table==='task_history_corrections'?[{id:'task-correction-'+owner,user_id:owner,original_status:'pending',reported_status:'done'}]:table==='proof_promise_links'?[{id:'proof-link-'+owner,user_id:owner,source:'device',card_id:'fictional-memory'}]:table==='prayer_promise_corrections'?[{id:'correction-'+owner,user_id:owner,result:'broken',trust_delta:-2}]:table==='streak_grace_tokens'?[{id:'grace-'+owner,user_id:owner,source:'gift',paid_cost:0}]:table==='user_state'?[{user_id:owner,title_level_reached:5,equipped_title:'steady_steps'}]:table==='x_rewards'?[{user_id:owner,owned:[owner===A?'lamp':'plant'],outfit_owned:['starter_coat',owner===A?'blue_hour_cardigan':'moonlit_vest'],equipped_outfit:owner===A?'blue_hour_cardigan':'moonlit_vest',gift_day:3}]:[];
-      const gt=u.searchParams.get('id');return reply(rows.filter(r=>!gt||r.id>gt.slice(3)).slice(0,200));
+      const gt=u.searchParams.get('id'),filtered=rows.filter(r=>!gt||r.id>gt.slice(3)),paged=filtered.slice(0,200);
+      assert((route.request().headers()['prefer']||'').includes('count=exact'));
+      return route.fulfill({json:paged,status:200,headers:{...headers,'access-control-expose-headers':'Content-Range','content-range':paged.length?'0-'+(paged.length-1)+'/'+filtered.length:'*/'+filtered.length}});
     }
     let data=[];
     if(u.pathname.endsWith('/rest/v1/profiles'))data=profile(owner);
