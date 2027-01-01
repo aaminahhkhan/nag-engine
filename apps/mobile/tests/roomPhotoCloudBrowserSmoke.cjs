@@ -20,6 +20,22 @@ const owner='00000000-0000-4000-8000-000000000641',user={id:owner,aud:'authentic
   await a.packet.waitFor();
   await a.packet.tap();
   await a.album.getByText('Original photo unlocks are saved to your account.',{exact:true}).waitFor();
+  const lock='lifequest:@lifequest/room-photos/v1/'+owner;
+  await a.page.evaluate(lock=>new Promise(ready=>{
+    void navigator.locks.request(lock,()=>new Promise(release=>{
+      window.releasePhotoLock=release;
+      ready();
+    }));
+  }),lock);
+  await a.b('Inspect photo: Caught napping').tap();
+  await a.page.waitForFunction(async lock=>(await navigator.locks.query()).pending.some(entry=>entry.name===lock),lock);
+  await a.b('Back to drawer').tap();
+  await a.packet.waitFor();
+  await a.page.waitForFunction(async lock=>!(await navigator.locks.query()).pending.some(entry=>entry.name===lock),lock);
+  await a.page.evaluate(()=>window.releasePhotoLock());
+  assert.equal(calls.filter(view=>view==='nap').length,0,'A cancelled inspection never calls the account view RPC');
+  await a.packet.tap();
+  await a.album.getByText('Not seen yet',{exact:true}).waitFor();
   holdView=new Promise(resolve=>{releaseView=resolve;});
   const requested=a.page.waitForRequest(request=>request.url().endsWith('/rpc/x_room_photo_progress')
     &&request.method()==='POST'&&request.postDataJSON().p_view==='nap');

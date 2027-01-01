@@ -6,7 +6,7 @@ import {supabase} from './supabase';
 type PhotoUpdate={before:RoomPhotoAlbum;after:RoomPhotoAlbum};
 const writes=new Map<string,Promise<PhotoUpdate>>();
 
-function update(key:string,change:(album:RoomPhotoAlbum)=>RoomPhotoAlbum,isCurrent:()=>boolean){
+function update(key:string,change:(album:RoomPhotoAlbum)=>RoomPhotoAlbum,isCurrent:()=>boolean,signal?:AbortSignal){
  const apply=async():Promise<PhotoUpdate>=>{
   for(let attempt=0;attempt<3;attempt++){
    if(!isCurrent())break;
@@ -22,7 +22,7 @@ function update(key:string,change:(album:RoomPhotoAlbum)=>RoomPhotoAlbum,isCurre
  };
  const next=(writes.get(key)??Promise.resolve()).catch(()=>{}).then(()=>
   Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks
-   ?navigator.locks.request('lifequest:'+key,apply):apply());
+   ?navigator.locks.request('lifequest:'+key,{signal},apply):apply());
  writes.set(key,next);
  const clean=()=>{if(writes.get(key)===next)writes.delete(key);};
  void next.then(clean,clean);
@@ -84,11 +84,11 @@ export function useRoomPhotos(owner:string,level:number|null,trust:number|null){
   }catch{if(active())setSync({key:ownerKey,info:'Account photo sync could not be confirmed. Your saved photos stay available on this device.'});}
   return true;
  };
- const view=async(id:RoomPhotoId)=>{
+ const view=async(id:RoomPhotoId,signal:AbortSignal)=>{
   if(!key||!ready||!current(key))throw Error('Photo album is not ready');
-  const active=()=>current(key);
-  const {before,after}=await update(key,album=>viewRoomPhoto(album,id),active);
-  if(!active())throw Error('Account changed');
+  const active=()=>current(key)&&!signal.aborted;
+  const {before,after}=await update(key,album=>viewRoomPhoto(album,id),active,signal);
+  if(!active())throw Error('Photo inspection closed');
   publish(key,after);
   // The earned photo opens after the local receipt. Only X's first-view reaction
   // needs to wait for the account receipt, and a repeat view has no new write.

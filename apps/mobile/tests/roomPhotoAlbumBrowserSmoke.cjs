@@ -30,15 +30,14 @@ async function checkSharedAlbum(browser,width,height){
     await open(b);
     const read=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
     const lock='lifequest:'+key;
+    const holdAlbum=()=>a.evaluate(lock=>new Promise(held=>{
+      void navigator.locks.request(lock,()=>new Promise(release=>{
+        window.releaseAlbumLock=release;
+        held();
+      }));
+    }),lock);
     async function openTogether(first,second,previousViews){
-      await a.evaluate(async lock=>{
-        await new Promise(held=>{
-          void navigator.locks.request(lock,()=>new Promise(release=>{
-            window.releaseAlbumLock=release;
-            held();
-          }));
-        });
-      },lock);
+      await holdAlbum();
       await button(a,'Inspect photo: '+first).tap();
       await button(b,'Inspect photo: '+second).tap();
       assert.deepEqual(new Set((await read(a)).viewed),new Set(previousViews),'Both opens wait for the shared album write lock');
@@ -56,6 +55,23 @@ async function checkSharedAlbum(browser,width,height){
       assert.deepEqual(new Set((await read(a)).viewed),new Set(previousViews));
       await a.evaluate(()=>window.releaseAlbumLock());
     }
+    const packet=a.getByTestId('room-drawer-photo-packet');
+    const back=button(a,'Back to drawer');
+    const beforeCancel=await read(a);
+    await holdAlbum();
+    await button(a,'Inspect photo: '+names[0]).tap();
+    await a.waitForFunction(async lock=>(await navigator.locks.query()).pending.some(entry=>entry.name===lock),lock);
+    assert.equal(await back.isEnabled(),true,'A pending local photo read must leave Back available');
+    await album(a).getByText('Opening photo…',{exact:true}).waitFor();
+    if(width===390) await a.keyboard.press('Escape');
+    else await back.tap();
+    await packet.waitFor();
+    await a.waitForFunction(async lock=>!(await navigator.locks.query()).pending.some(entry=>entry.name===lock),lock);
+    await a.evaluate(()=>window.releaseAlbumLock());
+    assert.deepEqual(await read(a),beforeCancel,'Leaving ends the queued inspection without a viewed receipt');
+    await packet.tap();
+    await album(a).getByText('3 of 3 photos earned',{exact:true}).waitFor();
+    assert.equal(await album(a).getByTestId('room-photo-art-nap').count(),0,'An abandoned inspection cannot open after reentry');
     await openTogether(names[0],names[1],[]);
     for(const page of [a,b]){
       await album(page).getByText('X: “why did you see them?!”',{exact:true}).waitFor();

@@ -43,27 +43,28 @@ export default function RoomPhotoAlbum({photos,onBack,backLabel='Back to drawer'
   const inspection=useRef(0);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const pending=useRef(false);
+  const pending=useRef<AbortController|null>(null);
   const mounted=useRef(false);
   useLayoutEffect(()=>{
     mounted.current=true;
-    return ()=>{mounted.current=false;};
+    return ()=>{mounted.current=false;pending.current?.abort();};
   },[]);
   const open=async(id:RoomPhotoId)=>{
     if(pending.current)return;
-    pending.current=true;setBusy(true);setError('');
+    const controller=new AbortController();
+    pending.current=controller;setBusy(true);setError('');
     const request=++inspection.current;
     try{
-      const {reaction}=await photos.view(id);
-      if(!mounted.current)return;
+      const {reaction}=await photos.view(id,controller.signal);
+      if(!mounted.current||controller.signal.aborted)return;
       setFirst(null);
       onSelect(id);
       void reaction.then(isFirst=>{
         if(mounted.current&&inspection.current===request)setFirst(isFirst);
       });
     }
-    catch{if(mounted.current)setError('Could not open this saved photo. Try again.');}
-    finally{pending.current=false;if(mounted.current)setBusy(false);}
+    catch{if(mounted.current&&!controller.signal.aborted)setError('Could not open this saved photo. Try again.');}
+    finally{pending.current=null;if(mounted.current)setBusy(false);}
   };
   const control=(label:string,onPress:()=>void,disabled=false,testID?:string)=><Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label}
     onPress={onPress} disabled={disabled} style={[s.button,disabled&&s.disabled]}><Text style={s.buttonText}>{label}</Text></Pressable>;
@@ -93,8 +94,9 @@ export default function RoomPhotoAlbum({photos,onBack,backLabel='Back to drawer'
             <Text style={s.meta}>Level {item.level} · Trust {item.trust}</Text></View>
         </View>)}
       </>}
+      {busy&&<Text accessibilityLiveRegion="polite" style={s.meta}>Opening photo…</Text>}
       {!!error&&<Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
-      {control(backLabel,onBack,busy,'room-album-back')}
+      {control(backLabel,()=>{pending.current?.abort();onBack();},false,'room-album-back')}
     </>}
   </View>;
 }
