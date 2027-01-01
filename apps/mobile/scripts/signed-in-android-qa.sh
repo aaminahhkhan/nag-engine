@@ -4,6 +4,7 @@ if [[ "${LIFEQUEST_NATIVE_QA_PHASE:-all}" == "domain-outcomes" || "${LIFEQUEST_N
   export LIFEQUEST_QA_PRAYER_PHONE_ALERTS=1
   export LIFEQUEST_QA_TOMORROW_PRAYER=1
   export LIFEQUEST_QA_TRUST_HISTORY=1
+  export LIFEQUEST_QA_CHAT_ROUTINE_STOP=1
 fi
 mkdir -p /tmp/lifequest-signed-in-android
 # A long installed campaign must not accidentally switch its fixture day.

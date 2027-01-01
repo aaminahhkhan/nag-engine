@@ -446,6 +446,23 @@ def agenda_account():
         a["occurrences"][oid]={"id":oid,"task_id":tid,"occurrence_date":old,"status":"done","xp_awarded":0,"coins_awarded":0,
             "scheduled_at":None,"planned_clock":"08:00:00","clock_override":False,"offline_revision":str(uuid.uuid4())}
         a["closures"].add(old)
+    if os.environ.get("LIFEQUEST_QA_STOPPED_ROUTINE_HISTORY")=="1":
+        base=now().date()
+        # Existing retired practice plus four other separately saved archives.
+        a.setdefault("routine_record_corrections",[])
+        for title,minutes,records in [("Birch retired practice",55,[(-6,"done"),(-4,"skipped")]),("Birch old spelling",20,[(-20,"done")]),("Birch former reading",25,[(-3,"pending")]),("Birch old exercise",40,[(-45,"done")])]:
+            tid=str(uuid.uuid4())
+            a["tasks"][tid]={"id":tid,"title":title,"kind":"routine","effort":2,"important":False,"schedule_time":None,"duration_min":minutes,
+                "recurrence":{"days":[1,3,5]},"routine_start_date":(base-timedelta(days=60)).isoformat(),"offline_revision":str(uuid.uuid4()),
+                "archived_at":(base-timedelta(days=1)).isoformat()+"T12:00:00+00:00"}
+            for offset,status in records:
+                oid=str(uuid.uuid4());date=(base+timedelta(days=offset)).isoformat()
+                a["occurrences"][oid]={"id":oid,"task_id":tid,"occurrence_date":date,"status":status,"xp_awarded":0,"coins_awarded":0,
+                    "scheduled_at":None,"planned_clock":None,"clock_override":False,"offline_revision":str(uuid.uuid4())}
+                a["closures"].add(date)
+                if minutes==55 and offset==-4:
+                    for rev,reported in [(1,"pending"),(2,"done")]:
+                        a["routine_record_corrections"].append({"user_id":a["user"]["id"],"occurrence_id":oid,"task_id":tid,"source_day":date,"original_status":status,"reported_status":reported,"revision":rev})
     # Future-start routine and a later fixed appointment for native series review.
     start=(now().date()+timedelta(days=30)).isoformat()
     tid=str(uuid.uuid4())
@@ -1223,6 +1240,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reject("Different fixture task owner",403)
                     rows=[{**row,"user_id":owner,"archived_at":row.get("archived_at")} for row in a["tasks"].values()]
                     if q.get("archived_at")==["is.null"]:rows=[r for r in rows if r["archived_at"] is None]
+                    if q.get("archived_at")==["not.is.null"]:rows=[r for r in rows if r["archived_at"] is not None]
                     filtered=get_filtered(rows,q)
                     return self.respond(agenda_read_page(filtered,q),count=len(filtered) if "count=exact" in self.headers.get("Prefer","") else None)
                 if endpoint == "task_occurrences":
@@ -1232,6 +1250,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(agenda_read_page(filtered,q),count=len(filtered) if "count=exact" in self.headers.get("Prefer","") else None)
                 if endpoint == "task_history_corrections" and q.get("select")==["user_id,occurrence_id,task_id,source_day,original_status,reported_status,revision"]:
                     if q.get("user_id")!=["eq."+owner]:return self.reject("Different history correction owner",403)
+                    if (os.environ.get("LIFEQUEST_QA_STOPPED_ROUTINE_HISTORY")=="1" or os.environ.get("LIFEQUEST_QA_CHAT_ROUTINE_STOP")=="1") and "task_id" in q:
+                        task=q.get("task_id",[""])[0];bounds=q.get("source_day",[])
+                        if not task.startswith("eq.") or q.get("order")!=["revision.desc"] or q.get("limit")!=["501"] or len(bounds)!=2 or not bounds[0].startswith("gte.") or not bounds[1].startswith("lte."):
+                            return self.reject("Exact bounded stopped-routine correction query required",400)
+                        tid=task[3:];start,end=bounds[0][4:],bounds[1][4:]
+                        if tid not in a["tasks"] or not a["tasks"][tid].get("archived_at"):return self.reject("Not a stopped routine",400)
+                        rows=[r for r in a.get("routine_record_corrections",[]) if r["task_id"]==tid and start<=r["source_day"]<=end]
+                        return self.respond(sorted(rows,key=lambda row:row["revision"],reverse=True)[:501])
                     occurrence=q.get("occurrence_id",[""])[0]
                     if not occurrence.startswith("eq.") or q.get("order")!=["revision.desc"] or q.get("limit")!=["1"]:
                         return self.reject("Choose one exact occurrence and newest revision",400)

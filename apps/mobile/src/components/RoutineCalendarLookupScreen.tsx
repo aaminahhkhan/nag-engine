@@ -6,6 +6,7 @@ import BlueHourHeader from './BlueHourHeader';
 import QuestArtBadge from './QuestArtBadge';
 import RoutineHistoryScreen from './RoutineHistoryScreen';
 import RoutineOverviewPanel from './RoutineOverviewPanel';
+import StoppedRoutineOverviewScreen from './StoppedRoutineOverviewScreen';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
@@ -16,6 +17,11 @@ type Props={seed:RoutineCalendarSeed;owner:string;today:string;zone:string;ready
  * match set is displayed. Uses the ordinary Calendar/History reader once
  * the exact series has been selected; no shadow database or mutation. */
 export default function RoutineCalendarLookupScreen(props:Props){
+ const [query,setQuery]=useState(props.seed.query);
+ const child={...props,seed:{...props.seed,query}};
+ return query.mode==='stopped'?<StoppedRoutineOverviewScreen key={JSON.stringify(query)} {...child} onActive={period=>setQuery({title:'',mode:'overview',window:period})}/>:<ActiveRoutineCalendarLookup key={JSON.stringify(query)} {...child} onStopped={(title,period)=>setQuery({title,mode:'stopped',window:period})}/>;
+}
+function ActiveRoutineCalendarLookup(props:Props&{onStopped:(title:string,period:ProgressWindow)=>void}){
  const {seed,owner,today,zone,ready,blocked=false,routines,onClose,origin='chat'}=props;
  const overview=seed.query.mode==='overview',backName=origin==='chat'?'Chat':'Routines';
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
@@ -63,14 +69,14 @@ export default function RoutineCalendarLookupScreen(props:Props){
  }
  const action=(label:string,handler:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={handler} style={({pressed})=>[s.action,disabled&&s.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
  return <View style={s.root} testID="chat-routine-calendar-lookup">
-  <BlueHourHeader title="Routine records" back={{label:'Back to '+backName,visibleLabel:backName,onPress:onClose}}/>
+  <BlueHourHeader title="Routine records" back={{label:'Back to '+backName,visibleLabel:backName,onPress:onClose}} action={overview?{label:"Review stopped routine history",visibleLabel:"Stopped",onPress:()=>props.onStopped("",overviewPeriod)}:undefined}/>
   <ScrollView contentContainerStyle={s.content}>
    {!overview&&<View style={s.hero}><QuestArtBadge id="agenda" tone={semantic.plan}/><View style={s.fill}><Text style={s.kicker}>{seed.query.mode==='history'?'SAVED ROUTINE HISTORY':'UPCOMING ROUTINE CALENDAR'}</Text><Text accessibilityRole="header" style={s.title}>{seed.query.title}</Text><Text style={s.copy}>{seed.query.window} dates · {seed.zone}. Nothing is edited or marked here.</Text></View></View>}
    {!currentScope?<View style={s.paper}><Text accessibilityRole="alert" style={s.heading}>Your profile calendar changed.</Text><Text style={s.copy}>Return and open the current dates.</Text></View>:
    blocked&&!ready?<View style={s.warning}><Text accessibilityRole="alert" style={s.heading}>Live Agenda is unavailable.</Text><Text style={s.copy}>Return to Agenda to refresh. No saved dates have been assumed.</Text></View>:
    busy||!ready?<View style={s.paper}><Text accessibilityLiveRegion="polite" style={s.copy}>{busy?'Checking the exact saved routine…':'Waiting for your saved routine list…'}</Text></View>:
    error||stale?<View style={s.warning}><Text accessibilityRole="alert" style={s.heading}>{stale?'The saved matching routines changed':error}</Text>{action('Check saved routines again',reload)}</View>:
-   overview&&rows?<RoutineOverviewPanel owner={owner} today={today} zone={zone} rows={rows} period={overviewPeriod} page={overviewPage} ready={ready&&exact(rows)} onPeriod={setOverviewPeriod} onPage={setOverviewPage} onChoose={id=>void run(rows,id)} verify={(signal,guard)=>verifyRows(rows,signal,guard)}/>:   rows?.length===0?<View style={s.paper}><Text accessibilityRole="header" style={s.heading}>No active routine matches that exact name.</Text><Text style={s.copy}>A missing match is not a missed day. Check the saved name in Agenda.</Text></View>:
+   overview&&rows?<RoutineOverviewPanel owner={owner} today={today} zone={zone} rows={rows} period={overviewPeriod} page={overviewPage} ready={ready&&exact(rows)} onPeriod={setOverviewPeriod} onPage={setOverviewPage} onChoose={id=>void run(rows,id)} verify={(signal,guard)=>verifyRows(rows,signal,guard)}/>:   rows?.length===0?<View style={s.paper}><Text accessibilityRole="header" style={s.heading}>No active routine matches that exact name.</Text><Text style={s.copy}>A missing match is not a missed day. Check the saved name in Agenda.</Text>{seed.query.mode==='history'&&action('Search stopped routine history',()=>props.onStopped(seed.query.title,seed.query.window))}</View>:
    rows&&!routineCalendarChoicesDistinct(rows)?<View style={s.paper}><Text accessibilityRole="header" style={s.heading}>These saved routines look identical.</Text><Text style={s.copy}>Open the ordinary routine list in Agenda to choose one. X won’t guess which series is yours.</Text></View>:
    rows&&rows.length>1?<View style={s.paper}><Text accessibilityRole="header" style={s.heading}>Choose the exact saved routine</Text><Text style={s.copy}>These routines have the same name. Read just one calendar or history.</Text>{rows.map(({source,effort,important})=>{const details=[source.days?routineDaysLabel(source.days):'Repeat days need review',source.clock===null?'No time set':validReminderTime(source.clock)?source.clock:'Time needs review ('+source.clock+')',source.minutes?source.minutes+' min':'No estimate','Effort '+effort+'/5',important?'Important':'Normal',source.startDay?'Starts '+formatProjectDate(source.startDay):'No verified start date'].join(' · ');return <Pressable key={source.id} accessibilityRole="button" accessibilityLabel={'Open saved routine: '+source.title+' · '+details} onPress={()=>void run(rows,source.id)} style={({pressed})=>[s.choice,pressed&&buttons.pressed]}><Text style={s.choiceTitle}>{source.title}</Text><Text style={s.copy}>{details}</Text><Text style={s.link}>Open {seed.query.mode==='history'?'history':'calendar'} ›</Text></Pressable>;})}</View>:null}
   </ScrollView>

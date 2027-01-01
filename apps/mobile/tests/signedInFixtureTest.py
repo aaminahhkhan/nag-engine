@@ -68,6 +68,28 @@ class FixtureContract(unittest.TestCase):
             self.assertEqual(self.call(path.replace(oid,str(uuid.uuid4())),token),(200,[]))
             self.assertEqual(json.dumps({"state":a["state"],"occurrences":a["occurrences"],"receipts":receipts},sort_keys=True),before)
 
+    def test_stopped_routine_history_reads_only_owned_and_bounded_rows(self):
+        with patch.dict(os.environ,{"LIFEQUEST_QA_ROUTINE_HISTORY":"1","LIFEQUEST_QA_ROUTINE_RECORD":"1","LIFEQUEST_QA_STOPPED_ROUTINE_HISTORY":"1"}):
+            token,owner=self.login(fixture.AGENDA_USER)
+            foreign,other=self.login(fixture.EXISTING)
+            a=fixture.ACCOUNTS[fixture.AGENDA_USER]
+            before=json.dumps(a["state"],sort_keys=True)
+            list_path="/rest/v1/tasks?select=id,user_id,title,kind,effort,important,schedule_time,duration_min,recurrence,routine_start_date,offline_revision,archived_at&user_id=eq."+owner+"&kind=eq.routine&archived_at=not.is.null&limit=501"
+            status,rows=self.call(list_path,token)
+            self.assertEqual(status,200);self.assertEqual(len(rows),5)
+            self.assertTrue(all(r["archived_at"] and r["user_id"]==owner for r in rows))
+            self.assertEqual(self.call(list_path,foreign)[0],403)
+            self.assertEqual(self.call(list_path.replace(owner,other),foreign),(200,[]))
+            selected=next(r for r in rows if r["duration_min"]==55)
+            today=fixture.now().date().isoformat()
+            start=(fixture.now().date()-fixture.timedelta(days=6)).isoformat()
+            path="/rest/v1/task_history_corrections?select=user_id,occurrence_id,task_id,source_day,original_status,reported_status,revision&user_id=eq."+owner+"&task_id=eq."+selected["id"]+"&source_day=gte."+start+"&source_day=lte."+today+"&order=revision.desc&limit=501"
+            status,corrections=self.call(path,token)
+            self.assertEqual(status,200);self.assertEqual([r["revision"] for r in corrections],[2,1])
+            self.assertEqual(self.call(path,foreign)[0],403)
+            self.assertEqual(self.call(path.replace("limit=501","limit=1"),token)[0],400)
+            self.assertEqual(json.dumps(a["state"],sort_keys=True),before)
+
     def test_dense_proof_library_keeps_exact_reference_and_no_rewards(self):
         with patch.dict(os.environ,{"LIFEQUEST_QA_PROOF_LIBRARY":"1"}):
             token,owner=self.login(fixture.AGENDA_USER)

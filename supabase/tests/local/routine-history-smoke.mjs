@@ -22,6 +22,7 @@ try{
  const retired=await routine(A),retiredDay=await day(-12),retiredOccurrence=await occ(A,retired.id,-12,'done');
  await db.query("update tasks set schedule_time='19:00',duration_min=35,archived_at=now() where id=$1",[retired.id]);
  await db.query("update task_occurrences set planned_clock='08:00',scheduled_at=null,clock_override=false where id=$1",[retiredOccurrence]);
+ await db.query("insert into task_history_corrections(id,user_id,occurrence_id,task_id,source_day,review_day,review_zone,reviewed_title,original_status,reported_status,revision,created_at) values(gen_random_uuid(),$1,$2,$3,$4,$5,'Asia/Karachi','Same name','done','pending',1,now()),(gen_random_uuid(),$1,$2,$3,$4,$5,'Asia/Karachi','Same name','done','skipped',2,now())",[A,retiredOccurrence,retired.id,retiredDay,today]);
  const state=()=>val("select jsonb_build_object('tasks',(select jsonb_agg(to_jsonb(t) order by id) from tasks t),'occ',(select jsonb_agg(to_jsonb(o) order by id) from task_occurrences o),'wallet',(select jsonb_agg(to_jsonb(u) order by user_id) from user_state u),'corrections',(select count(*) from task_history_corrections),'events',(select count(*) from events),'ledger',(select count(*) from coin_ledger),'closures',(select count(*) from day_closures))");
  const before=await state();
  const read=(owner,zone,date,task,window)=>val('select routine_history_snapshot($1,$2,$3::date,$4,$5,$6)',[owner,zone,date,task.id,task.offline_revision,window]);
@@ -45,10 +46,17 @@ try{
  assert.equal((await exactOccurrence(A,corrected))[0].status,'skipped');assert.equal((await exactOccurrence(A,corrected))[0].task_id,a.id);
  assert.equal((await exactTask(A,same.id))[0].id,same.id);assert.notEqual(same.id,a.id);
  const oldTask=(await exactTask(A,retired.id))[0],oldOccurrence=(await exactOccurrence(A,retiredOccurrence))[0];
- assert(oldTask.archived_at);assert.equal(oldTask.kind,'routine');assert.equal(oldTask.schedule_time,'19:00:00');assert.equal(oldOccurrence.planned_clock,'08:00:00');assert.equal(oldOccurrence.scheduled_at,null);assert.equal(oldOccurrence.occurrence_date,retiredDay);assert.equal(oldOccurrence.status,'done');assert.deepEqual(await exactCorrection(A,retiredOccurrence),[]);
- await actor(B);assert.equal((await read(B,'Asia/Karachi',today,b,7)).days.filter(d=>d.status==='done').length,1);
+ assert(oldTask.archived_at);assert.equal(oldTask.kind,'routine');assert.equal(oldTask.schedule_time,'19:00:00');assert.equal(oldOccurrence.planned_clock,'08:00:00');assert.equal(oldOccurrence.scheduled_at,null);assert.equal(oldOccurrence.occurrence_date,retiredDay);assert.equal(oldOccurrence.status,'done');assert.equal((await exactCorrection(A,retiredOccurrence))[0].reported_status,'skipped');
+ const stoppedTasks=owner=>db.query("select id,user_id,archived_at,offline_revision from tasks where user_id=$1 and kind='routine' and archived_at is not null limit 501",[owner]).then(v=>v.rows);
+ const stoppedOccurrences=(owner,task)=>db.query("select id,user_id,task_id,occurrence_date::text,status from task_occurrences where user_id=$1 and task_id=$2 and occurrence_date >= ($3::date-13) and occurrence_date <= $3::date order by occurrence_date limit 15",[owner,task,today]).then(v=>v.rows);
+ const stoppedCorrections=(owner,task)=>db.query("select user_id,occurrence_id,task_id,source_day::text,original_status,reported_status,revision from task_history_corrections where user_id=$1 and task_id=$2 and source_day >= ($3::date-13) and source_day <= $3::date order by revision desc limit 501",[owner,task,today]).then(v=>v.rows);
+ assert.deepEqual((await stoppedTasks(A)).map(r=>r.id),[retired.id]);
+ assert.equal((await stoppedOccurrences(A,retired.id))[0].status,'done');
+ assert.deepEqual((await stoppedCorrections(A,retired.id)).map(r=>[r.revision,r.reported_status]),[[2,'skipped'],[1,'pending']]);
+ await actor(B);assert.deepEqual(await stoppedTasks(A),[]);assert.deepEqual(await stoppedOccurrences(A,retired.id),[]);assert.deepEqual(await stoppedCorrections(A,retired.id),[]);assert.equal((await read(B,'Asia/Karachi',today,b,7)).days.filter(d=>d.status==='done').length,1);
  for(const owner of [A,B]){assert.deepEqual(await exactTask(owner,retired.id),[]);assert.deepEqual(await exactOccurrence(owner,retiredOccurrence),[]);assert.deepEqual(await exactCorrection(owner,corrected),[]);}
  await db.exec('reset role');assert.deepEqual(await state(),before);
  await db.exec('set role anon');await assert.rejects(read(A,'Asia/Karachi',today,a,7),/permission denied/);await assert.rejects(exactTask(A,retired.id),/permission denied/);await assert.rejects(exactOccurrence(A,retiredOccurrence),/permission denied/);await assert.rejects(exactCorrection(A,corrected),/permission denied/);
- console.log('Routine history PASS: exact direct occurrence/archived clock/latest correction RLS, same-title exact identity, 7/30 complete dates, missing distinct, original correction, future exclusion, owner/zone/revision/anonymous refusal and unchanged state.');
+ await assert.rejects(stoppedTasks(A),/permission denied/);await assert.rejects(stoppedOccurrences(A,retired.id),/permission denied/);await assert.rejects(stoppedCorrections(A,retired.id),/permission denied/);
+ console.log('Routine history PASS: stopped archive bounded history, exact direct occurrence/archived clock/latest correction RLS, same-title exact identity, 7/30 complete dates, missing distinct, original correction, future exclusion, owner/zone/revision/anonymous refusal and unchanged state.');
 }finally{await db.close();}

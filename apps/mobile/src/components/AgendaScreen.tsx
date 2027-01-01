@@ -568,6 +568,7 @@ export default function AgendaScreen({
           {blueHourReview&&showRoutines&&!deleteRoutine&&!loading&&routines.length===0&&<View style={review.panel}>
             <Text accessibilityRole="header" style={review.heading}>No routines yet</Text>
             <Text style={review.body}>Create a repeating task from Add task. Your saved routine definitions will appear here.</Text>
+            {!!recoveryOwner&&<Pressable accessibilityRole="button" accessibilityLabel="Review stopped routine history" disabled={busy||loading||!!error} onPress={()=>setRoutineOverview({owner:recoveryOwner,day:todayDate,zone:timeZone,query:{title:'',mode:'stopped',window:7}})} style={[review.lightButton,{minHeight:44,justifyContent:'center',alignItems:'center'}]}><Text style={review.actionText}>Review stopped routine history</Text></Pressable>}
           </View>}
           {blueHourReview&&section==='Timeline'&&focusedTimeline?.valid&&dateCreationNotice&&<View style={[review.panel,styles.dateSaveNotice]} testID="selected-date-task-saved">
             <Text accessibilityLiveRegion="polite" style={styles.dateSaveText}>{dateCreationNotice.message}</Text>

@@ -4,9 +4,9 @@ import {routineScheduleSource,type RoutineScheduleSource} from './routineSchedul
 import {readRoutineDays} from './routineDays';
 import type {ProgressWindow} from './progressHistory';
 
-export type RoutineCalendarQuery={title:string;mode:'schedule'|'history'|'overview';window:ProgressWindow};
+export type RoutineCalendarQuery={title:string;mode:'schedule'|'history'|'overview'|'stopped';window:ProgressWindow};
 export type RoutineCalendarSeed={owner:string;day:string;zone:string;query:RoutineCalendarQuery};
-export type RoutineCalendarCandidate={source:RoutineScheduleSource;effort:number;important:boolean};
+export type RoutineCalendarCandidate={source:RoutineScheduleSource;effort:number;important:boolean;archivedAt?:string};
 type Intent={kind:'read';query:RoutineCalendarQuery}|{kind:'clarify'};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,6 +16,21 @@ export function routineCalendarIntent(message:string):Intent|null{
  const text=message.trim(),clarify={kind:'clarify'} as const;
  // A whole active-routine review is distinct from a named routine. Never
  // interpret the period as a task title or silently turn a week into 7 dates.
+ // Stopped history is explicitly separate. Never infer future dates.
+ const stopped=/^(?:(?:please\s+)?(?:show(?:\s+me)?|open|view|check|review)\s+(?:(?:my|all(?: my)?)\s+)?)?(?:stopped|archived|ended)\s+(?:routine|habit)s?\s+(?:progress|history)(?:\s+(?:in |for |over |during )?(?:the )?((?:last|past|next) .+|this (?:calendar )?week|last week|\d+ days?))?[.!?]?$/i.exec(text);
+ if(stopped){
+  const period=stopped[1]?.trim().replace(/[.!?]+$/,'').toLowerCase();
+  if(!period)return {kind:'read',query:{title:'',mode:'stopped',window:7}};
+  const parsed=/^(?:last |past )?(7|14|30|seven|fourteen|thirty) days?$/.exec(period);
+  if(!parsed)return clarify;
+  const word:Record<string,ProgressWindow>={seven:7,fourteen:14,thirty:30};
+  return {kind:'read',query:{title:'',mode:'stopped',window:word[parsed[1]]??Number(parsed[1]) as ProgressWindow}};
+ }
+ const namedStopped=/^(?:please\s+)?(?:(?:show(?:\s+me)?|open|view|check|review)\s+)?(?:my\s+)?(?:stopped|archived|ended)\s+routine\s+history\s*:\s*(.+)$/i.exec(text);
+ if(namedStopped){
+  const result=routineCalendarIntent('Routine history: '+namedStopped[1]);
+  return result?.kind==='read'&&result.query.mode==='history'?{kind:'read',query:{...result.query,mode:'stopped'}}:clarify;
+ }
  const overview=/^(?:(?:please\s+)?(?:show(?:\s+me)?|open|view|check|review)\s+(?:(?:my|all(?: my)?)\s+)?(?:routine|habit)\s+(?:progress|history)|(?:how did my (?:routines|habits) go|how (?:are|were) my (?:routines|habits) doing|how did i do with my (?:routines|habits))|(?:all (?:my )?(?:routine|habit) (?:progress|history)|routine progress))(?:\s+(?:in |for |over |during )?(?:the )?((?:last|past|next) .+|this (?:calendar )?week|last week|\d+ days?))?[.!?]?$/i.exec(text);
  if(overview){
   const period=overview[1]?.trim().replace(/[.!?]+$/,'').toLowerCase();
@@ -76,4 +91,19 @@ export const sameRoutineCalendarSources=(a:readonly RoutineCalendarCandidate[],b
 export function routineCalendarChoicesDistinct(rows:readonly RoutineCalendarCandidate[]):boolean{
  const identities=rows.map(({source,effort,important})=>JSON.stringify([source.startDay,source.days,source.clock,source.minutes,effort,important]));
  return new Set(identities).size===identities.length;
+}
+
+/** Archive metadata is part of the exact source identity. Every returned
+ * row is validated before filtering by name, even if it won't be shown. */
+export function parseStoppedRoutineCalendarSources(value:unknown,owner:string,title:string|null):RoutineCalendarCandidate[]|null{
+ if(!Array.isArray(value)||value.length>500)return null;
+ const archives=new Map<string,string>();
+ for(const row of value){
+  if(!row||typeof row.id!=='string'||typeof row.archived_at!=='string'||!/(Z|[+-]\d{2}:\d{2})$/.test(row.archived_at)||!Number.isFinite(Date.parse(row.archived_at))||archives.has(row.id))return null;
+  archives.set(row.id,row.archived_at);
+ }
+ // Validate all rows, not only the named subset.
+ const all=parseLiveRoutineCalendarSources(value.map(row=>({...row,archived_at:null})),owner,null);
+ if(!all)return null;
+ return all.filter(row=>title===null||exactMoveTitle(row.source.title)===exactMoveTitle(title)).map(row=>({...row,archivedAt:archives.get(row.source.id)!}));
 }

@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,parseRoutineHistory,parseRoutineSchedule,profileDayKey,summarizeRoutineHistory,summarizeRoutineSchedule,routineDaysLabel,validReminderTime,type ProgressWindow,type RoutineHistory,type RoutineHistoryDay,type RoutineSchedule,type RoutineScheduleDay,type RoutineScheduleSource} from '@foundation/core';
+import {formatProjectDate,parseRoutineHistory,parseRoutineSchedule,profileDayKey,summarizeRoutineHistory,summarizeRoutineSchedule,routineDaysLabel,validReminderTime,type ProgressWindow,type RoutineHistory,type RoutineHistoryDay,type RoutineSchedule,type RoutineScheduleDay,type RoutineScheduleSource,type RoutineCalendarCandidate} from '@foundation/core';
 import {supabase} from '../lib/supabase';
+import {readStoppedRoutineHistory} from '../lib/stoppedRoutineReads';
 import BlueHourHeader from './BlueHourHeader';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -16,10 +17,10 @@ const tones={done:meaning.done,pending:meaning.plan,skipped:meaning.pending,miss
 const kind=(row:RoutineHistoryDay)=>row.status??'missing';
 const shortDate=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
 
-export default function RoutineHistoryScreen({owner,today,zone,source,ready,onClose,initialMode='schedule',initialPeriod=7,backLabel='Back to routines',backVisibleLabel='Routines'}:{owner:string;today:string;zone:string;source:RoutineScheduleSource;ready:boolean;onClose:()=>void;initialMode?:'schedule'|'history';initialPeriod?:ProgressWindow;backLabel?:string;backVisibleLabel?:string}){
+export default function RoutineHistoryScreen({owner,today,zone,source,ready,onClose,initialMode='schedule',initialPeriod=7,backLabel='Back to routines',backVisibleLabel='Routines',stopped}:{owner:string;today:string;zone:string;source:RoutineScheduleSource;ready:boolean;onClose:()=>void;initialMode?:'schedule'|'history';initialPeriod?:ProgressWindow;backLabel?:string;backVisibleLabel?:string;stopped?:RoutineCalendarCandidate}){
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const [mode,setMode]=useState<'schedule'|'history'>(initialMode),[period,setPeriod]=useState<ProgressWindow>(initialPeriod),[attempt,setAttempt]=useState(0),[selected,setSelected]=useState(today),[loaded,setLoaded]=useState<{key:string;result:RoutineHistory|RoutineSchedule;mode:'schedule'|'history'}|null>(null),[failed,setFailed]=useState(false);
- const key=JSON.stringify([owner,today,zone,source,mode,period,attempt,ready]),liveKey=useRef(key);liveKey.current=key;
+ const key=JSON.stringify([owner,today,zone,source,stopped,mode,period,attempt,ready]),liveKey=useRef(key);liveKey.current=key;
  const currentDay=profileDayKey(new Date(),zone)===today;
  const verified=ready&&currentDay&&loaded?.key===key?loaded:null;
  const result=verified?.mode==='history'?verified.result as RoutineHistory:null;
@@ -33,6 +34,11 @@ export default function RoutineHistoryScreen({owner,today,zone,source,ready,onCl
   const current=()=>live&&liveKey.current===key&&profileDayKey(new Date(),zone)===today;
   const timer=setTimeout(()=>controller.abort(),8000);
   void (async()=>{try{
+   if(stopped){
+    const decoded=await readStoppedRoutineHistory({owner,today,zone},stopped,period,controller.signal,current);
+    if(!current()||controller.signal.aborted)throw Error('Changed history');
+    setLoaded({key,result:decoded,mode:'history'});return;
+   }
    const client=supabase!,before=await client.auth.getSession();
    if(!current()||controller.signal.aborted||before.error||before.data.session?.user.id!==owner)throw Error('Changed session');
    const response=await client.rpc(mode==='history'?'routine_history_snapshot':'routine_schedule_snapshot',{expected_owner:owner,expected_zone:zone,expected_today:today,routine_id:source.id,expected_revision:source.revision,window_days:period}).abortSignal(controller.signal);
@@ -47,9 +53,9 @@ export default function RoutineHistoryScreen({owner,today,zone,source,ready,onCl
  return <View style={s.root} testID={mode==='history'?"routine-history-screen":"routine-schedule-screen"}>
   <BlueHourHeader title={mode==='history'?"History":"Calendar"} back={{label:backLabel,visibleLabel:backVisibleLabel,onPress:onClose}} action={{label:mode==='history'?'Refresh history':'Refresh schedule',visibleLabel:'Refresh',onPress:()=>setAttempt(n=>n+1),disabled:!ready||!currentDay}}/>
   <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-   <View style={[s.hero,mode==='schedule'&&s.scheduleHero]}><Text style={s.kicker}>{mode==='history'?'YOUR HABIT · SAVED RECORDS':'YOUR HABIT · NEXT DATES'}</Text><Text accessibilityRole="header" style={[s.heading,mode==='schedule'&&s.scheduleHeading]}>{source.title}</Text>
+   <View style={[s.hero,mode==='schedule'&&s.scheduleHero]}><Text style={s.kicker}>{stopped?'STOPPED ROUTINE · SAVED RECORDS':mode==='history'?'YOUR HABIT · SAVED RECORDS':'YOUR HABIT · NEXT DATES'}</Text><Text accessibilityRole="header" style={[s.heading,mode==='schedule'&&s.scheduleHeading]}>{source.title}</Text>
     <Text style={s.copy}>{mode==='history'?'Actual checkmarks for this routine, not a guess based on its current repeat days.':'Saved entries and future repeat dates.'}</Text></View>
-   <FocusedSectionTabs label="Routine calendar view" sections={modes} selected={mode} onSelect={value=>setMode(value)} disabled={!ready||!currentDay}/>
+   {!stopped&&<FocusedSectionTabs label="Routine calendar view" sections={modes} selected={mode} onSelect={value=>setMode(value)} disabled={!ready||!currentDay}/>}
    <FocusedSectionTabs label={mode==='history'?"Routine history period":"Routine schedule period"} sections={periods} selected={String(period) as '7'|'14'|'30'} onSelect={id=>setPeriod(Number(id) as ProgressWindow)} disabled={!ready||!currentDay}/>
    {mode==='schedule'?(!schedule?<View style={s.panel}><Text accessibilityLiveRegion="polite" style={s.copy}>{!ready||!currentDay?'The saved routine or calendar changed. Return to routines and reopen its calendar.':failed?'Could not verify this routine schedule. No future dates have been assumed.':'Checking this routine’s next dates…'}</Text>{failed&&ready&&currentDay&&<Pressable accessibilityRole="button" style={[buttons.primary,s.action]} onPress={()=>setAttempt(n=>n+1)}><Text style={buttons.label}>Retry schedule</Text></Pressable>}</View>:<RoutineScheduleContent schedule={schedule} selected={selected} onSelect={setSelected}/>):!result?<View style={s.panel}><Text accessibilityLiveRegion="polite" style={s.copy}>{!ready||!currentDay?'The saved routine or calendar changed. Return to routines and reopen its history.':failed?'Could not verify this routine history. No empty or missed days have been assumed.':'Checking saved routine entries…'}</Text>
     {failed&&ready&&currentDay&&<Pressable accessibilityRole="button" style={[buttons.primary,s.action]} onPress={()=>setAttempt(n=>n+1)}><Text style={buttons.label}>Retry history</Text></Pressable>}</View>:<>
