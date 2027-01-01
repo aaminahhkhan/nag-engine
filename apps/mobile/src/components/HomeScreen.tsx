@@ -1,4 +1,4 @@
-import {Fragment,useCallback,useEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
+import {Fragment,useCallback,useEffect,useMemo,useRef,useState,type ComponentRef,type ReactNode} from 'react';
 import StarlightIcon from './StarlightIcon';
 import HomeQuestGlyph from './HomeQuestGlyph';
 import BlueHourSkyline from './BlueHourSkyline';
@@ -40,6 +40,7 @@ import PlayerCompanionArt from './PlayerCompanionArt';
 import TaskPlannedBadge from './TaskPlannedBadge';
 
 type HomeScreenProps = {
+  notices?: ReactNode;
   displayName: string;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
@@ -131,7 +132,7 @@ function formatLockRemaining(ms: number): string {
 const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
 
 export default function HomeScreen({
-  displayName,
+  notices,displayName,
   userState,
   occurrences,savedWindow,cardDate,onOpenCardDate,
   prayerOccurrences,
@@ -378,6 +379,7 @@ export default function HomeScreen({
         <View testID="home-today-flow" onLayout={measurePreceding}
           style={[styles.todayFlow,heldLayout&&{height:heldLayout.today,overflow:'hidden'}]}>
         {!!selectedPrayerId&&prayerStrip}
+        {notices}
           <View style={styles.taskCard} testID="home-task-paper">
             <View style={styles.cardHeader}>
               <View style={styles.todayEmblem}><HomeQuestGlyph id="agenda"/></View>

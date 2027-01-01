@@ -978,6 +978,14 @@ function SignedInShell({
     );
   }
 
+  // The setup and reconnect cards are ordinary content, not fixed chrome.
+  // They must not shrink the route's reading/scroll space when several appear.
+  const visibleOfflineGroups=draftOnline?offlineGroups:[];
+  const offlineInbox=!appLocked&&!data.needsOnboarding&&!data.agendaUnavailable&&(visibleOfflineGroups.length>0||guest.tasks.length>0)?
+    <OfflineReconnectBanner groups={visibleOfflineGroups} guestCount={guest.tasks.length} onReview={()=>setRoute('offline-plan')} onImport={()=>setGuestImportOpen(true)}/>:null;
+  const firstPlanInbox=!appLocked&&!data.needsOnboarding&&!data.agendaUnavailable&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)?
+    <StarterInvite pending={starter.state.stage==='pending'} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} onOpen={()=>setRoute('starter')} onSkip={()=>{if(starter.state&&starter.state.stage!=='pending')
+      void starter.save({...starter.state,stage:'skipped'},starter.state.stage);}}/>:null;
   return (
     <PlayerPaletteProvider id={data.userState?.equipped_theme} level={data.userState?.title_level_reached} owned={data.userState?.player_style_owned}>
     <PhoneFrame>
@@ -988,11 +996,6 @@ function SignedInShell({
         </View>
       )}
       {!!data.nagHistoryNotice&&!appLocked&&<View style={styles.devClockBanner}><Text accessibilityLiveRegion="polite" style={styles.devClockBannerText}>{data.nagHistoryNotice}</Text></View>}
-      {!appLocked&&(route==='home'||route==='agenda')&&!data.needsOnboarding&&!data.agendaUnavailable&&
-       <OfflineReconnectBanner groups={draftOnline?offlineGroups:[]} guestCount={guest.tasks.length} onReview={()=>setRoute('offline-plan')} onImport={()=>setGuestImportOpen(true)}/>}
-      {!data.agendaUnavailable&&route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
-        <StarterInvite pending={starter.state.stage==='pending'} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} onOpen={()=>setRoute('starter')} onSkip={()=>{if(starter.state&&starter.state.stage!=='pending')
-          void starter.save({...starter.state,stage:'skipped'},starter.state.stage);}}/>}
       {!data.agendaUnavailable&&!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat'||route==='privacy-chat' ? 'flex' : 'none' }}>
@@ -1330,6 +1333,7 @@ function SignedInShell({
           onOpenRecord={openSavedTaskRecord} onOpen={day=>{openFinderDay(day);}}/>
       ) : route === 'agenda' ? (
         <AgendaScreen key={session.user.id+':'+agendaEntryVersion}
+          recoveryNotice={offlineInbox}
           savedPlanningWindows={{scope:windowScope,windows:savedWindows.windows,ready:savedWindows.ready,busy:savedWindows.saving,error:savedWindows.error,canResume:windowReady,damaged:savedWindows.damaged,onDiscardDamaged:()=>savedWindows.discardDamaged(()=>liveWindows.current.scope.owner===session.user.id),onResume:resumePlanningWindow,onRemove:removePlanningWindow,onReload:savedWindows.retry}}
           recoveryOwner={session.user.id} initialRecovery={initialRecovery} initialRecoveryDay={initialRecoveryDay} initialRecoveryFocus={initialRecoveryFocus} initialRecoveryOverview={initialRecoveryOverview} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}
           blueHourReview
@@ -1431,6 +1435,7 @@ function SignedInShell({
         />
       ) : (
         <HomeScreen
+          notices={offlineInbox||firstPlanInbox?<View style={{gap:6}} testID="home-review-notices">{offlineInbox}{firstPlanInbox}</View>:null}
           displayName={data.displayName}
           userState={data.userState}
           occurrences={data.occurrences}

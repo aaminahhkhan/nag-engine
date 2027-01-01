@@ -1,5 +1,7 @@
 """Fail-closed shard accounting: missing, duplicate, stale or failed evidence is not a pass."""
 import csv
+import io
+from contextlib import redirect_stdout, redirect_stderr
 import json
 import os
 import re
@@ -41,7 +43,9 @@ class PhaseTests(unittest.TestCase):
         return self.reports / f"lifequest-signed-in-phase-{shard}" / "signed-in-results.tsv"
 
     def verify(self):
-        return phase.verify(self.bundle, self.reports)
+        # Dummy a/b identities are unit-fixture receipts, not hosted QA.
+        with redirect_stdout(io.StringIO()):
+            return phase.verify(self.bundle, self.reports)
 
     def test_complete(self):
         self.verify()
@@ -113,9 +117,14 @@ class PhaseTests(unittest.TestCase):
         def fake_run(args, check):
             calls.append(args)
             return SimpleNamespace(returncode=124 if len(calls) == 1 else 0)
-        with patch.object(phase.subprocess, "run", side_effect=fake_run):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        # Keep intentionally simulated timeouts out of real workflow logs.
+        # The emitted CLI failure receipt still has to be exact.
+        with patch.object(phase.subprocess, "run", side_effect=fake_run), redirect_stdout(stdout), redirect_stderr(stderr):
             self.assertEqual(phase.run(0, self.bundle, output), 1)
         scripts = phase.partition(0)
+        self.assertIn(scripts[0]["name"] + "\tFAIL (124)", stdout.getvalue())
+        self.assertIn("Failed signed-in QA: " + scripts[0]["name"], stderr.getvalue())
         self.assertEqual(len(calls), len(scripts))
         self.assertEqual([c[1] for c in calls], [f'{s["timeout_seconds"]}s' for s in scripts])
         lines = (output / "signed-in-results.tsv").read_text().splitlines()

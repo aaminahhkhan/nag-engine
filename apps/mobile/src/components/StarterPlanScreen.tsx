@@ -284,7 +284,7 @@ export default function StarterPlanScreen({plan,today,owner,zone,projects,onSubm
 }
 const styles=StyleSheet.create({
  root:{flex:1,minHeight:0,backgroundColor:blue.night},draftRoot:{flex:1,minHeight:0},footer:{borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night,gap:7,padding:12},actionRow:{flexDirection:'row',gap:7},actionCell:{flex:1,minWidth:0},leaveReview:{flex:1,justifyContent:'center',padding:16,gap:12},content:{padding:14,gap:12,paddingBottom:28},
- invite:{backgroundColor:meaning.care.surface,padding:9,borderBottomWidth:1,borderColor:meaning.care.border,gap:5},invitePending:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},
+ invite:{backgroundColor:meaning.care.surface,padding:9,borderWidth:1,borderRadius:10,borderColor:meaning.care.border,gap:5},invitePending:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},
  inviteActions:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:4},inviteSecondary:{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',paddingHorizontal:6},inviteSecondaryText:{color:meaning.care.ink,fontWeight:'700',fontSize:13},invitePromise:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border,borderWidth:1,borderRadius:4},invitePromiseText:{color:meaning.plan.ink,fontWeight:'800',fontSize:13},
  inviteText:{color:meaning.care.ink,fontWeight:'800',fontSize:13},invitePendingText:{color:meaning.pending.ink},row:{flexDirection:'row',flexWrap:'wrap',gap:6},
  hero:{flexDirection:'row',alignItems:'center',gap:10,padding:8},portrait:{width:52,height:52,backgroundColor:blue.tile,borderColor:blue.gold,borderWidth:1,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'},

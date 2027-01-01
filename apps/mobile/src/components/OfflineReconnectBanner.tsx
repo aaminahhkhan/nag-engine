@@ -25,8 +25,8 @@ export default function OfflineReconnectBanner({groups,guestCount,onReview,onImp
  </View>;
 }
 const base=StyleSheet.create({
- inbox:{backgroundColor:semantic.care.surface,borderBottomColor:semantic.care.border,borderBottomWidth:1,paddingHorizontal:12,paddingVertical:6,gap:5},
- attention:{backgroundColor:semantic.pending.surface,borderBottomColor:semantic.pending.border},
+ inbox:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:10,paddingHorizontal:12,paddingVertical:6,gap:5},
+ attention:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
  row:{flexDirection:'row',alignItems:'center',gap:8},
  text:{flex:1,minWidth:0,gap:2},
  title:{color:blue.ink,fontSize:14,lineHeight:18,fontWeight:'800'},

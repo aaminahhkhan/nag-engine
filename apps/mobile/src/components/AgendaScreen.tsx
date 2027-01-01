@@ -16,7 +16,7 @@ import type {ProtectedTime,NamedStudyBlock,StudySlotWindow,StudySlotDayWindow,St
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
 import HomeQuestGlyph from './HomeQuestGlyph';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef,type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -50,6 +50,7 @@ import type {TaskContext,UserState} from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
+  recoveryNotice?:ReactNode;
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;initialRecoveryFocus?:import('@foundation/core').HistoricalTaskFocus;initialRecoveryOverview?:import('@foundation/core').RecentRecoveryScope;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   reminderFocus?:{key:string;taskId:string|null;checking:boolean};onClearReminderFocus?:()=>void;
@@ -112,7 +113,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 }
 
 export default function AgendaScreen({
-  blueHourReview = false,
+  recoveryNotice,blueHourReview = false,
   initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,homeWindowFocus,onClearHomeWindowFocus,onVerifyHomeWindowFocus,onOpenFreeTask,verifyDirectGap,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryFocus,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onOpenWeek,onFindSavedTask,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
@@ -449,6 +450,7 @@ export default function AgendaScreen({
       {/* Full Task List */}
       <BlueHourReveal trigger={section} still={!blueHourReview} style={styles.listContainer} testID="agenda-panel-motion">
         <ScrollView ref={list} key={blueHourReview?section:'legacy'} contentContainerStyle={[styles.listContent, blueHourReview && review.stream]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {recoveryNotice}
           {focusedAlert&&<View style={review.panel} testID="agenda-reminder-focus"><Text accessibilityRole="header" style={review.heading}>From your reminder</Text><Text style={review.body}>{focusedAlert.checking?'Checking today’s saved task…':focusedAlert.taskId?'Only the matching task is shown. Check it when you actually finish.':'The original task or time no longer matches. No other task was selected.'}</Text><Pressable accessibilityRole="button" onPress={onClearReminderFocus} style={review.lightButton}><Text style={review.actionText}>Show all tasks</Text></Pressable></View>}
           {privateReminderIssue&&<View style={review.panel}>
             <Text accessibilityLiveRegion="polite" style={review.heading}>Private reminder needs review</Text>
