@@ -85,6 +85,7 @@ export type StudySessionFields = { day: string; minutes: number; topic: string; 
 export type StudySessionChange =
   | { kind: 'complete'; complete: boolean }
   | { kind: 'edit'; fields: StudySessionFields }
+  | { kind: 'reminder'; fields: { plannedTime:string|null; reminderTime:string|null } }
   | { kind: 'remove' };
 
 export function updateStudySession(
@@ -105,7 +106,7 @@ export function updateStudySession(
     sessions = plan.sessions.map(session => session.id === ref.sessionId ? { ...session, complete: change.complete, completedOn: change.complete ? today : undefined } : session);
   } else {
     if (item.complete) return cards;
-    const fields = change.fields;
+    const fields = change.kind==='reminder'?{day:item.day,minutes:item.minutes,topic:item.topic,plannedTime:change.fields.plannedTime,reminderTime:change.fields.reminderTime}:change.fields;
     if (item.chapterId && fields.topic !== item.topic) return cards;
     if ('error' in validateStudySession(fields.day, String(fields.minutes), today, card.dueDate)) return cards;
     const next = {...item, ...fields};

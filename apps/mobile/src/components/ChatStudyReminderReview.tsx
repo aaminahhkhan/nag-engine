@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useState,type ReactNode} from 'react';
 import {Platform,Pressable,StyleSheet,Text,View,type ViewProps} from 'react-native';
 import {formatProjectDate,studySessionClock,type StudyReminderChoice,type StudyReminderDiagnosis} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -6,7 +6,7 @@ import {theme} from '../theme/theme';
 import {blueHourButtons} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 const PAGE=5;
-export default function ChatStudyReminderReview({choices,selected,result,stale,disabled,onSelect,onCheck,onSettings,onClose}:{choices:StudyReminderChoice[];selected:number|null;result:StudyReminderDiagnosis|null;stale:boolean;disabled:boolean;onSelect:(n:number)=>void;onCheck:()=>void;onSettings:()=>void;onClose:()=>void}){
+export default function ChatStudyReminderReview({choices,selected,result,stale,disabled,onSelect,onCheck,onSettings,onClose,editing=false,editor,onEdit,error,committing=false,editZone}:{choices:StudyReminderChoice[];selected:number|null;result:StudyReminderDiagnosis|null;stale:boolean;disabled:boolean;onSelect:(n:number)=>void;onCheck:()=>void;onSettings:()=>void;onClose:()=>void;editing?:boolean;editor?:ReactNode;onEdit?:()=>void;error?:string;committing?:boolean;editZone?:string}){
  const styles=usePaletteStyles(base),[page,setPage]=useState(0),start=page*PAGE,end=Math.min(choices.length,start+PAGE);
  type KeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
  const activate=(e:KeyEvent,index:number)=>{if(disabled||!('key'in e)||typeof e.key!=='string')return;
@@ -14,9 +14,9 @@ export default function ChatStudyReminderReview({choices,selected,result,stale,d
   if(next===null)return;e.preventDefault();e.stopPropagation();onSelect(next);
   if(next!==index&&Platform.OS==='web'&&typeof document!=='undefined')requestAnimationFrame(()=>document.querySelector<HTMLElement>('[data-testid="study-reminder-option-'+next+'"]')?.focus());};
  return <View testID="study-reminder-review" style={styles.panel}>
-  <Text accessibilityRole="header" style={styles.title}>Study reminder check</Text>
-  <Text style={styles.copy}>Your saved study plan and phone settings. No alerts are changed.</Text>
-  {stale?<Text accessibilityLiveRegion="polite" style={styles.copy}>Your saved study plan, settings or calendar changed. Close and ask again.</Text>:result?<View style={[styles.result,result.attention?styles.warn:styles.info]} testID="study-reminder-diagnosis">
+  <Text accessibilityRole="header" style={styles.title}>{editing?'Edit study reminder':'Study reminder check'}</Text>
+  <Text style={styles.copy}>{editing?'Review before saving.':'Your saved study plan and phone settings. No alerts are changed.'}</Text>
+  {stale&&!committing?<Text accessibilityLiveRegion="polite" style={styles.copy}>Your saved study plan, settings or calendar changed. Close and ask again.</Text>:editor&&selected!==null?<><Text accessibilityRole="header" style={styles.topic}>{choices[selected].session.topic||choices[selected].exam}</Text><Text style={styles.copy}>{choices[selected].exam} · {formatProjectDate(choices[selected].session.day)}{editZone?' · '+editZone:''}</Text>{editor}</>:result?<View style={[styles.result,result.attention?styles.warn:styles.info]} testID="study-reminder-diagnosis">
     <Text accessibilityRole="header" style={styles.topic}>{result.title}</Text><Text style={styles.copy}>{result.exam} · {formatProjectDate(result.day)} · {result.zone}</Text>
     <Text style={styles.copy}>{result.minutes} min · {result.linked?'In Agenda':'Cards only'} · {result.clock}</Text>
     <Text style={styles.plan}>{result.plan}</Text><Text style={styles.copy}>{result.settings}</Text><Text style={styles.copy}>{result.phone}</Text>
@@ -29,10 +29,12 @@ export default function ChatStudyReminderReview({choices,selected,result,stale,d
    </Pressable>;})}</View>
    {choices.length>PAGE&&<View style={styles.row}><Pressable accessibilityRole="button" disabled={disabled||page===0} onPress={()=>setPage(p=>p-1)} style={[styles.action,(disabled||page===0)&&styles.disabled]}><Text style={styles.label}>Previous matches</Text></Pressable><Pressable accessibilityRole="button" disabled={disabled||end===choices.length} onPress={()=>setPage(p=>p+1)} style={[styles.action,(disabled||end===choices.length)&&styles.disabled]}><Text style={styles.label}>More matches</Text></Pressable></View>}
    {selected!==null&&<Text style={styles.copy}>Selected: match {selected+1}</Text>}
-   <Pressable accessibilityRole="button" disabled={disabled||selected===null} onPress={onCheck} style={[styles.action,styles.primary,(disabled||selected===null)&&styles.disabled]}><Text style={styles.label}>{disabled?'Checking saved reminder…':'Check selected study reminder'}</Text></Pressable>
+   <Pressable accessibilityRole="button" disabled={disabled||selected===null} onPress={onCheck} style={[styles.action,styles.primary,(disabled||selected===null)&&styles.disabled]}><Text style={styles.label}>{disabled?'Checking saved reminder…':editing?'Review selected study reminder':'Check selected study reminder'}</Text></Pressable>
   </>}
-  {!!result&&!stale&&<Pressable accessibilityRole="button" disabled={disabled} onPress={onSettings} style={[styles.action,styles.primary,disabled&&styles.disabled]}><Text style={styles.label}>Open reminder settings</Text></Pressable>}
-  <Pressable accessibilityRole="button" onPress={onClose} style={styles.action}><Text style={styles.label}>Close study reminder check</Text></Pressable>
+  {!!error&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{error}</Text>}
+  {!!result&&!editing&&!stale&&onEdit&&<Pressable accessibilityRole="button" disabled={disabled} onPress={onEdit} style={[styles.action,disabled&&styles.disabled]}><Text style={styles.label}>Edit this study reminder</Text></Pressable>}
+  {!!result&&!editing&&!stale&&<Pressable accessibilityRole="button" disabled={disabled} onPress={onSettings} style={[styles.action,styles.primary,disabled&&styles.disabled]}><Text style={styles.label}>Open reminder settings</Text></Pressable>}
+  {(!editor||stale&&!committing)&&<Pressable accessibilityRole="button" disabled={committing} onPress={onClose} style={[styles.action,committing&&styles.disabled]}><Text style={styles.label}>{editing?'Close reminder edit':'Close study reminder check'}</Text></Pressable>}
  </View>;
 }
 const base=StyleSheet.create({

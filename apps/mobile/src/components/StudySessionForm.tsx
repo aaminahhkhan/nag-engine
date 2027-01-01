@@ -4,7 +4,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { uniqueWallTimeDate, studySessionClock, studySlotDay, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
+import { uniqueWallTimeDate, studySessionClock, studySlotDay, validateStudySession, studyReminderEditPatch, type StudyReminderEditProposal, type StudySession, type StudySessionFields } from '@foundation/core';
 import { requestNotificationPermissions } from '../lib/notifications';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -19,10 +19,11 @@ export function StudyAction({label, accessibilityLabel, onPress, disabled = fals
     style={[styles.action, blueHourReview && review.lightLink, comfortable&&{minWidth:48,minHeight:48}, disabled && styles.disabled]}><Text style={[styles.link, blueHourReview && review.actionText]}>{label}</Text></Pressable>;
 }
 
-export default function StudySessionForm({session, today, deadline, timeZone, saving, onSave, onCancel}: {
-  session?: StudySession; today: string; deadline: string; timeZone: string; saving: boolean;
-  onSave: (fields: StudySessionFields) => Promise<boolean>; onCancel?: () => void;
-}) {
+type StudySessionFormProps={today:string;deadline:string;timeZone:string;saving:boolean;onCancel?:()=>void}&(
+ {session?:StudySession;onSave:(fields:StudySessionFields)=>Promise<boolean>;reminderReview?:never}|
+ {session:StudySession;onSave?:never;reminderReview:{proposal:StudyReminderEditProposal;onCommit:(change:{enabled:boolean;time:string})=>Promise<boolean>}}
+);
+export default function StudySessionForm({session, today, deadline, timeZone, saving, onSave, onCancel,reminderReview}: StudySessionFormProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -31,8 +32,8 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
   const [topic, setTopic] = useState(session?.topic ?? '');
   const [onAgenda, setOnAgenda] = useState(session?.onAgenda === true);
   const [planOn,setPlanOn]=useState(!!session && !!studySessionClock(session));
-  const [reminderOn, setReminderOn] = useState(!!session?.reminderTime);
-  const [time, setTime] = useState(session?studySessionClock(session)??'':'');
+  const [reminderOn, setReminderOn] = useState(reminderReview?.proposal.action==='set'||reminderReview?.proposal.action==='enable'||(reminderReview?.proposal.action!=='disable'&&!!session?.reminderTime));
+  const [time, setTime] = useState(reminderReview?.proposal.action==='set'?reminderReview.proposal.time:session?studySessionClock(session)??'':'');
   const [error, setError] = useState('');
   const [added, setAdded] = useState(false);
   useProjectDraftGuard(!added&&(!!session||day!==today||minutes!=='25'||!!topic.trim()||onAgenda||planOn||reminderOn||!!time));
@@ -42,6 +43,15 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
 
   async function save() {
     if (saving || added || pending.current) return;
+    if(reminderReview&&session){
+      const result=studyReminderEditPatch(session,reminderOn,time,today,timeZone,new Date());
+      if('error'in result){setError(result.error);return;}
+      pending.current=true;setError('');
+      try{await reminderReview.onCommit({enabled:reminderOn,time});}
+      finally{pending.current=false;}
+      return;
+    }
+    if(!onSave)return;
     const cleanDay = day.trim();
     const result = validateStudySession(cleanDay, minutes, today, deadline);
     if ('error' in result) { setError(result.error); return; }
@@ -64,6 +74,27 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
     }
   }
 
+  if(reminderReview&&session){
+    const oldClock=studySessionClock(session),oldAlert=session.reminderTime;
+    const preview=studyReminderEditPatch(session,reminderOn,time,today,timeZone,new Date());
+    const changed='patch'in preview;
+    return <View testID="study-reminder-edit-form" style={styles.root}>
+      <Text style={styles.label}>{session.minutes} min · {session.onAgenda?'In Agenda':'Cards only'}</Text>
+      <Text style={styles.note}>Current study start: {oldClock||'Untimed'} · {oldAlert?'alert '+oldAlert:'no alert'}</Text>
+      <Pressable testID="study-reminder-edit-toggle" accessibilityLabel="Set a reminder" accessibilityRole="checkbox" aria-checked={reminderOn}
+        accessibilityState={{checked:reminderOn}} disabled={saving} onPress={()=>{setReminderOn(!reminderOn);if(reminderOn)setTime(oldClock??'');setError('');}} style={[styles.secondaryChoice,reminderOn&&styles.choiceSelected]}>
+        <Text style={[styles.choiceText,reminderOn&&styles.choiceSelectedText]}>{reminderOn?'✓':'□'} Set a reminder</Text>
+      </Pressable>
+      {reminderOn?<><Text style={styles.label}>New study start + alert (24-hour)</Text>
+        <TextInput accessibilityLabel="Study reminder time" value={time} maxLength={5} placeholder="18:30" editable={!saving} onChangeText={v=>{setTime(v);setError('');}} style={styles.input}/>
+        <Text style={styles.note}>The alert uses the same clock as study start. A new time also moves the study start time, not the date or duration.</Text></>:<Text style={styles.note}>Turning off the alert keeps the saved study start ({oldClock||'Untimed'}), date and duration.</Text>}
+      <Text style={styles.note}>Other blocks, settings, rewards and phone permissions stay unchanged. Delivery is not verified.</Text>
+      {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+      {!changed&&'error'in preview&&<Text style={styles.note}>{preview.error}</Text>}
+      <View style={styles.row}><Pressable accessibilityRole="button" disabled={saving||!changed} onPress={()=>void save()} style={[buttonArt.primary,styles.primarySave,(saving||!changed)&&styles.disabled]}><Text style={buttonArt.label}>Save study reminder change</Text></Pressable>
+      {!!onCancel&&<StudyAction label="Cancel reminder edit" onPress={onCancel} disabled={saving}/>}</View>
+    </View>;
+  }
   if(added&&!session)return <View testID="study-added-summary" style={styles.savedPanel}><Text accessibilityLiveRegion="polite" style={styles.savedText}>Study session saved</Text><Pressable accessibilityRole="button" onPress={()=>setAdded(false)} disabled={saving} style={styles.secondaryChoice}><Text style={styles.choiceText}>Add another session</Text></Pressable></View>;
   return <View style={styles.root}>
     <Text style={styles.label}>{session ? 'Edit study session' : 'Choose a day and duration'}</Text>

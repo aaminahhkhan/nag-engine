@@ -342,3 +342,5 @@ export * from "./planner/historicalStudyDay";
 export * from './planner/monthPlan';
 
 export * from './planner/chatChapterPlan';
+
+export * from './notifications/chatStudyReminderEdit';
