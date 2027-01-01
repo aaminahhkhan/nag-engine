@@ -1251,6 +1251,19 @@ class Handler(BaseHTTPRequestHandler):
                     if "user_id" in q and q["user_id"] != ["eq."+owner]:
                         return self.reject("Different fixture closure owner",403)
                     return self.respond(get_filtered([{"date": d} for d in sorted(a["closures"])],q))
+                if endpoint == "events" and os.environ.get("LIFEQUEST_QA_NAG_RECEIPT_REVIEW")=="1" and q.get("type")==["eq.nag_shown"]:
+                    if q.get("user_id")!=["eq."+owner]:return self.reject("Different nag receipt owner",403)
+                    select="id,user_id,client_event_id,type,screen,occurred_at,rule_id:payload->>rule_id,sequence_id:payload->>sequence_id,sequence_started_at:payload->>sequence_started_at,beat_index:payload->>beat_index,deferred:payload->>deferred_from_protected_moment"
+                    bounds=q.get("occurred_at",[])
+                    if q.get("select")!=[select] or q.get("order")!=["occurred_at.desc,id.desc"] or q.get("limit")!=["61"] or "offset" in q or len(bounds)!=2 or not bounds[0].startswith("gte.") or not bounds[1].startswith("lte."):
+                        return self.reject("Exact bounded projected nag receipts required",400)
+                    try:
+                        earliest=datetime.fromisoformat(bounds[0][4:].replace("Z","+00:00"))
+                        latest=datetime.fromisoformat(bounds[1][4:].replace("Z","+00:00"))
+                        if earliest.tzinfo is None or latest.tzinfo is None or not earliest<=latest<=earliest+timedelta(days=3):raise ValueError("Invalid bounded receipt range")
+                    except (ValueError,TypeError):return self.reject("Invalid receipt range",400)
+                    rows=[r for r in a.get("nag_receipts",{}).values() if earliest<=datetime.fromisoformat(r["occurred_at"].replace("Z","+00:00"))<=latest]
+                    return self.respond(sorted(rows,key=lambda r:(datetime.fromisoformat(r["occurred_at"].replace("Z","+00:00")),r["id"]),reverse=True)[:61])
                 if endpoint in READ_TABLES:
                     return self.respond([])
             if self.command == "PATCH" and endpoint == "profiles":
@@ -1875,6 +1888,18 @@ class Handler(BaseHTTPRequestHandler):
                 if any(row["passive_claim_id"]==payload["passive_claim_id"] for row in a["passive_shown"]):
                     return self.respond({"client_event_id":b["p_client_event_id"],"logged":False,"outcome":"passive_claim_already_logged"})
                 a["passive_shown"].append(payload)
+            if os.environ.get("LIFEQUEST_QA_NAG_RECEIPT_REVIEW")=="1" and b.get("p_type")=="nag_shown":
+                # Retain the real client-posted fictional receipt, never a
+                # fabricated sample message. The review projection omits text.
+                p=b.get("p_payload") or {}
+                try:
+                    if b.get("p_expected_owner")!=a["user"]["id"]:raise ValueError("Different owner")
+                    identity=str(uuid.UUID(b["p_client_event_id"]));seq=str(uuid.UUID(p["sequence_id"]))
+                    stamp=datetime.fromisoformat(b["p_occurred_at"].replace("Z","+00:00"))
+                    started=datetime.fromisoformat(p["sequence_started_at"].replace("Z","+00:00"))
+                    if stamp.tzinfo is None or started.tzinfo is None or started>stamp or type(p["beat_index"]) is not int or p["beat_index"]<0 or not isinstance(p["rule_id"],str):raise ValueError("Invalid shown receipt")
+                except (ValueError,KeyError,TypeError,AttributeError):return self.reject("Invalid actual fictional nag receipt",400)
+                a.setdefault("nag_receipts",{}).setdefault(identity,{"id":str(uuid.uuid4()),"user_id":a["user"]["id"],"client_event_id":identity,"type":"nag_shown","screen":b.get("p_screen"),"occurred_at":stamp.isoformat(),"rule_id":p["rule_id"],"sequence_id":seq,"sequence_started_at":started.isoformat(),"beat_index":str(p["beat_index"]),"deferred":"true" if p.get("deferred_from_protected_moment") is True else None})
             a["events"].add(b["p_client_event_id"])
             return self.respond({"client_event_id": b["p_client_event_id"], "logged": True})
         if action in {"study_slot_snapshot","future_study_slot_snapshot","multi_day_study_slot_snapshot"}:

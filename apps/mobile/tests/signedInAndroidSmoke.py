@@ -4120,6 +4120,18 @@ def focused_calm_return_checkin():
     assert state["claims"]==1 and shown["rule_id"]=="F4_back_and_calm"
     assert shown["sequence_id"]==shown["passive_claim_id"] and shown["beat_index"]==0
     ui.find("A fresh start");ui.find("0 Coins");ui.capture("native-calm-return")
+    # Review the newest real F4 receipt before another task interaction.
+    button("← Home");button("Chat with X",scroll=True);fill_chat_command("Explain my recent X nudges");button("Send message")
+    ui.scroll_find("Recent X nudges")
+    # React Native may merge the row label with its card text. Use the
+    # actual accessible row if present; a sole receipt is already explained.
+    try:row=ui.find_scrolled("Review saved nudge 1: Welcome back",exact=False,actionable=True,max_swipes=6)
+    except AssertionError:row=None
+    if row is not None:ui.touch(row)
+    ui.scroll_find("The return-after-break rule was recorded",exact=False);ui.capture("native-actual-nudge-receipt")
+    button("Close nudge review",scroll=True);button("Home");ui.find("0 Coins")
+    assert result()["shown"]==state["shown"]
+    attempts_before_restart=result()["attempts"]
     ui.launch_clean_qa();ui.find("Returning Hazel");ui.find("0 Coins")
     deadline=time.monotonic()+35
     while time.monotonic()<deadline:

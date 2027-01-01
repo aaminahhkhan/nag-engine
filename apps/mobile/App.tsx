@@ -1,3 +1,4 @@
+import {fetchNagReceiptReview} from './src/lib/nagReceiptReview';
 import ChatWrittenMemoriesScreen from './src/components/ChatWrittenMemoriesScreen';
 import type {ChatAchievementMemoryIntent,AchievementNoteReview} from '@foundation/core';
 import AgendaWeekScreen from './src/components/AgendaWeekScreen';
@@ -1002,6 +1003,10 @@ function SignedInShell({
               outcome={complete:result.complete};return result.cards;
             },current);
             return ok?outcome:{error:'Could not confirm the save. Check Cards before trying again.'};
+          }} onReadNagReceipts={async(scope,guard)=>{
+            const current=()=>{const live=currentPlan.current;return routeRef.current==='chat'&&guard()&&live.owner===scope.owner&&live.day===scope.day&&live.zone===scope.zone&&profileDayKey(new Date(),scope.zone)===scope.day;};
+            if(!supabase||!data.profile?.onboarded_at||data.profile.timezone!==scope.zone||data.calendarChanging||!current())return null;
+            return fetchNagReceiptReview(supabase,scope,current);
           }} onSaveStudyReminder={async(review,change,guard)=>{
             const origin=currentPlan.current;
             const current=()=>{const live=currentPlan.current;return routeRef.current==='chat'&&guard()&&live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&live.cards===origin.cards&&profileDayKey(new Date(),review.zone)===review.day;};
