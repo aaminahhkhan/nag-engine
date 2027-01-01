@@ -22,7 +22,7 @@ export function useGuestPlanner(){
    const id=await locked(ID_KEY,async()=>{let i=await AsyncStorage.getItem(ID_KEY);if(!i){i=Crypto.randomUUID();await AsyncStorage.setItem(ID_KEY,i);}return i;});
    const raw=await AsyncStorage.getItem(planKey(id)),next=decodeGuestPlan(raw,id),mode=await AsyncStorage.getItem(MODE_KEY);
    if(!alive.current||token!==generation.current)return;
-   idRef.current=id;rawRef.current=raw;storeRef.current=next;setStore(next);setDamaged(false);setLoadRevision(n=>n+1);if(!preserveMode||!loadedOnce.current)setGuestMode(tabMode(mode)==='1');setError(null);
+   idRef.current=id;rawRef.current=raw;storeRef.current=next;setStore(next);setDamaged(false);setToday(localDay());setLoadRevision(n=>n+1);if(!preserveMode||!loadedOnce.current)setGuestMode(tabMode(mode)==='1');setError(null);
   }catch(e){if(alive.current&&token===generation.current){storeRef.current=null;setDamaged(true);setError(e instanceof Error?e.message:'The offline plan could not be read.');}}
   finally{if(alive.current&&token===generation.current){loadedOnce.current=true;loadingRef.current=false;setLoading(false);setReady(true);}}
  },[]);
@@ -37,7 +37,7 @@ export function useGuestPlanner(){
  const commit=useCallback(async(change:(s:GuestPlanStore)=>GuestPlanStore,guard:()=>boolean=()=>true):Promise<boolean>=>{
   const current=storeRef.current,id=idRef.current,token=generation.current,expected=rawRef.current;
   if(!current||!id||!ready||damaged||writeLock.current||loadingRef.current)return false;
-  if(!guard()){setError('The local date changed. Review the current plan again.');return false;}
+  if(!guard()){setToday(localDay());setError('The local date changed. Review the current plan again.');return false;}
   writeLock.current=true;setSaving(true);setError(null);
   try{
    const next=change(current);
@@ -53,7 +53,7 @@ export function useGuestPlanner(){
    // An exact durable write remains successful even if a different tab reloads
    // the latest plan before this continuation; do not create a duplicate on retry.
    if(token!==generation.current)return result;
-   if(!result){setError('The offline plan changed in another window or the date changed. Reload it and review again; nothing was overwritten.');return false;}
+   if(!result){setToday(localDay());setError('The offline plan changed in another window or the date changed. Reload it and review again; nothing was overwritten.');return false;}
    rawRef.current=bytes;storeRef.current=next;setStore(next);return true;
   }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Could not save the offline plan.');return false;}
   finally{writeLock.current=false;if(alive.current)setSaving(false);}
@@ -72,7 +72,7 @@ export function useGuestPlanner(){
   if(reviewDay!==localDay())throw Error('The day changed. Review today’s plan first.');
   if(!s.tasks.some(t=>guestTaskSame(t,reviewed)))throw Error('This task changed. Review it again before checking it.');
   return toggleGuestTaskOnDay(s,reviewed.id,reviewDay);
- }),[commit,today]);
+ },()=>reviewDay===localDay()),[commit,today]);
  const removeTask=useCallback((task:GuestPlanTask|string)=>commit(s=>{if(typeof task==='string')return removeGuestTask(s,task);if(!s.tasks.some(t=>guestTaskSame(t,task)))throw Error('This saved task changed. Review it again before deleting.');return removeGuestTask(s,task.id);}),[commit]);
  const beginImport=useCallback((review:GuestImportReview)=>commit(s=>beginGuestImport(s,review)),[commit]);
  const finishImport=useCallback((review:GuestImportReview)=>commit(s=>confirmGuestImport(s,review,new Date().toISOString())),[commit]);

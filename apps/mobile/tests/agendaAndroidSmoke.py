@@ -1846,7 +1846,23 @@ def offline_guest_native_smoke():
     study_find("These times overlap")
     study_tap("Keep overlapping times")
     study_find("Complete Guest overlapping QA")
-    print("PASS: actual native guest one-off/effort/priority/duration edit, dated routine history, process restart and reviewed removal")
+    # Dense local plan, not a separate QA-only UI. Keep the same offline plan.
+    for idx in range(1, 8):
+        study_tap("New task")
+        study_input("Offline task title", f"Guest dense task {idx:02d}")
+        study_tap("Add offline task")
+        study_find("Task added to your offline plan.")
+    study_find("Showing 1–8 of 10")
+    study_tap("Next offline task page")
+    study_find("Showing 9–10 of 10")
+    study_tap("Find offline tasks")
+    study_input("Find offline task by title or date", "Guest dense task 07")
+    study_find("Showing 1–1 of 1")
+    study_find("Complete Guest dense task 07")
+    capture("native-guest-dense-find")
+    study_tap("Clear offline task search")
+    study_find("Showing 1–8 of 10")
+    print("PASS: actual native guest one-off/effort/priority/duration edit, dated routine history, process restart, reviewed removal and dense task finder")
 
 
 def learning_path_native_smoke():
