@@ -90,6 +90,8 @@ import WeeklyOverviewPanel from './WeeklyOverviewPanel';
 import ChatProjectArchivePanel from './ChatProjectArchivePanel';
 import {parseChatArchive,chatArchiveMatches,verifyChatArchiveSeed,type ChatArchiveRequest,type ChatArchiveSeed} from '@foundation/core';
 import ProjectBriefPanel from './ProjectBriefPanel';
+import {readProjectAgendaLinks} from '../lib/projectTaskLinkReads';
+import type {ReadBriefAgendaStatus} from './ProjectBriefAgendaStatus';
 import ProjectHorizonPanel from './ProjectHorizonPanel';
 import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
 import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,isMissedRecallSeed,missedRecallQueue,makeMissedRecallSeed,verifyRecallNavigationSeed,type RecallNavigationSeed} from '@foundation/core';
@@ -755,16 +757,22 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const verifyProtectedRead=async(context:ProtectedReadContext)=>!!onVerifyProtectedRead&&protectedReadRef.current===context&&protectedReadCurrent(context)&&await onVerifyProtectedRead(context.source).catch(()=>false)&&protectedReadRef.current===context&&protectedReadCurrent(context);
   useEffect(()=>{setProtectedRead(null);},[ownerId,today,timeZone,active]);
   const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest;verifiedSnapshot?:string}|null>(null);
+  const briefContextLive=useRef(briefContext);briefContextLive.current=briefContext;
   const briefSerial=useRef(0),briefScope=JSON.stringify([ownerId,today,timeZone,active]);
   const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
   const briefSnapshot=useMemo(()=>JSON.stringify(projects),[projects]);
   const latestBriefSnapshot=useRef(briefSnapshot);latestBriefSnapshot.current=briefSnapshot;
-  const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||!!briefContext.request.deadlineOnly&&projectsSaving||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
+  const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||((!!briefContext.request.deadlineOnly||!!briefContext.request.relatedTasks)&&projectsSaving)||!!briefContext.request.relatedTasks&&(!active||offlineAgenda||agendaLoading||!!taskError)||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
+  useEffect(()=>{
+    if(briefContext?.request.relatedTasks&&(!active||briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone)){
+      ++briefSerial.current;setBriefContext(null);
+    }
+  },[active,ownerId,today,timeZone,briefContext]);
   // A displayed period calendar must not keep advertising dates that another
   // same-owner tab just edited. Recheck only this open, verified review and
   // never silently reload or overwrite the owner's saved card document.
   useEffect(()=>{
-    if(!active||!briefContext?.request.range||briefStale||!onVerifyCards)return;
+    if(!active||!briefContext||!(briefContext.request.range||briefContext.request.relatedTasks)||briefStale||!onVerifyCards)return;
     let alive=true;
     const context=briefContext;
     const recheck=()=>{void onVerifyCards(projects).catch(()=>false).then(ok=>{
@@ -778,6 +786,16 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   },[active,briefContext,briefStale,onVerifyCards,projects]);
   const horizonRows=useMemo(()=>briefContext?.request.range&&!briefStale?projectHorizon(projects,{kind:briefContext.request.kind,range:briefContext.request.range},today,timeZone):null,[briefContext,briefStale,projects,today,timeZone]);
   const briefRows=useMemo(()=>briefContext&&!briefStale&&!briefContext.request.range?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
+  const readBriefAgenda:ReadBriefAgendaStatus=async(id,signal,childCurrent)=>{
+    const context=briefContext,source=projects,serial=briefSerial.current,scope=briefScope;
+    if(!context?.request.relatedTasks||!context.verifiedSnapshot||!onVerifyCards||!briefRows.some(row=>row.id===id))throw Error('Card unavailable');
+    const current=()=>{const live=archiveLive.current;return childCurrent()&&!signal.aborted&&briefContextLive.current===context&&briefSerial.current===serial&&latestBriefScope.current===scope&&latestBriefSnapshot.current===context.verifiedSnapshot&&live.active&&live.projectsReady&&!live.projectsSaving&&!live.busy&&!live.agendaLoading&&!live.offlineAgenda&&live.ownerId===context.owner&&live.today===context.day&&live.timeZone===context.zone&&live.projects===source&&profileDayKey(new Date(),context.zone)===context.day;};
+    const matches=source.filter(card=>card.id===id&&!card.archived);
+    if(matches.length!==1||!current()||!await onVerifyCards(source)||!current())throw Error('Card changed');
+    const result=await readProjectAgendaLinks({owner:context.owner,today:context.day,zone:context.zone},matches[0].taskLinks??[],current,signal);
+    if(!current()||!await onVerifyCards(source)||!current())throw Error('Card changed');
+    return result;
+  };
   type CardReviewIntent={kind:'agenda-link';request:ChatProjectTaskLinkRequest}|{kind:'named-focus';request:NamedFocusRequest}|{kind:'completion';request:ChatCardCompletionRequest}|{kind:'check-in';request:ChatCardCheckInRequest}|{kind:'file';request:ChatCardFileRequest}|{kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest}|{kind:'learning-task';request:LearningScheduleRequest}|{kind:'card-next-task';request:CardNextTaskRequest};
   const [deadlineChoices,setDeadlineChoices]=useState<{owner:string;day:string;zone:string;intent:CardReviewIntent;cards:ProjectCard[];selected:string|null}|null>(null);
   const [chapterChoices,setChapterChoices]=useState<{owner:string;day:string;zone:string;snapshot:string;choices:(ChatChapterPlanSeed|NamedRecallSeed)[];selected:number|null;mode?:'recall'}|null>(null);
@@ -2806,7 +2824,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
           const matches=projectBrief(projects,brief,today,timeZone);
           say(namedDeadlineReply(matches));return;
         }
-        say(brief.relatedTasks?'These are the links saved on your card. Open it to check actual Agenda status. I won’t assume the work is finished.':brief.important?'These are the cards you marked important. I won’t move anything or assume the other cards don’t matter.':brief.deadlineReview?'Here are the dates you’ve saved. If a deadline has passed, I won’t assume you didn’t finish.':brief.range?'Here are the saved card dates for that period. This is not your full schedule, so I won’t assume you are free.':brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
+        say(brief.relatedTasks?'Here are your saved references. I’ll check their actual Agenda status where I can. Nothing is marked or changed.':brief.important?'These are the cards you marked important. I won’t move anything or assume the other cards don’t matter.':brief.deadlineReview?'Here are the dates you’ve saved. If a deadline has passed, I won’t assume you didn’t finish.':brief.range?'Here are the saved card dates for that period. This is not your full schedule, so I won’t assume you are free.':brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
       }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved cards. Try again.');});
       return;
     }
@@ -4449,7 +4467,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
         {archiveContext&&<ChatProjectArchivePanel key={archiveContext.openedAt+'-'+archiveContext.request.action} request={archiveContext.request} rows={archiveContext.rows} checking={archiveChecking} stale={archiveStale} onOpen={card=>void chooseArchiveTarget(archiveContext,card)} onClose={closeArchiveContext}/>}
         {briefContext&&(briefContext.request.range?<ProjectHorizonPanel key={JSON.stringify(briefContext.request)} range={briefContext.request.range} summary={horizonRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>:
-          <ProjectBriefPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={briefRows} stale={briefStale} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>)}
+          <ProjectBriefPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={briefRows} stale={briefStale} onReadRelated={briefContext.request.relatedTasks?readBriefAgenda:undefined} onOpen={openBriefCard} onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>)}
         {liveStudyStatus&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
           taskReviewY.current=event.nativeEvent.layout.y;
           if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
