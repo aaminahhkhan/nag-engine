@@ -9,7 +9,7 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
 type Props={owner:string;today:string;zone:string;ready:boolean;onBack:()=>void;onOpen:(day:string)=>void;canOpen:(day:string)=>boolean;onOpenRecord?:(row:SavedTaskRow,guard:()=>boolean)=>Promise<boolean>};
-export type LinkedAgendaRecordProps={seed:AgendaRecordOpenSeed;backLabel:'Chat'|'Card'|'Search';read:(seed:AgendaRecordOpenSeed,signal:AbortSignal,guard:()=>boolean)=>Promise<ProjectTaskRecord>;onOpenDay?:(record:ProjectTaskRecord,guard:()=>boolean)=>Promise<boolean>};
+export type LinkedAgendaRecordProps={seed:AgendaRecordOpenSeed;backLabel:'Chat'|'Card'|'Search'|'Reminders';read:(seed:AgendaRecordOpenSeed,signal:AbortSignal,guard:()=>boolean)=>Promise<ProjectTaskRecord>;onOpenDay?:(record:ProjectTaskRecord,guard:()=>boolean)=>Promise<boolean>};
 
 const choices:{id:AgendaSavedTaskRange;label:string}[]=[
  {id:'all',label:'All saved dates'},{id:'past',label:'Past 30 days'},{id:'upcoming',label:'Today & later'},{id:'date',label:'One date'},
@@ -101,7 +101,7 @@ function LinkedRecordForm({owner,today,zone,ready,onBack,canOpen,linked}:Props&{
       <Text style={[s.copy,{color:tone.ink}]}>Current routine settings: {detail.minutes===null?'No estimate saved':detail.minutes+' min'} · Effort {detail.effort}/5{detail.important?' · Important':''}</Text>
       {current.day<today&&<Text style={[s.copy,{color:tone.ink}]}>{detail.routine.correction?'Personal correction: '+statusLabel(detail.routine.correction.reportedStatus)+' · original stays above':'No personal correction saved.'}</Text>}
       <Text style={[s.hint,{color:tone.ink}]}>The current series estimate is not a record of time spent on this day.</Text></>:<Text style={[s.copy,{color:tone.ink}]}>{laterAgendaClock({at:detail.at,clock:detail.clock,day:current.day},zone)} · {detail.minutes===null?'No estimate saved':detail.minutes+' min'} · Effort {detail.effort}/5{detail.important?' · Important':''}</Text>}
-     {'original'in seed?<Text style={[s.copy,{color:tone.ink}]}>Linked from: {seed.original.title}</Text>:<Text style={[s.copy,{color:tone.ink}]}>Selected from saved tasks.</Text>}
+     {'original'in seed?<Text style={[s.copy,{color:tone.ink}]}>Linked from: {seed.original.title}</Text>:<Text style={[s.copy,{color:tone.ink}]}>{backLabel==='Reminders'?'Selected from your saved reminder plan. Opening this record does not change alerts.':'Selected from saved tasks.'}</Text>}
      {(current.title!==shown.read.link.titleAtLink||current.day!==shown.read.link.dayAtLink)&&<Text style={[s.copy,{color:tone.ink}]}>Originally linked: {shown.read.link.titleAtLink} · {formatProjectDate(shown.read.link.dayAtLink)}</Text>}
      {current.archived&&<Text style={[s.copy,{color:tone.ink}]}>Archived history. The original saved result is retained.</Text>}
      {'source'in seed&&(!routine&&seed.row.corrected_status||seed.row.carried_on)&&<Text style={[s.copy,{color:tone.ink}]}>Original saved status only. Open full saved day for later personal corrections or carry history.</Text>}

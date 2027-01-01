@@ -43,7 +43,7 @@ import {filterAgendaTasks,agendaTaskDisplayLabels,taskMissingPlanDetails,type Ag
 import PreviousDayRecovery from './PreviousDayRecovery';
 import BlueHourHeader from './BlueHourHeader';
 import TaskPlannedBadge from './TaskPlannedBadge';
-import TaskReminderReview from './TaskReminderReview';
+import TaskReminderReview,{type ReminderReviewReturn} from './TaskReminderReview';
 import TaskRelatedCards from './TaskRelatedCards';
 import {projectCardsForAgendaTask} from '@foundation/core';
 import type {TaskContext,UserState} from '@foundation/core';
@@ -66,6 +66,7 @@ type AgendaScreenProps = {
   upcomingOccurrences: HomeTaskItem[];
   reminderReviewSource?:{tasks:readonly TaskContext[];state:UserState;deviceAlert?:boolean|null};
   onReminderSettings?:()=>void;
+  onOpenReminderRecord?:(task:TaskContext,returnState:ReminderReviewReturn,guard:()=>boolean)=>Promise<boolean>;initialReminderReview?:ReminderReviewReturn;onReminderReviewConsumed?:()=>void;
   routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];
   onOpenBatchPlanner?:(offset:number)=>void;
@@ -117,7 +118,7 @@ export default function AgendaScreen({
   initialSection = 'Today',initialTaskFilter,initialSelectedStudy,onOpenRecall, reminderFocus,onClearReminderFocus,timelineFocus,onClearTimelineFocus,homeWindowFocus,onClearHomeWindowFocus,onVerifyHomeWindowFocus,onOpenFreeTask,verifyDirectGap,onReopenTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,initialRecoveryFocus,initialRecoveryOverview,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onResumeMixedTaskPlan,savedPlanningWindows,onOpenLaterAgenda,onOpenWeek,onFindSavedTask,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
-  projects,reminderReviewSource,onReminderSettings,
+  projects,reminderReviewSource,onReminderSettings,onOpenReminderRecord,initialReminderReview,onReminderReviewConsumed,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,onFocusStudy,
   userState,
@@ -512,7 +513,7 @@ export default function AgendaScreen({
             {!!onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
             {!!onFindSavedTask&&<Pressable accessibilityRole="button" accessibilityLabel="Find saved task across dates" onPress={()=>onFindSavedTask('Coming up')} style={styles.findAcrossDates}><Text style={styles.findAcrossDatesText}>Find saved task across dates ›</Text></Pressable>}
           </View>}
-          {blueHourReview&&showScheduled&&!loading&&!catalogFocused&&onReminderSettings&&<TaskReminderReview source={reminderReviewSource} now={now} zone={timeZone} onSettings={onReminderSettings}/>}
+          {blueHourReview&&showScheduled&&!loading&&!catalogFocused&&onReminderSettings&&<TaskReminderReview source={reminderReviewSource} now={now} zone={timeZone} onSettings={onReminderSettings} onOpenRecord={onOpenReminderRecord} initialReview={initialReminderReview} onInitialReviewConsumed={onReminderReviewConsumed}/>}
           {showScheduled && !loading && savedScheduled.rows.length>0 && <View style={styles.upcomingGroups} testID="agenda-upcoming-scheduled">
             {[...upcomingGroups].map(([day,tasks])=><View key={day} testID={'agenda-upcoming-date-'+day} style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
               <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>{formatProjectDate(day)}</Text>

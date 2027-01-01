@@ -359,6 +359,22 @@ def agenda_account():
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
     add_task(a,"Birch chat check",now().date().isoformat(),duration=5)
+    if os.environ.get("LIFEQUEST_QA_REMINDER_RECORDS")=="1":
+        # Exact same-name reminders, extra pages and a real routine occurrence.
+        # All are opt-in fictional records, not production or projected repeats.
+        for title,clock,minutes,kind in [
+            ("Birch reminder duplicate","11:00",15,"one_off"),
+            ("Birch reminder duplicate","12:30",40,"one_off"),
+            ("Birch clock review","13:15",None,"one_off"),
+            ("Birch routine reminder","14:00",20,"routine"),
+            ("Birch late reminder","15:00",25,"one_off"),
+        ]:
+            tid=add_task(a,title,day,duration=minutes)
+            a["tasks"][tid].update(schedule_time=clock,kind=kind)
+            if kind=="routine":
+                a["tasks"][tid].update(recurrence={"days":[calendar_date.fromisoformat(day).isoweekday()]},routine_start_date=day)
+            row=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
+            row.update(planned_clock=clock,scheduled_at=None if title=="Birch clock review" else day+"T"+clock+":00+00:00")
     if os.environ.get("LIFEQUEST_QA_CHAT_TASK_REMINDERS")=="1":
         # Distinct opt-in fictional rows for X's read-only reminder diagnosis.
         for title,when,clock,minutes,verified in [

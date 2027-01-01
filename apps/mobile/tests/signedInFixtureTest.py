@@ -50,6 +50,30 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_reminder_record_fixture_keeps_real_duplicate_and_routine_occurrences(self):
+        with patch.dict(os.environ,{"LIFEQUEST_QA_REMINDER_RECORDS":"1"}):
+            a=fixture.agenda_account()
+            fixture.ACCOUNTS[fixture.AGENDA_USER]=a
+            token,owner=self.login(fixture.AGENDA_USER)
+            duplicate=[t for t in a["tasks"].values() if t["title"]=="Birch reminder duplicate"]
+            self.assertEqual(len(duplicate),2)
+            self.assertNotEqual(duplicate[0]["id"],duplicate[1]["id"])
+            self.assertEqual(sorted(t["duration_min"] for t in duplicate),[15,40])
+            r=next(t for t in a["tasks"].values() if t["title"]=="Birch routine reminder")
+            self.assertEqual(r["kind"],"routine")
+            records=[o for o in a["occurrences"].values() if o["task_id"] in [t["id"] for t in duplicate]+[r["id"]]]
+            self.assertEqual(len(records),3)
+            self.assertEqual(sorted(o["planned_clock"] for o in records),["11:00","12:30","14:00"])
+            self.assertEqual(len({o["id"] for o in records}),3)
+            sample=records[0]
+            status,rows=self.call("/rest/v1/task_occurrences?select=id,user_id,task_id,occurrence_date,status,scheduled_at,planned_clock,clock_override&user_id=eq."+owner+"&id=in.("+sample["id"]+")",token)
+            self.assertEqual(status,200)
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]["id"],sample["id"])
+            self.assertEqual(rows[0]["user_id"],owner)
+        with patch.dict(os.environ,{"LIFEQUEST_QA_REMINDER_RECORDS":"0"}):
+            self.assertFalse(any(t["title"]=="Birch reminder duplicate" for t in fixture.agenda_account()["tasks"].values()))
+
     def test_counted_account_archive_uses_exact_remaining_rows_and_owner(self):
         with patch.dict(os.environ,{"LIFEQUEST_QA_ACCOUNT_ARCHIVE":"1"}):
             token,owner=self.login(fixture.EXISTING)
