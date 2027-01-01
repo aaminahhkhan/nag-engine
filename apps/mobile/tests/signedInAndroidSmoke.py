@@ -620,6 +620,9 @@ def reviewed_agenda_schedule(include_exceptions=True):
     active_now=native_now();active_clock=active_now.strftime("%H:%M");active_day=active_now.date().isoformat()
     fill("Message X",f"Protect time for university today at {active_clock} for 90 minutes",clear=True);button("Send message")
     ui.scroll_find("Review personal time");button("Save window",scroll=True);button("Chat",scroll=True);ui.find("Message X")
+    fill_chat_command("What should I do now?");button("Send message")
+    ui.find("Now & next");ui.scroll_find("Right now");ui.scroll_find("University")
+    ui.capture("native-now-plan-active-university");button("Close now and next");ui.find("Message X")
     fill_chat_command("I am leaving uni right now. 10 minutes travel and 15 minutes rest and 25 minutes free after rest");button("Send message")
     # Exact prior native capture had IME over the review, and swipes typed
     # letters into the composer. The app must restore full height itself.

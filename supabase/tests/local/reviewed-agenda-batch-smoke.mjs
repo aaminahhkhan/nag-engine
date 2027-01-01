@@ -34,6 +34,20 @@ try{
  assert(first.rows.some(r=>r.id===carried.occurrence_id&&r.day===today));
  assert(first.rows.some(r=>r.virtual&&r.task_id===routine&&r.day===day));
  assert(!(await snapshot(A,today)).rows.some(r=>r.id===settled.occurrence_id),'settled old row cannot block today');
+ // The ordinary Now & next read uses the same current-day contract.
+ // Settled and archived occurrences never become open timed commitments.
+ const archivedNow=await task('Archived current source',today,20),doneNow=await task('Already checked today',today,15);
+ await db.exec('reset role');
+ await db.query("update tasks set archived_at=now() where id=$1",[archivedNow.task_id]);
+ await db.query("update task_occurrences set status='done',completed_at=now(),xp_awarded=0,coins_awarded=0 where id=$1",[doneNow.occurrence_id]);
+ await actor(A);
+ const beforeNow=await wallet(),nowRows=await snapshot(A,today),nowAgain=await snapshot(A,today);
+ assert(nowRows.rows.some(r=>r.id===carried.occurrence_id&&r.day===today&&r.clock==='23:30'));
+ assert(!nowRows.rows.some(r=>r.id===archivedNow.occurrence_id||r.id===doneNow.occurrence_id));
+ assert.deepEqual(nowRows.rows,nowAgain.rows);assert.deepEqual(await wallet(),beforeNow);
+ await assert.rejects(val('select reviewed_agenda_plan_snapshot($1,$2,$3,$3)',[A,'Asia/Karachi',today]),/calendar_changed/);
+ await assert.rejects(snapshot(B,today),/account_changed/);
+
  assert(!(await val('select study_slot_snapshot($1,$2,$3)',[A,zone,today])).tasks.some(r=>r.id===settled.occurrence_id),'study uses same settled history exclusion');
  assert.deepEqual(await wallet(),initial);
  await assert.rejects(snapshot(B),/account_changed/);

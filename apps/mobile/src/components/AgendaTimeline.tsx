@@ -144,7 +144,7 @@ const styles=StyleSheet.create({
 
   root:{gap:8},
   intro:{paddingHorizontal:4,gap:3},introHeading:{color:blue.cream,fontSize:18,fontWeight:'800'},introCopy:{color:blue.cream,fontSize:13,lineHeight:18},
-  actions:{flexDirection:'row',gap:8},focusClear:{alignSelf:'flex-start',minHeight:44,justifyContent:'center'},stalePanel:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:10,gap:7},staleTitle:{color:semantic.pending.ink,fontWeight:'800',fontSize:15,lineHeight:20},staleCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:19},reopenButton:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},
+  actions:{flexDirection:'row',gap:8},focusClear:{alignSelf:'flex-start',minHeight:48,minWidth:48,justifyContent:'center'},stalePanel:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:8,padding:10,gap:7},staleTitle:{color:semantic.pending.ink,fontWeight:'800',fontSize:15,lineHeight:20},staleCopy:{color:semantic.pending.ink,fontSize:13,lineHeight:19},reopenButton:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},
   managementAction:{flex:1,minWidth:0,minHeight:44,justifyContent:'center',paddingHorizontal:6,paddingVertical:4},managementText:{fontSize:13,textAlign:'center'},
   filterPanel:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:10,padding:8,gap:6},
   filterSummary:{flexDirection:'row',alignItems:'center',gap:8},
