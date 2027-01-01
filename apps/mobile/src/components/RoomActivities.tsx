@@ -1,5 +1,5 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import {useRoomAndroidBack} from '../lib/useRoomAndroidBack';
@@ -21,6 +21,7 @@ import RoomHunt from './RoomHunt';
 type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'rain' | 'keepsakes' | 'tea' | 'falling-stars';
 type Side = 'chair' | 'cupboard';
 type Save=RoomActivitySave;
+type SaveSession={key:string;saved:Save;desired:Save;running:boolean};
 const initial=initialRoomActivitySave();
 const names: Record<Exclude<Game, 'menu'>, string> = {
   hands: 'Rock, paper, scissors', puzzle: 'Secret puzzle box', hunt: 'Hidden things',
@@ -101,6 +102,12 @@ function PixelRoomObject({game}:{game:Exclude<Game, 'menu'>}) {
 }
 
 const roomSaveWrites=new Map<string,Promise<void>>();
+const roomProgressFlushes=new Map<string,Promise<void>>();
+async function readRoomSaveRaw(key:string){
+  await roomProgressFlushes.get(key);
+  await (roomSaveWrites.get(key)??Promise.resolve()).catch(()=>{});
+  return AsyncStorage.getItem(key);
+}
 function updateRoomSave(key:string,update:(previous:Save)=>Save):Promise<void>{
   const apply=async()=>{
     const raw=await AsyncStorage.getItem(key);
@@ -120,8 +127,7 @@ function updateRoomSave(key:string,update:(previous:Save)=>Save):Promise<void>{
 /** Read the same stored progress used by room games after any queued write finishes. */
 export async function readRoomActivityKeepsakes(ownerKey:string):Promise<KeepsakeAlbum>{
   const key='@lifequest/room-activities/v1/'+ownerKey;
-  await (roomSaveWrites.get(key)??Promise.resolve());
-  return roomActivityAlbum(decodeRoomActivitySave(await AsyncStorage.getItem(key)));
+  return roomActivityAlbum(decodeRoomActivitySave(await readRoomSaveRaw(key)));
 }
 
 /** Save the physical flight's best landing without inventing a second wallet.
@@ -154,7 +160,8 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   const [game, setGame] = useState<Game>(initialGame ?? 'menu');
   useRoomAndroidBack(game==='menu' ? onClose : null);
   const [data, setData] = useState<Save>(initial);
-  const baseline=useRef<Save|null>(null);
+  const saveSession=useRef<SaveSession|null>(null);
+  const [saveStatus,setSaveStatus]=useState<'idle'|'saving'|'failed'>('idle');
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loadingRetry,setLoadingRetry]=useState(0);
@@ -173,30 +180,61 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   useEffect(() => {
     let active = true;
     setLoadedKey(null);
-    (roomSaveWrites.get(key)??Promise.resolve()).catch(()=>{}).then(()=>AsyncStorage.getItem(key)).then(raw => {
+    setSaveStatus('idle');
+    readRoomSaveRaw(key).then(raw => {
       if (!active) return;
-      baseline.current=decodeRoomActivitySave(raw);
-      setData(baseline.current);
+      const saved=decodeRoomActivitySave(raw);
+      saveSession.current={key,saved,desired:saved,running:false};
+      setData(saved);
       setLoadedKey(key);
       setError('');
     }).catch(() => {
       if (!active) return;
-      baseline.current=null;
+      saveSession.current=null;
       setData(initial);
       setLoadedKey(null);
       setError('Could not load offline progress. Your existing memories have not been reset.');
     });
-    return () => { active = false; };
+    return () => { active = false; saveSession.current=null; };
   }, [key,loadingRetry]);
-  useEffect(() => {
-    const before=baseline.current;
-    if (!loaded || !before || data===before) return;
-    baseline.current=data;
-    let active=true;
-    void updateRoomSave(key,previous=>mergeRoomActivityProgress(previous,before,data))
-      .catch(()=>{if(active)setError('Unable to save game progress.');});
-    return ()=>{active=false;};
-  }, [data, key, loaded]);
+  const flushProgress=useCallback((scope:SaveSession)=>{
+    if(scope.running||scope.saved===scope.desired)return;
+    scope.running=true;
+    const show=(status:typeof saveStatus)=>{if(saveSession.current===scope)setSaveStatus(status);};
+    show('saving');
+    const flush=(async()=>{
+      try {
+        while(scope.saved!==scope.desired){
+          const before=scope.saved;
+          const after=scope.desired;
+          await updateRoomSave(scope.key,previous=>mergeRoomActivityProgress(previous,before,after));
+          // Only advance the local baseline after this exact delta commits.
+          scope.saved=after;
+        }
+        show('idle');
+      } catch {
+        show('failed');
+      } finally {
+        scope.running=false;
+      }
+    })();
+    roomProgressFlushes.set(scope.key,flush);
+    void flush.then(()=>{
+      if(roomProgressFlushes.get(scope.key)===flush)roomProgressFlushes.delete(scope.key);
+    });
+  },[]);
+  useEffect(()=>{
+    const scope=saveSession.current;
+    if(!loaded||scope?.key!==key)return;
+    scope.desired=data;
+    if(saveStatus!=='failed')flushProgress(scope);
+  },[data,key,loaded,saveStatus,flushProgress]);
+
+  const progressError=saveStatus==='failed'?'Unable to save game progress.':error;
+  const committed=loaded?saveSession.current?.saved??data:initial;
+  const saveRetry=saveStatus==='failed'?action('Retry saving game progress',()=>{
+    if(saveSession.current)flushProgress(saveSession.current);
+  }):null;
 
   function chooseHand(hand: Hand) {
     const next = playRps(hand, data.rounds, seed);
@@ -241,7 +279,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   }
   const changeSide = () => onChangeSide(game === 'hunt' ? 'hunt' : undefined);
   const progress = huntProgress(data.hunt);
-  const album = useMemo(()=>roomActivityAlbum(data),[data]);
+  const album = useMemo(()=>roomActivityAlbum(committed),[committed]);
 
   // Existing detailed experiences are retained until their art is integrated
   // into the physical room. They now launch from in-world affordances rather
@@ -253,13 +291,13 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     return ()=>onModalVisibility(false);
   },[modalVisible,onModalVisibility]);
   if (game === 'hands') return <RoomHandDuel score={data.score} available={loaded&&xPresent}
-    error={error} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand}
+    error={progressError} saveRetry={saveRetry} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand}
     onFindX={side==='cupboard'&&loaded&&!xPresent?changeSide:undefined}
     onBack={()=>setGame('menu')} onClose={onClose}/>;
   if (game === 'puzzle' && loaded) return <RoomPuzzleCloseup box={data.puzzle} side={side}
-    reduced={reduceMotion} error={error} onBack={()=>setGame('menu')} onLatch={tryPuzzle}
+    reduced={reduceMotion} error={progressError} saveRetry={saveRetry} saving={data.puzzle!==committed.puzzle} onBack={()=>setGame('menu')} onLatch={tryPuzzle}
     onRotate={index=>setData(p=>({...p,puzzle:rotatePuzzleDial(p.puzzle,index)}))}/>;
-  if (game === 'hunt' && loaded) return <RoomHunt side={side} hunt={data.hunt} line={discovery} error={error}
+  if (game === 'hunt' && loaded) return <RoomHunt side={side} hunt={data.hunt} line={discovery} error={progressError} saveRetry={saveRetry}
     reduceMotion={reduceMotion} onSearch={discover} onCross={changeSide} onBack={()=>setGame('menu')} onClose={onClose}/>;
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} side={side} onClose={() => setGame('menu')} />;
@@ -297,7 +335,8 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
       </View>
         : <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+          {!!progressError && <Text accessibilityLiveRegion="polite" style={styles.error}>{progressError}</Text>}
+          {saveRetry}
           {game !== 'menu' && action('‹ Back to room objects', () => {
             setGame('menu'); setDiscovery('');
           })}

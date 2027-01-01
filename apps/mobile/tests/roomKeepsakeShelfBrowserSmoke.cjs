@@ -113,10 +113,75 @@ async function playInTwoRooms(browser,width,height,reducedMotion) {
   }
 }
 
+async function recoverPuzzleSave(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:width===390?'no-preference':'reduce'});
+  const prior={...earned,puzzle:{dials:[2,0,2],opened:false,attempts:3},airplaneBest:35};
+  await context.addInitScript(({key,prior})=>{
+    if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(prior));
+  },{key,prior});
+  try {
+    const page=await context.newPage();
+    const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
+    const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+    const done=page.getByText('A brass star. Saved in Keepsakes.',{exact:true});
+    await page.goto(url);
+    await button('More room actions').tap();
+    await button('Play with X').tap();
+    await button('Inspect the secret box on the shelf').tap();
+    await button('Lift the brass latch').waitFor();
+    await page.evaluate(key=>{
+      const write=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(name,value){
+        if(name===key)throw Error('Simulated device storage interruption');
+        return write.call(this,name,value);
+      };
+      window.restoreRoomGameWrites=()=>{Storage.prototype.setItem=write;};
+    },key);
+    await button(/^Rotate puzzle dial 3:/).tap();
+    await page.getByText('Unable to save game progress.',{exact:true}).waitFor();
+    await button('Lift the brass latch').tap();
+    await page.getByTestId('puzzle-lid-open').waitFor();
+    assert.equal(await done.count(),0,'An opened lid does not claim an uncommitted prize');
+    assert.deepEqual(await saved(),prior,'Refused writes preserve the original progress bytes');
+    const retry=button('Retry saving game progress');
+    await retry.waitFor({timeout:5000});
+    await page.evaluate(()=>window.restoreRoomGameWrites());
+    const peer=await context.newPage();
+    await peer.goto(url);
+    const lock='lifequest:'+key;
+    await peer.evaluate(({key,lock})=>new Promise(ready=>{
+      void navigator.locks.request(lock,()=>new Promise(resolve=>{
+        const latest=JSON.parse(localStorage.getItem(key));
+        localStorage.setItem(key,JSON.stringify({...latest,airplaneBest:72}));
+        window.releaseRoomGameLock=resolve;
+        ready();
+      }));
+    }),{key,lock});
+    if(width===390){await retry.focus();await page.keyboard.press('Enter');}
+    else await retry.tap();
+    await page.waitForFunction(async lock=>(await navigator.locks.query()).pending.some(entry=>entry.name===lock),lock);
+    await page.getByText('A brass star. Saving to Keepsakes…',{exact:true}).waitFor();
+    assert.equal(await done.count(),0);
+    assert.equal((await saved()).puzzle.opened,false);
+    await peer.evaluate(()=>window.releaseRoomGameLock());
+    await done.waitFor();
+    const committed={...prior,puzzle:{dials:[2,0,3],opened:true,attempts:4},airplaneBest:72};
+    assert.deepEqual(await saved(),committed,'Retry commits exactly one puzzle attempt alongside peer progress');
+    await page.reload();
+    await button('Keepsakes').tap();
+    await page.getByTestId('room-shelf-item-brass-star').waitFor();
+    assert.deepEqual(await saved(),committed);
+    console.log(`PASS: ${width}px failed puzzle write, one true retry, preserved peer progress and physical prize after reload`);
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   fs.mkdirSync(output,{recursive:true});
   const browser=await chromium.launch({headless:true});
   try{
+    for(const [width,height] of [[320,640],[390,844],[430,900]])await recoverPuzzleSave(browser,width,height);
     for(const [width,height] of [[360,780],[390,844],[430,900]])
       await playInTwoRooms(browser,width,height,width===390?'no-preference':'reduce');
     for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]){

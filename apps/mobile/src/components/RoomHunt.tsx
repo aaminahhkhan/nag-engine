@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useLayoutEffect,useRef} from 'react';
 import {Animated,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
@@ -61,8 +62,8 @@ function HuntMarker({item,found,reduceMotion,onSearch}:{
   </Pressable>;
 }
 
-export default function RoomHunt({side,hunt,line,error,reduceMotion,onSearch,onCross,onBack,onClose}:{
-  side:Side;hunt:HuntState;line:string;error:string;reduceMotion:boolean;onSearch:(spot:HuntSpot)=>void;
+export default function RoomHunt({side,hunt,line,error,saveRetry,reduceMotion,onSearch,onCross,onBack,onClose}:{
+  side:Side;hunt:HuntState;line:string;error:string;saveRetry:ReactNode;reduceMotion:boolean;onSearch:(spot:HuntSpot)=>void;
   onCross:()=>void;onBack:()=>void;onClose:()=>void;
 }){
   const panel=usePanelKeyboard('room-hunt',onBack,side);
@@ -87,6 +88,7 @@ export default function RoomHunt({side,hunt,line,error,reduceMotion,onSearch,onC
     <View pointerEvents="box-none" style={s.bottom}>
       <Text style={s.progress}>{progress.found} / {progress.total} secrets</Text>
       <Text accessibilityLiveRegion="polite" style={s.line}>{error || status}</Text>
+      {saveRetry}
       <Pressable accessibilityRole="button" onPress={onCross} style={[s.button,sideComplete&&!progress.complete&&buttonArt.primary]}>
         <Text style={s.buttonText}>{side==='chair'?'Search cupboard side ›':'‹ Search chair side'}</Text>
       </Pressable>

@@ -1,5 +1,5 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Animated,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {PUZZLE_BOX_HINTS,type PuzzleBoxState} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
@@ -42,8 +42,8 @@ function OpenedPuzzleBox({animate}:{animate:boolean}){
   </View>;
 }
 
-export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLatch,onBack}:{
-  box:PuzzleBoxState;side:'chair'|'cupboard';reduced:boolean;error:string;
+export default function RoomPuzzleCloseup({box,side,reduced,error,saveRetry,saving,onRotate,onLatch,onBack}:{
+  box:PuzzleBoxState;side:'chair'|'cupboard';reduced:boolean;error:string;saveRetry:ReactNode;saving:boolean;
   onRotate:(i:0|1|2)=>void;onLatch:()=>void;onBack:()=>void;
 }){
   const approach=useRef(new Animated.Value(reduced?1:0)).current;
@@ -104,9 +104,10 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLat
       </View>
       </Animated.View>
       <Text accessibilityLiveRegion="polite" style={s.note}>{error||(box.opened
-        ? 'A brass star. Saved in Keepsakes.'
+        ? (saving?'A brass star. Saving to Keepsakes…':'A brass star. Saved in Keepsakes.')
         : clue!==null?`${clue+1}. ${clues[clue]}`
           : box.attempts?'Still locked. The dials haven’t moved.':'Tap the marks for a clue, then try the latch.')}</Text>
+      {saveRetry}
     </View>
   </View>;
 }

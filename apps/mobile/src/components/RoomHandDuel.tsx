@@ -58,8 +58,8 @@ function PlayerDuelHand({hand,reduceMotion}:{hand:Hand;reduceMotion:boolean}) {
   </Animated.View>;
 }
 
-export default function RoomHandDuel({score,available,reduceMotion,error,present,onPlay,onBack,onClose,onFindX}:{
-  score:RpsScore;available:boolean;reduceMotion:boolean;error:string;
+export default function RoomHandDuel({score,available,reduceMotion,error,saveRetry,present,onPlay,onBack,onClose,onFindX}:{
+  score:RpsScore;available:boolean;reduceMotion:boolean;error:string;saveRetry:React.ReactNode;
   present:(value:DuelPresentation)=>void;onPlay:(hand:Hand)=>RpsRound;onBack:()=>void;onClose:()=>void;onFindX?:()=>void;
 }) {
   const [count,setCount]=useState<number|null>(null);
@@ -125,6 +125,7 @@ export default function RoomHandDuel({score,available,reduceMotion,error,present
       </View></View>
     <View style={styles.bottom}>
       {!!error&&<Text accessibilityLiveRegion="polite" style={styles.score}>{error}</Text>}
+      {saveRetry}
       {!available&&!error&&<Text accessibilityLiveRegion="polite" style={styles.score}>
         {onFindX?'X went back to the chair side.':'Wait for X to join you here.'}</Text>}
       {!available&&!error&&onFindX&&button('Find X on the chair side',()=>{cancelPending();onFindX();})}
