@@ -1,9 +1,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',fixture='http://127.0.0.1:18765';
-const w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),h=w===320?700:w===430?900:844,clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW),out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-progress-batch';
+const w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),h=Number(process.env.LIFEQUEST_AUTH_HEIGHT||(w===320?700:w===430?900:844)),clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW),out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-progress-batch';
 assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
 (async()=>{const browser=await chromium.launch({headless:true});let step='login';try{
- const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});
+ const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:process.env.LIFEQUEST_QA_MOTION||(w===430?'reduce':'no-preference')});
  const page=await ctx.newPage(),errors=[],writes=[],external=[],unexpected=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{const u=new URL(r.url());if(u.origin===fixture&&r.status()>=400)unexpected.push({path:u.pathname,status:r.status()});});
  await ctx.route('**/*',route=>{const req=route.request(),u=new URL(req.url());if(u.origin!==new URL(site).origin&&u.origin!==fixture){external.push(u.origin);return route.abort();}if(u.origin===fixture&&(/\/rpc\/(create_task|create_chat_task_batch|complete_occurrence|uncomplete_occurrence|adjust_trust|award|purchase|delete_task)/.test(u.pathname)||['PATCH','DELETE'].includes(req.method())))writes.push({path:u.pathname,body:req.postDataJSON()});return route.continue();});
@@ -27,6 +27,11 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
  await panel.waitFor();await panel.getByRole('heading',{name:'What you worked on',exact:true}).waitFor();await b('Go to progress review').tap();
  assert.equal(await panel.getByRole('textbox').count(),0);
  await page.waitForFunction(()=>{const root=document.querySelector('[data-testid="chat-conversation-feed"]'),panel=document.querySelector('[data-testid="chat-progress-batch"]');if(!root||!panel)return false;const f=root.getBoundingClientRect(),save=[...panel.querySelectorAll('[role="button"]')].find(e=>e.textContent==='Save 3 progress notes');if(!save)return false;const r=save.getBoundingClientRect();return r.top>=f.top&&r.bottom<=f.bottom+1;},null,{timeout:5000});
+ // Check both the entry heading and the complete primary action in the
+ // actual feed; a tap must not hit the overlaid composer.
+ const geometry=await page.evaluate(()=>{const feed=document.querySelector('[data-testid="chat-conversation-feed"]'),panel=document.querySelector('[data-testid="chat-progress-batch"]'),heading=panel.querySelector('[role="heading"]'),save=[...panel.querySelectorAll('[role="button"]')].find(e=>e.textContent==='Save 3 progress notes');const f=feed.getBoundingClientRect(),hr=heading.getBoundingClientRect(),r=save.getBoundingClientRect();return {heading:hr.top>=f.top&&hr.bottom<=f.bottom,save:r.top>=f.top&&r.bottom<=f.bottom+1,hit:save.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),feedHeight:f.height,headingTop:hr.top,saveBottom:r.bottom,feedBottom:f.bottom};});
+ assert(geometry.heading&&geometry.save&&geometry.hit,JSON.stringify(geometry));console.log('Progress review geometry '+w+'x'+h+' '+JSON.stringify(geometry));
+ for(const selection of await panel.getByRole('checkbox').all()){const box=await selection.boundingBox();assert(box&&box.height>=44&&box.width>=44);}
  for(const label of ['Save 3 progress notes','Edit progress note 1']){const button=b(label),box=await button.boundingBox();assert(box&&box.height>=44&&box.width>=44);const contrast=await button.evaluate(el=>{const l=c=>c.match(/\d+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);const ink=l(getComputedStyle(el.firstElementChild).color),paper=l(getComputedStyle(el).backgroundColor);return (Math.max(ink,paper)+.05)/(Math.min(ink,paper)+.05)});assert(contrast>=4.5,'Button contrast '+contrast);}
  await page.screenshot({path:out+'/progress-batch-'+w+'.png'});
  await send('yes');await page.getByText(/Your progress review is still open/).waitFor();assert.equal(await f('Message X').inputValue(),'yes');await f('Message X').fill('');
@@ -40,6 +45,18 @@ assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
   assert.equal(found.progress.length,card.progress.length+1);assert.ok(found.progress[0].id);return {...card,progress:[{id:found.progress[0].id,date:'2026-12-23',note},...card.progress]};
  });
  assert.deepEqual(actual,expected);assert.notEqual(actual.find(x=>x.title==='QA progress Networks').progress[0].id,actual.find(x=>x.title==='QA progress Portfolio').progress[0].id);
+ if(h===640){
+  step='long note review remains scrollable, full note editable and discard safe';
+  const longNote='A longer private progress note with several meaningful details about the work. '.repeat(4).trim();
+  await send('Log progress: exam QA progress Networks: '+longNote+'; project QA progress Portfolio: '+longNote+'; project QA progress Extra: '+longNote);
+  await panel.waitFor();await b('Go to progress review').tap();await panel.getByRole('heading',{name:'What you worked on',exact:true}).waitFor();
+  await b('Edit progress note 1').tap();assert.equal(await f('Progress note 1').inputValue(),longNote);
+  await b('Finish editing note 1').tap();
+  const discard=b('Discard progress review');await discard.scrollIntoViewIfNeeded();
+  const box=await discard.boundingBox();assert(box&&box.height>=44&&box.width>=44);
+  assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth));await page.screenshot({path:out+'/long-note-scroll-'+w+'.png'});
+  await discard.tap();await panel.waitFor({state:'hidden'});assert.deepEqual(await store(),actual);
+ }
  step='X recalls authored card notes without turning them into task or study credit';
  const beforeRecapX=await page.getByTestId('chat-message-x').allTextContents();
  await send('Show my card notes today');await all.waitFor();await all.getByText('2 saved notes',{exact:true}).waitFor();
