@@ -2029,6 +2029,11 @@ def named_chapter_revision():
     assert ui.editable_input("Search cards").get("text")=="Networking Data rates"
     button("Clear card search",scroll=True);button("Chat")
     fill_chat_command("Study chapters 3–5");button("Send message");ui.scroll_find("Which saved exam and subject?",exact=False)
+    fill_chat_command('Study chapters "Subnetting"');button("Send message")
+    ui.scroll_find("Which saved syllabus?");assert_result_keyboard_closed()
+    button("Syllabus 1: Cedar revision exam, Networking, "+datetime.fromisoformat(deadline).strftime("%-d %b %Y"),scroll=True)
+    button("Review selected chapters",scroll=True);ui.scroll_find("1 selected chapter");ui.scroll_find("Networking: Subnetting")
+    ui.capture("native-chat-chapter-choices");button("Chat");ui.find("Leave this unfinished draft?");button("Discard draft and continue");ui.find("Message X")
     fill_chat_command('Study chapters "Subnetting" for exam Cedar revision exam | Networking');button("Send message")
     ui.scroll_find("1 selected chapter");ui.scroll_find("Networking: Subnetting");assert ui.focused_editable_input(ui.ui_tree(),"Message X") is None
     ui.capture("native-chat-chapter-planner")

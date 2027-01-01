@@ -1,4 +1,5 @@
-import {parseChatChapterPlan,makeChatChapterPlanSeed,verifyChatChapterPlanSeed} from '@foundation/core';
+import ChatChapterPlanChoices from './ChatChapterPlanChoices';
+import {parseChatChapterPlan,makeChatChapterPlanSeed,verifyChatChapterPlanSeed,chatChapterPlanChoices,type ChatChapterPlanSeed} from '@foundation/core';
 import {chatTaskReminderRead,explainTaskReminder,isPrivateTaskReminderQuestion,type ChatTaskReminderSource} from '@foundation/core';
 import {chatRewardRead,chatRewardExplanation,type ProgressionRules} from '@foundation/core';
 import MonthPlanPanel from './MonthPlanPanel';
@@ -728,6 +729,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const briefRows=useMemo(()=>briefContext&&!briefStale&&!briefContext.request.range?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
   type CardReviewIntent={kind:'named-focus';request:NamedFocusRequest}|{kind:'completion';request:ChatCardCompletionRequest}|{kind:'check-in';request:ChatCardCheckInRequest}|{kind:'file';request:ChatCardFileRequest}|{kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest}|{kind:'learning-task';request:LearningScheduleRequest}|{kind:'card-next-task';request:CardNextTaskRequest};
   const [deadlineChoices,setDeadlineChoices]=useState<{owner:string;day:string;zone:string;intent:CardReviewIntent;cards:ProjectCard[];selected:string|null}|null>(null);
+  const [chapterChoices,setChapterChoices]=useState<{owner:string;day:string;zone:string;snapshot:string;choices:ChatChapterPlanSeed[];selected:number|null}|null>(null);
+  const cardReviewOpen=!!deadlineChoices||!!chapterChoices;
+  const chapterChoicesRef=useRef(chapterChoices);chapterChoicesRef.current=chapterChoices;
   const [deadlineOpening,setDeadlineOpening]=useState<'exam'|'project'|'project-date'|'next-step'|'progress'|'file'|'revision'|'learning-task'|'card-next-task'|'check-in'|'completion'|'named-focus'|false>(false);
   const deadlineSerial=useRef(0),deadlineLock=useRef(false);
   const deadlineLive=useRef({ownerId,today,timeZone,active,projects,projectsReady});deadlineLive.current={ownerId,today,timeZone,active,projects,projectsReady};
@@ -741,8 +745,22 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   }
   const deadlineStale=!!deadlineChoices&&(deadlineChoices.owner!==ownerId||deadlineChoices.day!==today||deadlineChoices.zone!==timeZone||!projectsReady||
     deadlineChoices.cards.some(card=>!verifyCardSeed(seedFor(card,deadlineChoices.intent,deadlineChoices.owner,deadlineChoices.day,deadlineChoices.zone),ownerId,today,timeZone,projects)));
+  async function openChapterSeed(seed:ChatChapterPlanSeed,choiceContext?:NonNullable<typeof chapterChoices>){
+    if(deadlineLock.current||!onVerifyCards||!onCardDeadline||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError)return;
+    if(choiceContext&&learningDraftLive.current.input.trim()){say('Send or clear your unsent message before opening the study review.');return;}
+    const exact=()=>{const live=learningDraftLive.current;return live.active&&live.projectsReady&&!live.busy&&!live.offlineAgenda&&!live.agendaLoading&&!live.taskError&&!live.input.trim()&&profileDayKey(new Date(),seed.zone)===seed.day&&verifyChatChapterPlanSeed(seed,live.ownerId,live.today,live.timeZone,live.projects)&&(!choiceContext||chapterChoicesRef.current===choiceContext&&JSON.stringify(live.projects)===choiceContext.snapshot);};
+    if(choiceContext&&!exact()){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');closeDeadlineChoices();return;}
+    const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening('exam');
+    try{
+      const ok=await onVerifyCards(projects);
+      if(serial!==deadlineSerial.current)return;
+      if(!ok||!exact()){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');setChapterChoices(null);return;}
+      setChapterChoices(null);composerRef.current?.blur();Keyboard.dismiss();say('I found those saved chapters. Choose the days and minutes you can spare, then review. Nothing has been scheduled yet.');onCardDeadline(seed);
+    }catch{if(serial===deadlineSerial.current)say('I couldn’t verify the saved chapters. Nothing changed.');}
+    finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}
+  }
   function closeDeadlineChoices(){
-    ++deadlineSerial.current;deadlineLock.current=false;setDeadlineOpening(false);setDeadlineChoices(null);
+    ++deadlineSerial.current;deadlineLock.current=false;setDeadlineOpening(false);setDeadlineChoices(null);setChapterChoices(null);
   }
   useEffect(()=>{closeDeadlineChoices();return()=>{++deadlineSerial.current;deadlineLock.current=false;};},[ownerId,active]);
   async function openCardReview(card:ProjectCard,intent:CardReviewIntent){
@@ -1207,7 +1225,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     return ok&&moveSerial.current===serial&&memoryIdentityRef.current===identity&&profileDayKey(new Date(),timeZone)===today;
   };
   const reviewRecalledNote=async(note:MemoryEntry)=>{
-    if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+    if(routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
     const serial=++moveSerial.current,identity=memoryIdentity;
     if(!currentRecall(note)||!await verifyRecall(serial,identity)){if(serial===moveSerial.current&&moveIdentityRef.current===moveIdentity)say('That note is no longer verified. Open X’s memory to check the current copy.');return;}
     onMemory(note);
@@ -1221,7 +1239,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
 
   const learningDraftLive=useRef({projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,blocked:false,input:''});
   learningDraftLive.current={projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,
-    blocked:!!(liveProgress||mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||deadlineChoices||deadlineLock.current||routineReview||routineLock.current),input};
+    blocked:!!(liveProgress||mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||cardReviewOpen||deadlineLock.current||routineReview||routineLock.current),input};
 
   const sayAction=(reaction:ChatActionReaction)=>setMessages(previous=>[...previous,{from:'x',text:chatActionReply(reaction,previous.filter(m=>m.from==='x').map(m=>m.text),voice)}]);
   useEffect(()=>{
@@ -1273,7 +1291,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active,aiIdentity]);
   const useAI=async()=>{
-    if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer)&&!localConversationRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
+    if(routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer)&&!localConversationRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
     const conversationRequest=localConversationRequest(aiOffer);
     if(conversationRequest&&(learningDraftLive.current.blocked||liveStudyStatus||archiveContext||breakRef.current))return;
     const controller=new AbortController();
@@ -1449,14 +1467,14 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       const follow=restFollowRef.current;if(!follow)return;
       const status=restFollowUpState(follow,ownerId,today,timeZone,Date.now());
       if(status==='expired'||!restAllowedNow()||!isAppForeground()||(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')){cancelRestFollow();return;}
-      if(liveProgress||mixed||status!=='ready'||input.trim()||routineReview||routineOpening||deadlineChoices||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
+      if(liveProgress||mixed||status!=='ready'||input.trim()||routineReview||routineOpening||cardReviewOpen||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
       restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(follow);
       say('That bit of rest is over. Still free, or would you rather stay put? Your call.');
     };
     advance();
     const id=setInterval(advance,1000);
     return()=>clearInterval(id);
-  },[liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
+  },[liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,chapterChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   useEffect(()=>{
     if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
   },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
@@ -1481,9 +1499,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(!restSuggestionPending)return;
     const pending=restSuggestionPending;
     setRestSuggestionPending(null);
-    if(liveProgress||mixed||!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||deadlineChoices||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
+    if(liveProgress||mixed||!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||cardReviewOpen||deadlineOpening||archiveContext||archiveChecking||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
     suggestWork(pending.until,true);
-  },[restSuggestionPending,liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
+  },[restSuggestionPending,liveProgress,mixed,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,chapterChoices,deadlineOpening,routineReview,routineOpening,archiveContext,archiveChecking]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
@@ -1554,6 +1572,12 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       say(chatModeReply(modeQuestion,!!aiConfig));startFollowing(true);return;
     }
+    if(chapterChoices&&!detectChatSupport(trimmed)){
+      setInput('');startFollowing(true);
+      if(/^(cancel|close|discard|stop)(?: (?:the |my )?chapter (?:choices|review))?[.!?]?$/i.test(trimmed)){closeDeadlineChoices();say('Closed the chapter choices. Nothing was saved.');}
+      else say('Choose or close the chapter choices first. Nothing changed.');
+      return;
+    }
     if(liveTaskFile){say('Finish or close the task file review first. I’ve kept what you typed.');return;}
     const writtenIntent=parseChatAchievementMemory(trimmed),wrappedWritten=isAIWrappedAchievementMemory(trimmed);
     if(writtenIntent||wrappedWritten){
@@ -1590,7 +1614,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const socialScope={owner:ownerId,day:today,zone:timeZone};
     const socialReady=!liveStudyStatus&&!liveProgress&&!mixed&&active&&profileDayKey(new Date(),timeZone)===today&&batchReady&&syllabus.loaded&&
       !draft&&!workload&&!batchRows&&!frozenBatch&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&
-      !syllabus.review&&!routineReview&&!routineLock.current&&!deadlineChoices&&!deadlineLock.current&&!archiveContext&&
+      !syllabus.review&&!routineReview&&!routineLock.current&&!cardReviewOpen&&!deadlineLock.current&&!archiveContext&&
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
     const privateListenDraft=listeningInlineDraft(trimmed);
     if(listeningRequest(trimmed)||privateListenDraft!==null){
@@ -1633,17 +1657,24 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(learningDraftLive.current.blocked||liveStudyStatus||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
       if(chapterPlan.kind==='clarify'){say('Which saved exam and subject? Try “Study chapters 3–5 in Algorithms for exam Midterm” or “Study chapters "Sorting", "Graphs" for exam Midterm | Algorithms”. I won’t guess chapter numbers or study time.');return;}
       if(!active||!ownerId||!projectsReady||projectsSaving||busy||offlineAgenda||agendaLoading||taskError||!onCardDeadline||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved cards right now. Reload Cards and ask again. Nothing changed.');return;}
+      if(chapterPlan.kind==='choose'){
+        const choices=chatChapterPlanChoices(projects,chapterPlan.chapters,ownerId,today,timeZone);
+        if(!choices.length){say('Which saved exam and subject? I couldn’t find a complete available match for those chapters. Check Cards for the exact names or remaining study. Nothing changed.');setShowCardsLink(true);return;}
+        const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening('exam');
+        const snapshot=JSON.stringify(projects),owner=ownerId,day=today,zone=timeZone;
+        void (async()=>{try{
+         const ok=await onVerifyCards(projects);
+         const live=learningDraftLive.current;
+         if(serial!==deadlineSerial.current)return;
+         if(!ok||!live.active||!live.projectsReady||live.ownerId!==owner||live.today!==day||live.timeZone!==zone||live.busy||live.offlineAgenda||live.agendaLoading||live.taskError||live.input.trim()||profileDayKey(new Date(),zone)!==day||JSON.stringify(live.projects)!==snapshot){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');return;}
+         composerRef.current?.blur();Keyboard.dismiss();say('I found matching saved chapters. Choose the syllabus you meant. Nothing has been scheduled.');revealNewTaskReview.current=true;setChapterChoices({owner,day,zone,snapshot,choices,selected:null});
+        }catch{if(serial===deadlineSerial.current)say('I couldn’t verify the saved chapters. Nothing changed.');}
+        finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}})();
+        return;
+      }
       const seed=makeChatChapterPlanSeed(projects,chapterPlan.request,ownerId,today,timeZone);
       if(!seed){say('I couldn’t find every requested chapter uniquely available in that saved exam and subject. Check Cards for the exact names, remaining study and exam date. Nothing changed.');setShowCardsLink(true);return;}
-      const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening('exam');
-      const exact=()=>{const live=learningDraftLive.current;return live.active&&live.projectsReady&&!live.busy&&!live.offlineAgenda&&!live.agendaLoading&&!live.taskError&&!live.input.trim()&&profileDayKey(new Date(),seed.zone)===seed.day&&verifyChatChapterPlanSeed(seed,live.ownerId,live.today,live.timeZone,live.projects);};
-      void (async()=>{try{
-        const ok=await onVerifyCards(projects);
-        if(serial!==deadlineSerial.current)return;
-        if(!ok||!exact()){say('Your saved chapters or calendar changed. Reload Cards and ask again. Nothing changed.');return;}
-        composerRef.current?.blur();Keyboard.dismiss();say('I found those saved chapters. Choose the days and minutes you can spare, then review. Nothing has been scheduled yet.');onCardDeadline(seed);
-      }catch{if(serial===deadlineSerial.current)say('I couldn’t verify the saved chapters. Nothing changed.');}
-      finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}})();
+      void openChapterSeed(seed);
       return;
     }
     const statusBatch=parseChatTaskStatusBatch(trimmed);
@@ -1758,7 +1789,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     }
     if(management){
       setMessages(previous=>[...previous,{from:'you',text:'Review a saved memory’s privacy'}]);
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close the current review first. No memory changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close the current review first. No memory changed.');return;}
       if(management.kind==='clarify'){say('Use “Forget memory: [exact saved note]” or “Pause memory in chat: [exact saved note]”. Review one device note first.');return;}
       if(!memoryReady||!ownerId||!onManageMemory||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify the private device library right now. No memory changed.');return;}
       const seed=makeMemoryManagementSeed(memories,management.request,ownerId,today,timeZone);
@@ -1903,7 +1934,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const chapterUpdateRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseChatChapterUpdate(trimmed):null;
     if(chapterUpdateRequest){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||cardReviewOpen||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
       if(chapterUpdateRequest==='clarify'){say('Use “Set chapter confidence: Needs practice | Subnetting | Networks exam”, “Set chapter status: Reviewed | Subnetting”, or “Set chapter method: Active recall | Subnetting”. Add the exam and subject after | if needed. Nothing changed.');return;}
       if(!active||!studyStatusScope.current.ready||projectsSaving||busy||!onCaptureChapterUpdate||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved chapters right now. Nothing changed.');return;}
       const chapterDraft=makeChapterUpdateReview(projects,chapterUpdateRequest,ownerId,today,timeZone);
@@ -1916,7 +1947,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const learningStatusRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseChatLearningStatus(trimmed):null;
     if(learningStatusRequest){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||cardReviewOpen||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
       if(learningStatusRequest==='clarify'){say('Use “Mark learning step: Collections | Kotlin course” or “Undo learning step: Collections | Kotlin course”. Nothing changed.');return;}
       if(!active||!studyStatusScope.current.ready||projectsSaving||busy||!onCaptureLearningStatus||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved learning path right now. Nothing changed.');return;}
       const learningDraft=makeLearningStatusReview(projects,learningStatusRequest,ownerId,today,timeZone);
@@ -1929,7 +1960,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const studyStatusRequest=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseChatStudyStatus(trimmed,today):null;
     if(studyStatusRequest){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||cardReviewOpen||!batchReady||!syllabus.loaded||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
       if(studyStatusRequest==='clarify'){say('Use “Mark study session: Subnetting” or “Mark study session: Subnetting | Networks | yesterday”. To undo today’s check, use “Undo study session: Subnetting”. Nothing changed.');return;}
       if(!active||!studyStatusScope.current.ready||projectsSaving||busy||!onCaptureStudyStatus||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved study plan right now. Nothing changed.');return;}
       const studyDraft=makeStudyStatusReview(projects,studyStatusRequest,ownerId,today,timeZone);
@@ -1942,7 +1973,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const progressBatch=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?parseChatProgressBatch(trimmed):null;
     if(progressBatch){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!batchReady||!syllabus.loaded||breakRef.current){
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||!batchReady||!syllabus.loaded||breakRef.current){
         say('Finish or close your current review first. No note was saved.');return;
       }
       if(progressBatch.kind==='clarify'){say('Use two to eight saved cards, like “Log progress: exam Networks: Revised subnetting; project Portfolio: Finished the outline”. I won’t save part of an unclear list.');return;}
@@ -1956,7 +1987,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const combined=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?captureMixedPlan(trimmed,today):null;
     if(combined){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!batchReady||!syllabus.loaded||breakRef.current){
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||!batchReady||!syllabus.loaded||breakRef.current){
         say('Finish or close your current review first. Nothing was saved.');return;
       }
       if(combined.kind==='clarify'){say('I couldn’t separate every part. Try “Add to my plans: task: Read notes tomorrow; exam: Networks due Friday”. Send timed or repeating tasks separately. I won’t save part of a mixed list.');return;}
@@ -1971,7 +2002,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       // intent parser. Memory editing is its own explicit private review.
       const intent=interpretPlannerMessage(trimmed);
       setMessages(previous=>[...previous,{from:'you',text:intent.kind==='draft_memory_batch'?'Review several memories':'Review a memory'}]);
-      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing was saved.');return;}
+      if(routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing was saved.');return;}
       if(intent.kind!=='draft_memory'&&intent.kind!=='draft_memory_batch'){
         say('Tell me what to remember, like “Remember for personal: I like cozy games.” For several, try “Remember these: study: I prefer examples; rest: I like quiet evenings.” Nothing was saved.');return;
       }
@@ -1984,7 +2015,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       // Read-only memory results need the full native viewport, not the IME.
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       setMessages(previous=>[...previous,{from:'you',text:'Find a saved memory by topic'}]);
-      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       if(memoryTopic.kind==='clarify'){say('Give me a short topic, like “What do you remember about exam prep?” I’ll only look in the notes you allow me to use.');return;}
       const serial=moveSerial.current,identity=memoryIdentity;
       void (async()=>{
@@ -1998,7 +2029,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       // The amount and interval are private local health records, not chat
       // memories, optional model prompts or an automatically logged task.
       setMessages(previous=>[...previous,{from:'you',text:careIntent.kind==='open'||careIntent.kind==='read'?'Open private care log':'Private care request'}]);
-      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. No care record was saved.');return;}
+      if(routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. No care record was saved.');return;}
       if(careIntent.kind==='clarify_read'){say('Which saved day do you want? Try “Show my meal log yesterday” or “Show my water log yesterday” or “Show my daily care history for the last 30 days”. I’ll open the private records, not repeat them in chat.');return;}
       if(!onCareReview?.(careIntent,()=>say('Your care record is saved privately on this device. I won’t repeat its details in chat.'))){say('I can’t open your private care log just now. Nothing was saved.');return;}
       say(careIntent.kind==='read'?'I opened the requested private records. Nothing new was recorded.':careIntent.kind==='open'?'Here’s your private care log.':careIntent.kind==='draft'?'Check the details first. I haven’t saved anything yet.':'Enter the actual record details in the private review. I haven’t guessed any details. Nothing was recorded yet.');return;
@@ -2007,7 +2038,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       // Never copy a recognized private command into chat, memory, history,
       // or the optional local AI prompt. The separate editor owns its details.
       setMessages(previous=>[...previous,{from:'you',text:privateIntent.kind==='open'?'Open private reminders':privateIntent.kind==='history'||privateIntent.kind==='clarify_history'?'Private reminder history request':'Private reminder request'}]);
-      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. No private reminder was saved.');return;}
+      if(routineReview||routineLock.current||cardReviewOpen||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. No private reminder was saved.');return;}
       if(privateIntent.kind==='clarify_outcome'){say('Enter the saved reminder name, its original scheduled date and exact time. Nothing was recorded.');return;}
       if(privateIntent.kind==='clarify_history'){say('Choose your private reminder history for an exact date, or the last 7, 14 or 30 days. Nothing was saved.');return;}
       if(!onPrivateReminder?.(privateIntent,()=>say(privateIntent.kind==='outcome'?'Your private outcome is confirmed on this device. I won’t repeat its details in chat.':'Your private reminder is saved on this device. I won’t include its details in chat.'))){say('I can’t open your private reminders just now. Try again from Agenda when they load. Nothing was saved.');return;}
@@ -2019,7 +2050,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       else say('Choose or close the routine review before starting another one. Nothing changed.');
       return;
     }
-    if(deadlineChoices||deadlineLock.current){
+    if(cardReviewOpen||deadlineLock.current){
       setMessages(previous=>[...previous,{from:'you',text:isPrivateNamedFocusText(trimmed)?'Review private named focus':trimmed}]);
       const kind=deadlineChoices?choiceKind(deadlineChoices.intent):deadlineOpening||'exam',label=reviewLabel(kind);
       if(/^(cancel|close|discard|stop)(?: (?:the |my )?(?:exam|project|roadmap|revision|recall card|card|next step|progress) review)?[.!?]?$/i.test(trimmed)){closeDeadlineChoices();say('Closed the '+label+' review. Nothing was saved.');}
@@ -2107,7 +2138,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const routineRead=routineCalendarIntent(trimmed);
     if(routineRead){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||routineReview||routineLock.current||deadlineChoices){say('Finish or close your current review first. Nothing changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||routineReview||routineLock.current||cardReviewOpen){say('Finish or close your current review first. Nothing changed.');return;}
       if(routineRead.kind==='clarify'){say('Tell me the exact saved routine and 7, 14 or 30 dates. Try “Routine history: Read notes | 14 days” or “Show routine calendar for Read notes”.');return;}
       if(!active||!ownerId||!onRoutineCalendar||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved routines right now. Refresh Agenda and try again. Nothing changed.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
@@ -2150,7 +2181,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const protectedDate=parseProtectedDateRequest(trimmed,today);
     if(protectedDate){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded||routineReview||deadlineChoices){say('Finish or close the current review first. Nothing changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded||routineReview||cardReviewOpen){say('Finish or close the current review first. Nothing changed.');return;}
       if(protectedDate==='clarify'){say('Use “Move protected window: Tuition | tomorrow | 17:00”, “Cancel protected window: Tuition | tomorrow” or “Restore protected window: Tuition | 2026-12-24”. I’ll check just one date, not the whole schedule.');return;}
       if(!protectedReady||busy||agendaLoading||offlineAgenda||!onProtectedDate||profileDayKey(new Date(),timeZone)!==today){say('I can’t verify your saved schedule right now. Nothing changed.');return;}
       const choices=protectedDateChoices(protectedTimes,protectedDate,today,timeZone,Date.now());
@@ -2422,7 +2453,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       const outstanding=datedRead.kind==='day'&&datedRead.outstanding;
       if(outstanding){
-        if(frozenBatch||syllabus.saving||routineReview||deadlineChoices){say('Finish or close your current review first. Nothing changed.');return;}
+        if(frozenBatch||syllabus.saving||routineReview||cardReviewOpen){say('Finish or close your current review first. Nothing changed.');return;}
         if(!dueReadCurrent()||!onVerifyStudyOffer){say('I can’t check your saved day yet. Refresh Agenda and Cards, then ask again.');return;}
         const serial=briefSerial.current;
         void onVerifyStudyOffer().catch(()=>false).then(ok=>{
@@ -2440,7 +2471,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(workloadRead||weeklyOverviewIntent(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded||
-        workloadRead&&(frozenBatch||syllabus.saving||routineReview||deadlineChoices)){
+        workloadRead&&(frozenBatch||syllabus.saving||routineReview||cardReviewOpen)){
         say('Finish or close the current review first. Nothing changed.');return;
       }
       if(offlineAgenda||profileDayKey(new Date(Date.now()),timeZone)!==today||!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify the whole week yet. Refresh your Agenda or cards, then ask again.');return;}
@@ -2760,7 +2791,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const namedRevision=namedRevisionIntent(trimmed,today);
     if(namedRevision){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||deadlineChoices||deadlineLock.current||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||cardReviewOpen||deadlineLock.current||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       if(namedRevision.kind==='clarify'){say('Tell me the exam, chapter, exact day and free hours within the next seven days. For example: Plan revision for "Networks exam" chapter "Subnetting" tomorrow from 14:00 to 16:00 for 25 minutes.');return;}
       if(!onStudySlots||!onVerifyCards||offlineAgenda||agendaLoading||taskError||!projectsReady||!protectedReady||busy||projectsSaving||profileDayKey(now,timeZone)!==today){say('I can’t verify your saved plans right now. Nothing changed.');return;}
       const request=namedRevision.request,resolved=resolveNamedRevision(projects,request,today);
@@ -2815,7 +2846,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     }
     if(studySlots.kind==='study_delay'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||deadlineChoices||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||cardReviewOpen||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       if(!onStudySlots||offlineAgenda||agendaLoading||taskError||!projectsReady||!protectedReady||busy||profileDayKey(now,timeZone)!==today){say('I can’t verify your saved plans right now. Nothing changed.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       say('No rush. Choose the study block affected by the delay and the date and hours you actually have free after class, travel and rest. I’ll check for conflicts before you save anything.');
@@ -2876,7 +2907,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     if(interpretPlannerMessage(trimmed).kind==='revision_missed'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       setRevisionTarget(null);
-      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||deadlineChoices||deadlineOpening||!batchReady||!syllabus.loaded){say('Close your current review first. Nothing was changed.');return;}
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||cardReviewOpen||deadlineOpening||!batchReady||!syllabus.loaded){say('Close your current review first. Nothing was changed.');return;}
       if(!projectsReady||projectsSaving||busy||!onVerifyCards||profileDayKey(new Date(),timeZone)!==today){say('I can’t check your saved recall results right now. Open Cards or try again when it loads.');return;}
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
       const serial=++briefSerial.current,original=projects;
@@ -2960,7 +2991,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     const cardBatch=captureCardBatch(trimmed,today);
     if(cardBatch){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||deadlineChoices||!batchReady||!syllabus.loaded){
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||cardReviewOpen||!batchReady||!syllabus.loaded){
         say('Finish or close your open review first. No card was saved.');return;
       }
       if(cardBatch.kind==='clarify'){
@@ -4027,7 +4058,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         }:undefined}><WorkloadReview rows={workload} saving={saving} ready={projectsReady} error={workloadError || (!projectsReady?'Opening your cards…':'')}
           onChange={(id,update)=>{setWorkloadError('');setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null);}}
           onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);relativeWorkloadScope.current=null;finishMixedGroup('cards',{kind:'discarded'});say('Discarded the review. Nothing was saved.');}}/></View>}
-        {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!deadlineChoices&&!deadlineOpening&&
+        {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!cardReviewOpen&&!deadlineOpening&&
           recallTargetCurrent&&
           <Pressable accessibilityRole="button" accessibilityLabel={isRecallWeekSeed(revisionTarget)?"Open recall week":isMissedRecallSeed(revisionTarget)?"Open missed recall review":"Open due revision card"} disabled={openingDueRecall||busy||saving}
             style={({pressed})=>[styles.link,pressed&&buttonArt.pressed,(openingDueRecall||busy||saving)&&{opacity:.5}]} onPress={()=>void openDueRecall()}>
@@ -4075,7 +4106,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
             </>}
           </>}
         </View>}
-        {deadlineOpening&&!deadlineChoices&&<View style={styles.draft}>
+        {chapterChoices&&chapterChoices.owner===ownerId&&<View ref={taskReviewAnchor} collapsable={false} onLayout={event=>{
+          taskReviewY.current=event.nativeEvent.layout.y;if(revealNewTaskReview.current){revealNewTaskReview.current=false;goToTaskReview();}
+        }}><ChatChapterPlanChoices choices={chapterChoices.choices} selected={chapterChoices.selected}
+          stale={!projectsReady||chapterChoices.day!==today||chapterChoices.zone!==timeZone||chapterChoices.snapshot!==JSON.stringify(projects)}
+          disabled={!!deadlineOpening||busy||agendaLoading||offlineAgenda||projectsSaving||!!taskError}
+          onSelect={index=>setChapterChoices(current=>current?{...current,selected:index}:null)}
+          onOpen={()=>{const seed=chapterChoices.selected===null?null:chapterChoices.choices[chapterChoices.selected];if(seed)void openChapterSeed(seed,chapterChoices);}}
+          onClose={()=>{closeDeadlineChoices();say('Closed the chapter choices. Nothing was saved.');}}/></View>}
+        {deadlineOpening&&!cardReviewOpen&&<View style={styles.draft}>
           <Text accessibilityLiveRegion="polite" style={styles.draftInfo}>Checking the saved {deadlineOpening==='revision'?'card':reviewLabel(deadlineOpening)}…</Text>
           <Pressable accessibilityRole="button" onPress={()=>{closeDeadlineChoices();say('Closed the '+(reviewLabel(deadlineOpening))+' review. Nothing was saved.');}} style={styles.link}><Text style={styles.linkText}>Close {reviewLabel(deadlineOpening)} review</Text></Pressable>
         </View>}
@@ -4166,7 +4205,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
         </View>
       </ScrollView>
       {auxiliaryOpen&&<ScrollView ref={utilityScroll} testID="chat-utility-feed" style={styles.utilityFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">
-        {auxiliaryOpen&&!!(liveTaskFile||liveProgress||mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
+        {auxiliaryOpen&&!!(liveTaskFile||liveProgress||mixed||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||cardReviewOpen)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={id=>{setToolGroup(id);utilityScroll.current?.scrollTo({y:0,animated:false});}}
           onAction={action=>{closeQuickTools(false);startFollowing();action();}}/>}
         {historyOpen&&renderHistoryPanel()}
