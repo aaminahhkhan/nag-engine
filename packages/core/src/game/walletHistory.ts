@@ -21,6 +21,14 @@ export const walletHistoryFilter=(boundary:WalletBoundary)=>timestampIdBeforeFil
 export function parseWalletHistory(value:unknown,owner:string,boundary:WalletBoundary|null=null):WalletHistory|null{
  return parseAppliedReceiptHistory(value,owner,boundary,reason=>Object.hasOwn(labels,reason)?labels[reason]:'Other recorded wallet change');
 }
+/** Gift history is the saved Coin-receipt history, not a reconstructed gift
+ * ladder or a claim date guessed from the current profile calendar. Reject a
+ * wrong reason or non-credit even in the extra lookahead. */
+export function parseDailyGiftHistory(value:unknown,owner:string,boundary:WalletBoundary|null=null):WalletHistory|null{
+ if(!Array.isArray(value)||value.length>walletHistoryLimit+1||value.some(row=>!row||typeof row!=='object'||row.reason!=='x_daily_gift'||
+    typeof row.delta!=='number'||!Number.isSafeInteger(row.delta)||row.delta<=0))return null;
+ return parseWalletHistory(value,owner,boundary);
+}
 /** Common projected ledger page. A caller may further constrain every exact
  * timestamp (including lookahead) without exposing the raw reason or refs. */
 export function parseAppliedReceiptHistory(value:unknown,owner:string,boundary:WalletBoundary|null,label:(reason:string)=>string,within?:(cursor:WalletCursor)=>boolean):WalletHistory|null{

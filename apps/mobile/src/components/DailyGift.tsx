@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type Ref,type ComponentRef} from 'react';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -14,9 +14,9 @@ type Gift = NonNullable<ReturnType<typeof describeDailyGift>>;
 
 const skyline = require('../../assets/home/blue-hour-skyline.png');
 
-export default function DailyGift({ gift, busy, unavailable, confirmed, notice, recipient, onOpen,onOpenGrace,onViewChange }: {
+export default function DailyGift({ gift, busy, unavailable, confirmed, notice, recipient, onOpen,onOpenGrace,onViewChange,onOpenHistory,historyReady,historyButtonRef }: {
   gift: Gift | null; busy: boolean; unavailable: boolean; confirmed: boolean; notice: string | null;
-  recipient: string; onOpen: () => void; onOpenGrace?:()=>void;onViewChange?:()=>void;
+  recipient: string; onOpen: () => void; onOpenGrace?:()=>void;onViewChange?:()=>void;onOpenHistory?:()=>void;historyReady?:boolean;historyButtonRef?:Ref<ComponentRef<typeof Pressable>>;
 }) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -24,11 +24,14 @@ export default function DailyGift({ gift, busy, unavailable, confirmed, notice, 
   const [quietPost,setQuietPost]=useState(false);
   useEffect(()=>{if(!gift?.claimed)setQuietPost(false);},[gift?.claimed,gift?.step]);
 
+  const historyEntry=onOpenHistory?<Pressable ref={historyButtonRef} accessibilityRole="button" accessibilityLabel="View saved gift history"
+    disabled={!historyReady} accessibilityState={{disabled:!historyReady}} onPress={onOpenHistory}
+    style={({pressed})=>[styles.historyEntry,!historyReady&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.historyEntryText}>View saved gift history ›</Text></Pressable>:null;
   if (!gift) return <View style={styles.empty}>
     {busy && <ActivityIndicator color={blue.gold}/>}
     <Text accessibilityLiveRegion="polite" style={styles.support}>
       {busy ? 'Checking today’s gift…' : 'Today’s gift isn’t available to check right now.'}
-    </Text>
+    </Text>{historyEntry}
   </View>;
 
   const claimed = gift.claimed;
@@ -82,8 +85,8 @@ export default function DailyGift({ gift, busy, unavailable, confirmed, notice, 
     </Pressable>}
     <View style={styles.trail}>
       <View style={styles.trailHead}>
-        <Text accessibilityRole="header" style={styles.trailTitle}>Gift log</Text>
-        <Text style={styles.trailCount}>{gift.slots.filter(slot=>slot.status==='collected').length} of {gift.slots.length} opened</Text>
+        <Text accessibilityRole="header" style={styles.trailTitle}>Gift trail</Text>
+        <Text style={styles.trailCount}>{gift.slots.filter(slot=>slot.status==='collected').length} of {gift.slots.length} this cycle</Text>
       </View>
       <View style={styles.steps} testID="daily-gift-trail">
         {gift.slots.map(slot=><View key={slot.step} accessible
@@ -95,6 +98,7 @@ export default function DailyGift({ gift, busy, unavailable, confirmed, notice, 
         </View>)}
       </View>
       <Text style={styles.trailTip}>{claimed ? `Up next: gift ${gift.nextStep}. One gift per day.` : 'Miss a day? Your place is saved.'}</Text>
+      {historyEntry}
     </View>
   </View>;
 }
@@ -122,6 +126,8 @@ const styles=StyleSheet.create({
   collectionHeader:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:12,padding:13,gap:6},
   collectionKicker:{color:semantic.plan.ink,fontSize:10,letterSpacing:1.3,fontWeight:'800'},collectionTitle:{color:semantic.plan.ink,fontSize:23,lineHeight:29,fontWeight:'800'},collectionCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:19},
   returnPost:{...buttonArt.tile,minHeight:44,alignItems:'center',justifyContent:'center',marginTop:4},returnPostText:{...buttonArt.label,fontSize:13},
+  historyEntry:{...buttonArt.tile,minHeight:44,alignSelf:'stretch',justifyContent:'center',alignItems:'center',padding:7},
+  historyEntryText:{...buttonArt.label,fontSize:13,textAlign:'center'},
   support:{color:blue.cream,lineHeight:21},
   empty:{minHeight:123,gap:10,alignItems:'center',justifyContent:'center',padding:16},
   trail:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10,gap:8},

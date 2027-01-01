@@ -4094,16 +4094,22 @@ def focused_gift_keepsakes():
     button("Open keepsakes",scroll=True);ui.scroll_find("2/3 pieces")
     ui.capture("gift-keepsake-earned");button("← Back to today’s post",scroll=True)
     ui.scroll_find("Today’s gift is collected.");ui.capture("gift-collected-post")
+    button("View saved gift history",scroll=True);ui.find("Gift history");ui.scroll_find("+15 Coins")
+    ui.capture("gift-owner-confirmed-receipt")
+    ui.adb("shell","input","keyevent","KEYCODE_BACK");ui.scroll_find("Today’s gift is collected.")
     button("Back to room");ui.find("X’s room")
     assert ui.matching_node(ui.ui_tree(),"Daily gift on the shelf",exact=True,checkable=False) is None
     ui.launch_clean_qa();ui.find("Gift Rowan");ui.find("55 Coins")
     button("X's room",scroll=True);ui.find("Mochi in X’s room");button("‹ Home")
     button("Daily gift",scroll=True);ui.scroll_find("Today’s gift is collected.")
     button("Open keepsakes",scroll=True);ui.scroll_find("2/3 pieces");button("← Back to today’s post",scroll=True)
+    button("View saved gift history",scroll=True);ui.scroll_find("+15 Coins");ui.capture("gift-receipt-after-restart");button("Close gift history")
     button("Home");sign_out()
     credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
     button("Daily gift",scroll=True);button("Open keepsakes",scroll=True);ui.scroll_find("0/3 pieces")
-    ui.capture("gift-other-account-isolated");button("← Back to today’s post",scroll=True);button("Home");sign_out()
+    ui.capture("gift-other-account-isolated");button("← Back to today’s post",scroll=True)
+    button("View saved gift history",scroll=True);ui.scroll_find("No saved gift receipts yet.");ui.capture("gift-receipt-other-account-isolated");button("Close gift history")
+    button("Home");sign_out()
     print("PASS: installed focused Daily Gift and keepsake entry, exact fifth-step photo reward, restart receipt and different-owner collection isolation.",flush=True)
 
 

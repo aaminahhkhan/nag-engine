@@ -8,7 +8,7 @@ import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState,type ComponentRef } from 'react';
-import { AppState, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { describeDailyGift, equippedPlayerCompanion, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
@@ -19,6 +19,7 @@ import {pixelRendering} from '../theme/pixelArt';
 import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import WardrobeTryOn from './WardrobeTryOn';
 import StreakGracePanel from './StreakGracePanel';
+import WalletHistoryPanel from './WalletHistoryPanel';
 
 export type RewardsPage = 'gift' | 'shop' | 'room' | 'achievements';
 const blueTabs: RewardsPage[] = ['shop', 'gift', 'room', 'achievements'];
@@ -64,6 +65,8 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
 
   const giftScroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const [giftFromRoom,setGiftFromRoom]=useState(false);
+  const [giftHistory,setGiftHistory]=useState<{owner:string;zone:string}|null>(null);
+  const giftHistoryButton=useRef<ComponentRef<typeof Pressable>>(null),returnGiftHistory=useRef(false);
   const [returnEntry,setReturnEntry]=useState<AchievementEntry|undefined>();
   const [state, setState] = useState<RewardsState | null>(null);
   const [error, setError] = useState('');
@@ -80,7 +83,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
   const locked = useRef(false);
   const owner=roomNoteKey.split('/')[0];
   const active=useRef(false);
-  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[owner]);
+  useEffect(()=>{active.current=true;setGiftHistory(null);returnGiftHistory.current=false;return()=>{active.current=false;};},[owner]);
   const changed = useRef(onWalletChanged);
   changed.current = onWalletChanged;
   const apply = useCallback(async (action: RewardAction, item?: string) => {
@@ -117,6 +120,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
     setJarFirst(jar);
     setPending(null);setPendingOutfit(null);
     if(page!=='achievements')setReturnEntry(undefined);
+    if(page!=='gift'){setGiftHistory(null);returnGiftHistory.current=false;}
   }, [page]);
   useEffect(() => {
     if (page !== 'gift' && page !== 'room') return;
@@ -150,6 +154,29 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       <Text style={[styles.buttonText, key && styles.tabText, variant === 'night' && styles.onNight, selected && buttonArt.selectedLabel]}>{visibleLabel}</Text></Pressable>
   );
 
+  const historyOpen=page==='gift'&&giftHistory?.owner===owner;
+  const closeGiftHistory=useCallback(()=>{returnGiftHistory.current=true;setGiftHistory(null);},[]);
+  useEffect(()=>{
+    if(!historyOpen)return;
+    const back=Platform.OS==='web'?null:BackHandler.addEventListener('hardwareBackPress',()=>{closeGiftHistory();return true;});
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();closeGiftHistory();}};
+    if(Platform.OS==='web'&&typeof document!=='undefined')document.addEventListener('keydown',escape);
+    return()=>{back?.remove();if(Platform.OS==='web'&&typeof document!=='undefined')document.removeEventListener('keydown',escape);};
+  },[historyOpen,closeGiftHistory]);
+  useEffect(()=>{
+    if(page!=='gift'||giftHistory||!returnGiftHistory.current)return;
+    returnGiftHistory.current=false;
+    if(Platform.OS==='web')requestAnimationFrame(()=>{
+      (giftHistoryButton.current as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.();
+    });
+  },[page,giftHistory]);
+  if(historyOpen)return <View style={[styles.root,styles.blueRoot]} testID="gift-history-screen">
+    <BlueHourHeader title="Daily gift" focusBack back={{label:'Today’s post',onPress:closeGiftHistory}}/>
+    <View style={styles.historyStage}>
+      {profileReady&&giftHistory?.zone===profileZone?<WalletHistoryPanel key={owner+'|gift|'+profileZone} owner={owner} zone={profileZone} giftHistory initialOpen onClose={closeGiftHistory}/>
+        :<View style={styles.card}><Text style={styles.body}>Your profile calendar is changing. Return to today’s post and try again.</Text>{button('Close gift history',closeGiftHistory,false)}</View>}
+    </View>
+  </View>;
   if (page === 'room') return <XRoomScene state={state} error={error} busy={busy}
     companion={playerState?.user_id === owner
       ? equippedPlayerCompanion(playerState.equipped_companion, playerState.title_level_reached) : null}
@@ -189,7 +216,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       {!!error && <><Text accessibilityLiveRegion="polite" style={[styles.error, styles.onNight]}>{error}</Text>{button('Try again', () => void apply('view'), busy, undefined, 'night')}</>}
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
-        notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpenGrace={onOpenProgress} onViewChange={()=>giftScroll.current?.scrollTo({y:0,animated:false})} onOpen={() => void apply('gift')}/>}
+        notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpenGrace={onOpenProgress} onViewChange={()=>giftScroll.current?.scrollTo({y:0,animated:false})} onOpen={() => void apply('gift')} onOpenHistory={()=>{if(profileReady&&!busy){setCelebration(null);setGiftHistory({owner,zone:profileZone});}}} historyReady={profileReady&&!busy} historyButtonRef={giftHistoryButton}/>}
       {page==='gift'&&!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
 
       {state && <>
@@ -297,6 +324,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
 
 const styles = StyleSheet.create({
   blueRoot:{backgroundColor:blue.night},
+  historyStage:{flex:1,minHeight:0,padding:10},
   tabs:{flexDirection:'row',flexWrap:'wrap',gap:4},
   tab:{ ...buttonArt.tile, paddingHorizontal:6,minWidth:44 },
   tabText:{ ...buttonArt.label, fontSize:12 },

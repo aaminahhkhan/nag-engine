@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseWalletHistory,walletHistoryFilter,walletHistoryLimit} from '../src';
+import {parseWalletHistory,parseDailyGiftHistory,walletHistoryFilter,walletHistoryLimit} from '../src';
 import {compareTimestampIdCursor,parseTimestampIdCursor} from '../src/shared/timestampIdCursor';
 const id=(i:number)=>'00000000-0000-4000-8000-'+String(1000-i).padStart(12,'0');
 const receipt=(i:number)=>({user_id:'A',id:id(i),delta:i===0?-30:i===1?10:0,reason:i===0?'x_room_purchase':i===1?'x_daily_gift':'__proto__',created_at:'2026-12-23T00:00:00.123'+String(459-Math.floor(i/15))+'Z'});
@@ -53,5 +53,24 @@ describe('read-only wallet history',()=>{
   expect(compareTimestampIdCursor(a,{...a,createdAt:'2026-12-23T00:00:00.123458Z'})).toBeGreaterThan(0);
   expect(parseTimestampIdCursor(id(0),'2026-02-30T00:00:00Z')).toBeNull();
   expect(parseTimestampIdCursor(id(0),'2026-12-23T24:00:00Z')).toBeNull();
+ });
+});
+
+
+describe('saved gift Coin receipts',()=>{
+ const gift=(i:number)=>({...receipt(i),reason:'x_daily_gift',delta:[10,15,40][i%3]});
+ it('preserves exact recorded credits, microsecond ties, and boundaries through all pages',()=>{
+  const all=Array.from({length:23},(_,i)=>gift(i)),seen:string[]=[];
+  let boundary=null as Parameters<typeof parseDailyGiftHistory>[2];
+  for(let i=0;i<all.length;i+=10){const page=parseDailyGiftHistory(all.slice(i,i+11),'A',boundary)!;expect(page.rows.map(row=>row.label)).toEqual(page.rows.map(()=> 'Daily gift'));seen.push(...page.rows.map(row=>row.id));boundary=page.next?{cursor:page.next,inclusive:false}:null;}
+  expect(seen).toEqual(all.map(row=>row.id));expect(boundary).toBeNull();
+  expect(parseDailyGiftHistory([],'A')).toEqual({rows:[],next:null});
+ });
+ it('rejects unrelated reason, invalid credits and foreign owner on any row including lookahead',()=>{
+  const first=Array.from({length:10},(_,i)=>gift(i)),last=gift(10);
+  for(const bad of [{...last,reason:'x_room_purchase'},{...last,delta:0},{...last,delta:-15},{...last,delta:2.5},{...last,user_id:'B'},{...last,created_at:'invalid'}])expect(parseDailyGiftHistory([...first,bad],'A')).toBeNull();
+  expect(parseDailyGiftHistory(Array.from({length:12},(_,i)=>gift(i)),'A')).toBeNull();
+  expect(parseDailyGiftHistory([gift(0)],'B')).toBeNull();
+  expect(parseWalletHistory([{...gift(0),delta:-15}],'A')?.rows[0].delta).toBe(-15);
  });
 });

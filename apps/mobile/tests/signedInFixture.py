@@ -105,6 +105,17 @@ def gift_account():
     # A known seeded fifth-step fictional snapshot. Do not model production
     # ledger behavior or permit a fixture to exercise unrelated purchases.
     a["gift_fixture"]={"day":5,"photo_pieces":1,"note_pages":1,"receipt_day":None}
+    if os.environ.get("LIFEQUEST_QA_GIFT_HISTORY")=="1":
+        a["profile"]["timezone"]="Asia/Karachi"
+        owner=a["user"]["id"]
+        a["player_ledger"]=[
+            {"id":"00000000-0000-4000-8000-"+str(4000-i).zfill(12),"user_id":owner,
+             "delta":(10,15,40)[i%3],"reason":"x_daily_gift",
+             "created_at":(now()-timedelta(days=2+2*(9 if i==10 else i))).isoformat()}
+            for i in range(23)]
+        a["player_ledger"].extend([
+            {"id":str(uuid.uuid4()),"user_id":owner,"delta":-20,"reason":"x_room_purchase","created_at":(now()-timedelta(hours=1)).isoformat()},
+            {"id":str(uuid.uuid4()),"user_id":owner,"delta":4,"reason":"focus_session_claimed","created_at":(now()-timedelta(days=7)).isoformat()}])
     return a
 
 
@@ -1240,11 +1251,15 @@ class Handler(BaseHTTPRequestHandler):
                         bound=(datetime.fromisoformat(match[1]),match[4]);rows=[r for r in rows if (datetime.fromisoformat(r["created_at"]),r["id"])<bound or match[3]=="lte" and (datetime.fromisoformat(r["created_at"]),r["id"])==bound]
                     rows=sorted(rows,key=lambda r:(datetime.fromisoformat(r["created_at"]),r["id"]),reverse=True)[:11]
                     return self.respond([{k:r[k] for k in ("id","user_id","delta","reason","created_at")} for r in rows])
-                if endpoint == "coin_ledger" and any(os.environ.get(flag)=="1" for flag in ("LIFEQUEST_QA_PLAYER_PROGRESS","LIFEQUEST_QA_WALLET_HISTORY","LIFEQUEST_QA_NATIVE_WALLET_HISTORY")):
+                if endpoint == "coin_ledger" and (q.get("reason")==["eq.x_daily_gift"] or any(os.environ.get(flag)=="1" for flag in ("LIFEQUEST_QA_PLAYER_PROGRESS","LIFEQUEST_QA_WALLET_HISTORY","LIFEQUEST_QA_NATIVE_WALLET_HISTORY","LIFEQUEST_QA_GIFT_HISTORY"))):
                     if q.get("user_id")!=["eq."+owner]:return self.reject("Different wallet owner",403)
                     if q.get("select")!=["id,user_id,delta,reason,created_at"] or q.get("order")!=["created_at.desc,id.desc"] or "offset" in q:
                         return self.reject("Exact wallet receipt query required",400)
                     rows=list(a.get("player_ledger",[]))
+                    if "reason" in q:
+                        if q["reason"]!=["eq.x_daily_gift"] or q.get("limit")!=["11"]:
+                            return self.reject("Exact fictional gift receipt filter required",400)
+                        rows=[r for r in rows if r["reason"]=="x_daily_gift"]
                     if os.environ.get("LIFEQUEST_QA_WALLET_HISTORY")=="1" and email==EXISTING:
                         rows=[{"id":"00000000-0000-4000-8000-000000002000","user_id":owner,"delta":7,"reason":"x_daily_gift","created_at":(now()-timedelta(days=2)).isoformat()}]
                     if "or" in q:
@@ -1564,6 +1579,7 @@ class Handler(BaseHTTPRequestHandler):
                     a["state"]["coins"]+=15
                     reward["photo_pieces"]+=1
                     reward["receipt_day"]=today
+                    a.setdefault("player_ledger",[]).append({"id":"00000000-0000-4000-8000-000000004100","user_id":owner,"delta":15,"reason":"x_daily_gift","created_at":now().isoformat()})
                     claimed=True
                     outcome="gift_claimed"
             return self.respond({"owner_id":owner,"coins":a["state"]["coins"],"level":a["state"]["level"],"tasks":3 if reward else 0,
