@@ -10,7 +10,7 @@ import {type MemoryManagementSeed} from '@foundation/core';
 import MemoryManagementReview from './src/components/MemoryManagementReview';
 import {type ProtectedDateSeed,type ProtectedDateChoice} from '@foundation/core';
 import ProtectedDateReview from './src/components/ProtectedDateReview';
-import {applyStudyStatusReview,applyLearningStatusReview,applyChapterUpdateReview,applyStudyReminderEdit,type StudyReminderClockPatch} from '@foundation/core';
+import {applyStudyStatusReview,applyLearningStatusReview,applyLearningDateReview,applyChapterUpdateReview,applyStudyReminderEdit,type StudyReminderClockPatch} from '@foundation/core';
 import {applyProgressBatchReview,applyCardReferenceCapture} from '@foundation/core';
 import StudyRecallScreen from './src/components/StudyRecallScreen';
 import {verifyStudyRecallSeed,verifyNamedRecallSeed,type StudyRecallSeed,type NamedRecallSeed} from '@foundation/core';
@@ -1011,6 +1011,17 @@ function SignedInShell({
               const result=applyLearningStatusReview(review,choice,before,review.owner,review.day,review.zone);
               if('error'in result){outcome=result;return before;}
               outcome={complete:result.complete};return result.cards;
+            },current);
+            return ok?outcome:{error:'Could not confirm the save. Check Cards before trying again.'};
+          }} onCaptureLearningDate={async(review,choice,guard)=>{
+            const origin=currentPlan.current;
+            const current=()=>{const live=currentPlan.current;return routeRef.current==='chat'&&guard()&&live.owner===review.owner&&live.day===review.day&&live.zone===review.zone&&live.cards===origin.cards&&profileDayKey(new Date(),review.zone)===review.day;};
+            if(!projects.ready||projects.saving||!current()||!await projects.verifyCurrent(origin.cards)||!current())return {error:'Saved learning or your calendar changed. Reload Cards before trying again.'};
+            let outcome:{targetDate:string|null}|{error:string}={error:'Could not confirm the roadmap date.'};
+            const ok=await projects.write(before=>{
+              const result=applyLearningDateReview(review,choice,before,review.owner,review.day,review.zone);
+              if('error'in result){outcome=result;return before;}
+              outcome={targetDate:result.targetDate};return result.cards;
             },current);
             return ok?outcome:{error:'Could not confirm the save. Check Cards before trying again.'};
           }} onReadNagReceipts={async(scope,guard)=>{

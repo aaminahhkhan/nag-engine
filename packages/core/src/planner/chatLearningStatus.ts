@@ -16,7 +16,8 @@ export function parseChatLearningStatus(text:string):LearningStatusRequest|'clar
  return {step:parts[0],...(parts[1]?{project:parts[1]}:{}),complete:!/^undo/i.test(match[1])};
 }
 
-export function learningStatusChoices(cards:readonly ProjectCard[],request:LearningStatusRequest,day:string):LearningStatusChoice[]{
+// The identity matcher is independent of the requested mutation.
+export function learningStatusChoices(cards:readonly ProjectCard[],request:Pick<LearningStatusRequest,'step'|'project'>,day:string):LearningStatusChoice[]{
  if(!validProjectDate(day)||!bounded(request.step)||request.project!==undefined&&!bounded(request.project))return [];
  const choices:LearningStatusChoice[]=[];
  for(const card of cards){

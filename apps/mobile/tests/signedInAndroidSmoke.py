@@ -1854,6 +1854,20 @@ def learning_roadmap_recall(review_free_study=True,current=None,today_home=False
         button("Move target: Lists",scroll=True);fill("New target date for Lists",new_deadline,clear=True)
         ui.scroll_find("1 moved · 0 kept");ui.capture("native-roadmap-deadline-x-review")
         button("Cancel",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
+        # The distinct named personal target is editable through X without
+        # looking for an Agenda task or saving a new project deadline.
+        button("Chat with X",scroll=True)
+        moved_target=max(native_now().date()+timedelta(days=5),datetime.fromisoformat(lists_target).date()+timedelta(days=1)).isoformat()
+        moved_label=datetime.fromisoformat(moved_target).strftime("%-d %b %Y")
+        fill_chat_command("Move roadmap target Lists in project Cedar roadmap to "+moved_target);button("Send message")
+        ui.scroll_find("Review roadmap target date");ui.scroll_find("Saved target: "+lists_target_label,exact=False)
+        ui.scroll_find(moved_label);ui.capture("native-named-roadmap-date-review")
+        button("Confirm target date",scroll=True);ui.scroll_find("Saved the target for “Lists”",exact=False)
+        lists_target=moved_target;lists_target_label=moved_label
+        fill_chat_command("Clear target date for Lists in project Cedar roadmap");button("Send message")
+        ui.scroll_find("Clear roadmap target date?");ui.scroll_find("Saved target: "+lists_target_label,exact=False)
+        ui.capture("native-named-roadmap-date-clear-cancel");button("Cancel target date review",scroll=True)
+        ui.scroll_find("Kept the roadmap target unchanged.");button("Home");ui.find("0 Coins")
     restart_online_owner("Fresh Cedar","native-roadmap-cold-offline-transport");button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");ui.study_card_section("Plan");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
