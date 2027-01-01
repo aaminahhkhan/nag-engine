@@ -229,6 +229,24 @@ function validSyllabusSubjectScope(card:ProjectCard,today:string,scope:SyllabusS
   const current=syllabusSubjectScope(card,today,scope.key);
   return !!current&&JSON.stringify(current.chapterIds)===JSON.stringify([...scope.chapterIds].sort());
 }
+/** A handpicked syllabus is an exact snapshot of the selected saved chapters.
+ * No inferred numbering, unrelated subjects, or selection of an already
+ * reviewed/no-longer-needed chapter. A changed estimate or preference is a
+ * new review even when it happens not to change the visible proposed rows. */
+export type SyllabusChapterScope={chapters:ExamChapter[]};
+export function syllabusChapterScope(card:ProjectCard,today:string,selection:readonly ExamChapter[]):SyllabusChapterScope|null{
+  if(!Array.isArray(selection)||!selection.length||!syllabusSubjectSummaries(card,today)||card.completed||
+    selection.some(chapter=>!validExamChapter(chapter))||new Set(selection.map(c=>c.id)).size!==selection.length)return null;
+  const current=new Map((card.chapters??[]).map(chapter=>[chapter.id,chapter]));
+  if(selection.some(chapter=>{
+    const saved=current.get(chapter.id);
+    return !saved||JSON.stringify(saved)!==JSON.stringify(chapter)||saved.status==='reviewed'||chapterStudySummary(card,saved,today).remaining<=0;
+  }))return null;
+  return {chapters:selection.map(chapter=>({...chapter})).sort((a,b)=>a.id.localeCompare(b.id))};
+}
+function validSyllabusChapterScope(card:ProjectCard,today:string,scope:SyllabusChapterScope|undefined):boolean{
+  return scope===undefined||!!scope&&!!syllabusChapterScope(card,today,scope.chapters);
+}
 export function addChapterSession(card:ProjectCard, chapterId:string, id:string, day:string, minutes:string, today:string):{card:ProjectCard}|{error:string} {
   if(card.kind!=='exam'||card.completed)return {error:'Reopen the exam before planning study.'};
   const chapter=card.chapters?.find(c=>c.id===chapterId);
@@ -270,7 +288,7 @@ export function applyReviewedChapter(card:ProjectCard,expected:ExamChapter|null,
  return {card:{...card,chapters,...(studyPlan?{studyPlan}:{})}};
 }
 
-export type SyllabusAvailability={weekdays:number[];minutes:number;horizon:7|14|28;excludedDays:string[];subject?:SyllabusSubjectScope};
+export type SyllabusAvailability={weekdays:number[];minutes:number;horizon:7|14|28;excludedDays:string[];subject?:SyllabusSubjectScope;selectedChapters?:SyllabusChapterScope};
 export type SyllabusDraftRow={chapterId:string;subject:string;title:string;day:string;minutes:number;confidence?:ChapterConfidence;studyMethod?:ChapterStudyMethod};
 export type SyllabusDraft={rows:SyllabusDraftRow[];unplannedMinutes:number};
 export type SyllabusReview={day:string;zone:string;deadline:string;availability:SyllabusAvailability;draft:SyllabusDraft;ids:string[]};
@@ -282,8 +300,9 @@ const confidencePriority=(chapter:ExamChapter)=>chapter.confidence==='low'?0:cha
 export function proposeSyllabusPlan(cards:readonly ProjectCard[],cardId:string,today:string,availability:SyllabusAvailability):SyllabusDraft {
   const card=cards.find(c=>c.id===cardId);
   const empty={rows:[],unplannedMinutes:0};
-  if(!card||card.kind!=='exam'||card.completed||!validProjectDate(today)||!validSyllabusSubjectScope(card,today,availability.subject))return empty;
-  const included=availability.subject?new Set(availability.subject.chapterIds):null;
+  if(!card||card.kind!=='exam'||card.completed||!validProjectDate(today)||!validSyllabusSubjectScope(card,today,availability.subject)||
+    !validSyllabusChapterScope(card,today,availability.selectedChapters)||!!availability.subject&&!!availability.selectedChapters)return empty;
+  const included=availability.selectedChapters?new Set(availability.selectedChapters.chapters.map(c=>c.id)):availability.subject?new Set(availability.subject.chapterIds):null;
   const queue=(card.chapters??[]).filter(c=>c.status!=='reviewed'&&(!included||included.has(c.id))).map(chapter=>({chapter,left:chapterStudySummary(card,chapter,today).remaining}))
     .filter(c=>c.left>0).sort((a,b)=>priority[a.chapter.difficulty]-priority[b.chapter.difficulty]||confidencePriority(a.chapter)-confidencePriority(b.chapter)||
       a.chapter.subject.localeCompare(b.chapter.subject)||a.chapter.title.localeCompare(b.chapter.title)||a.chapter.id.localeCompare(b.chapter.id));
@@ -335,6 +354,7 @@ export function applySyllabusReview(cards:ProjectCard[],cardId:string,review:Syl
     return {error:'A saved session changed. Reopen the current plan before trying again.'};
   }
   if(!validSyllabusSubjectScope(card,today,review.availability.subject))return {error:'The selected subject changed. Review its current chapters first.'};
+  if(!validSyllabusChapterScope(card,today,review.availability.selectedChapters)||!!review.availability.subject&&!!review.availability.selectedChapters)return {error:'The selected chapters changed. Choose the current chapters and review again.'};
   const fresh=proposeSyllabusPlan(cards,cardId,today,review.availability);
   if(JSON.stringify(fresh)!==JSON.stringify(review.draft))return {error:'Study needs or availability changed. Review the new plan first.'};
   let next=card;

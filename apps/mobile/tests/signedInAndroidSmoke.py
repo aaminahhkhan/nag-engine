@@ -4725,6 +4725,14 @@ def planning_review_phase(existing=False):
         ui.capture("native-syllabus-subject-focused")
         ui.scroll_find("Reviewed · 20 min estimated");ui.scroll_find("Confidence: Needs practice");ui.scroll_find("Study method: Active recall")
         ui.scroll_find("0 studied · 0 planned",exact=False);ui.capture("native-chapter-cold-readback")
+        button("Hide syllabus",scroll=True);button("Plan syllabus over weeks",scroll=True)
+        button("Choose chapters",scroll=True);ui.scroll_find("Pick exact chapters")
+        ui.scroll_find("Testing: Coverage");assert ui.find("Testing: Coverage",checkable=True).get("enabled")=="false"
+        ui.scroll_find("Networks: Coverage");assert ui.find("Networks: Coverage",checkable=True).get("checked")=="false"
+        button("Networks: Coverage",scroll=True);ui.scroll_find("1 chapter selected");ui.scroll_find("Networks: Coverage");assert ui.find("Networks: Coverage",checkable=True).get("checked")=="true"
+        ui.capture("native-picked-chapter-scope");button("Use selected chapters",scroll=True);ui.scroll_find("1 selected chapter")
+        button("Choose chapters",scroll=True);button("Plan all chapters",scroll=True);ui.scroll_find("All subjects")
+        button("Close chapter planning",scroll=True)
         button("Home");ui.find("0 Coins")
         print("PASS: installed explicit chapter confidence, method and status, duplicate cancellation, cold normal syllabus and zero study/reward.",flush=True)
     # A regular saved next step (not a learning-path step) becomes an
