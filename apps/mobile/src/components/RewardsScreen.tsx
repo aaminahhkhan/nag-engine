@@ -8,8 +8,8 @@ import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState,type ComponentRef } from 'react';
-import { AppState, BackHandler, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { describeDailyGift, equippedPlayerCompanion, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
+import { AppState, BackHandler, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { describeDailyGift, describeCardiganProgress, equippedPlayerCompanion, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -20,6 +20,8 @@ import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import WardrobeTryOn from './WardrobeTryOn';
 import StreakGracePanel from './StreakGracePanel';
 import WalletHistoryPanel from './WalletHistoryPanel';
+import WardrobeProgressCard from './WardrobeProgressCard';
+import ShopShelfNavigator,{type ShopShelf} from './ShopShelfNavigator';
 
 export type RewardsPage = 'gift' | 'shop' | 'room' | 'achievements';
 const blueTabs: RewardsPage[] = ['shop', 'gift', 'room', 'achievements'];
@@ -63,7 +65,10 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const giftScroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const giftScroll=useRef<ComponentRef<typeof ScrollView>>(null),shopScroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const [shelfOffsets,setShelfOffsets]=useState<Partial<Record<ShopShelf,number>>>({});
+  const [shelfNotice,setShelfNotice]=useState('');
+  const shelfRefs=useRef<Partial<Record<ShopShelf,ComponentRef<typeof View>|null>>>({});
   const [giftFromRoom,setGiftFromRoom]=useState(false);
   const [giftHistory,setGiftHistory]=useState<{owner:string;zone:string}|null>(null);
   const giftHistoryButton=useRef<ComponentRef<typeof Pressable>>(null),returnGiftHistory=useRef(false);
@@ -121,6 +126,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
     setPending(null);setPendingOutfit(null);
     if(page!=='achievements')setReturnEntry(undefined);
     if(page!=='gift'){setGiftHistory(null);returnGiftHistory.current=false;}
+    if(page!=='shop'){setShelfOffsets(previous=>Object.keys(previous).length?{}:previous);setShelfNotice('');}
   }, [page]);
   useEffect(() => {
     if (page !== 'gift' && page !== 'room') return;
@@ -140,6 +146,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
   const gift = (page === 'gift' || page === 'room') && state ? describeDailyGift(state) : null;
   const outfitOwned=state?.outfit_owned??['starter_coat'];
   const equippedOutfit=state?.equipped_outfit??'starter_coat';
+  const cardiganProgress=state?describeCardiganProgress(state):null;
   const pageNotice = state && (page === 'gift' ? ['gift_claimed','already_claimed']
     : page === 'shop' ? ['purchased','already_owned','not_enough_coins','shop_locked']
     : ['achievement_claimed','already_claimed','achievement_locked']).includes(state.outcome) ? notices[state.outcome] : null;
@@ -154,6 +161,42 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       <Text style={[styles.buttonText, key && styles.tabText, variant === 'night' && styles.onNight, selected && buttonArt.selectedLabel]}>{visibleLabel}</Text></Pressable>
   );
 
+  const wardrobeAction=(label:string,press:()=>void,disabled=false,primary=false,visibleLabel=label)=>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={press}
+      style={({pressed})=>[primary?buttonArt.primary:buttonArt.tile,styles.wardrobeFooterButton,disabled&&styles.disabled,pressed&&buttonArt.pressed]}>
+      <Text style={[styles.buttonText,styles.wardrobeFooterLabel]}>{visibleLabel}</Text>
+    </Pressable>;
+  const locateShelf=(id:ShopShelf,event:LayoutChangeEvent)=>{
+    const y=event.nativeEvent.layout.y;
+    if(Number.isFinite(y))setShelfOffsets(previous=>previous[id]===y?previous:{...previous,[id]:y});
+  };
+  const jumpShelf=(id:ShopShelf)=>{
+    const scroll=shopScroll.current,anchor=shelfRefs.current[id];
+    if(!scroll||!anchor)return;
+    setShelfNotice('');
+    // Layout callbacks only establish that shelves exist. Their old y can
+    // become stale when preceding catalogue sections hydrate or resize.
+    const active=()=>shopScroll.current===scroll&&shelfRefs.current[id]===anchor;
+    const fail=()=>{if(active())setShelfNotice('Couldn’t jump to that shelf. Scroll to it or try again.');};
+    const go=(y:number)=>{if(!active())return;if(!Number.isFinite(y)){fail();return;}scroll.scrollTo({y:Math.max(0,y),animated:false});};
+    if(Platform.OS==='web'){
+      const target=anchor as unknown as HTMLElement;
+      const viewport=(scroll as unknown as {getScrollableNode?:()=>HTMLElement}).getScrollableNode?.()??scroll as unknown as HTMLElement;
+      if(!target.getBoundingClientRect||!viewport.getBoundingClientRect||!Number.isFinite(viewport.scrollTop)){fail();return;}
+      go(viewport.scrollTop+target.getBoundingClientRect().top-viewport.getBoundingClientRect().top);
+      requestAnimationFrame(()=>{if(active())target.focus?.({preventScroll:true});});
+    }else{
+      const native=scroll as unknown as {getInnerViewRef?:()=>unknown;getInnerViewNode?:()=>unknown};
+      const inner=native.getInnerViewRef?.()??native.getInnerViewNode?.();
+      const target=anchor as unknown as {measureLayout?:(relative:unknown,success:(x:number,y:number)=>void,onFail:()=>void)=>void};
+      if(!inner||!target.measureLayout){fail();return;}
+      target.measureLayout(inner,(_x,y)=>go(y),fail);
+    }
+  };
+  const shelfHeader=(id:ShopShelf,title:string)=><View ref={node=>{shelfRefs.current[id]=node;}} testID={'shop-shelf-'+id}
+    onLayout={event=>locateShelf(id,event)} accessible accessibilityRole="header" accessibilityLabel={title} tabIndex={Platform.OS==='web'?-1:undefined}>
+    <Text style={styles.wardrobeHeading}>{title}</Text>
+  </View>;
   const historyOpen=page==='gift'&&giftHistory?.owner===owner;
   const closeGiftHistory=useCallback(()=>{returnGiftHistory.current=true;setGiftHistory(null);},[]);
   useEffect(()=>{
@@ -197,13 +240,16 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
     <BlueHourHeader title={titles[page]} back={page==='gift'&&giftFromRoom
       ? {label:'Back to room',onPress:()=>{setGiftFromRoom(false);onPage('room');}}
       : {label:backLabel,onPress:onHome}} />
-    <ScrollView ref={page==='gift'?giftScroll:undefined} contentContainerStyle={styles.content}>
+    {page==='shop'&&<View testID="shop-wallet-strip" style={styles.walletStrip}>
+      <Text style={styles.eyebrow}>{error&&state?'LAST CONFIRMED':'YOUR WALLET'}</Text>
+      <Text style={styles.wallet}>{state?state.coins+' Coins · Lv. '+state.level:busy?'Checking…':'Wallet unavailable'}</Text>
+    </View>}
+    <ScrollView ref={page==='gift'?giftScroll:shopScroll} testID={page==='shop'?'shop-content':undefined} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
-        <View style={styles.topRow}>
-          <Text style={styles.eyebrow}>{page === 'gift' ? 'FROM X' : 'ROOM GOODS'}</Text>
-          {state && <Text style={styles.wallet}>{state.coins} Coins · Lv. {state.level}</Text>}
-        </View>
-        {page !== 'gift' && <Text style={styles.onNight}>{'Decorate X’s room. Try an item before buying.'}</Text>}
+        {page==='gift'?<View style={styles.topRow}>
+          <Text style={styles.eyebrow}>FROM X</Text>
+          {state&&<Text style={styles.wallet}>{state.coins} Coins · Lv. {state.level}</Text>}
+        </View>:<Text style={styles.onNight}>Preview room goods, outfits and your look.</Text>}
       </View>
       {page!=='gift'&&!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
       <View style={styles.tabs}>
@@ -223,7 +269,9 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
         {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>
           : <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>)}
         {page === 'shop' && <>
-          {state.level < 5 && <Text style={styles.notice}>Shop opens at level 5. You can browse now.</Text>}
+          <ShopShelfNavigator ready={shelfOffsets} onJump={jumpShelf} notice={shelfNotice}/>
+          {state.level < 5 && <Text style={styles.notice}>Purchases open at level 5. You can browse now.</Text>}
+          {shelfHeader('room','Room goods')}
           <View style={styles.shopShelf} testID="shop-catalog-grid">
           {catalog.map(item=>{
             const owned=state.owned.includes(item.id),equipped=state.equipped===item.id;
@@ -245,28 +293,29 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
             </View>;
           })}
           </View>
-          <Text accessibilityRole="header" style={styles.wardrobeHeading}>X’s wardrobe</Text>
+          {shelfHeader('wardrobe','X’s wardrobe')}
           <Text style={styles.onNight}>Outfits use their own slot, so changing clothes never removes room furniture.</Text>
           <View style={styles.shopShelf} testID="wardrobe-catalog-grid">
             {wardrobeItems.map(item=>{
               const owned=outfitOwned.includes(item.id),equipped=equippedOutfit===item.id;
               const earned=item.source==='earned'&&!owned;
-              return <View style={[styles.shopCard,owned&&styles.ownedCard]} key={item.id}>
+              return <View style={[styles.shopCard,owned&&styles.ownedCard]} key={item.id} testID={'shop-wardrobe-card-'+item.id}>
                 <WardrobeTryOn outfit={item.id}/>
                 <Text accessibilityRole="header" style={styles.shopName}>{item.name}</Text>
-                <Text style={styles.shopLocation}>{item.id==='blue_hour_cardigan'&&state.earning_model==='focus'?'Earn after three claimed focus sessions. A midnight-blue cardigan with gold stitching.':item.detail}</Text>
-                <Text style={styles.price}>{owned?(equipped?'Wearing':'Owned'):earned?(state.earning_model==='focus'?'Complete 3 focus sessions':'Complete 3 tasks'):item.cost+' Coins'}</Text>
+                <Text style={styles.shopLocation}>{item.id==='blue_hour_cardigan'?'A midnight-blue cardigan with gold stitching.':item.detail}</Text>
+                {earned&&cardiganProgress?<WardrobeProgressCard progress={cardiganProgress} compact stale={!!error}/>:<Text style={styles.price}>{owned?(equipped?'Wearing':'Owned'):item.cost+' Coins'}</Text>}
                 <View style={styles.shopAction}><Pressable accessibilityRole="button" accessibilityLabel={'Try on '+item.name}
                   onPress={()=>{setError('');setPendingOutfit(item);}} style={styles.shopPreviewButton}><Text style={styles.buttonText}>Try on</Text></Pressable></View>
               </View>;
             })}
           </View>
           <Text style={styles.onNight}>Furniture, XP, level and trust are never replaced or sold when an outfit changes.</Text>
+          {shelfHeader('your-look','Your look')}
           <PlayerStyleShop key={owner+'-styles'} owner={owner} state={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCollection={item=>{setReturnEntry({section:'styles',style:item==='starlight_icons'?'icons':'themes'});onPage('achievements');}}/>
           <PlayerLookShop key={owner+'-looks'} owner={owner} playerState={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCharacters={()=>{setReturnEntry({section:'styles',style:'character'});onPage('achievements');}}/>
         </>}
       </>}
-      {page==='shop'&&<StreakGracePanel owner={owner} day={roomNoteKey.split('/')[1]} zone={profileZone} mode="shop" ready={profileReady&&!!state} refreshKey={String(state?.coins??'')} onWalletChanged={()=>{void apply('view');onWalletChanged();}}/>}
+      {page==='shop'&&<>{shelfHeader('grace','Grace passes')}<StreakGracePanel owner={owner} day={roomNoteKey.split('/')[1]} zone={profileZone} mode="shop" ready={profileReady&&!!state} refreshKey={String(state?.coins??'')} onWalletChanged={()=>{void apply('view');onWalletChanged();}}/></>}
     </ScrollView>
     {page==='shop'&&state&&pending&&<Modal visible transparent animationType="fade" onRequestClose={()=>{if(!busy)setPending(null);}}>
       <View style={styles.previewBackdrop}>
@@ -296,27 +345,35 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       </View>
     </Modal>}
     {page==='shop'&&state&&pendingOutfit&&<Modal visible transparent animationType="fade" onRequestClose={()=>{if(!busy)setPendingOutfit(null);}}>
-      <View style={styles.previewBackdrop}><View ref={outfitPanel} style={styles.previewDialog} accessibilityViewIsModal
+      <View style={styles.previewBackdrop}><View ref={outfitPanel} style={[styles.previewDialog,styles.wardrobeDialog]} accessibilityViewIsModal
          role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined} accessibilityLabel={pendingOutfit.name+' try-on'}>
-        <ScrollView contentContainerStyle={styles.previewContent}>
+        <ScrollView style={styles.wardrobeBody} contentContainerStyle={styles.previewContent} keyboardShouldPersistTaps="handled" testID="wardrobe-preview-body">
           <Text accessibilityRole="header" style={styles.heading}>{pendingOutfit.name}</Text>
           <WardrobeTryOn outfit={pendingOutfit.id}/>
-          <Text style={styles.body}>{pendingOutfit.detail}</Text>
+          <Text style={styles.body}>{pendingOutfit.id==='blue_hour_cardigan'?'A midnight-blue cardigan with gold stitching.':pendingOutfit.detail}</Text>
           {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          {outfitOwned.includes(pendingOutfit.id)?<>
+          {outfitOwned.includes(pendingOutfit.id)?
             <Text style={styles.notice}>{equippedOutfit===pendingOutfit.id?'X is wearing this now.':'Owned forever on this account.'}</Text>
-            {equippedOutfit!==pendingOutfit.id&&button('Equip '+pendingOutfit.name,()=>void apply('equip',pendingOutfit.id),busy)}
-            {button('Close try-on',()=>setPendingOutfit(null),busy)}
-          </>:pendingOutfit.source==='earned'?<>
-            <Text style={styles.notice}>Earn this by completing three real tasks. Progress is never purchasable.</Text>
-            {button('Close try-on',()=>setPendingOutfit(null),busy)}
-          </>:<>
-            <Text style={styles.body}>{state.level<5?'Purchases unlock at level 5.':state.coins<pendingOutfit.cost?
-              `You need ${pendingOutfit.cost-state.coins} more Coins.`:`Buy for ${pendingOutfit.cost} Coins? Your equipped furniture stays in place.`}</Text>
-            {button('Confirm outfit purchase',()=>void apply('buy',pendingOutfit.id),busy||state.level<5||state.coins<pendingOutfit.cost)}
-            {button('Cancel outfit purchase',()=>setPendingOutfit(null),busy)}
-          </>}
+            :pendingOutfit.source==='earned'?
+              cardiganProgress&&<WardrobeProgressCard progress={cardiganProgress} stale={!!error}/>
+              :<Text style={styles.body}>{state.level<5?'Purchases unlock at level 5.':state.coins<pendingOutfit.cost?
+                `You need ${pendingOutfit.cost-state.coins} more Coins.`:`Buy for ${pendingOutfit.cost} Coins? Your equipped furniture stays in place.`}</Text>}
         </ScrollView>
+        <View style={styles.wardrobeFooter} testID="wardrobe-preview-actions">
+          {outfitOwned.includes(pendingOutfit.id)?<View style={styles.wardrobeFooterRow}>
+            {equippedOutfit!==pendingOutfit.id&&<View style={styles.wardrobeFooterCell}>{wardrobeAction('Equip '+pendingOutfit.name,()=>void apply('equip',pendingOutfit.id),busy,true)}</View>}
+            <View style={styles.wardrobeFooterCell}>{wardrobeAction('Close try-on',()=>setPendingOutfit(null),busy)}</View>
+          </View>:pendingOutfit.source==='earned'?<>
+            {cardiganProgress?.kind==='progress'&&cardiganProgress.mode==='focus'&&onFocusEarn&&wardrobeAction('Open Focus & earn',()=>{if(profileReady&&!busy&&!error){setPendingOutfit(null);onFocusEarn();}},busy||!!error||!profileReady,true)}
+            <View style={styles.wardrobeFooterRow}>
+              <View style={styles.wardrobeFooterCell}>{wardrobeAction('Refresh wardrobe progress',()=>void apply('view'),busy,false,'Refresh progress')}</View>
+              <View style={styles.wardrobeFooterCell}>{wardrobeAction('Close try-on',()=>setPendingOutfit(null),busy)}</View>
+            </View>
+          </>:<View style={styles.wardrobeFooterRow}>
+            <View style={styles.wardrobeFooterCell}>{wardrobeAction('Confirm outfit purchase',()=>void apply('buy',pendingOutfit.id),busy||state.level<5||state.coins<pendingOutfit.cost,true)}</View>
+            <View style={styles.wardrobeFooterCell}>{wardrobeAction('Cancel outfit purchase',()=>setPendingOutfit(null),busy)}</View>
+          </View>}
+        </View>
       </View></View>
     </Modal>}
   </View>;
@@ -330,6 +387,7 @@ const styles = StyleSheet.create({
   tabText:{ ...buttonArt.label, fontSize:12 },
   topRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'},
   wallet:{fontSize:14,fontWeight:'800',color:blue.gold},
+  walletStrip:{backgroundColor:blue.night,paddingHorizontal:14,paddingVertical:6,borderBottomWidth:1,borderBottomColor:blue.tileBorder,flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6},
   hero:{gap:3,paddingVertical:3},
   eyebrow:{fontSize:11,fontWeight:'800',letterSpacing:1.2,color:blue.gold},
   onNight:{color:blue.cream,lineHeight:20},
@@ -353,6 +411,9 @@ const styles = StyleSheet.create({
   previewBackdrop:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#19182bd9',padding:14},
   previewDialog:{width:'100%',maxWidth:390,maxHeight:'94%',backgroundColor:blue.paper,borderRadius:14,borderWidth:1,borderColor:blue.paperBorder},
   previewContent:{padding:14,gap:9},
+  wardrobeDialog:{overflow:'hidden'},wardrobeBody:{flexShrink:1,minHeight:0},
+  wardrobeFooter:{flexShrink:0,borderTopWidth:1,borderTopColor:blue.paperBorder,padding:10,gap:6},wardrobeFooterRow:{flexDirection:'row',gap:6},wardrobeFooterCell:{flex:1,minWidth:0},
+  wardrobeFooterButton:{minHeight:44,alignSelf:'stretch',justifyContent:'center',alignItems:'center',padding:6},wardrobeFooterLabel:{textAlign:'center',fontSize:13},
   shelf:{position:'absolute',bottom:3,left:0,right:0,height:9,backgroundColor:'#99683f',borderBottomColor:'#643e2d',borderBottomWidth:4},
   price:{color:blue.ink,fontWeight:'800'},
   statusChip:{color:blue.secondary,backgroundColor:'#efe0ca',borderRadius:5,fontSize:12,fontWeight:'700',paddingHorizontal:6,paddingVertical:3},

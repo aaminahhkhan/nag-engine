@@ -1173,7 +1173,16 @@ def focus_earning():
     history=peer_call("/rest/v1/rpc/reviewed_focus_reward_history",{"expected_owner":owner,"p_limit":20},token)["rows"]
     assert len(history)==2 and history[0]["id"]==sid and history[0]["status"]=="cancelled" and history[1]["status"]=="claimed"
     assert sum(row["coins_awarded"] for row in history)==1
-    button("Home");ui.find("1 Coins");os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0;sign_out();ui.find("Sign in")
+    button("Home");ui.find("1 Coins");os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
+    # The exact claimed focus history, not the cancelled peer session or any
+    # task checks, supplies this wardrobe progress. Ordinary Shop shelf jump,
+    # locked preview, close and unchanged wallet on installed Android.
+    button("Shop",scroll=True);ui.find("1 Coins · Lv. 1")
+    button("Jump to X’s wardrobe",scroll=True);ui.scroll_find("1 of 3 claimed focus sessions")
+    button("Try on Blue Hour cardigan",scroll=True);ui.scroll_find("1 of 3 claimed focus sessions")
+    ui.find("Open Focus & earn");ui.find("Close try-on");ui.capture("native-focus-earned-wardrobe-locked-preview")
+    button("Close try-on");button("Home");ui.find("1 Coins")
+    sign_out();ui.find("Sign in")
 
 
 def quick_chat_tools():

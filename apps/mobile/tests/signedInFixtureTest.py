@@ -50,6 +50,34 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_native_wardrobe_view_counts_real_claim_not_cancelled_peer(self):
+        with patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":"domain-outcomes"}):
+            token,owner=self.login(fixture.EXISTING)
+            path="/rest/v1/rpc/reviewed_focus_reward_action"
+            def focus(act,sid=None,minutes=None):
+                status,result=self.call(path,token,{"expected_owner":owner,"p_action":act,"p_session_id":sid,"p_minutes":minutes})
+                self.assertEqual(status,200);return result
+            def advance(seconds):
+                self.assertEqual(self.call("/qa/advance-focus",data={"email":fixture.EXISTING,"seconds":seconds},control="local-fixture-clock")[0],200)
+            first=str(uuid.uuid4())
+            self.assertEqual(focus("start",first,15)["outcome"],"active")
+            advance(480);self.assertEqual(focus("confirm",first)["outcome"],"confirmed")
+            advance(430);self.assertEqual(focus("claim",first)["outcome"],"claimed")
+            peer=str(uuid.uuid4());self.assertEqual(focus("start",peer,25)["outcome"],"active")
+            self.assertEqual(focus("cancel",peer)["outcome"],"cancelled")
+            rewards="/rest/v1/rpc/x_rewards_action"
+            a=fixture.ACCOUNTS[fixture.EXISTING];before=dict(a["state"])
+            self.assertNotIn("wardrobe_fixture",a)
+            self.assertEqual(self.call(rewards,token,{"expected_owner":"foreign","p_action":"view","p_item":None})[0],403)
+            self.assertNotIn("wardrobe_fixture",a)
+            code,result=self.call(rewards,token,{"expected_owner":owner,"p_action":"view","p_item":None})
+            self.assertEqual(code,200)
+            self.assertEqual((result["earning_model"],result["focus_sessions"],result["first_steps_ready"],result["outfit_owned"],result["coins"]),("focus",1,False,["starter_coat"],1))
+            self.assertEqual(a["state"],before)
+            code,denied=self.call(rewards,token,{"expected_owner":owner,"p_action":"equip","p_item":"blue_hour_cardigan"})
+            self.assertEqual((code,denied["outcome"],denied["equipped_outfit"]),(200,"not_owned","starter_coat"))
+            self.assertEqual(a["state"],before)
+
     def test_exact_routine_correction_newest_read_is_owner_and_occurrence_scoped(self):
         with patch.dict(os.environ,{"LIFEQUEST_QA_ROUTINE_HISTORY":"1","LIFEQUEST_QA_ROUTINE_RECORD":"1"}):
             token,owner=self.login(fixture.AGENDA_USER)

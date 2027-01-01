@@ -30,6 +30,7 @@ export * from './planner/projectArchive';
 export * from './planner/focusSession';
 export * from './planner/studyWeek';
 export * from './game/rewards';
+export * from './game/wardrobeProgress';
 export * from './game/walletHistory';
 export * from './game/roomVisit';
 export * from './planner/memory';

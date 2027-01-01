@@ -105,6 +105,8 @@ def gift_account():
     # A known seeded fifth-step fictional snapshot. Do not model production
     # ledger behavior or permit a fixture to exercise unrelated purchases.
     a["gift_fixture"]={"day":5,"photo_pieces":1,"note_pages":1,"receipt_day":None}
+    if os.environ.get("LIFEQUEST_QA_WARDROBE_PROGRESS")=="1":
+        seed_wardrobe_fixture(a,"focus",1,0,True)
     if os.environ.get("LIFEQUEST_QA_GIFT_HISTORY")=="1":
         a["profile"]["timezone"]="Asia/Karachi"
         owner=a["user"]["id"]
@@ -303,8 +305,27 @@ def offline_status_source(a, oid):
 
 add_task(ACCOUNTS[EXISTING], "River private task", now().date().isoformat())
 
+def seed_wardrobe_fixture(a,mode,claims,tasks,legacy=False):
+    # Isolated fictional saved history; view grants earned ownership by the
+    # existing production rule, never by a claimed count written by the client.
+    a["state"].update(level=5,coins=40,xp_total=100,title_level_reached=5)
+    a["wardrobe_fixture"]={"mode":mode,"legacy":legacy,"outfit_owned":["starter_coat"]+(["blue_hour_cardigan"] if legacy else []),"equipped_outfit":"starter_coat"}
+    for i in range(claims):
+        start=now()-timedelta(days=i+1)
+        sid=str(uuid.uuid5(uuid.NAMESPACE_URL,a["user"]["id"]+"-wardrobe-focus-"+str(i)))
+        a["focus_sessions"][sid]={"id":sid,"minutes":15,"starts":start,"half":start+timedelta(minutes=7,seconds=30),"ends":start+timedelta(minutes=15),"confirmed":start+timedelta(minutes=7,seconds=30),"closed":start+timedelta(minutes=15),"status":"claimed","xp":15,"coins":1}
+    for i in range(tasks):
+        day=(now()-timedelta(days=i+1)).date().isoformat()
+        tid=add_task(a,"Saved completed task "+str(i+1),day)
+        occ=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
+        occ.update(status="done",completed_at=(now()-timedelta(days=i+1)).isoformat())
+if os.environ.get("LIFEQUEST_QA_WARDROBE_PROGRESS")=="1":
+    seed_wardrobe_fixture(ACCOUNTS[EXISTING],"focus",2,9)
+
 def agenda_account():
     a=account(AGENDA_USER,"Agenda Birch")
+    if os.environ.get("LIFEQUEST_QA_WARDROBE_PROGRESS")=="1":
+        seed_wardrobe_fixture(a,"legacy_capped",0,1)
     if os.environ.get("LIFEQUEST_QA_PROOF_LIBRARY")=="1":
         # Exact fictional proof library: identical titles, dates and distinct IDs.
         owner=a["user"]["id"];start=now()-timedelta(days=2)
@@ -1562,6 +1583,39 @@ class Handler(BaseHTTPRequestHandler):
 
         if action=="x_rewards_action":
             owner=a["user"]["id"]
+            wardrobe=a.get("wardrobe_fixture")
+            # The installed native focus phase already created one actual
+            # claimed session and one cancelled peer session. Read that exact
+            # saved history for its ordinary Shop preview, without reseeding
+            # wallet, tasks, or focus sessions. Other browser fixtures remain
+            # unchanged unless they explicitly opt into wardrobe progress.
+            native_progress=(_FROZEN_CLOCK is None or os.environ.get("LIFEQUEST_NATIVE_QA_PHASE") in ("domain-outcomes","all") or os.environ.get("LIFEQUEST_QA_NATIVE_CLOCK_ANCHOR")=="1")
+            if wardrobe is None and native_progress and a["user"]["email"]==EXISTING and a["focus_sessions"]:
+                if set(b)!={"expected_owner","p_action","p_item"} or b.get("expected_owner")!=owner:
+                    return self.reject("Exact fictional wardrobe owner required",403)
+                wardrobe={"mode":"focus","legacy":False,"outfit_owned":["starter_coat"],"equipped_outfit":"starter_coat"}
+                a["wardrobe_fixture"]=wardrobe
+            if wardrobe is not None:
+                if set(b)!={"expected_owner","p_action","p_item"} or b.get("expected_owner")!=owner:
+                    return self.reject("Exact fictional wardrobe owner required",403)
+                act=b["p_action"];item=b["p_item"]
+                if not (act=="view" and item is None or act=="equip" and item in ("starter_coat","blue_hour_cardigan")):
+                    return self.reject("Only fictional wardrobe view or explicit equip",400)
+                saved=[row for row in a["focus_sessions"].values() if row["status"]=="claimed"]
+                count=len(saved);days=len({row["starts"].date() for row in saved})
+                tasks=sum(o["status"]=="done" for o in a["occurrences"].values())
+                ready=(wardrobe["legacy"] or count>=3) if wardrobe["mode"]=="focus" else tasks>=3
+                outcome="view"
+                if ready and "blue_hour_cardigan" not in wardrobe["outfit_owned"]:
+                    wardrobe["outfit_owned"].append("blue_hour_cardigan")
+                    outcome="outfit_earned"
+                if act=="equip":
+                    if item in wardrobe["outfit_owned"]:
+                        wardrobe["equipped_outfit"]=item;outcome="equipped"
+                    else:outcome="not_owned"
+                return self.respond({"owner_id":owner,"coins":a["state"]["coins"],"level":a["state"]["level"],"tasks":tasks,"best_streak":a["state"]["streak_best"],"gift_day":1,"claimed_today":False,"room_open":True,"owned":[],"claimed":[],"equipped":None,
+                    "outcome":outcome,"outfit_owned":list(wardrobe["outfit_owned"]),"equipped_outfit":wardrobe["equipped_outfit"],"earning_model":wardrobe["mode"],
+                    "focus_sessions":count,"focus_days":days,"first_steps_ready":ready,"showed_up_ready":days>=5})
             if set(b)!={"expected_owner","p_action","p_item"} or b.get("expected_owner")!=owner or b.get("p_item") is not None:
                 return self.reject("Exact fictional gift owner and action required",403)
             action_kind=b["p_action"]
