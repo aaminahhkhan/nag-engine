@@ -4907,6 +4907,23 @@ def planning_review_phase(existing=False):
     button("Remove Agenda link: Draft Cedar handoff · "+link_label,scroll=True);button("Confirm remove Agenda link",scroll=True)
     ui.scroll_find("Reference removed. The Agenda task is unchanged.")
     button("Home");ui.find("0 Coins")
+    # Reuse the same real pending one-off through X's focused named handoff;
+    # first cancel, then review and keep the exact same stable reference.
+    button("Chat with X",scroll=True)
+    direct_link="Link task Draft Cedar handoff on "+link_day.isoformat()+" to project Cedar review extra"
+    fill_chat_command(direct_link);button("Send message")
+    ui.scroll_find("Link Agenda task");ui.scroll_find("1 matching one-off task")
+    button("Choose Draft Cedar handoff · "+link_label+" · Pending · entry 1",scroll=True)
+    button("Review selected task",scroll=True);ui.scroll_find("Review Agenda link")
+    ui.capture("native-x-agenda-link-cancel");button("Chat")
+    fill_chat_command(direct_link);button("Send message");ui.scroll_find("1 matching one-off task")
+    button("Choose Draft Cedar handoff · "+link_label+" · Pending · entry 1",scroll=True)
+    button("Review selected task",scroll=True);button("Confirm Agenda link",scroll=True)
+    ui.scroll_find("Agenda task linked on this device.");ui.capture("native-x-agenda-link-receipt")
+    button("Open saved card",scroll=True);ui.scroll_find(link_label+" · Pending")
+    button("Remove Agenda link: Draft Cedar handoff · "+link_label,scroll=True);button("Confirm remove Agenda link",scroll=True)
+    ui.scroll_find("Reference removed. The Agenda task is unchanged.")
+    button("Chat");button("Home");ui.find("0 Coins")
     if not existing:
         # Standalone planning review has no other dated exam. In the full
         # all-phase run earlier exams may legitimately win the cue priority.

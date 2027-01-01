@@ -45,7 +45,9 @@ import {applyProjectAchievementLinkChange} from '@foundation/core';
 import SelectedTextEvidence,{selectedTextPickerAvailable} from './SelectedTextEvidence';
 import ProjectProgressHistory from './ProjectProgressHistory';
 import ProjectReferenceLinks from './ProjectReferenceLinks';
-import ProjectAgendaLinks from './ProjectAgendaLinks';
+import ProjectAgendaLinks,{type ProjectAgendaLinkReview} from './ProjectAgendaLinks';
+import ChatProjectAgendaLinkReview from './ChatProjectAgendaLinkReview';
+import {verifyChatProjectTaskLinkSeed,chatProjectTaskLinkCandidateMatches,projectTaskLinkFromRow,type ChatProjectTaskLinkSeed} from '@foundation/core';
 import {applyProjectTaskLinkChange} from '@foundation/core';
 import FolderEvidenceReview from './FolderEvidenceReview';
 import {folderPickerAvailable} from './FolderMetadataPicker';
@@ -123,6 +125,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const [leave,setLeave]=useState<{label:string;run:()=>void}|null>(null);
   // A Chat seed is a one-time unsaved navigation draft, never a delayed
   // mutation. Refuse it in full if any authored identity has changed.
+  const [chatAgendaLink,setChatAgendaLink]=useState<ChatProjectTaskLinkSeed|undefined>(()=>initialDeadlineSeed&&'agendaLinkQuery'in initialDeadlineSeed?initialDeadlineSeed:undefined);
+  const [openSavedAgendaLinks,setOpenSavedAgendaLinks]=useState<string|null>(null);
   const initialCompletionSeed=initialDeadlineSeed&&'completionAction'in initialDeadlineSeed?initialDeadlineSeed:undefined;
   const initialCompletion=ready&&profileReady?verifyChatCardCompletionSeed(initialCompletionSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [completionReview,setCompletionReview]=useState<ChatCardCompletionSeed|null>(()=>initialCompletion&&initialCompletionSeed?initialCompletionSeed:null);
@@ -214,7 +218,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const fileOriginalCurrent=!!progress?.original&&!progress.original.completed&&cards.filter(c=>c.id===progress.id&&JSON.stringify(c)===JSON.stringify(progress.original)).length===1;
   const fileReviewScope=JSON.stringify([progress?.entryId,progress?.owner,progress?.day,progress?.noteDate??null,progress?.zone,progress?.original??null,fileOriginalCurrent,progressStale]);
   const [progressNotice,setProgressNotice]=useState('');
-  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!initialForm&&!initialProgress&&!initialFileCard&&!initialCompletion&&!initialSyllabusValid?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!missedSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
+  const [validation, setValidation] = useState(()=>initialArchiveSeed&&!initialArchiveValid?'The saved card or profile calendar changed. Ask X for a fresh archive review. Nothing was saved.':initialDeadlineSeed&&!('agendaLinkQuery'in initialDeadlineSeed)&&!initialForm&&!initialProgress&&!initialFileCard&&!initialCompletion&&!initialSyllabusValid?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!missedSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
   // A route selected from Chat may mount while the profile/calendar is
   // briefly refreshing. Keep the exact seed private and unavailable until
   // owner/day/zone and saved source bytes are verified, then open once.
@@ -631,6 +635,31 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       else setValidation('Saved study records could not be verified. Reload Cards before opening them again.');
     }).finally(()=>{studyOpening.current=false;if(studyMounted.current)setOpeningStudy(false);});
   });
+  const saveAgendaLink=async(card:ProjectCard,review:ProjectAgendaLinkReview,childGuard:()=>boolean,seed?:ChatProjectTaskLinkSeed)=>{
+    const owner=projects.ownerId,day=today,zone=projects.timeZone,expected=cards;
+    const seedCurrent=(existing:readonly ProjectCard[])=>!seed||!!verifyChatProjectTaskLinkSeed(seed,owner,day,zone,existing)&&review.action==='add'&&!!review.candidate&&chatProjectTaskLinkCandidateMatches(seed,review.candidate,owner)&&JSON.stringify(projectTaskLinkFromRow(review.candidate,owner))===JSON.stringify(review.link);
+    const guard=()=>childGuard()&&focusScope.current.profileReady&&focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&profileDayKey(new Date(),zone)===day&&seedCurrent(worksheetLive.current.cards);
+    if(!guard()||review.original.id!==card.id||!await projects.verifyCurrent(expected)||!guard())return {ok:false,error:'The saved card or calendar changed. Reload it before trying again.'};
+    let changed=false,blocker='';
+    const ok=await write(existing=>{
+      if(!seedCurrent(existing)){blocker='The saved card or link request changed. Nothing was linked.';return existing;}
+      const result=applyProjectTaskLinkChange(existing,review.original,owner,review.link,review.action);
+      if('error'in result){blocker=result.error;return existing;}
+      changed=true;return result.cards;
+    },guard);
+    return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local card. Reload before retrying.':undefined)};
+  };
+  if(chatAgendaLink){
+    const seed=chatAgendaLink,card=ready&&profileReady&&!projects.error?verifyChatProjectTaskLinkSeed(seed,projects.ownerId,today,projects.timeZone,cards):null;
+    const verify=async()=>{
+      const origin=worksheetLive.current;
+      const current=()=>{const live=worksheetLive.current;return live.ready&&live.profileReady&&!live.saving&&live.cards===origin.cards&&live.owner===seed.owner&&live.day===seed.day&&live.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day&&!!verifyChatProjectTaskLinkSeed(seed,live.owner,live.day,live.zone,live.cards);};
+      return current()&&await origin.verify(origin.cards)&&current();
+    };
+    return <ChatProjectAgendaLinkReview key={seed.original.id+'-named-agenda-link'} seed={seed} card={card} ready={ready&&profileReady&&!projects.error} saving={saving}
+      verify={verify} onChange={(review,guard)=>card?saveAgendaLink(card,review,guard,seed):Promise.resolve({ok:false,error:'The saved card changed. Nothing was linked.'})}
+      onClose={onHome} onOpenCard={()=>{setFocusCard(seed.original.id);setDetailSection('overview');setOpenSavedAgendaLinks(seed.original.id);setValidation('');setChatAgendaLink(undefined);}}/>;
+  }
   if(completionReview)return <ProjectCompletionReview key={completionReview.original.id+'-'+completionReview.completionAction} review={completionReview} stale={completionStale} saving={saving} error={completionError} onConfirm={()=>void confirmCompletion()} onCancel={()=>{if(!saving&&!completionLock.current){setCompletionReview(null);setCompletionError('');setValidation('');}}}/>;
   if(studyRecord)return <NamedStudyCreditScreen key={studyRecord.original.id} owner={studyRecord.owner} day={studyRecord.day} request={studyRecord.request} candidates={[studyRecord.original]} origin={studyRecord.origin} stale={!studyCurrent(studyRecord)} onVerify={()=>verifyStudyRecord(studyRecord)} onClose={()=>setStudyRecord(null)}/>;
 
@@ -908,18 +937,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         {detailSection==='overview'&&!card.completed&&!card.archived&&<Action label="Review X check-in" secondary disabled={saving||!ready||!profileReady||childDrafts.size>0} onPress={()=>askLeave('review this check-in',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep,important:card.important,checkInOn:card.checkInOn??''},ordinary:openOrdinaryReview(card),onlyCheckIn:true});setProgress(null);setValidation('');})}/>}
         {detailSection==='overview'&&<ProjectAgendaLinks key={card.id+'-agenda-links'} card={card}
           scope={{owner:projects.ownerId,today,zone:projects.timeZone}} ready={ready&&profileReady&&!projects.error} saving={saving}
-          onChange={async(review,childGuard)=>{
-            const owner=projects.ownerId,day=today,zone=projects.timeZone,expected=cards;
-            const guard=()=>childGuard()&&focusScope.current.profileReady&&focusScope.current.owner===owner&&focusScope.current.today===day&&focusScope.current.zone===zone&&profileDayKey(new Date(),zone)===day;
-            if(!guard()||review.original.id!==card.id||!await projects.verifyCurrent(expected)||!guard())return {ok:false,error:'The saved card or calendar changed. Reload it before trying again.'};
-            let changed=false,blocker='';
-            const ok=await write(existing=>{
-              const result=applyProjectTaskLinkChange(existing,review.original,owner,review.link,review.action);
-              if('error'in result){blocker=result.error;return existing;}
-              changed=true;return result.cards;
-            },guard);
-            return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local card. Reload before retrying.':undefined)};
-          }}/>}
+          initialOpen={openSavedAgendaLinks===card.id}
+          onChange={(review,childGuard)=>saveAgendaLink(card,review,childGuard)}/>}
         {detailSection==='overview'&&<View style={styles.cardSummary}>
           <Text style={styles.label}>AT A GLANCE</Text>
           <Text style={styles.copy}>{card.kind==='exam'?(card.chapters?.length??0)+' chapters · '+(card.studyPlan?.sessions.length??0)+' study blocks':(card.learningPath?.length??0)+' learning steps'}</Text>

@@ -296,6 +296,7 @@ export * from './planner/upcomingCatalog';
 export * from './planner/offlineWorkInbox';
 
 export * from './planner/projectTaskLinks';
+export * from './planner/chatProjectTaskLink';
 export * from './planner/projectAchievementLinks';
 
 export * from "./notifications/prayerReminders";
