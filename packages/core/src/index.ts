@@ -354,3 +354,5 @@ export * from './game/trustHistory';
 export * from './planner/roadmapDeadline';
 
 export * from './planner/nowPlan';
+
+export * from './prayers/prayerToday';

@@ -950,6 +950,13 @@ def prayer_break():
     credentials(PRAYER_USER, "fixturepass123")
     ui.find("Prayer Willow")
     ui.find("0 Coins")
+    # Natural timing question: read actual saved windows independently of marks.
+    button("Chat with X",scroll=True);fill_exact("Message X","Show prayer times today");button("Send message")
+    ui.find("Prayer times");ui.scroll_find("Today's five prayers");ui.scroll_find("Fajr")
+    ui.capture("native-prayer-current-actual")
+    ui.scroll_find("Isha");ui.capture("native-prayer-current-later")
+    button("Close prayer times");ui.find("Message X")
+    button("Home");ui.find("Prayer Willow");ui.find("0 Coins")
     # Real read-only history uses today's and yesterday's stored windows.
     button("Prayer history",scroll=True);ui.find("Prayer history");ui.scroll_find("2 of 7 dates have saved records.")
     button("Previous prayer date",scroll=True);ui.scroll_find("Saved window:",exact=False)

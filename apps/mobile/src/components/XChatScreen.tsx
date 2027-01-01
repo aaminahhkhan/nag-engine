@@ -1,5 +1,6 @@
 import NowPlanScreen from './NowPlanScreen';
-import {nowPlanIntent} from '@foundation/core';
+import {nowPlanIntent,prayerTodayIntent,type PrayerTodayIntent,type SavedPrayerHistoryRow} from '@foundation/core';
+import PrayerTodayScreen from './PrayerTodayScreen';
 import ChatNagReceiptReview from './ChatNagReceiptReview';
 import {chatNagReceiptIntent,makeNagReceiptScope,type NagReceiptReview,type NagReceiptScope} from '@foundation/core';
 import ChatChapterPlanChoices from './ChatChapterPlanChoices';
@@ -181,6 +182,7 @@ type ChatProps = {
   onFolderReview?:()=>void;
   onProgress?:(window?:ProgressRange)=>void;
   onPrayerHistory?:(window:ProgressWindow,anchor?:string)=>void;
+  prayerTodayReady?:boolean;onPrayerTracker?:(row:SavedPrayerHistoryRow|null,settings:boolean)=>boolean;
   onFocusEarn?:()=>void;
   reminderReadSource?:ChatTaskReminderSource;
   studyReminderReadSource?:StudyReminderReadSource;
@@ -221,7 +223,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenLinkedRecord,onOpenSavedRecord,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,studyReminderReadSource,onSaveStudyReminder,onReadNagReceipts,onTaskReminderSettings,rewardRules,onCoinHistory,onTrustHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureLearningDate, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenLinkedRecord,onOpenSavedRecord,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory,prayerTodayReady=false,onPrayerTracker, onFocusEarn,reminderReadSource,studyReminderReadSource,onSaveStudyReminder,onReadNagReceipts,onTaskReminderSettings,rewardRules,onCoinHistory,onTrustHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureLearningDate, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -653,6 +655,8 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
   useEffect(()=>{keepHistoryChoice(null);return()=>{historyChoiceRef.current=null;};},[moveIdentity]);
   useEffect(()=>{if(!historyChoice)return;const timer=setTimeout(()=>{if(historyChoiceRef.current===historyChoice)keepHistoryChoice(null);},Math.max(0,HISTORY_CHOICE_MS-(Date.now()-historyChoice.openedAt)));return()=>clearTimeout(timer);},[historyChoice]);
   useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')keepHistoryChoice(null);});return()=>sub.remove();},[]);
+  const [prayerTodayContext,setPrayerTodayContext]=useState<{owner:string;today:string;zone:string;intent:PrayerTodayIntent}|null>(null);
+  useEffect(()=>{setPrayerTodayContext(null);},[ownerId,active]);
   const [nowContext,setNowContext]=useState<{owner:string;today:string;zone:string}|null>(null);
   useEffect(()=>{setNowContext(null);},[ownerId,active]);
   const [monthContext,setMonthContext]=useState<{owner:string;day:string;zone:string}|null>(null);
@@ -1825,7 +1829,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
       !historyChoiceRef.current&&!freeUntil&&!restOfferUntil&&!breakRef.current;
     const privateListenDraft=listeningInlineDraft(trimmed);
     if(listeningRequest(trimmed)||privateListenDraft!==null){
-      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||monthContext||nowContext||briefContext||namedNotes||namedStudy||datedStudy||referenceContext||targetReview||protectedRead||taskLookup){
+      if(!socialReady||aiOffer||aiPending||localConversation||localQuiz||restFollowUp||restFollowUpReady||restSuggestionPending||historyConfirm||weekContext||monthContext||nowContext||prayerTodayContext||briefContext||namedNotes||namedStudy||datedStudy||referenceContext||targetReview||protectedRead||taskLookup){
         if(privateListenDraft&&detectChatSupport(privateListenDraft)==='urgent')say('I’m glad you told me. If you might hurt yourself, call local emergency services now or ask someone you trust to stay with you. I can’t contact anyone for you. Your review stays unchanged.');else say('Close your current review first. We can take a private pause after that. Nothing changed.');return;
       }
       if(privateListenDraft&&privateListenDraft.length>LISTENING_MAX_TEXT){say('Open Just listen first, then send a shorter piece at a time. Nothing was sent.');return;}
@@ -1856,7 +1860,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setMonthContext(null);setNowContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setDatedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setMonthContext(null);setNowContext(null);setPrayerTodayContext(null);setBriefContext(null);setNamedNotes(null);setNamedStudy(null);setDatedStudy(null);setReferenceContext(null);setTargetReview(null);setProtectedRead(null);setLearningRead(null);setLearningReadOpening(false);learningReadLock.current=false;closeArchiveContext();setTaskLookup(null);++briefSerial.current;
     setInput('');
     const practiceRequest=parseChapterPracticeRequest(trimmed);
     if(practiceRequest){
@@ -2721,6 +2725,16 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
       composerRef.current?.blur();Keyboard.dismiss();
       setMonthContext({owner:ownerId,day:today,zone:timeZone});
       say('Let’s look across the next 30 saved dates. Open a day for details; nothing moves here.');return;
+    }
+    const prayerTiming=prayerTodayIntent(trimmed);
+    if(prayerTiming){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||learningDraftLive.current.blocked||breakRef.current){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!onPrayerTracker||!active||!ownerId||profileDayKey(new Date(),timeZone)!==today){say('I can’t check the saved prayer schedule on this calendar right now. I won’t guess.');return;}
+      cancelRestFollow();setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      composerRef.current?.blur();Keyboard.dismiss();
+      say('Let me check your saved prayer times. I won’t mark anything.');
+      setPrayerTodayContext({owner:ownerId,today,zone:timeZone,intent:prayerTiming});return;
     }
     if(nowPlanIntent(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -3847,6 +3861,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
   const toolGroups:ChatToolGroup[]=[
     {id:'today',label:'Today',description:'Make sense of this day.',tools:[
       ...(onVerifyStudyOffer&&onWeeklyTimeline?[{section:'day',label:'Now & next',hint:'Review current and upcoming saved commitments.',keywords:['what should I do now','current commitment','next scheduled time'],disabled:!dueReadReady,action:()=>quickSubmit('What should I do now?')}]:[]),
+      ...(onPrayerTracker?[{section:'day' as const,label:'Check today’s prayer times',keywords:['prayer times salah namaz isha esha fajr next current'],action:()=>quickSubmit('Show today’s prayer times')}]:[]),
       {section:'day',label:'What’s left today?',keywords:["remaining tasks","what to do","daily summary"],action:()=>quickSubmit('What’s left today?')},
       ...(onWeeklyTimeline?[{section:'day',label:'What’s due today?',keywords:["deadlines","upcoming exams","today due"],action:()=>quickSubmit('What’s due today?')}]:[]),
       {section:'day',label:'I have 25 minutes free',keywords:["break","rest","available time","free minutes"],action:()=>quickSubmit('I have 25 minutes free')},
@@ -4060,7 +4075,7 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
   const referenceFocused=!!referenceContext&&active;
   const targetReviewFocused=!!targetReview&&active;
   const protectedReadFocused=!!protectedRead&&active;
-  const threadHidden=guideOpen||!!dailyReview||!!nowContext||workloadFocused||monthFocused||namedNotesFocused||namedStudyFocused||datedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
+  const threadHidden=guideOpen||!!dailyReview||!!nowContext||!!prayerTodayContext||workloadFocused||monthFocused||namedNotesFocused||namedStudyFocused||datedStudyFocused||referenceFocused||targetReviewFocused||protectedReadFocused;
   return (
     <View style={styles.root} testID="x-chat-screen">
       <View style={[styles.chatSurface,threadHidden&&styles.threadHidden]} pointerEvents={threadHidden?'none':'auto'} accessibilityElementsHidden={threadHidden} importantForAccessibility={threadHidden?'no-hide-descendants':'auto'} aria-hidden={threadHidden}>
@@ -4618,6 +4633,11 @@ export default function XChatScreen({ active=true,linkedRecordOpen=false,onOpenL
             if(offset>=7&&offset<14&&onLaterAgenda){setProtectedRead(null);onLaterAgenda(date,true);return true;}
             return false;}}
           onClose={()=>{++briefSerial.current;setProtectedRead(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}/>
+      </View>}
+      {prayerTodayContext&&active&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
+        <PrayerTodayScreen key={JSON.stringify(prayerTodayContext)} scope={prayerTodayContext} intent={prayerTodayContext.intent} owner={ownerId} today={today} zone={timeZone} active={active} ready={prayerTodayReady}
+          onClose={()=>{setPrayerTodayContext(null);startFollowing(true);if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}}
+          onTracker={(row,settings)=>{if(!onPrayerTracker?.(row,settings))return false;setPrayerTodayContext(null);return true;}}/>
       </View>}
       {nowContext&&active&&<View style={styles.focusedReviewSurface} accessibilityViewIsModal>
         <NowPlanScreen key={JSON.stringify(nowContext)} scope={nowContext} owner={ownerId} today={today} zone={timeZone} active={active} ready={dueReadReady&&!!onVerifyStudyOffer} waiting={!offlineAgenda&&!taskError&&(agendaLoading||!projectsReady||busy||projectsSaving)} now={now} cards={projects} blocks={protectedBlocks} verify={onVerifyStudyOffer??(async()=>false)}

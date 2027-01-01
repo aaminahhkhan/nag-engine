@@ -60,8 +60,21 @@ try{
  await db.exec("update config set value='true'::jsonb where key='dev_tools_enabled';update config set value='1440'::jsonb where key='dev_clock_offset_minutes';");
  await owner(A);assert.equal(await val('select ensure_prayer_occurrences($1)',[r2.day]),5);assert.equal((await rows(A,r2.day)).length,5);
  assert.deepEqual(await rows(A,today),history);
+ // Ordinary signed-in prayer timing reader: the exact bounded current and
+ // previous saved dates, real owner RLS, no provider or mutation.
+ const walletBefore=await val('select to_jsonb(s) from user_state s where user_id=$1',[A]);
+ const todayBefore=await rows(A,r2.day);
+ const readTiming=async(uid)=>(await q('select user_id,id,prayer,occurrence_date::text,window_start,window_end,status,marked_at,within_window,count(*) over () as exact_count from prayer_occurrences where user_id=$1 and occurrence_date between $2 and $3 order by occurrence_date desc limit 11',[uid,today,r2.day])).rows;
+ const timing=await readTiming(A);assert.equal(timing.length,10);assert(timing.every(row=>row.user_id===A&&Number(row.exact_count)===10));
+ assert.equal(timing.filter(row=>row.occurrence_date===today&&row.prayer==='isha').length,1);
+ assert.equal(timing.filter(row=>row.occurrence_date===r2.day&&row.prayer==='isha').length,1);
+ assert.equal(timing.find(row=>row.occurrence_date===today&&row.prayer==='fajr').status,'done');
+ assert.deepEqual(await readTiming(A),timing);assert.equal((await readTiming(B)).length,0);
+ await owner(B);assert.equal((await readTiming(A)).length,0);
+ await owner(A);assert.deepEqual(await val('select to_jsonb(s) from user_state s where user_id=$1',[A]),walletBefore);
+ assert.deepEqual(await rows(A,today),history);assert.deepEqual(await rows(A,r2.day),todayBefore);
  await owner(B);const preset=await val("select dev_set_prayer_location_preset('london')");assert.equal(preset.ok,true);
  await db.exec('reset role');await q("select set_config('test.uid',$1,false)",[A]);await db.exec('set role anon');
  await assert.rejects(review(),/permission denied/i);
- console.log('Reviewed prayer location PASS: owner scoped, private cache, strict zone/times, exact review, history unchanged, sunrise, next Fajr, stale save, next day, DST gap/overlap, dev fixture.');
+ console.log('Reviewed prayer location PASS: owner scoped, private cache, strict zone/times, exact review, history unchanged, sunrise, next Fajr, stale save, next day, DST gap/overlap, exact two-date RLS timing read without reward mutation, dev fixture.');
 }finally{await db.close();}
