@@ -596,8 +596,17 @@ async function checkSharedNotebook(browser,width,height){
       await first.evaluate(({key,damaged})=>localStorage.setItem(key,damaged),{key,damaged});
       await first.reload();
       await button(first,'Drawer').tap();
-      await first.getByText('Could not read saved notes. Reopen the room to try again.',{exact:true}).waitFor();
-      assert.equal(await raw(first),damaged);
+      const unreadable=first.getByText('Could not read saved notes.',{exact:true});
+      await unreadable.waitFor();
+      const retry=button(first,'Retry saved notes');
+      await retry.tap();
+      await unreadable.waitFor();
+      assert.equal(await raw(first),damaged,'A refused reread keeps the damaged bytes untouched');
+      await second.evaluate(({key,readNotebook})=>localStorage.setItem(key,readNotebook),{key,readNotebook});
+      await retry.tap();
+      await button(first,'Inspect note in the drawer: When the room gets quiet').tap();
+      await first.getByText(/I pretend not to notice when you come back/).waitFor();
+      assert.equal(await raw(first),readNotebook,'Retry restores the opened note without writing the notebook');
     }
     console.log(width+' px: another tab’s opened note stays read after stale return and reload');
   }finally{await context.close();}

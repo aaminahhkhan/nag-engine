@@ -1,7 +1,7 @@
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Animated, AppState, BackHandler, Easing, Image, Platform, Pressable, StyleSheet, Text, View, type ViewProps, type ViewStyle } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS, type WardrobeItemId } from '@foundation/core';
 
@@ -436,13 +436,23 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const retry=()=>{
     if(phase!=='landed'||exitRequested.current)return;
+    if(web){
+      const dialog=panel.current as unknown as HTMLElement|null;
+      const focused=dialog?.ownerDocument.activeElement;
+      // The two pickup controls disappear or become disabled during retrieval.
+      // Move focus before that commit so the browser can keep it in the scene.
+      if(dialog&&focused&&dialog.contains(focused)&&
+        focused.matches('[data-testid="plane-next-action"], [data-testid="plane-waits-on-floor"]')){
+        dialog.focus({preventScroll:true});
+      }
+    }
     if(!reduceMotion)refreshWebRoomSize();
     launching.current=false;
     retrieveProgress.setValue(0);
     carryProgress.setValue(0);
     setPhase(reduceMotion?'folded':'retrieve');
   };
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if (Platform.OS !== 'web' || phase === 'paper') return;
     const node = panel.current as unknown as HTMLElement | null;
     if (!node) return;

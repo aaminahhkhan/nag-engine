@@ -58,8 +58,22 @@ async function verifyPlaneAiming(page, width) {
   }
   await focusLabel('Pick it up and try again');
   const far = await landFraction(pickup);
+  if(width===390)await pickup.focus();
+  await plane.evaluate(node=>{
+    const focused=node.ownerDocument.activeElement;
+    focused.addEventListener('blur',event=>{
+      node.dataset.pickupFocusHandoff=event.relatedTarget===node?'scene':'lost';
+    },{once:true});
+  });
   await page.keyboard.press('Enter');
-  await focusLabel('Tap to throw · or flick the plane');
+  assert.equal(await plane.getAttribute('data-pickup-focus-handoff'),'scene',
+    'Pickup moves focus into the room before the initiating control disappears');
+  // Retrieval has three animation phases. Check focus at the actual return
+  // of the throw control, independently of how slowly the browser renders X.
+  const throwAgain=button('Tap to throw · or flick the plane');
+  await throwAgain.waitFor();
+  assert.equal(await throwAgain.evaluate(node=>node===node.ownerDocument.activeElement),true,
+    'The returned throw control receives focus as soon as it is available');
   await page.keyboard.press('Shift+Tab');
   await focusLabel('Aim: High arc');
   await page.keyboard.press('Enter');
