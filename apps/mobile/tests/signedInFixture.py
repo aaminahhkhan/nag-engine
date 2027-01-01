@@ -514,6 +514,24 @@ def promise_progress_account(archive=False):
     a["vow_personal_corrections"][cid]={"id":cid,"user_id":owner,"promise_id":quiet,"result_id":original["id"],"result_date":original["result_date"],"original_result":"kept","original_trust_delta":1,"result":"broken","trust_delta":-1}
     weekly=promise("Practice weekly",kind="task_linked",params={"task_goal":"weekly","task_id":str(uuid.uuid4()),"task_title":"Weekly practice","task_kind":"routine","week_days":[1,3,5],"min_tasks":1,"start_day":(today-timedelta(days=28+today.weekday())).isoformat(),"week_zone":"UTC"})
     result(weekly,3,"kept",2)
+    if os.environ.get("LIFEQUEST_QA_TRUST_HISTORY")=="1" and not archive:
+        # Isolate the Trust QA account from the unrelated existing promise
+        # history fixture. Twelve prior fictional applied records, one saved
+        # historical correction, and an initial record outside the read window.
+        a["progress_results"]=[];a["vow_personal_corrections"]={};a["trust_history"]=[]
+        a["promises"]={pid:a["promises"][pid] for pid in (active,ended)}
+        a["profile"]["timezone"]="Asia/Karachi"
+        ledger=a["trust_history"]
+        ledger.append({"id":str(uuid.uuid4()),"user_id":owner,"delta":10,"reason":"initial_trust","created_at":(now()-timedelta(days=31)).isoformat(),"ref_id":None})
+        for n in range(1,13):
+            original=result(active,n)
+            stamp=(now()-timedelta(days=n)).replace(microsecond=123456)
+            ledger.append({"id":str(uuid.uuid4()),"user_id":owner,"delta":1,"reason":"vow_checkin" if n!=11 else "private-legacy-reason-fixture","created_at":stamp.isoformat(),"ref_id":active})
+            if n==10:
+                cid=str(uuid.uuid4())
+                a["vow_personal_corrections"][cid]={"id":cid,"user_id":owner,"promise_id":active,"result_id":original["id"],"result_date":original["result_date"],"original_result":"kept","original_trust_delta":1,"result":"broken","trust_delta":-1}
+                ledger.append({"id":str(uuid.uuid4()),"user_id":owner,"delta":-1,"reason":"vow_correction","created_at":stamp.replace(microsecond=123457).isoformat(),"ref_id":active})
+        a["state"]["trust"]=sum(row["delta"] for row in ledger)
     if archive:
         # Long-time account: every active promise is older than the recent
         # archive. Tie timestamps exercise the stable UUID keyset.
@@ -1146,6 +1164,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(a["state"])
                 if endpoint == "config" and os.environ.get("LIFEQUEST_QA_PLAYER_PROGRESS")=="1":
                     return self.respond(get_filtered([{"key":"level_xp_base","value":50},{"key":"task_earning_model","value":"focus"},{"key":"focus_rewards_enabled","value":True}],q))
+                if endpoint == "trust_ledger" and os.environ.get("LIFEQUEST_QA_TRUST_HISTORY")=="1":
+                    if q.get("user_id")!=["eq."+owner]:return self.reject("Different Trust owner",403)
+                    bounds=q.get("created_at",[])
+                    if q.get("select")!=["id,user_id,delta,reason,created_at"] or q.get("order")!=["created_at.desc,id.desc"] or q.get("limit")!=["11"] or "offset" in q or len(bounds)!=2 or not bounds[0].startswith("gte.") or not bounds[1].startswith("lte."):
+                        return self.reject("Exact bounded Trust receipt query required",400)
+                    try:
+                        start=datetime.fromisoformat(bounds[0][4:].replace("Z","+00:00"));end=datetime.fromisoformat(bounds[1][4:].replace("Z","+00:00"))
+                        if start.tzinfo is None or end.tzinfo is None or end-start!=timedelta(days=30):raise ValueError("Invalid range")
+                    except (TypeError,ValueError):return self.reject("Invalid Trust receipt window",400)
+                    rows=[r for r in a.get("trust_history",[]) if start<=datetime.fromisoformat(r["created_at"])<=end]
+                    if "or" in q:
+                        import re
+                        match=re.fullmatch(r"\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.(lt|lte)\.([0-9a-f-]+)\)\)",q["or"][0])
+                        if not match or match[1]!=match[2]:return self.reject("Bad Trust cursor",400)
+                        bound=(datetime.fromisoformat(match[1]),match[4]);rows=[r for r in rows if (datetime.fromisoformat(r["created_at"]),r["id"])<bound or match[3]=="lte" and (datetime.fromisoformat(r["created_at"]),r["id"])==bound]
+                    rows=sorted(rows,key=lambda r:(datetime.fromisoformat(r["created_at"]),r["id"]),reverse=True)[:11]
+                    return self.respond([{k:r[k] for k in ("id","user_id","delta","reason","created_at")} for r in rows])
                 if endpoint == "coin_ledger" and any(os.environ.get(flag)=="1" for flag in ("LIFEQUEST_QA_PLAYER_PROGRESS","LIFEQUEST_QA_WALLET_HISTORY","LIFEQUEST_QA_NATIVE_WALLET_HISTORY")):
                     if q.get("user_id")!=["eq."+owner]:return self.reject("Different wallet owner",403)
                     if q.get("select")!=["id,user_id,delta,reason,created_at"] or q.get("order")!=["created_at.desc,id.desc"] or "offset" in q:
@@ -1661,6 +1696,8 @@ class Handler(BaseHTTPRequestHandler):
             a["state"]["trust"]+=delta
             outcome="kept" if b["p_kept"] else "broken"
             rows.append({"id":str(uuid.uuid4()),"user_id":owner,"promise_id":p["id"],"result_date":day,"result":outcome,"trust_delta":delta})
+            if delta and os.environ.get("LIFEQUEST_QA_TRUST_HISTORY")=="1":
+                a.setdefault("trust_history",[]).append({"id":str(uuid.uuid4()),"user_id":owner,"delta":delta,"reason":"vow_checkin","created_at":now().isoformat(),"ref_id":p["id"]})
             return self.respond({"ok":True,"already_checked_in":False,"promise_id":p["id"],"result_date":day,"result":outcome,"trust_delta":delta,"trust":a["state"]["trust"]})
         if action=="correct_older_vow_result":
             owner=a["user"]["id"];today=now().date().isoformat();r=a.get("older_vow_result")

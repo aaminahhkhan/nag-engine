@@ -5548,6 +5548,21 @@ def named_promise_progress():
     print("PASS: installed named promise progress reflects exact seven dated kept results, saved corrections and no-record dates; normal history agrees.",flush=True)
 
 
+def native_trust_history():
+    # Separate real credential owner with no check-in for today. The actual
+    # ordinary vow action writes exactly one applied point in the fixture.
+    credentials(PROMISE_PROGRESS_USER,"fixturepass123");ui.find("Promise Juniper");ui.find("0 Coins")
+    button("Promises",scroll=True);ui.scroll_find("Read 20 minutes");button("Kept today",scroll=True)
+    ui.scroll_find("Saved result today: Kept");button("Chat",scroll=True);ui.find("Message X")
+    fill_chat_command("Why did my Trust change?");button("Send message")
+    ui.find("Progress journal");ui.find("22 Trust");ui.scroll_find("Personal check-in recorded");ui.scroll_find("+1 Trust");ui.capture("native-actual-trust-receipt")
+    button("Older Trust receipts");ui.scroll_find("Personal check-in correction");ui.scroll_find("-1 Trust");ui.capture("native-older-trust-receipts")
+    button("Newer Trust receipts");ui.scroll_find("Personal check-in recorded");button("Close Trust history");ui.find("Message X")
+    button("Home");ui.find("0 Coins");button("Progress journal",scroll=True);button("Review Trust changes",scroll=True)
+    ui.find("22 Trust");ui.scroll_find("+1 Trust");button("Close Trust history");button("Home");ui.find("0 Coins");sign_out()
+    print("PASS: installed real ordinary vow applied Trust receipt, exact older/newer and ordinary Journal route, unchanged Coins.",flush=True)
+
+
 def domain_phase(include_exceptions=False):
     # The actual b26 domain journey timed out at 35 minutes after the
     # independently owned protected exception cases passed. Keep all original
@@ -5562,6 +5577,7 @@ def domain_outcomes_phase():
     # unmodified focus owner. Keep every prior assertion and original order.
     historical_repeating_promise()
     named_promise_progress()
+    native_trust_history()
     prayer_break()
     focus_earning()
     passive_nag_claim()

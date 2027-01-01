@@ -10,7 +10,7 @@ import {parseChapterPracticeRequest,chapterPracticeEvidence,makeNamedRecallSeedF
 import {parseChatNamedRecall,namedRecallChoices,verifyNamedRecallSeed,type NamedRecallSeed} from '@foundation/core';
 import {parseChatChapterPlan,makeChatChapterPlanSeed,verifyChatChapterPlanSeed,chatChapterPlanChoices,type ChatChapterPlanSeed} from '@foundation/core';
 import {chatTaskReminderRead,explainTaskReminder,isPrivateTaskReminderQuestion,type ChatTaskReminderSource} from '@foundation/core';
-import {chatRewardRead,chatRewardExplanation,type ProgressionRules} from '@foundation/core';
+import {chatRewardRead,chatTrustHistoryIntent,chatRewardExplanation,type ProgressionRules} from '@foundation/core';
 import MonthPlanPanel from './MonthPlanPanel';
 import {monthPlanIntent} from '@foundation/core';
 import {chatModeQuestion,chatModeReply} from '@foundation/core';
@@ -181,6 +181,7 @@ type ChatProps = {
   onTaskReminderSettings?:()=>boolean;
   rewardRules?:ProgressionRules|null;
   onCoinHistory?:()=>boolean;
+  onTrustHistory?:()=>boolean;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[],mixed?:boolean)=>void;
   onAvailability?:(offset:PlanningDayOffset,window?:{start:string;end:string},weeklyConflicts?:boolean)=>void;
   onLaterAgenda?:(date?:string,includeCards?:boolean)=>void;
@@ -211,7 +212,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,studyReminderReadSource,onSaveStudyReminder,onReadNagReceipts,onTaskReminderSettings,rewardRules,onCoinHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,privacyHistoryView=false,onPrivacyBack,onHistoryPrivacyStatus,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,dailyReviewRequest,onDailyReviewRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],protectedReadReady=false,onVerifyProtectedRead,prayerSummary, upcomingTasks, routines=[],onRoutineCalendar,onPreviewRoutineEdit,onPreviewRoutineStop,onPreviewReviewedMove, memories, onMemory, onVerifyMemory, onDraftMemory, onManageMemory, memoryReady, projects, historyProjects,onVerifyCards, projectsReady, projectsSaving=false, agendaLoading,weekCalendarReady=false,laterAdviceRevision,onLaterAdvicePrivate,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onTaskSpotlight, onQuietPause, onRecovery, onOpenCheckInAdvice, onNamedFocus, onFocusStudy, onVerifyStudyOffer,onVerifyDirectGap, onStudySlots, onDayWindow, onFolderReview, onProgress,onPrayerHistory, onFocusEarn,reminderReadSource,studyReminderReadSource,onSaveStudyReminder,onReadNagReceipts,onTaskReminderSettings,rewardRules,onCoinHistory,onTrustHistory, onAgendaBatch,onAvailability,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedBatch,onProtectedEdit,onProtectedDate,onEarlyDeparture,onPrivateReminder,onCareReview,onWrittenMemory, onCaptureCards, onCaptureStudyStatus, onCaptureLearningStatus, onCaptureChapterUpdate, onCaptureProgressBatch,onCaptureReference, onCaptureSyllabus, onCards, onCardDeadline, onCardArchive, onLearningRoadmap, onRevisionBatch, onDueRecall, onNamedRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -256,7 +257,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
   const listeningActive=!!listeningScope&&active&&listeningScope.owner===ownerId&&listeningScope.day===today&&listeningScope.zone===timeZone&&profileDayKey(new Date(),timeZone)===today;
   useEffect(()=>{if(listeningScope&&!listeningActive)setListeningScope(null);},[listeningScope,listeningActive]);
 
-  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateTaskReminderQuestion(input)||chatStudyReminderRead(input,today)||chatStudyReminderEdit(input,today)||chatNagReceiptIntent(input)||isPrivateAchievementMemoryText(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||isPrivateCardCompletionText(input)||isPrivateNamedFocusText(input)||parseChatChapterPlan(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,(isLocalConversationCommand(input)||isPrivateTaskReminderQuestion(input)||chatStudyReminderRead(input,today)||chatStudyReminderEdit(input,today)||chatNagReceiptIntent(input)||chatTrustHistoryIntent(input)||chatTrustHistoryIntent(localStudyRequest(input)?.topic??'')||isPrivateAchievementMemoryText(input)||isPrivateCardReferenceText(input)||isPrivateReportedStudyText(input)||isPrivateCardCompletionText(input)||isPrivateNamedFocusText(input)||parseChatChapterPlan(input)||parseMemoryTopicIntent(input)||listeningInlineDraft(input)!==null)?'':privateMemoryHistoryDraft(privateCareHistoryDraft(privateReminderHistoryDraft(input))),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyBrowse,setHistoryBrowse]=useState(false),[historyConfirm,setHistoryConfirm]=useState<{action:Exclude<DeviceChatHistoryAction,'enable'|'remove-selected'>;epoch:number;summary:typeof history.summary}|null>(null),[historyCount,setHistoryCount]=useState(20);
   const [historyReviewNotice,setHistoryReviewNotice]=useState('');
   // Only verified, owner-scoped metadata leaves the already-mounted history
@@ -1920,7 +1921,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       if(!topic){say('Try “Talk with local AI: [your message]”. Nothing was sent.');return;}
       if(!socialReady){say('Finish or close your current review first. Nothing was sent.');return;}
       if(!aiConfig){say('Local AI is off or not configured. We can still talk with rules. Nothing was sent.');return;}
-      if(isPrivateCardReferenceText(topic)||isPrivateReportedStudyText(topic)||isPrivateCardCompletionText(topic)||isPrivateNamedFocusText(topic)||parseChatChapterPlan(topic)||chatStudyReminderRead(topic,today)||chatStudyReminderEdit(topic,today)||chatNagReceiptIntent(topic)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
+      if(isPrivateCardReferenceText(topic)||isPrivateReportedStudyText(topic)||isPrivateCardCompletionText(topic)||isPrivateNamedFocusText(topic)||parseChatChapterPlan(topic)||chatStudyReminderRead(topic,today)||chatStudyReminderEdit(topic,today)||chatNagReceiptIntent(topic)||chatTrustHistoryIntent(topic)||parseChatPrivateReminder(topic,today)||parseChatDailyCare(topic,today,timeZone,new Date())||parseMemoryTopicIntent(topic)||isPrivateMemoryText(topic)||parseMemoryManagement(topic)){
         say('Keep that request in the private planner or memory review instead. Nothing was sent.');return;
       }
       if(Platform.OS!=='web'){composerRef.current?.blur();Keyboard.dismiss();}
@@ -2001,6 +2002,15 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       }
       const source=active&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError?reminderReadSource:undefined;
       say(explainTaskReminder(reminderRead,source,{owner:ownerId,today,zone:timeZone,now:new Date()}));return;
+    }
+    const trustRead=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic&&chatTrustHistoryIntent(trimmed);
+    if(trustRead){
+      setMessages(previous=>[...previous,{from:'you',text:'Review Trust changes'}]);
+      if(learningDraftLive.current.blocked||breakRef.current){say('Finish or close the current review first. Nothing changed.');return;}
+      if(!active||!ownerId||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today||!onTrustHistory?.()){
+        say('I can’t open your saved Trust changes right now. Refresh Home and ask again. Nothing changed.');return;
+      }
+      composerRef.current?.blur();Keyboard.dismiss();say('Here are the changes the game actually recorded. They don’t measure who you are. Nothing changed.');return;
     }
     const rewardRead=!isMemoryCapture&&!privateIntent&&!careIntent&&!memoryTopic?chatRewardRead(trimmed):null;
     if(rewardRead){
@@ -2726,6 +2736,9 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
     }
     const studyRequest=localStudyRequest(trimmed);
     if(studyRequest){
+      // A game-meter question is an exact private ledger request, not a topic
+      // for an unverified model explanation or quiz. Never offer model access.
+      if(chatTrustHistoryIntent(studyRequest.topic)){setMessages(previous=>[...previous,{from:'you',text:'Review Trust changes'}]);say('Keep that request in the private planner or memory review instead. Nothing was sent.');return;}
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
         say('Finish or close your current review first. Nothing was sent.');return;
@@ -3815,6 +3828,7 @@ export default function XChatScreen({ active=true,privacyHistoryView=false,onPri
       ...(onWrittenMemory?[{section:'memories',label:'Write a private memory',hint:'Keep a personal win with your own title and note.',keywords:['achievement keepsake accomplishment journal note'],action:()=>fillComposer('Keep a written memory: ','Use a title | note, or write the moment and choose a title privately.')},{section:'memories',label:'Browse written memories',hint:'Open your private written achievement shelf.',keywords:['achievement keepsake written memories search'],action:()=>quickSubmit('Show my written memories')}]:[]),
       ...(onManageMemory?[{section:'memories',label:'Review memory privacy',hint:'Review the exact saved memory before changing it.',keywords:["remember forget note consent"],disabled:!memoryReady,action:()=>fillComposer('Forget memory: ','Enter the exact saved note to remove, or use “Pause memory in chat:” to keep it but switch off chat access. No changes until you confirm.')}]:[]),
       {section:'promises',label:'What did I promise?',keywords:["commitments vows trust"],action:()=>quickSubmit('What did I promise?')},
+      ...(onTrustHistory?[{section:'promises' as const,label:'Review Trust changes',hint:'Read saved changes to the game meter. Nothing is adjusted.',keywords:['trust history points change score'],disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>quickSubmit('Show my Trust history')}]:[]),
       {section:'promises',label:'Check promise progress',hint:'Read the recorded results for a saved promise.',keywords:["promise history kept broken"],disabled:offlineAgenda||agendaLoading||busy,action:()=>fillComposer('Show promise progress: ','Enter the exact saved promise. X will show the recorded results without evaluating or changing it.')},
       ...(aiConfig?[{section:'ai',label:'Talk with local AI',keywords:["Ollama optional model conversation"],action:()=>fillComposer('Talk with local AI: ')}, {section:'ai',label:'Ask local AI to explain',keywords:["Ollama explain learn model"],action:()=>fillComposer('Explain with local AI: ')},
         {section:'ai',label:'Practice with local AI',keywords:["quiz practice Ollama model"],action:()=>fillComposer('Quiz me with local AI: ')}]:[]),

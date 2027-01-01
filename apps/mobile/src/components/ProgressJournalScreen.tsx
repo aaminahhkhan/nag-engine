@@ -16,8 +16,9 @@ import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 const rangeLabels:Record<ProgressRange,string>={week:'This week',7:'7 days',14:'14 days',30:'30 days'};
-type JournalView='overview'|'days'|'coins';
-const sections:readonly {id:JournalView;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
+type JournalView='overview'|'days'|'coins'|'trust';
+type JournalOverview='overview'|'days';
+const sections:readonly {id:Exclude<JournalView,'trust'>;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
 export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,onCheckinHistory,onPrayerHistory,initialDay,initialWindow,initialView,backLabel='Home'}:{
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
  onHome:()=>void;onCards:()=>void;onCheckinHistory?:()=>void;onPrayerHistory?:()=>void;onRecovery:(day?:string,window?:ProgressRange,view?:'overview'|'days')=>void;initialDay?:string;initialWindow?:ProgressRange;initialView?:JournalView;backLabel?:string;
@@ -25,8 +26,10 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [navigation,setNavigation]=useState<{owner:string;section:JournalView;returnSection:Exclude<JournalView,'coins'>}>({owner,section:initialView??(initialDay?'days':'overview'),returnSection:initialView==='coins'?'overview':initialView??(initialDay?'days':'overview')});
+ const [navigation,setNavigation]=useState<{owner:string;section:JournalView;returnSection:JournalOverview}>({owner,section:initialView??(initialDay?'days':'overview'),returnSection:initialView==='coins'||initialView==='trust'?'overview':initialView??(initialDay?'days':'overview')});
  const section=navigation.owner===owner?navigation.section:'overview';
+ const [trustOpenedScope,setTrustOpenedScope]=useState<{owner:string;day:string;zone:string}|null>(initialView==='trust'?{owner,day:today,zone}:null);
+ const trustScopeCurrent=trustOpenedScope?.owner===owner&&trustOpenedScope.day===today&&trustOpenedScope.zone===zone;
  const returnSection=navigation.owner===owner?navigation.returnSection:'overview';
  // A different signed-in account must never inherit the previous account's
  // explicit Coin-history opening, even if this screen did not unmount.
@@ -34,7 +37,10 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const onlyRecorded=recordedFilter.owner===owner&&recordedFilter.only;
  const [openedReview,setOpenedReview]=useState<{owner:string;zone:string;anchor:string;window:ProgressRange;day:string}|null>(null);
  useEffect(()=>{setOpenedReview(null);},[owner,zone,today,profileReady]);
- const selectSection=(next:JournalView)=>{setOpenedReview(null);setNavigation({owner,section:next,returnSection:next==='coins'&&section!=='coins'?section:returnSection});};
+ const selectSection=(next:JournalView)=>{setOpenedReview(null);if(next==='trust')setTrustOpenedScope({owner,day:today,zone});setNavigation({owner,section:next,returnSection:(next==='coins'||next==='trust')&&(section==='overview'||section==='days')?section:returnSection});};
+ const trustEntryRef=useRef<ComponentRef<typeof Pressable>>(null);
+ const closeTrust=()=>{if(initialView==='trust'){onHome();return;}selectSection(returnSection);if(Platform.OS==='web')requestAnimationFrame(()=>{(trustEntryRef.current as unknown as {focus?:(options:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true});});};
+ const trustFocused=section==='trust';
  const tabs=useRef<Partial<Record<JournalView,ComponentRef<typeof Pressable>|null>>>({});
  const daysScroll=useRef<ComponentRef<typeof ScrollView>>(null);
  type TabKeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
@@ -51,6 +57,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  useEffect(()=>{
   const id=++serial.current;let active=true;
   const current=()=>active&&serial.current===id;
+  if(trustFocused){setBusy(false);return()=>{active=false;};}
   setSnapshot(null);setError('');
   if(!profileReady){setBusy(false);return()=>{active=false;};}
   setBusy(true);
@@ -70,14 +77,14 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    finally{if(current())setBusy(false);}
   })();
   return()=>{active=false;};
- },[owner,today,zone,windowDays,profileReady,reload]);
+ },[owner,today,zone,windowDays,profileReady,reload,trustFocused]);
  useEffect(()=>{
-  let active=true;setLocalReviews(null);setLocalError('');
+  let active=true;if(trustFocused)return()=>{active=false;};setLocalReviews(null);setLocalError('');
   void AsyncStorage.getItem('@lifequest/day-reviews/v1/'+owner).then(raw=>{
    if(!active)return;setLocalReviews({owner,entries:readDailyReviews(raw)});
   }).catch(()=>{if(active)setLocalError('Your saved energy check-ins could not be opened.');});
   return()=>{active=false;};
- },[owner,reload]);
+ },[owner,reload,trustFocused]);
  // Never paint a stale response under a different range, account or day.
  const days=progressRangeDays(today,selectedRange);
  const verified=snapshot?.owner===owner&&snapshot.today===today&&snapshot.zone===zone&&snapshot.window===windowDays&&profileReady?snapshot:null;
@@ -121,28 +128,29 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const cardHeading=(label:string,icon:HomeQuestGlyphId,tone:{surface:string;border:string})=><View style={styles.titleRow}><QuestArtBadge id={icon} tone={tone}/><Text accessibilityRole="header" style={[styles.title,styles.titleFlexible]}>{label}</Text></View>;
  const historyStatus=<>{!profileReady?<Text style={styles.copy}>Waiting for your profile calendar.</Text>:busy?<View style={styles.row}><ActivityIndicator color={blue.violet}/><Text style={styles.copy}>Opening saved history…</Text></View>:null}
     {!!error&&<><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{action('Retry history',()=>{setOpenedReview(null);setReload(n=>n+1);},busy)}</>}</>;
- const panel=(id:Exclude<JournalView,'coins'>,children:ReactNode)=><ScrollView key={id} ref={id==='days'?daysScroll:undefined} style={[styles.panel,section!==id&&styles.hiddenPanel]} pointerEvents={section===id?'auto':'none'}
+ const panel=(id:JournalOverview,children:ReactNode)=><ScrollView key={id} ref={id==='days'?daysScroll:undefined} style={[styles.panel,section!==id&&styles.hiddenPanel]} pointerEvents={section===id?'auto':'none'}
    accessibilityElementsHidden={section!==id} importantForAccessibility={section!==id?'no-hide-descendants':'auto'} aria-hidden={section!==id}
    testID={'progress-panel-'+id} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
  const lifetimeProgress=<View style={styles.card}>{cardHeading('Your progress','progress',semantic.muted)}<Text style={styles.copy}>Empty days don’t erase what you've earned.</Text>
    {userState?<><View style={styles.metrics}>{metric('Level',userState.level,semantic.muted,2,'progress')}{metric('Total XP',userState.xp_total,semantic.plan,2,'xp')}{metric('Wallet Coins',userState.coins,semantic.prayer,2,'coin')}{metric('Trust',userState.trust,semantic.care,2,'promises')}</View>
-    <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This wallet balance is distinct from task credits below.</Text></>:<Text style={styles.copy}>Waiting for your saved progression.</Text>}</View>;
+    <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This wallet balance is distinct from task credits below.</Text></>:<Text style={styles.copy}>Waiting for your saved progression.</Text>}
+   <Pressable ref={trustEntryRef} accessibilityRole="button" accessibilityLabel="Review Trust changes" disabled={!profileReady} onPress={()=>selectSection('trust')} style={({pressed})=>[styles.button,!profileReady&&styles.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>Review Trust changes</Text></Pressable></View>;
  return <View style={styles.root} testID="progress-journal">
-  <BlueHourHeader title="Progress journal" back={{label:backLabel,onPress:onHome}} action={section==='coins'?undefined:{label:'Refresh',onPress:()=>{setOpenedReview(null);setReload(v=>v+1);},disabled:busy||!profileReady}}/>
-  <View style={styles.sectionTabs} accessibilityRole="tablist" accessibilityLabel="Progress views" {...(Platform.OS==='web'?{onKeyDown:tabKeys}:{})}>
+  <BlueHourHeader title="Progress journal" focusBack={trustFocused} back={{label:trustFocused&&initialView!=='trust'?'Journal':backLabel,onPress:trustFocused?closeTrust:onHome}} action={section==='coins'||trustFocused?undefined:{label:'Refresh',onPress:()=>{setOpenedReview(null);setReload(v=>v+1);},disabled:busy||!profileReady}}/>
+  {!trustFocused&&<View style={styles.sectionTabs} accessibilityRole="tablist" accessibilityLabel="Progress views" {...(Platform.OS==='web'?{onKeyDown:tabKeys}:{})}>
    {sections.map(item=><Pressable key={item.id} ref={node=>{tabs.current[item.id]=node;}} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:section===item.id}} aria-selected={section===item.id} {...(Platform.OS==='web'?{tabIndex:section===item.id?0:-1}:{})}
      onPress={()=>selectSection(item.id)} style={({pressed})=>[styles.sectionTab,section===item.id&&buttons.selected,section===item.id&&item.id==='coins'&&styles.coinTab,pressed&&buttons.pressed]}>
     <Text style={section===item.id?[styles.selectedTabLabel,item.id==='coins'&&styles.coinTabLabel]:styles.tabLabel}>{item.label}</Text>
    </Pressable>)}
-  </View>
-  {section!=='coins'&&<View style={styles.rangeDock}>
+  </View>}
+  {section!=='coins'&&!trustFocused&&<View style={styles.rangeDock}>
     <View style={styles.rangeRow}>{journalRanges.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={rangeLabels[n]} aria-checked={selectedRange===n}
       accessibilityState={{checked:selectedRange===n}} onPress={()=>setWindowDays(n)} style={[styles.range,selectedRange===n&&buttons.selected]}>
       <Text style={[selectedRange===n?buttons.selectedLabel:buttons.label,styles.rangeLabel]}>{rangeLabels[n]}</Text></Pressable>)}</View>
     <Text style={styles.rangeCaption}>{selectedRange==='week'?'Monday to today · ':''}{days.length?formatProjectDate(days[0])+' – '+formatProjectDate(today):'Calendar not ready'} · {zone}</Text>
   </View>}
   <View style={styles.stage}>
-   {panel('overview',<>
+   {(!trustFocused||initialView!=='trust')&&panel('overview',<>
     {visible&&<ProgressCalendar key={owner+'|'+today+'|'+zone+'|'+selectedRange} days={visible.days} localByDay={localByDay} studyReady={studyReady} today={today} selectedDate={calendarSeed?.owner===owner&&calendarSeed.today===today&&calendarSeed.zone===zone?calendarSeed.day:undefined} onSelectDate={day=>setCalendarSeed({owner,today,zone,day})} onOpenDay={day=>onRecovery(day,selectedRange,'overview')} onToday={()=>{setRecordedFilter({owner,only:false});selectSection('days');requestAnimationFrame(()=>daysScroll.current?.scrollTo({y:0,animated:false}));}}/>}
     {!initialWindow&&lifetimeProgress}
    <View style={styles.card} testID="progress-agenda-summary">
@@ -165,10 +173,10 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    </View>
 
    {!!initialWindow&&lifetimeProgress}
-   <StreakGracePanel key={owner} owner={owner} day={today} zone={zone} mode="progress" ready={profileReady&&!!userState} refreshKey={String(reload)}/>
+   <StreakGracePanel key={owner} owner={owner} day={today} zone={zone} mode="progress" ready={profileReady&&!trustFocused&&!!userState} refreshKey={String(reload)}/>
 
    </>)}
-   {panel('days',<>
+   {(!trustFocused||initialView!=='trust')&&panel('days',<>
     {!visible&&<View style={styles.card}>{cardHeading('Daily records','agenda',semantic.plan)}{historyStatus}</View>}
     {!!localError&&onCheckinHistory&&<View style={styles.card} testID="journal-checkin-recovery-days"><Text style={styles.error}>{localError}</Text><Text style={styles.copy}>Your original remains on this device. Review readable check-ins separately.</Text>{action('Open X check-in history',onCheckinHistory,!profileReady)}</View>}
    {!!visible&&<View style={styles.card}>{cardHeading('Day by day','agenda',semantic.plan)}
@@ -204,6 +212,10 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    </View>}
 
    </>)}
+   {trustFocused&&<View testID="progress-panel-trust" style={[styles.panel,styles.coinContent]}>
+    <View style={[styles.hero,styles.walletHero,styles.trustHero]}><Text accessibilityRole="header" style={[styles.heroTitle,styles.walletAmount,styles.trustAmount]}>{profileReady&&userState?.user_id===owner&&Number.isSafeInteger(userState.trust)&&userState.trust>=0?userState.trust+' Trust':'Trust —'}</Text><Text style={[styles.heroCopy,styles.walletCaption,styles.trustAmount]}>Current saved game meter</Text></View>
+    {trustScopeCurrent?<WalletHistoryPanel key={owner+'|'+today+'|'+zone} owner={owner} zone={zone} initialOpen trust={{day:today,ready:profileReady}} onClose={closeTrust}/>:<View style={styles.card}><Text style={styles.copy}>Your profile calendar changed. Close Trust history and open it again.</Text>{action('Close Trust history',closeTrust)}</View>}
+   </View>}
    {section==='coins'&&<View testID="progress-panel-coins" style={[styles.panel,styles.coinContent]}>
     {!!userState&&<View style={[styles.hero,styles.walletHero]}><Text accessibilityRole="header" style={[styles.heroTitle,styles.walletAmount]}>{userState.coins} Coins</Text><Text style={[styles.heroCopy,styles.walletCaption]}>Current saved wallet balance</Text></View>}
     <WalletHistoryPanel key={owner} owner={owner} zone={zone} initialOpen onClose={()=>selectSection(returnSection)}/>
@@ -225,6 +237,7 @@ const styles=StyleSheet.create({
  sectionTabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:8,borderBottomWidth:1,borderColor:blue.tileBorder},sectionTab:{...buttons.tile,minHeight:44,flex:1,minWidth:0,justifyContent:'center',alignItems:'center',padding:4},tabLabel:{...buttons.label,fontSize:12,textAlign:'center'},selectedTabLabel:{...buttons.selectedLabel,fontSize:12,textAlign:'center'},
  coinTab:{backgroundColor:semantic.prayer.surface,borderColor:semantic.prayer.border,borderBottomColor:semantic.prayer.ink},coinTabLabel:{color:semantic.prayer.ink},
  rangeDock:{paddingHorizontal:12,paddingTop:8,paddingBottom:6,gap:5},rangeCaption:{color:blue.cream,fontSize:12,lineHeight:17},content:{padding:12,paddingBottom:26,gap:10},
+ trustHero:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},trustAmount:{color:semantic.care.ink},
  coinContent:{paddingHorizontal:12,paddingVertical:10,gap:8},walletHero:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,padding:10},walletAmount:{flexShrink:0,fontSize:24},walletCaption:{flex:1,minWidth:0,textAlign:'right'},
  hero:{backgroundColor:semantic.prayer.surface,borderColor:semantic.prayer.border,borderWidth:1,borderRadius:12,padding:12,gap:7},
  kicker:{color:blue.gold,fontWeight:'800',fontSize:11,letterSpacing:1.2},heroTitle:{fontSize:26,color:semantic.prayer.ink,fontWeight:'800'},heroCopy:{color:semantic.prayer.ink,fontSize:13,lineHeight:19},

@@ -19,6 +19,11 @@ export const walletHistoryFilter=(boundary:WalletBoundary)=>timestampIdBeforeFil
  * orders by the full microsecond timestamp and UUID, not JS millisecond Date.
  * The boundary is an exact prior receipt, never an offset or a guessed date. */
 export function parseWalletHistory(value:unknown,owner:string,boundary:WalletBoundary|null=null):WalletHistory|null{
+ return parseAppliedReceiptHistory(value,owner,boundary,reason=>Object.hasOwn(labels,reason)?labels[reason]:'Other recorded wallet change');
+}
+/** Common projected ledger page. A caller may further constrain every exact
+ * timestamp (including lookahead) without exposing the raw reason or refs. */
+export function parseAppliedReceiptHistory(value:unknown,owner:string,boundary:WalletBoundary|null,label:(reason:string)=>string,within?:(cursor:WalletCursor)=>boolean):WalletHistory|null{
  if(!owner||!Array.isArray(value)||value.length>walletHistoryLimit+1||boundary&&!walletHistoryFilter(boundary))return null;
  const seen=new Set<string>(),rows:WalletReceipt[]=[];
  let last:WalletCursor|null=null;
@@ -26,7 +31,7 @@ export function parseWalletHistory(value:unknown,owner:string,boundary:WalletBou
   if(!row||typeof row!=='object'||row.user_id!==owner||typeof row.id!=='string'||seen.has(row.id.toLowerCase())||
    typeof row.delta!=='number'||!Number.isSafeInteger(row.delta)||typeof row.reason!=='string'||!row.reason||
    typeof row.created_at!=='string')return null;
-  const cursor=parseTimestampIdCursor(row.id,row.created_at);if(!cursor)return null;
+  const cursor=parseTimestampIdCursor(row.id,row.created_at);if(!cursor||within&&!within(cursor))return null;
   if(last&&compareTimestampIdCursor(cursor,last)>=0)return null;
   if(boundary){
    const cmp=compareTimestampIdCursor(cursor,boundary.cursor);
@@ -34,7 +39,7 @@ export function parseWalletHistory(value:unknown,owner:string,boundary:WalletBou
    if(cursor.id.toLowerCase()===boundary.cursor.id.toLowerCase()&&(!boundary.inclusive||cmp!==0))return null;
   }
   last=cursor;seen.add(row.id.toLowerCase());
-  rows.push({id:row.id,delta:row.delta,label:Object.hasOwn(labels,row.reason)?labels[row.reason]:'Other recorded wallet change',createdAt:row.created_at});
+  rows.push({id:row.id,delta:row.delta,label:label(row.reason),createdAt:row.created_at});
  }
  const page=rows.slice(0,walletHistoryLimit);
  return {rows:page,next:rows.length>walletHistoryLimit?walletHistoryCursor(page[page.length-1]):null};

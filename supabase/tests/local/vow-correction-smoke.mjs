@@ -49,6 +49,19 @@ try{
  const restored=await correct(A,broken,bid,day,'broken',0,req3);assert.equal(restored.result,'kept');assert.equal(restored.trust_delta,0);
  assert.equal(await val("select count(*)::int from trust_ledger where reason='vow_checkin'"),1);
  assert.equal(await val("select sum(delta)::int from trust_ledger where reason in ('vow_checkin','vow_correction')"),0);
+ // Verify the exact owner-filtered projected read against migrated PostgreSQL
+ // RLS and genuine applied +1/-1 receipts from the ordinary RPCs above.
+ const receiptStart=await val("select (now()-interval '30 days')::text"),receiptEnd=await val("select now()::text");
+ const columns='select id,user_id,delta,reason,created_at::text from trust_ledger where user_id=$1 and created_at >= $2::timestamptz and created_at <= $3::timestamptz';
+ const order=' order by trust_ledger.created_at desc,trust_ledger.id desc limit 11';
+ const trustPage=async owner=>(await db.query(columns+order,[owner,receiptStart,receiptEnd])).rows;
+ const trustCount=await val('select count(*)::int from trust_ledger');
+ const mine=await trustPage(A);assert(mine.every(r=>r.user_id===A&&Object.keys(r).length===5&&!('ref_id' in r)));
+ assert.deepEqual(mine.filter(r=>r.reason==='vow_checkin'||r.reason==='vow_correction').map(r=>[r.reason,r.delta]).sort(),[['vow_checkin',1],['vow_correction',-1]]);
+ assert.deepEqual(await trustPage(B),[]);assert.deepEqual(await trustPage(A),mine);assert.equal(await val('select count(*)::int from trust_ledger'),trustCount);
+ const boundary=mine[0];assert(boundary);const remainder=(await db.query(columns+' and (created_at<$4::timestamptz or (created_at=$4::timestamptz and id<$5::uuid))'+order,[A,receiptStart,receiptEnd,boundary.created_at,boundary.id])).rows;
+ assert.deepEqual(remainder,mine.slice(1));
+
  await assert.rejects(correct(A,task,taskId,day,'kept',0,req4),/active_vow_required/);
  await assert.rejects(correct(A,oldVow,olderId,old,'broken',0,req4),/calendar_changed/);
  await assert.rejects(db.query("update vow_result_corrections set result='kept' where id=$1",[req]),/permission denied/);
@@ -79,7 +92,10 @@ try{
  await assert.rejects(correct(B,vow,rid,day,'kept',1,req),/active_vow_required/);
  await assert.rejects(personal(B,oldVow,olderId,old,'broken',0,badReq),/vow_required/);
  assert.equal((await check(B,other,day,true,await uuid())).trust_delta,1);
+ assert.deepEqual(await trustPage(A),[]);const bTrust=(await db.query(columns+order,[B,receiptStart,await val('select now()::text')])).rows;assert(bTrust.length>0&&bTrust.every(r=>r.user_id===B)&&bTrust.some(r=>r.reason==='vow_checkin'&&r.delta===1));
  await db.exec('reset role;set role anon');await assert.rejects(correct(A,vow,rid,day,'kept',1,req),/permission denied/);
+ await assert.rejects(trustPage(A),/permission denied/);
+ console.log('Trust receipt projection PASS: actual applied +1/-1, exact bounded timestamp and UUID keyset, unchanged ledger, independent owner and anon refusal.');
  await assert.rejects(personal(A,oldVow,olderId,old,'broken',0,badReq),/permission denied/);
  console.log('Older personal correction PASS: active/ended, exact date/result/owner/zone, unchanged original and game state, retry and no cross-owner access.');
  console.log('Vow correction PASS: exact original, compensating receipt, cap survives correction, no new reward, owner/day/zone, retry, immutable table and independent owner.');

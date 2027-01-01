@@ -346,3 +346,5 @@ export * from './planner/chatChapterPlan';
 export * from './notifications/chatStudyReminderEdit';
 
 export * from './home/nagReceiptReview';
+
+export * from './game/trustHistory';
