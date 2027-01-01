@@ -1,3 +1,5 @@
+import RoadmapDeadlinePanel from './RoadmapDeadlinePanel';
+import {roadmapDeadlineRows,reviewRoadmapDeadline,type RoadmapDeadlineChoice,type RoadmapDeadlineRow} from '@foundation/core';
 import {verifyChatChapterPlanSeed} from '@foundation/core';
 import ProjectCompletionReview from './ProjectCompletionReview';
 import {applyProjectCompletionReview,verifyChatCardCompletionSeed,projectCompletionSummary,type ChatCardCompletionSeed} from '@foundation/core';
@@ -175,6 +177,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const hasRecall=recallCards.length>0;
 
   const [revealLearningPath,setRevealLearningPath]=useState<string|null>(initialLearningPath?selectedCardId??null:null);
+  const [learningPathReviewEpoch,setLearningPathReviewEpoch]=useState(0);
   const [calendarTarget,setCalendarTarget]=useState<{cardId:string;stepId:string}|null>(null);
   const [revealSyllabus,setRevealSyllabus]=useState<string|null>(null);
   const [chatDeadline,setChatDeadline]=useState<ChatCardEditSeed|undefined>(()=>initialForm?initialEditSeed:undefined);
@@ -230,15 +233,20 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   },[missedSeedPending,missedSeed,ready,profileReady,libraryHydrating,saving,error,cards,projects.ownerId,projects.timeZone,today,projects.verifyCurrent]);
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
   const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string;load:DeadlineMoveLoad}|null>(null);
+  const [roadmapDeadlineReview,setRoadmapDeadlineReview]=useState<{original:ProjectCard;value:ProjectInput;rows:RoadmapDeadlineRow[];owner:string;day:string;zone:string}|null>(null);
+  const currentRoadmapDeadline=useRef(roadmapDeadlineReview);currentRoadmapDeadline.current=roadmapDeadlineReview;
+  const roadmapDeadlineBusy=useRef(false);
   const liveDeadlineLoad=useMemo(()=>deadlineReview?deadlineMoveLoad(cards,deadlineReview.original,deadlineReview.next):null,[cards,deadlineReview]);
   const deadlineLoadStale=!!deadlineReview&&liveDeadlineLoad?.fingerprint!==deadlineReview.load.fingerprint;
-  const clearMoves=()=>{setMoveDates({});setDeadlineReview(null);};
+  const clearMoves=()=>{setMoveDates({});setDeadlineReview(null);setRoadmapDeadlineReview(null);};
   const activeFocusCard = cards.find(card => card.focusSession)?.id;
   const editCard = cards.find(card => card.id === editing?.id);
   const conflicts = studySessionsAfterDeadline(editCard, editing?.form.dueDate.trim() ?? '');
+  const roadmapConflicts=useMemo(()=>editing?.form.kind==='project'?roadmapDeadlineRows(editCard,editing.form.dueDate.trim(),today):[],[editCard,editing?.form.kind,editing?.form.dueDate,today]);
+  const roadmapDeadlineStale=!!roadmapDeadlineReview&&(!ready||!profileReady||roadmapDeadlineReview.owner!==projects.ownerId||roadmapDeadlineReview.day!==today||roadmapDeadlineReview.zone!==projects.timeZone||cards.filter(c=>c.id===roadmapDeadlineReview.original.id&&JSON.stringify(c)===JSON.stringify(roadmapDeadlineReview.original)).length!==1);
   const updateForm = (field: Partial<ProjectInput>) => {
     setValidation('');
-    setDeadlineReview(null);
+    setDeadlineReview(null);setRoadmapDeadlineReview(null);
     if (field.dueDate !== undefined || field.kind !== undefined) setMoveDates({});
     setEditing(current => current ? { ...current, form: { ...current.form, ...field } } : current);
   };
@@ -291,6 +299,11 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       setDeadlineReview({original:editCard,next:reviewed.card,dates:{...moveDates},owner:projects.ownerId,day:today,zone:projects.timeZone,load});
       setValidation('');return;
     }
+    if(value.kind==='project'&&editCard){
+      const rows=roadmapDeadlineRows(editCard,value.dueDate,today);
+      if(!rows){setValidation('The saved learning path could not be verified. Reopen the project before changing its deadline.');return;}
+      if(rows.length){Keyboard.dismiss();setRoadmapDeadlineReview({original:editCard,value,rows,owner:projects.ownerId,day:today,zone:projects.timeZone});setValidation('');return;}
+    }
     let blocker = '';
     const ok = await write(existing => {
       if(ordinary&&!ordinaryCardMatches(ordinary,existing)){blocker=changedCardDraft;return existing;}
@@ -300,12 +313,40 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       if(seed&&!verifyChatCardReviewSeed(seed,projects.ownerId,today,projects.timeZone,existing)){
         blocker='The saved '+deadlineKind+' changed. Open a new review. Nothing was saved.';return existing;
       }
+      const affected=value.kind==='project'?roadmapDeadlineRows(latest,value.dueDate,today):[];
+      if(!affected||affected.length){blocker='Review the affected roadmap targets before changing this deadline.';return existing;}
       blocker = checkProjectEdit(latest, value) ?? '';
       if (blocker) return existing;
       return existing.map(card => card.id === id ? { ...card, ...value } : card);
     },()=>ordinary?ordinaryCalendarCurrent(ordinary):!seed||sameChatCalendar(seed));
     if (blocker) { setValidation(blocker); return; }
     if (ok) { setFocusCard(id);setDetailSection('overview');setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }
+  }
+
+  async function confirmRoadmapDeadline(choices:Record<string,RoadmapDeadlineChoice>){
+    const plan=roadmapDeadlineReview,seed=chatDeadline,ordinary=editing?.ordinary;
+    if(!plan||roadmapDeadlineBusy.current||saving||roadmapDeadlineStale||ordinaryStale||chatDeadlineStale)return;
+    const guard=()=>currentRoadmapDeadline.current===plan&&focusScope.current.profileReady&&focusScope.current.owner===plan.owner&&focusScope.current.today===plan.day&&focusScope.current.zone===plan.zone&&profileDayKey(new Date(),plan.zone)===plan.day&&(!ordinary||ordinaryCalendarCurrent(ordinary))&&(!seed||sameChatCalendar(seed));
+    if(!guard()){setValidation('The profile calendar changed. Reopen the review. Nothing was saved.');return;}
+    const preview=reviewRoadmapDeadline(plan.original,plan.value,choices,plan.day);
+    if('error'in preview){setValidation(preview.error);return;}
+    roadmapDeadlineBusy.current=true;setValidation('');
+    try{
+      let blocker='';let changed=false;
+      const ok=await write(existing=>{
+        const same=existing.filter(c=>c.id===plan.original.id);
+        if(same.length!==1||JSON.stringify(same[0])!==JSON.stringify(plan.original)||ordinary&&!ordinaryCardMatches(ordinary,existing)||seed&&!verifyChatCardReviewSeed(seed,plan.owner,plan.day,plan.zone,existing)){
+          blocker='The saved project changed. Reopen the review. Nothing was saved.';return existing;
+        }
+        const fresh=reviewRoadmapDeadline(same[0],plan.value,choices,plan.day);
+        if('error'in fresh){blocker=fresh.error;return existing;}
+        if(JSON.stringify(fresh.card)!==JSON.stringify(preview.card)){blocker='The reviewed targets changed. Nothing was saved.';return existing;}
+        changed=true;return existing.map(c=>c.id===plan.original.id?fresh.card:c);
+      },guard);
+      if(blocker){setValidation(blocker);return;}
+      if(ok&&changed&&guard()){setFocusCard(plan.original.id);setDetailSection('plan');setRevealLearningPath(plan.original.id);setLearningPathReviewEpoch(v=>v+1);setEditing(null);setChatDeadline(undefined);setValidation('');clearMoves();}
+      else if(!ok&&currentRoadmapDeadline.current===plan)setValidation('Could not confirm the saved project. Reload Cards before retrying. Nothing was intentionally overwritten.');
+    }finally{roadmapDeadlineBusy.current=false;}
   }
 
   async function confirmDeadline() {
@@ -512,7 +553,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     if(move){libraryOffset.current=libraryTop.current;scroll.current?.scrollTo({y:libraryTop.current,animated:false});}
   },[]);
 
-  useLayoutEffect(()=>{if(deadlineReview)scroll.current?.scrollTo({y:0,animated:false});},[deadlineReview]);
+  useLayoutEffect(()=>{if(deadlineReview||roadmapDeadlineReview)scroll.current?.scrollTo({y:0,animated:false});},[deadlineReview,roadmapDeadlineReview]);
   useEffect(()=>{setAchievementEvidenceOpen(false);},[focusCard,detailSection,projects.ownerId]);
   useLayoutEffect(()=>{if(achievementEvidenceOpen)scroll.current?.scrollTo({y:0,animated:false});},[achievementEvidenceOpen]);
   const viewKey=calendarVisible?'calendar':libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:archiveReview?'archive-review:'+archiveReview.original.id:archivedCard?'archived:'+archivedCard.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
@@ -705,9 +746,9 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           onSave={async review=>{const result=await saveLearningRoadmap(review);if(result.ok){setFocusCard(review.original.id);setDetailSection('plan');setRevealLearningPath(review.original.id);setChatRoadmap(undefined);setRoadmapNotice('Learning roadmap saved. No tasks or rewards were added.');}return result;}}/>
       </View>}
       {editing && <View style={styles.card} testID={checkInOnly?'card-check-in-review':nextStepOnly?'card-next-step-review':projectDateOnly?'project-date-review':ordinaryReview?'ordinary-card-editor':undefined}>
-        {!deadlineReview&&<>
+        {!deadlineReview&&!roadmapDeadlineReview&&<>
         <Text accessibilityRole="header" style={styles.heading}>{checkInOnly?(editing.onlyCheckIn?'Review X check-in':'Review check-in from Chat'):nextStepOnly?'Review next step from Chat':chatDeadline?'Review '+deadlineKind+' date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
-        {chatDeadline&&!checkInOnly&&<Text style={styles.muted}>Current date: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. {nextStepOnly?'Only the next step can change.':projectDateOnly?'Only the project date can change.':'Only the exam date and reviewed study moves can change.'}</Text>}
+        {chatDeadline&&!checkInOnly&&<Text style={styles.muted}>Current date: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. {nextStepOnly?'Only the next step can change.':projectDateOnly?(roadmapConflicts?.length?'Only the project date and explicitly reviewed personal target dates can change.':'Only the project date can change.'):'Only the exam date and reviewed study moves can change.'}</Text>}
         {chatDeadlineStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved {deadlineKind} or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
         {checkInOnly&&checkInOriginal?<View style={styles.ordinaryFields}>
           <View style={[styles.editorIdentity,deadlineKind==='exam'?styles.examHero:styles.projectHero]}>
@@ -762,6 +803,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep => updateForm({nextStep})}
           placeholder="e.g. Practice recursion questions" placeholderTextColor={theme.colors.textMuted} style={[styles.input,nextStepOnly&&styles.multiline]} multiline={nextStepOnly} maxLength={200} editable={!saving&&(!chatDeadline||nextStepOnly)} /></>}
         </>}
+        {!!roadmapConflicts?.length&&<View style={[styles.editorSection,styles.editorDate]} testID="roadmap-deadline-conflict-summary">
+          <Text style={styles.editorDateLabel}>{roadmapConflicts.length} open roadmap target{roadmapConflicts.length===1?'':'s'} after the new deadline</Text>
+          <Text style={styles.muted}>Review which personal dates to keep or move before saving. Nothing changes yet.</Text>
+        </View>}
         {!!conflicts.length && <View style={styles.field}>
           <Text style={styles.label}>Study sessions after the new deadline</Text>
           <Text style={styles.muted}>Choose a new date for each unfinished session. Review them together with the exam date before anything changes.</Text>
@@ -800,9 +845,11 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           <Action label="Confirm exam and study moves" primary disabled={saving||!ready||chatDeadlineStale||ordinaryStale||deadlineLoadStale} onPress={()=>void confirmDeadline()}/>
           <View style={styles.row}><Action label="Back to date choices" secondary disabled={saving||ordinaryStale||chatDeadlineStale} onPress={()=>setDeadlineReview(null)}/>{!ordinaryStale&&<Action label="Cancel" disabled={saving} onPress={()=>{setEditing(null);setChatDeadline(undefined);setValidation('');clearMoves();}}/>}</View>
         </View>}
+        {roadmapDeadlineReview&&<RoadmapDeadlinePanel original={roadmapDeadlineReview.original} value={roadmapDeadlineReview.value} rows={roadmapDeadlineReview.rows} today={roadmapDeadlineReview.day} stale={roadmapDeadlineStale||ordinaryStale||chatDeadlineStale} saving={saving} onConfirm={choices=>void confirmRoadmapDeadline(choices)}
+          onBack={()=>{setRoadmapDeadlineReview(null);setValidation('');}} onCancel={()=>{setEditing(null);setChatDeadline(undefined);setValidation('');clearMoves();}}/>}
         {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
-        {!deadlineReview&&<View style={ordinaryReview?styles.editorFooter:styles.row}>
-          <Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':checkInOnly?(editing.form.checkInOn?'Save check-in date':'Clear check-in date'):nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary comfortable={checkInOnly} disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={() => void saveCard()} />
+        {!deadlineReview&&!roadmapDeadlineReview&&<View style={ordinaryReview?styles.editorFooter:styles.row}>
+          <Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':roadmapConflicts?.length?'Review affected roadmap targets':checkInOnly?(editing.form.checkInOn?'Save check-in date':'Clear check-in date'):nextStepOnly?'Save next step':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary comfortable={checkInOnly} disabled={saving||!ready||chatDeadlineStale||ordinaryStale} onPress={() => void saveCard()} />
           {!ordinaryStale&&<Action label="Cancel" comfortable={checkInOnly} disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />}
         </View>}
       </View>}
@@ -920,7 +967,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
-        {card.kind==='project'&&<LearningPathPanel card={card} initialOpen={revealLearningPath===card.id} initialSelectedStepId={calendarTarget?.cardId===card.id?calendarTarget.stepId:selectedCardId===card.id?initialLearningStepId:undefined} initialSelectionOrigin={calendarTarget?.cardId===card.id?'target-review':selectedCardId===card.id?initialLearningStepOrigin:undefined} owner={projects.ownerId} today={today} zone={projects.timeZone} ready={ready&&profileReady} saving={saving}
+        {card.kind==='project'&&<LearningPathPanel key={card.id+':'+learningPathReviewEpoch} card={card} initialOpen={revealLearningPath===card.id} initialSelectedStepId={calendarTarget?.cardId===card.id?calendarTarget.stepId:selectedCardId===card.id?initialLearningStepId:undefined} initialSelectionOrigin={calendarTarget?.cardId===card.id?'target-review':selectedCardId===card.id?initialLearningStepOrigin:undefined} owner={projects.ownerId} today={today} zone={projects.timeZone} ready={ready&&profileReady} saving={saving}
           onPlanStep={onPlanLearningStep?step=>onPlanLearningStep(card,step.id):undefined} planReceipt={learningTaskReceipt} onOpenPlannedDate={onOpenLearningDate} planActionReady={learningPlanActionsReady}
           onChange={async(change,reviewDay,reviewZone)=>{
             let changed=false,blocker='';

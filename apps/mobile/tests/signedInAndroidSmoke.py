@@ -1833,6 +1833,27 @@ def learning_roadmap_recall(review_free_study=True,current=None,today_home=False
         ui.scroll_find("FROM YOUR ROADMAP TARGETS");ui.scroll_find("Target today: "+arrays_target_label)
         assert ui.scroll_find("Complete learning: Arrays").get("enabled")=="true"
         ui.capture("native-home-roadmap-exact");button("Home");ui.find("0 Coins")
+        # Same actual saved path: an earlier project deadline is reviewed
+        # before the open future Lists target is kept. No task or checkmark.
+        button("Cards",scroll=True);button("Open card: Cedar roadmap",scroll=True)
+        ui.study_card_section("Overview");button("Edit Cedar roadmap",scroll=True)
+        new_deadline=native_now().date().isoformat()
+        fill("Deadline",new_deadline,clear=True);button("Review affected roadmap targets",scroll=True)
+        ui.scroll_find("Review affected roadmap targets");ui.scroll_find("Saved target: "+lists_target_label,exact=False)
+        assert ui.scroll_find("Confirm project date and targets").get("enabled")=="false"
+        button("Keep all original target dates",scroll=True);ui.scroll_find("0 moved · 1 kept")
+        ui.capture("native-roadmap-deadline-keep-review");button("Confirm project date and targets",scroll=True)
+        ui.scroll_find("After project deadline",exact=False);ui.capture("native-roadmap-deadline-kept")
+        # Restore the original undated project, then verify the named X
+        # route opens the identical review and cancel preserves the path.
+        ui.study_card_section("Overview");button("Edit Cedar roadmap",scroll=True)
+        button("Clear date",scroll=True);button("Save card",scroll=True);ui.scroll_find("Cedar roadmap")
+        button("Home");button("Chat with X",scroll=True)
+        fill_chat_command("Move project Cedar roadmap to "+new_deadline);button("Send message")
+        button("Review affected roadmap targets",scroll=True);ui.scroll_find("Saved target: "+lists_target_label,exact=False)
+        button("Move target: Lists",scroll=True);fill("New target date for Lists",new_deadline,clear=True)
+        ui.scroll_find("1 moved · 0 kept");ui.capture("native-roadmap-deadline-x-review")
+        button("Cancel",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     restart_online_owner("Fresh Cedar","native-roadmap-cold-offline-transport");button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");ui.study_card_section("Plan");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
