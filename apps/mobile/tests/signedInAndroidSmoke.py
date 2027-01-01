@@ -232,7 +232,7 @@ def checked_scrolled(label, expected):
 
 
 def absent(label):
-    assert not ui.matching_node(ui.ui_tree(), label, exact=False, checkable=False), f"Different account's text appeared: {label}"
+    assert ui.matching_node(ui.ui_tree(), label, exact=False, checkable=False) is None, f"Different account's text appeared: {label}"
 
 
 def profile_settings_peer():
@@ -381,7 +381,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
         ui.capture("native-offline-privacy-controls");button("Privacy");ui.find("Privacy checkup")
         button("Your data");button("Plan");ui.find("Agenda unavailable",timeout=35)
         ui.scroll_find(task_title)
-        assert not ui.matching_node(ui.ui_tree(), task_title, exact=False, checkable=True), "Cached task is read-only"
+        assert ui.matching_node(ui.ui_tree(), task_title, exact=False, checkable=True) is None, "Cached task is read-only"
         ui.capture("offline-confirmed-agenda")
         move_day=(native_now().date()+timedelta(days=1)).isoformat()
         button("Record edit note for "+task_title,scroll=True)
@@ -395,7 +395,7 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
         ui.capture("offline-move-note")
         button("Record completion intention for "+task_title,scroll=True)
         ui.scroll_find("Intention recorded on this device.",exact=False)
-        assert not ui.matching_node(ui.ui_tree(),task_title,exact=False,checkable=True),"Offline intention cannot create a false checkmark"
+        assert ui.matching_node(ui.ui_tree(),task_title,exact=False,checkable=True) is None,"Offline intention cannot create a false checkmark"
         ui.capture("offline-status-intention")
         button("Go to task drafts",scroll=True)
         ui.find("Task drafts on this device",timeout=35)
@@ -435,11 +435,11 @@ def offline_agenda(task_title="Cedar private task", draft_title="Offline cedar n
         ui.scroll_find("Current calendar: "+str(current_day.day)+" "+current_day.strftime("%b %Y")+" · UTC",exact=False)
         button("Review live edit for "+task_title,scroll=True)
         ui.scroll_find("The profile day or time zone changed. Discard this note and review the current task.")
-        assert not ui.matching_node(ui.ui_tree(),"Save reviewed changes",exact=True,checkable=False), "Older note opened an actionable editor"
+        assert ui.matching_node(ui.ui_tree(),"Save reviewed changes",exact=True,checkable=False) is None, "Older note opened an actionable editor"
         ui.capture("offline-rollover-edit-refused")
         button("Check live task "+task_title,scroll=True)
         ui.scroll_find("The original profile day or time zone has changed.",exact=False)
-        assert not ui.matching_node(ui.ui_tree(),"Apply completion for "+task_title,exact=True,checkable=False), "Older check exposed Apply"
+        assert ui.matching_node(ui.ui_tree(),"Apply completion for "+task_title,exact=True,checkable=False) is None, "Older check exposed Apply"
         ui.capture("offline-rollover-check-refused")
         button("Discard edit note for "+task_title,scroll=True)
         button("Discard intention for "+task_title,scroll=True)
@@ -1042,7 +1042,7 @@ def prayer_break():
     ui.scroll_find("Prayer break reserved in protected time. No prayer was marked and no alert was created.")
     button("Agenda")
     ui.scroll_find(name+" prayer break")
-    assert not ui.matching_node(ui.ui_tree(),name+" prayer break",exact=False,checkable=True), "Prayer break is not a checkable reward task"
+    assert ui.matching_node(ui.ui_tree(),name+" prayer break",exact=False,checkable=True) is None, "Prayer break is not a checkable reward task"
     ui.capture("saved-prayer-reservation")
     button("← Home")
     ui.find("0 Coins")
@@ -1066,7 +1066,7 @@ def prayer_break():
     ui.scroll_find("No saved prayer windows for this date.",exact=False)
     button("Preview calculated prayer windows",scroll=True)
     ui.scroll_find("Calculated preview · not saved");ui.scroll_find("05:00 – 06:30")
-    assert not ui.matching_node(ui.ui_tree(),"Fajr",exact=True,checkable=True)
+    assert ui.matching_node(ui.ui_tree(),"Fajr",exact=True,checkable=True) is None
     ui.capture("native-future-prayer-preview");button("Chat");button("Home");ui.find("0 Coins")
     sign_out()
     ui.launch_clean_qa()
@@ -1178,7 +1178,7 @@ def quick_chat_tools():
     fill_chat_command("Not right now");button("Send message")
     ui.wait_scrolled_either(["Okay. We can leave it there.","No problem.","Fair enough.","Alright, no more questions.","Sure. No pressure.","Okay. Another time, if you want."])
     ui.capture("native-social-followup")
-    assert not ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False) is None
     print("PASS: installed X contextual social follow-up and respectful decline without a task review.",flush=True)
     # Grounded relationship conversation remains a local, non-planner turn.
     fill_chat_command("I feel left out");button("Send message")
@@ -1195,7 +1195,7 @@ def quick_chat_tools():
       "If you want to talk, try a simple “I felt left out earlier.” You don’t have to ask them to change who they spend time with.",
       "Give yourself a little time, then decide what contact feels comfortable. You don’t have to make a permanent decision right now."])
     ui.capture("native-social-nuance")
-    assert not ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False) is None
     fill_chat_command("Not right now");button("Send message")
     ui.wait_scrolled_either(["Okay. We can leave it there.","No problem.","Fair enough.","Alright, no more questions.","Sure. No pressure.","Okay. Another time, if you want."])
     # Reproduce the real user-led story path through the installed composer.
@@ -1214,7 +1214,7 @@ def quick_chat_tools():
     fill_chat_command("You didn't laugh");button("Send message")
     ui.wait_scrolled_either(["I don’t want to fake a laugh. My offline replies can follow the storytelling cues, but not judge every punchline.","I can keep up with the turns, but I can’t honestly judge the whole story with these offline replies.","I won’t pretend I understood every detail. I’d rather give you an honest reaction than a random laugh."])
     ui.capture("native-story-honest-ending")
-    assert not ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False) is None
     print("PASS: installed user-led story cues and honest ending without a task review.",flush=True)
     fill_chat_command("Pause X for 15 minutes");button("Send message")
     ui.scroll_find("Quiet break with X");ui.scroll_find("15 minute quiet break")
@@ -1224,7 +1224,7 @@ def quick_chat_tools():
     button("Close settings");ui.scroll_find("X quiet ·",exact=False)
     ui.launch_clean_qa();ui.find("Fresh Cedar");ui.scroll_find("X quiet ·",exact=False)
     ui.capture("native-quiet-break-cold");button("End quiet break",scroll=True);ui.find("Fresh Cedar")
-    assert not ui.matching_node(ui.ui_tree(),"X quiet ·",exact=False,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"X quiet ·",exact=False,checkable=False) is None
     button("Chat with X",scroll=True);ui.find("Message X")
     button("Quick actions");button("Check-ins")
     ui.scroll_find("Morning check-in");ui.capture("chat-quick-tools-after-message")
@@ -1355,14 +1355,14 @@ def quick_chat_tools():
     button("Send private listening message");ui.scroll_find("Fictional native private listening story");ui.scroll_find("Mm-hm.")
     ui.capture("native-private-listening-story");button("End private listening")
     ui.find("Message X");assert ui.editable_input("Message X").get("text")=="Native unsent draft"
-    assert not ui.matching_node(ui.ui_tree(),"Fictional native private listening story",exact=False,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Fictional native private listening story",exact=False,checkable=False) is None
     button("Chat history");ui.scroll_find("History is on · Saved on this device")
     ui.capture("chat-local-history-enabled")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
     ui.scroll_find("Earlier saved messages · read-only")
     ui.scroll_find("Hello X");ui.scroll_find("I am bored")
     assert ui.editable_input("Message X").get("text")=="Native unsent draft"
-    assert not ui.matching_node(ui.ui_tree(),"Fictional native private listening story",exact=False,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Fictional native private listening story",exact=False,checkable=False) is None
     ui.capture("chat-local-history-restart")
     button("Chat history");button("Browse saved messages",scroll=True)
     fill("Search saved messages","Hello X",clear=True,dismiss=False,verify_focus=True)
@@ -1376,7 +1376,7 @@ def quick_chat_tools():
     assert selected is not None and selected.get("checked")=="false"
     ui.touch(selected);button("Review private copy (1)",scroll=True);ui.scroll_find("Review private chat copy")
     ui.scroll_find("1 selected · private text copy");ui.scroll_find("Hello X")
-    assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False) is None
     ui.capture("native-chat-copy-review")
     folder="/sdcard/Download/LifeQuestChatCopyQA";ui.adb("shell","mkdir","-p",folder)
     button("Save private text file",scroll=True)
@@ -1430,7 +1430,7 @@ def quick_chat_tools():
     button("Settings");button("Your data & privacy",scroll=True);button("Privacy checkup",scroll=True)
     ui.scroll_find("Off on this device");ui.capture("native-privacy-checkup")
     button("Manage saved chat",scroll=True);ui.scroll_find("History is off");ui.find("Saved chat")
-    assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False) is None
     ui.capture("native-privacy-saved-chat");button("Privacy")
     button("Review memory permissions",scroll=True);ui.find("X’s memory");button("Privacy")
     button("Review local AI settings",scroll=True);ui.scroll_find("Optional local AI")
@@ -1617,7 +1617,7 @@ def multi_day_study(review_free_study=False,study_only=False):
         fill("Rest minutes","0",clear=True);fill("Free minutes after rest","15",clear=True)
         button("See what fits",scroll=True);ui.scroll_find("If you want to study, “Cedar direct focus” (1 min)",exact=False)
         ui.capture("free-study-home-checkin")
-        ui.scroll_find("Cedar direct focus · 1 min");button("Open saved study block",scroll=True);ui.scroll_find("Suggested saved entry");ui.scroll_find("Cedar direct focus");assert not ui.matching_node(ui.ui_tree(),"Complete study: Cedar direct focus",exact=True,checkable=True), "Check-in review must not start or mark study";ui.capture("free-study-home-checkin-exact");button("← Chat");ui.find("Message X")
+        ui.scroll_find("Cedar direct focus · 1 min");button("Open saved study block",scroll=True);ui.scroll_find("Suggested saved entry");ui.scroll_find("Cedar direct focus");assert ui.matching_node(ui.ui_tree(),"Complete study: Cedar direct focus",exact=True,checkable=True) is None, "Check-in review must not start or mark study";ui.capture("free-study-home-checkin-exact");button("← Chat");ui.find("Message X")
         fill("Message X","What can I do in 15 minutes",clear=True);button("Send message")
         ui.scroll_find("Cedar direct focus · 1 min");ui.capture("free-study-x-recommendation")
         button("Review study focus",scroll=True);ui.scroll_find("Study focus");ui.scroll_find("Cedar direct focus")
@@ -2035,7 +2035,7 @@ def learning_roadmap_recall(review_free_study=True,current=None,today_home=False
     button("Practise early 1: Cedar roadmap",scroll=True);ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True)
     ui.scroll_find("Selected date recall");ui.scroll_find("0 due · 1 total")
     ui.scroll_find("Questions scheduled for",exact=False)
-    assert not ui.matching_node(ui.ui_tree(),"Add question",exact=True,checkable=False),"Selected date practice must not open the whole card editor"
+    assert ui.matching_node(ui.ui_tree(),"Add question",exact=True,checkable=False) is None,"Selected date practice must not open the whole card editor"
     ui.capture("recall-week-early-detail")
     button("Back to recall week",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X due recall handoff, explicit chosen question, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
@@ -2388,11 +2388,11 @@ def project_chat_capture():
     # Preserve the original Agenda grammar even when a title ends in a
     # card-kind word. This is the actual 92905c6 hosted browser regression.
     fill_chat_command("Mark Future exam done");button("Send message")
-    if ui.matching_node(ui.ui_tree(),"Jump to latest message",exact=True,checkable=False):
+    if ui.matching_node(ui.ui_tree(),"Jump to latest message",exact=True,checkable=False) is not None:
         button("Jump to latest message")
     ui.scroll_find("I couldn’t find that exact task in today’s Agenda.",exact=False)
-    assert not ui.matching_node(ui.ui_tree(),"Confirm card completion",exact=True,checkable=False)
-    assert not ui.matching_node(ui.ui_tree(),"Confirm completion",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Confirm card completion",exact=True,checkable=False) is None
+    assert ui.matching_node(ui.ui_tree(),"Confirm completion",exact=True,checkable=False) is None
     ui.capture("native-task-name-ending-exam-refused")
     button("Home");ui.find("0 Coins")
     print("PASS: installed natural card closure and reopen, actual cancel/confirm, exact Agenda suffix refusal and unchanged wallet.",flush=True)
@@ -2412,7 +2412,7 @@ def project_chat_capture():
     assert not ui.launch_error(output),output
     assert ui.adb("shell","pidof",ui.PACKAGE).decode().strip()==before_pid,"Warm focus return must not restart the process"
     ui.find("Card focus");ui.scroll_find("Project · Cedar batch project");ui.scroll_find("Start 15 minute focus")
-    assert not ui.matching_node(ui.ui_tree(),"Pause focus",exact=True,checkable=False),"Returning cannot start the timer"
+    assert ui.matching_node(ui.ui_tree(),"Pause focus",exact=True,checkable=False) is None,"Returning cannot start the timer"
     ui.capture("native-named-focus-warm-return");button("Back to Chat");ui.find("Message X")
     fill_chat_command("Focus for 15 minutes on project Cedar batch project");button("Send message")
     ui.find("Card focus");ui.scroll_find("Project · Cedar batch project")
@@ -2441,10 +2441,10 @@ def project_chat_capture():
     # title contained a second unquoted "tomorrow". Preserve that ambiguity
     # check, then explicitly author a clean title as a separate new request.
     fill_chat_command("Add tasks: Cedar tomorrow notes tomorrow; Cedar later review on "+later.isoformat());button("Send message")
-    if ui.matching_node(ui.ui_tree(),"Jump to latest message",exact=True,checkable=False):
+    if ui.matching_node(ui.ui_tree(),"Jump to latest message",exact=True,checkable=False) is not None:
         button("Jump to latest message")
     ui.scroll_find("List two to eight tasks separated by semicolons",exact=False)
-    assert not ui.matching_node(ui.ui_tree(),"Go to task review",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Go to task review",exact=True,checkable=False) is None
     ui.capture("native-dated-task-ambiguous-refusal")
     fill_chat_command("Add tasks: Cedar biology notes tomorrow; Cedar later review on "+later.isoformat());button("Send message")
     # A long conversation can leave even the latest review heading above
@@ -2613,7 +2613,7 @@ def document_node(labels,timeout=25,scroll=False):
 # These are isolated emulator fixtures, not arbitrary user paths. API 36 may
 # reopen the folder chooser at the physical directory used by a previous text
 # picker. Its disabled ancestor breadcrumbs are not directory rows or buttons.
-FIXTURE_FOLDER_NAMES={"LifeQuestFolderQA","LifeQuestTextQA","LifeQuestRecallSheetQA","LifeQuestPlanCopyQA"}
+FIXTURE_FOLDER_NAMES={"LifeQuestFolderQA","LifeQuestTextQA","LifeQuestRecallSheetQA","LifeQuestPlanCopyQA","LifeQuestChatCopyQA"}
 
 
 def folder_picker_breadcrumbs(tree):
@@ -3470,7 +3470,7 @@ def native_agenda_estimate_repair():
     button("Plan or rest",scroll=True);ui.scroll_find("LOOKING BEYOND THIS GAP");ui.capture("native-free-time-hierarchy")
     button("Rest",scroll=True);ui.scroll_find("Take a break. Your tasks will still be here.");ui.capture("native-free-time-rest")
     button("Plan the rest of today",scroll=True);ui.scroll_find("No estimated minutes")
-    assert not ui.matching_node(ui.ui_tree(),"Take a break. Your tasks will still be here.",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Take a break. Your tasks will still be here.",exact=True,checkable=False) is None
     button("Suggest work for 25 minutes",scroll=True)
     button("Review tasks needing details",scroll=True)
     ui.scroll_find("Open · Needs details");ui.scroll_find("Showing 1 of 1 tasks");checked("River private task",False)
@@ -3504,7 +3504,7 @@ def native_agenda_estimate_repair():
     # Verify the explicit unscheduled state, not a fictitious suggestion.
     if remaining_minutes<23:
         ui.scroll_find("Doesn’t fit today");ui.scroll_find("River private task")
-        assert not ui.matching_node(ui.ui_tree(),"No estimated minutes",exact=True,checkable=False)
+        assert ui.matching_node(ui.ui_tree(),"No estimated minutes",exact=True,checkable=False) is None
     else:
         ui.scroll_find("· Suggestion",exact=False)
     ui.capture("native-agenda-repaired-estimate")
@@ -3575,7 +3575,7 @@ def account_phase():
         ui.find("— Coins");ui.find("— XP");ui.find("Lv.—")
         ui.find("River private task",exact=False)
         ui.capture("native-progression-outage")
-        assert not ui.matching_node(ui.ui_tree(),"0 Coins",exact=True),"Unverified balance must not look like zero"
+        assert ui.matching_node(ui.ui_tree(),"0 Coins",exact=True,checkable=False) is None,"Unverified balance must not look like zero"
         button("Open player profile");ui.scroll_find("Waiting for verified saved progression. No level or balance is assumed.")
         button("Home");ui.find("— Coins")
     finally:progression_fault(False)
@@ -3839,7 +3839,7 @@ def delayed_study_entry():
     # Actual installed artifact confirms the complete user-facing response,
     # not a standalone sentence. Require the exact text and closed choice.
     ui.scroll_find("Alright. You can take your time. Nothing changed.")
-    assert not ui.matching_node(ui.ui_tree(),"Review one missed study session",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Review one missed study session",exact=True,checkable=False) is None
     ui.capture("gentle-return-dismissed")
     fill("Message X","I am late leaving class",clear=True);button("Send message")
     ui.scroll_find("Review delayed study");ui.scroll_find("Which block needs to move?")
@@ -3871,7 +3871,7 @@ def native_free_learning_path():
     fill_chat_command("What should I do with 25 minutes?");button("Send message");assert_result_keyboard_closed()
     ui.scroll_find("River worksheet review · 10 min");button("Open saved task",scroll=True)
     ui.scroll_find("Suggested saved entry");node=ui.scroll_find("Open River worksheet review · Task",exact=False)
-    assert not ui.matching_node(ui.ui_tree(),"Complete task: River worksheet review",exact=True,checkable=True)
+    assert ui.matching_node(ui.ui_tree(),"Complete task: River worksheet review",exact=True,checkable=True) is None
     ui.capture("native-spare-task-x-exact");button(node.get("content-desc"),scroll=True)
     ui.scroll_find("Review saved task");assert ui.editable_input("Task title").get("text")=="River worksheet review"
     button("Close");button("← Chat");button("Home");button("Agenda")
@@ -3986,7 +3986,7 @@ def focused_gift_keepsakes():
     button("Back to shelf");ui.find("Inspect First steps")
     button("Back to room");ui.find("X’s room")
     button("Drawer");ui.find("The drawer")
-    assert not ui.matching_node(ui.ui_tree(),"Mochi in X’s room",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Mochi in X’s room",exact=True,checkable=False) is None
     button("Inspect gift keepsakes in the drawer");ui.scroll_find("1/3 pieces")
     button("Read page 1: A small thing",scroll=True);ui.scroll_find("A small thing")
     ui.capture("gift-keepsakes-in-drawer")
@@ -4004,7 +4004,7 @@ def focused_gift_keepsakes():
     ui.capture("gift-keepsake-earned");button("← Back to today’s post",scroll=True)
     ui.scroll_find("Today’s gift is collected.");ui.capture("gift-collected-post")
     button("Back to room");ui.find("X’s room")
-    assert not ui.matching_node(ui.ui_tree(),"Daily gift on the shelf",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Daily gift on the shelf",exact=True,checkable=False) is None
     ui.launch_clean_qa();ui.find("Gift Rowan");ui.find("55 Coins")
     button("X's room",scroll=True);ui.find("Mochi in X’s room");button("‹ Home")
     button("Daily gift",scroll=True);ui.scroll_find("Today’s gift is collected.")
@@ -4400,7 +4400,7 @@ def focused_task_plan_advice():
     button("Agenda");button("Plan or rest");button("Suggest work for 25 minutes",scroll=True)
     guard="Your focus timer for “Focus guard QA” is still running. I won’t suggest another task until it ends or you pause it."
     ui.scroll_find("FOCUS TIMER RUNNING");ui.scroll_find(guard);ui.capture("native-quick-work-focus-held")
-    assert not ui.matching_node(ui.ui_tree(),"Suggest work for 25 minutes",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Suggest work for 25 minutes",exact=True,checkable=False) is None
     button("← Home");button("Chat with X",scroll=True);fill_chat_command("What can I do in 25 minutes");button("Send message")
     assert_result_keyboard_closed();ui.scroll_find(guard);ui.capture("native-X-focus-held")
     button("Home");ui.find("0 Coins")
@@ -4573,7 +4573,7 @@ def native_study_order():
     button("Open Agenda timeline",scroll=True);ui.scroll_find("Agenda for "+datetime.fromisoformat(day).strftime("%-d %b %Y"))
     button("Show card-only study",scroll=True);ui.scroll_find("Card only · open its card")
     row="Open Cedar card-only notes · Study · Cedar earlier order · Card only"
-    ui.scroll_find(row);assert not ui.matching_node(ui.ui_tree(),"Complete study: Cedar card-only notes",exact=True,checkable=True)
+    ui.scroll_find(row);assert ui.matching_node(ui.ui_tree(),"Complete study: Cedar card-only notes",exact=True,checkable=True) is None
     ui.capture("native-card-only-timeline");button("Hide card-only study",scroll=True);absent(row)
     button("Show card-only study",scroll=True);button(row,scroll=True);ui.scroll_find("Cedar earlier order")
     button("Weekly study plan",scroll=True);ui.scroll_find("Cedar card-only notes")
@@ -4622,7 +4622,7 @@ def native_study_order():
     assert ui.editable_input("Schedule time").get("text","") in ("","No fixed time")
     ui.scroll_find("Future routine review");ui.capture("native-exact-named-routine-review")
     button("Close");ui.find("Message X")
-    fill_chat_command("Show my saved plan for the next 30 days");button("Send message");assert_result_keyboard_closed()
+    fill_chat_command("Show my saved plan for the next 30 days");button("Send message");assert_result_keyboard_closed(focused_month=True)
     ui.find("Your next 30 days");ui.scroll_find("Verified saved dates")
     button("Next seven dates",scroll=True);ui.scroll_find(far_label);ui.scroll_find("1 one-off task start");ui.scroll_find("1 repeating plan");ui.scroll_find("2 study sessions")
     ui.capture("native-30-day-plan-sources");button("Open saved date "+far_label,scroll=True)
@@ -5047,15 +5047,15 @@ def private_reminder_chat():
     fill_care_command("Show my saved plan on "+future.strftime("%b %d, %Y"));button("Send message")
     ui.scroll_find("Private reminders");button("Show private reminder times",scroll=True)
     ui.scroll_find("08:15");ui.scroll_find("Private reminder")
-    assert not ui.matching_node(ui.ui_tree(),"Synthetic future private label",exact=False,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Synthetic future private label",exact=False,checkable=False) is None
     ui.capture("native-later-private-reminder-time");button("Hide private reminder times",scroll=True)
-    assert not ui.matching_node(ui.ui_tree(),"08:15",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"08:15",exact=True,checkable=False) is None
     button("Chat");ui.find("Message X")
     fill_care_command("Open private reminders");button("Send message")
     button("Saved schedules");ui.find("Your instructions only");ui.capture("private-reminder-saved-entry")
     ui.scroll_find("Synthetic private reminder · Scheduled");ui.capture("private-reminder-saved-list")
     button("Paused & ended",scroll=True);ui.scroll_find("No reminders match this filter.")
-    assert not ui.matching_node(ui.ui_tree(),"Synthetic private reminder · Scheduled",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Synthetic private reminder · Scheduled",exact=True,checkable=False) is None
     button("Active & future",scroll=True);ui.scroll_find("Synthetic private reminder · Scheduled")
     ui.capture("private-reminder-current-filter");button("All",scroll=True)
     # Verify the actual pending OS alarms, not just the saved schedule.
@@ -5100,7 +5100,7 @@ def private_reminder_chat():
     ui.scroll_find("Synthetic replacement reminder · Scheduled")
     ui.capture("native-medication-replacement-saved")
     button("Paused & ended",scroll=True);ui.scroll_find("Synthetic private reminder · Replaced")
-    assert not ui.matching_node(ui.ui_tree(),"Resume reminder: Synthetic private reminder",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Resume reminder: Synthetic private reminder",exact=True,checkable=False) is None
     ui.capture("native-medication-replacement-retired")
     replacement_alarm=datetime.fromisoformat(replacement_day+"T18:10:00+00:00")
     wait_medication_alarms([(original_alarm,False),(replacement_alarm,True),
@@ -5110,7 +5110,7 @@ def private_reminder_chat():
     summary=ui.scroll_find("verified pending alert",exact=False)
     assert re.match(r"^[1-9][0-9]* verified pending alerts?$",summary.get("text") or summary.get("content-desc") or ""), "No verified native private alert"
     ui.scroll_find(replacement_alarm.strftime("%-d %b %Y")+" · 18:10")
-    assert not ui.matching_node(ui.ui_tree(),original_alarm.strftime("%-d %b %Y")+" · 09:00",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),original_alarm.strftime("%-d %b %Y")+" · 09:00",exact=True,checkable=False) is None
     ui.capture("native-private-pending-queue-after")
     button("Close private alert check",scroll=True)
 
@@ -5163,10 +5163,10 @@ def private_reminder_chat():
     ui.capture("private-daily-care-restart")
     button("7-day history",scroll=True);ui.scroll_find("Your 7-day history")
     ui.scroll_find("250 mL");ui.scroll_find("1 of 7 dates");ui.scroll_find("Not logged")
-    assert not ui.matching_node(ui.ui_tree(),"Record water",exact=True,checkable=False),"Day actions must not crowd the private history"
+    assert ui.matching_node(ui.ui_tree(),"Record water",exact=True,checkable=False) is None,"Day actions must not crowd the private history"
     ui.capture("private-daily-care-week-history")
     button("Earlier 7 days",scroll=True);ui.scroll_find("0 of 7 dates")
-    assert not ui.matching_node(ui.ui_tree(),"250 mL",exact=True,checkable=False),"Earlier empty week must not display the current week's amount"
+    assert ui.matching_node(ui.ui_tree(),"250 mL",exact=True,checkable=False) is None,"Earlier empty week must not display the current week's amount"
     button("Latest 7 days",scroll=True);ui.scroll_find("250 mL")
     button("Day",scroll=True);verify_exact_water_day();ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-week-return")
@@ -5202,7 +5202,7 @@ def private_reminder_chat():
     fill_chat_command("Show my daily care history for the last 14 days ending on "+exact_care_day);button("Send message")
     ui.scroll_find("Your 14-day history")
     ui.scroll_find((end-timedelta(days=13)).strftime("%-d %b %Y")+" – "+end.strftime("%-d %b %Y"))
-    assert not ui.matching_node(ui.ui_tree(),"Record water",exact=True,checkable=False),"Period read must not open an editor"
+    assert ui.matching_node(ui.ui_tree(),"Record water",exact=True,checkable=False) is None,"Period read must not open an editor"
     button("Chat");ui.find("Message X")
     fill_care_command("I had lunch now");button("Send message")
     ui.scroll_find("Record meal");assert ui.editable_input("Meal date").get("text")==exact_care_day
@@ -5214,7 +5214,7 @@ def private_reminder_chat():
     button("Chat");ui.find("Message X")
     fill_care_command("Morning check-in");button("Send message");ui.find("Morning check-in")
     ui.find("Save private check-in");ui.find("How are you starting today?");ui.find("Energy low");ui.capture("native-morning-reflection-first")
-    assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
+    assert ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False) is None, "Hidden Chat composer is not accessible during the check-in"
     button("Energy low",scroll=True);fill("Private check-in note","Need quiet time",clear=True)
     button("Review yesterday in Day history",scroll=True);ui.scroll_find("Saved Agenda history")
     ui.capture("morning-yesterday-history");button("← Chat")
@@ -5229,7 +5229,7 @@ def private_reminder_chat():
     button("Close check-in");ui.scroll_find("Saved your private check-in on this device.",exact=False)
     fill_care_command("Daily review history");button("Send message");ui.scroll_find("Need quiet time");ui.scroll_find("Saved in UTC")
     button("Evening",scroll=True);ui.scroll_find("No saved check-ins match this filter.")
-    assert not ui.matching_node(ui.ui_tree(),"Need quiet time",exact=True,checkable=False)
+    assert ui.matching_node(ui.ui_tree(),"Need quiet time",exact=True,checkable=False) is None
     button("Morning",scroll=True);ui.scroll_find("Need quiet time");ui.capture("focused-checkin-history")
     button("Close check-in");button("Home")
     button("Progress journal",scroll=True);button("Day by day");button("Days with records",scroll=True)
@@ -5605,14 +5605,66 @@ def result_composer_clear(tree,display_height):
     return bool(bounds and bounds[3]>=display_height*.85 and bounds[3]<=display_height)
 
 
-def assert_result_keyboard_closed():
+def month_result_keyboard_clear(tree,display_height):
+    """Verify the exact full-screen month review, where Chat is hidden.
+
+    On actual API36 artifacts from 3075e0a and c31c8c3, the thread is
+    intentionally removed from accessibility, the month panel occupies the
+    restored viewport [0,86][320,616] on a 640px display, and there is no
+    composer node. The default composer assertion is correct for an inline
+    result, not this focused route. Require the actual route, visible header
+    and controls, no exposed composer/focused editor/IME and full geometry.
+    """
+    nodes=list(tree.iter("node"))
+    if any((n.get("package","").lower().endswith("inputmethod") or
+            ".inputmethod." in n.get("package","").lower()) and ui.visible_bounds(n) for n in nodes):return False
+    if any(n.get("class")=="android.widget.EditText" and
+           (n.get("focused")=="true" or n.get("content-desc")=="Message X") for n in nodes):return False
+    def unique(scope,*,resource=None,text=None,description=None):
+        matches=[n for n in scope.iter("node") if n.get("package")==ui.PACKAGE and ui.visible_bounds(n) and
+                 (resource is None or n.get("resource-id")==resource) and
+                 (text is None or n.get("text")==text) and
+                 (description is None or n.get("content-desc")==description)]
+        return matches[0] if len(matches)==1 else None
+    # The app live-accessibility snapshot flattens these nodes into the
+    # same real route stage (the standard UIAutomator tree may nest them).
+    stage=unique(tree,resource="lifequest-route-stage")
+    if stage is None:return False
+    chat=unique(stage,resource="x-chat-screen")
+    if chat is None:return False
+    header=unique(stage,resource="blue-hour-screen-header")
+    panel=unique(stage,resource="month-life-overview")
+    if header is None or panel is None:return False
+    close=unique(stage,description="Close 30-day overview")
+    title=unique(stage,text="30-day overview")
+    next_date=unique(stage,description="Next seven dates")
+    previous_date=unique(stage,description="Previous seven dates")
+    if close is None or title is None or next_date is None or previous_date is None:return False
+    if close.get("enabled")!="true":return False
+    cr=ui.visible_bounds(chat);hr=ui.visible_bounds(header);pr=ui.visible_bounds(panel)
+    sr=ui.visible_bounds(stage)
+    if not cr or not hr or not pr or sr!=cr:return False
+    # Same full-height lower-bound used by the inline assertion; additionally
+    # require both the exact content surface and its containing Chat viewport
+    # to extend to the same restored bottom. A keyboard-clipped panel fails.
+    if not (cr[1]<=display_height*.15 and cr[3]>=display_height*.85 and cr[3]<=display_height and
+            hr[1]==cr[1] and pr[1]==hr[3] and pr[3]==cr[3] and pr[3]-pr[1]>=display_height*.65):
+        return False
+    def within(node,bounds):
+        x,y,r,b=ui.visible_bounds(node)
+        return bounds[0]<=x<r<=bounds[2] and bounds[1]<=y<b<=bounds[3]
+    return within(close,hr) and within(title,hr) and within(next_date,pr) and within(previous_date,pr)
+
+
+def assert_result_keyboard_closed(*,focused_month=False):
     display=ui.adb("shell","wm","size").decode(errors="replace")
     sizes=re.findall(r"size:\s*(\d+)x(\d+)",display)
     assert sizes,"Cannot verify emulator display geometry"
     height=int(sizes[-1][1])
     until=time.monotonic()+15
     while time.monotonic()<until:
-        if result_composer_clear(ui.ui_tree(),height):return
+        tree=ui.ui_tree()
+        if (month_result_keyboard_clear(tree,height) if focused_month else result_composer_clear(tree,height)):return
         time.sleep(.25)
     raise AssertionError("Review/result did not release composer focus or restore the full viewport")
 
@@ -5801,7 +5853,7 @@ def planner_reminders_phase():
     button("Save changes",scroll=True)
     deadline=time.monotonic()+20
     while time.monotonic()<deadline:
-        if not ui.matching_node(ui.ui_tree(),"Profile & Settings",exact=True,checkable=False):break
+        if ui.matching_node(ui.ui_tree(),"Profile & Settings",exact=True,checkable=False) is None:break
         time.sleep(.25)
     else:raise AssertionError("Settings did not close after confirmed reminder save")
     ui.find("Returning River")

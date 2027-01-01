@@ -10,6 +10,105 @@ from unittest.mock import Mock,patch
 import signedInAndroidSmoke as smoke
 
 class NativePhaseFixture(unittest.TestCase):
+    def test_account_wallet_absence_uses_real_matcher_and_rejects_visible_false_zero(self):
+        # Execute the actual assertion AST, so removing the assertion or
+        # using a signature that fails before checking the real row is caught.
+        source=ast.parse(Path(smoke.__file__).read_text())
+        account=next(node for node in source.body if isinstance(node,ast.FunctionDef) and node.name=="account_phase")
+        assertions=[node for node in ast.walk(account) if isinstance(node,ast.Assert)
+                    and isinstance(node.msg,ast.Constant) and node.msg.value=="Unverified balance must not look like zero"]
+        self.assertEqual(len(assertions),1)
+        assertion=compile(ast.fix_missing_locations(ast.Module(body=assertions,type_ignores=[])),"wallet-absence","exec")
+        verified_outage=ET.fromstring('<hierarchy><node text="— Coins" bounds="[1,10][80,36]"/></hierarchy>')
+        false_zero=ET.fromstring('<hierarchy><node text="0 Coins" bounds="[1,10][80,36]"/></hierarchy>')
+        with patch.object(smoke.ui,"ui_tree",return_value=verified_outage):
+            exec(assertion,{"ui":smoke.ui})
+        with patch.object(smoke.ui,"ui_tree",return_value=false_zero):
+            with self.assertRaisesRegex(AssertionError,"Unverified balance must not look like zero"):
+                exec(assertion,{"ui":smoke.ui})
+        # No hidden signature errors elsewhere in the same runner.
+        omissions=[node.lineno for node in ast.walk(source) if isinstance(node,ast.Call)
+                   and isinstance(node.func,ast.Attribute) and node.func.attr=="matching_node"
+                   and not {"exact","checkable"}<={kw.arg for kw in node.keywords}]
+        self.assertEqual(omissions,[])
+        # An Element with no children is falsey; every direct node-existence
+        # predicate must explicitly test None, not Element truthiness.
+        def matcher(node):
+            return isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr=="matching_node"
+        ambiguous=[node.lineno for node in ast.walk(source) if isinstance(node,(ast.Assert,ast.If,ast.While,ast.IfExp)) and
+                   (matcher(node.test) or isinstance(node.test,ast.UnaryOp) and isinstance(node.test.op,ast.Not) and matcher(node.test.operand))]
+        self.assertEqual(ambiguous,[])
+
+
+    def test_private_chat_copy_folder_is_exact_and_unknown_names_remain_blocked(self):
+        name="LifeQuestChatCopyQA"
+        # All literal calls must point to allowed names. Do not widen the
+        # allowlist to arbitrary user folders or accept partial name matches.
+        source=ast.parse(Path(smoke.__file__).read_text())
+        names={node.args[0].value for node in ast.walk(source) if isinstance(node,ast.Call)
+               and isinstance(node.func,ast.Name) and node.func.id=="open_fixture_folder"
+               and node.args and isinstance(node.args[0],ast.Constant)}
+        self.assertEqual(names-smoke.FIXTURE_FOLDER_NAMES,set())
+        self.assertEqual(smoke.FIXTURE_FOLDER_NAMES,{"LifeQuestFolderQA","LifeQuestTextQA","LifeQuestRecallSheetQA","LifeQuestPlanCopyQA",name})
+        nested=self.folder_path_tree("sdk","Download","LifeQuestTextQA")
+        selected=self.folder_path_tree("sdk","Download",name)
+        row=object()
+        with patch.object(smoke,"wait_for_folder_picker_tree",return_value=nested),patch.object(smoke,"navigate_fixture_download") as back,patch.object(smoke,"document_node",return_value=row) as lookup,patch.object(smoke.ui,"touch") as touch,patch.object(smoke.ui,"ui_tree",return_value=selected),patch.object(smoke.ui,"capture"):
+            smoke.open_fixture_folder(name)
+            back.assert_called_once_with(("sdk","Download","LifeQuestTextQA"))
+            lookup.assert_called_once_with([name],timeout=45,scroll=True)
+            touch.assert_called_once_with(row)
+        self.assertTrue(smoke.fixture_download_path(("Download",name)))
+        self.assertTrue(smoke.fixture_download_path(("Download",name,"nested")))
+        for invalid in [name+"-other",name+"/nested","Personal", "../"+name]:
+            self.assertFalse(smoke.fixture_download_path(("Download",invalid)))
+            with patch.object(smoke,"wait_for_folder_picker_tree") as wait:
+                with self.assertRaisesRegex(AssertionError,"Unexpected isolated fixture folder"):
+                    smoke.open_fixture_folder(invalid)
+                wait.assert_not_called()
+
+    def test_focused_month_viewport_requires_real_route_and_no_composer_or_keyboard(self):
+        # The exact observed API36 screen from both failed jobs had no visible
+        # composer, and these bounds for restored Chat/month/header surfaces.
+        package=smoke.ui.PACKAGE
+        def tree(bottom=616):
+            root=ET.Element("hierarchy")
+            stage=ET.SubElement(root,"node",{"package":package,"resource-id":"lifequest-route-stage","bounds":"[0,24][320,%d]"%bottom})
+            ET.SubElement(stage,"node",{"package":package,"resource-id":"x-chat-screen","bounds":"[0,24][320,%d]"%bottom})
+            ET.SubElement(stage,"node",{"package":package,"resource-id":"blue-hour-screen-header","bounds":"[0,24][320,86]"})
+            ET.SubElement(stage,"node",{"package":package,"content-desc":"Close 30-day overview","enabled":"true","bounds":"[10,30][66,78]"})
+            ET.SubElement(stage,"node",{"package":package,"text":"30-day overview","bounds":"[72,42][248,66]"})
+            ET.SubElement(stage,"node",{"package":package,"resource-id":"month-life-overview","bounds":"[0,86][320,%d]"%bottom})
+            ET.SubElement(stage,"node",{"package":package,"content-desc":"Previous seven dates","bounds":"[12,92][105,136]"})
+            ET.SubElement(stage,"node",{"package":package,"content-desc":"Next seven dates","bounds":"[241,92][308,136]"})
+            return root
+        actual=tree()
+        self.assertFalse(smoke.result_composer_clear(actual,640),"inline keyboard probe must not claim a full-screen review has a composer")
+        self.assertTrue(smoke.month_result_keyboard_clear(actual,640))
+        self.assertFalse(smoke.month_result_keyboard_clear(tree(420),640))
+        panel_clipped=tree()
+        next(n for n in panel_clipped.iter("node") if n.get("resource-id")=="month-life-overview").set("bounds","[0,86][320,420]")
+        self.assertFalse(smoke.month_result_keyboard_clear(panel_clipped,640))
+        for attr,value,change in [("resource-id","month-life-overview","wrong-route"),
+                                   ("content-desc","Close 30-day overview","Close different review"),
+                                   ("content-desc","Next seven dates","Next result")]:
+            invalid=tree();node=next(n for n in invalid.iter("node") if n.get(attr)==value);node.set(attr,change)
+            self.assertFalse(smoke.month_result_keyboard_clear(invalid,640))
+        duplicate=tree();stage=next(n for n in duplicate.iter("node") if n.get("resource-id")=="lifequest-route-stage")
+        ET.SubElement(stage,"node",{"package":package,"resource-id":"month-life-overview","bounds":"[0,86][320,616]"})
+        self.assertFalse(smoke.month_result_keyboard_clear(duplicate,640))
+        foreign=tree();next(n for n in foreign.iter("node") if n.get("resource-id")=="month-life-overview").set("package","com.other.app")
+        self.assertFalse(smoke.month_result_keyboard_clear(foreign,640))
+        for attrs in [{"class":"android.widget.EditText","content-desc":"Message X","focused":"true","package":package,"bounds":"[12,300][242,344]"},
+                      {"class":"android.view.View","package":"com.google.android.inputmethod.latin","bounds":"[0,380][320,640]"}]:
+            invalid=tree();ET.SubElement(invalid,"node",attrs);self.assertFalse(smoke.month_result_keyboard_clear(invalid,640))
+        with patch.object(smoke.ui,"adb",return_value=b"Physical size: 320x640"),patch.object(smoke.ui,"ui_tree",return_value=actual):
+            smoke.assert_result_keyboard_closed(focused_month=True)
+        source=ast.parse(Path(smoke.__file__).read_text())
+        calls=[node for node in ast.walk(source) if isinstance(node,ast.Call) and isinstance(node.func,ast.Name)
+               and node.func.id=="assert_result_keyboard_closed" and any(k.arg=="focused_month" for k in node.keywords)]
+        self.assertEqual(len(calls),1,"only the known full-screen month call uses the route-specific probe")
+
     def test_named_focus_timer_uses_real_live_reader_only_while_running(self):
         phases=[]
         def observe(label,*args,**kwargs):
