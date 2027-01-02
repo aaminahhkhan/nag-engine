@@ -507,10 +507,31 @@ async function verify(browser, width, height) {
         };
         requestAnimationFrame(frame);
       });
-      onOpen.observe(document.body,{childList:true,subtree:true});
+      onOpen.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-testid']});
     });
-    await enterWithKeyboard(latch);
+    const openArt='**/*puzzle-box-open*.png';
+    let releaseArt;
+    const artHeld=new Promise(resolve=>{releaseArt=resolve;});
+    await page.route(openArt,async route=>{
+      await artHeld;
+      await route.continue();
+    });
+    try{
+      const artRequest=page.waitForRequest(openArt);
+      await enterWithKeyboard(latch);
+      await artRequest;
+      // Hold a cold asset longer than the 380ms hinge animation. The real
+      // folded box stays in place until both open pieces can be painted.
+      await page.waitForTimeout(500);
+      assert.equal(await puzzle.getByTestId('puzzle-lid-shut').isVisible(),true,
+        'The closed box remains visible while its opening art loads');
+      assert.equal(await puzzle.getByTestId('puzzle-lid-open').count(),0,
+        'The opening animation cannot start with missing art');
+    }finally{
+      releaseArt();
+    }
     await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    await page.unroute(openArt);
     await page.waitForFunction(()=>{
       const samples=window.puzzleHingeSamples??[];
       return samples.some(height=>height>.46);

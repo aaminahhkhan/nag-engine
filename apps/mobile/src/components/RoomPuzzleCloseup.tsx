@@ -22,24 +22,36 @@ export function RoomPuzzleProp(){
     style={{width:36,height:25}} />;
 }
 
-function OpenedPuzzleBox({animate}:{animate:boolean}){
+function PuzzleBoxArt({opened,animate}:{opened:boolean;animate:boolean}){
   const lift=useRef(new Animated.Value(animate?0:1)).current;
+  const [baseLoaded,setBaseLoaded]=useState(false);
+  const [lidLoaded,setLidLoaded]=useState(false);
+  const ready=opened&&baseLoaded&&lidLoaded;
   useEffect(()=>{
+    if(!ready)return;
     if(!animate){lift.setValue(1);return;}
-    const opening=Animated.timing(lift,{toValue:1,duration:380,useNativeDriver:true});
+    const opening=Animated.timing(lift,{toValue:1,duration:380,useNativeDriver:true,isInteraction:false});
     opening.start();
     return ()=>opening.stop();
-  },[animate,lift]);
-  return <View testID="puzzle-lid-open" pointerEvents="none" style={StyleSheet.absoluteFill}>
-    <View style={s.openBase}>
-      <Image source={open} accessible={false} resizeMode="stretch" style={s.openBaseArt}/>
-    </View>
-    <Animated.View testID="puzzle-open-hinge" style={[s.openLid,{
-      transform:[{scaleY:lift.interpolate({inputRange:[0,1],outputRange:[.08,1]})}],
-    }]}>
-      <Image source={open} accessible={false} resizeMode="stretch" style={s.openLidArt}/>
-    </Animated.View>
-  </View>;
+  },[animate,lift,ready]);
+  // Keep the same closed artwork mounted until both halves can replace it.
+  return <>
+    {!ready&&<Image testID="puzzle-lid-shut" source={shut} accessible={false} resizeMode="stretch"
+      style={[StyleSheet.absoluteFill,{width:'100%',height:'100%'}]}/>}
+    {opened&&<View testID={ready?'puzzle-lid-open':undefined} pointerEvents="none"
+      style={[StyleSheet.absoluteFill,!ready&&s.loadingArt]}>
+      <View style={s.openBase}>
+        <Image source={open} accessible={false} resizeMode="stretch" style={s.openBaseArt}
+          onLoad={()=>setBaseLoaded(true)}/>
+      </View>
+      <Animated.View testID="puzzle-open-hinge" style={[s.openLid,{
+        transform:[{scaleY:lift.interpolate({inputRange:[0,1],outputRange:[.08,1]})}],
+      }]}>
+        <Image source={open} accessible={false} resizeMode="stretch" style={s.openLidArt}
+          onLoad={()=>setLidLoaded(true)}/>
+      </Animated.View>
+    </View>}
+  </>;
 }
 
 export default function RoomPuzzleCloseup({box,side,reduced,error,saveRetry,saving,onRotate,onLatch,onBack}:{
@@ -81,10 +93,7 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,saveRetry,savi
       <View pointerEvents="none" style={s.shelfTop} />
       <View pointerEvents="none" style={s.shelfLip} />
       <View style={s.box}>
-        {box.opened?<OpenedPuzzleBox animate={!reduced&&!openedOnEntry}/>:(
-          <Image testID="puzzle-lid-shut" source={shut} accessible={false} resizeMode="stretch"
-            style={[StyleSheet.absoluteFill,{width:'100%',height:'100%'}]}/>
-        )}
+        <PuzzleBoxArt opened={box.opened} animate={!reduced&&!openedOnEntry}/>
         {!box.opened&&controlsReady&&<>
           <Pressable accessibilityRole="button" accessibilityLabel="Read a clue on the lid"
             onPress={read} style={s.carving}><Text style={s.marks}>·   ·   ·</Text></Pressable>
@@ -129,6 +138,7 @@ const s=StyleSheet.create({
   shelfLip:{position:'absolute',bottom:1,left:2,right:2,height:13,backgroundColor:'#422a20',
     borderTopColor:'#ba875c',borderTopWidth:3},
   box:{width:'77%',maxWidth:280,bottom:10,aspectRatio:384/244},
+  loadingArt:{opacity:0},
   // The opening art is split at its hinge so the base and prize stay planted.
   openLid:{position:'absolute',left:0,right:0,top:0,height:'48%',overflow:'hidden',transformOrigin:'center bottom'},
   openLidArt:{position:'absolute',width:'100%',height:'208.333333%',top:0},
