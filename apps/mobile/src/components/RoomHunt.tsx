@@ -1,8 +1,8 @@
 import type {ReactNode} from 'react';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import {useLayoutEffect,useRef} from 'react';
+import {useLayoutEffect,useRef,useState} from 'react';
 import {Animated,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
-import {huntProgress,ROOM_HUNT_CLUES,type HuntSpot,type HuntState} from '@foundation/core';
+import {huntProgress,PUZZLE_BOX_HINTS,ROOM_HUNT_CLUES,type HuntSpot,type HuntState} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
 import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 
@@ -25,6 +25,11 @@ const spots:Record<Side,Item[]>={
   ],
 };
 const lantern=['....+....','....+....','..+++++..','....+....','....+....'];
+const puzzleClueBySpot: Partial<Record<HuntSpot,{source:string;hint:string}>>={
+  window:{source:'Etching on the window',hint:PUZZLE_BOX_HINTS[0]},
+  desk:{source:'Open notebook on the desk',hint:PUZZLE_BOX_HINTS[1]},
+  bookshelf:{source:'Paper tucked between the books',hint:PUZZLE_BOX_HINTS[2]},
+};
 export function roomHuntSpotFound(hunt:HuntState,spot:HuntSpot){
   return ROOM_HUNT_CLUES.some(clue=>clue.spot===spot&&hunt.found.includes(clue.id));
 }
@@ -67,6 +72,12 @@ export default function RoomHunt({side,hunt,line,error,saveRetry,reduceMotion,on
   onCross:()=>void;onBack:()=>void;onClose:()=>void;
 }){
   const panel=usePanelKeyboard('room-hunt',onBack,side);
+  const [inspected,setInspected]=useState<HuntSpot|null>(null);
+  const puzzleClue=side==='chair'&&inspected?puzzleClueBySpot[inspected]:undefined;
+  function search(spot:HuntSpot){
+    setInspected(spot);
+    onSearch(spot);
+  }
   const progress=huntProgress(hunt);
   const sideComplete=spots[side].every(item=>roomHuntSpotFound(hunt,item.spot));
   const status=progress.complete
@@ -84,12 +95,17 @@ export default function RoomHunt({side,hunt,line,error,saveRetry,reduceMotion,on
       </Pressable>
     </View>
     {spots[side].map(item=><HuntMarker key={item.spot} item={item}
-      found={roomHuntSpotFound(hunt,item.spot)} reduceMotion={reduceMotion} onSearch={onSearch}/>)}
+      found={roomHuntSpotFound(hunt,item.spot)} reduceMotion={reduceMotion} onSearch={search}/>)}
     <View pointerEvents="box-none" style={s.bottom}>
       <Text style={s.progress}>{progress.found} / {progress.total} secrets</Text>
       <Text accessibilityLiveRegion="polite" style={s.line}>{error || status}</Text>
+      {puzzleClue&&<View style={s.puzzleClue} testID="room-found-puzzle-clue" accessibilityLiveRegion="polite">
+        <Text style={s.clueSource}>Puzzle clue · {puzzleClue.source}</Text>
+        <Text style={s.clueHint}>{puzzleClue.hint}</Text>
+      </View>}
       {saveRetry}
-      <Pressable accessibilityRole="button" onPress={onCross} style={[s.button,sideComplete&&!progress.complete&&buttonArt.primary]}>
+      <Pressable accessibilityRole="button" onPress={()=>{setInspected(null);onCross();}}
+        style={[s.button,sideComplete&&!progress.complete&&buttonArt.primary]}>
         <Text style={s.buttonText}>{side==='chair'?'Search cupboard side ›':'‹ Search chair side'}</Text>
       </Pressable>
     </View>
@@ -111,6 +127,10 @@ const s=StyleSheet.create({
     padding:8,borderRadius:9,borderWidth:1,borderColor:'#a38262',backgroundColor:'#272538f4'},
   line:{color:worldPalette.cream,fontSize:13,lineHeight:18,
     textAlign:'center',paddingVertical:7,paddingHorizontal:11,maxWidth:305},
+  puzzleClue:{alignSelf:'stretch',paddingVertical:6,paddingHorizontal:10,
+    backgroundColor:'#ead6aa',borderColor:'#b48e60',borderWidth:1,borderRadius:5},
+  clueSource:{color:'#514033',fontSize:11,fontWeight:'800'},
+  clueHint:{color:'#382b24',fontSize:13,lineHeight:18},
   button:{ ...buttonArt.tile, minHeight:44,minWidth:44,paddingHorizontal:11,
     alignItems:'center',justifyContent:'center'
   },

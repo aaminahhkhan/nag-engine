@@ -18,5 +18,5 @@ export function tryOpenPuzzleBox(state: PuzzleBoxState): PuzzleBoxState {
 export const PUZZLE_BOX_HINTS = [
  'The moon is halfway through its cycle.',
  'The beginning of the page is still blank.',
- 'The last star is one step before full.',
+ 'Look for the small bright star with four points.',
 ] as const;

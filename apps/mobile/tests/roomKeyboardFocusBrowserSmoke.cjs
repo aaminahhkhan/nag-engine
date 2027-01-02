@@ -468,8 +468,17 @@ async function verify(browser, width, height) {
       await enterWithKeyboard(button('More room actions'));
       await enterWithKeyboard(button('Play with X'));
     };
+    const assertPhysicalSearchTarget=async name=>{
+      const target=button(name);
+      await target.waitFor();
+      assert.equal(await target.evaluate(node=>{
+        const rect=node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+      }),true,'The activity dock must leave the center of the world search target touchable');
+    };
     const puzzle=page.getByRole('dialog',{name:'X’s puzzle box',exact:true});
     await openActivityMenu();
+    await assertPhysicalSearchTarget('Search this side of the room');
     await enterWithKeyboard(button('Inspect the secret box on the shelf'));
     await puzzle.waitFor();
     // Back is available throughout the approach. Puzzle controls mount only
@@ -531,6 +540,7 @@ async function verify(browser, width, height) {
       releaseArt();
     }
     await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    await puzzle.getByRole('img',{name:'Opened puzzle box with a brass star',exact:true}).waitFor();
     await page.unroute(openArt);
     await page.waitForFunction(()=>{
       const samples=window.puzzleHingeSamples??[];
@@ -563,6 +573,7 @@ async function verify(browser, width, height) {
     console.log(`PASS ${width}px: puzzle focus, clue, failed latch, exact solution and shared cupboard prize`);
 
     const hunt=page.getByRole('dialog',{name:'Search for secrets in X’s room',exact:true});
+    await assertPhysicalSearchTarget('Search the cupboard side');
     await enterWithKeyboard(button('Search the cupboard side'));
     await hunt.waitFor();
     const inHunt=()=>hunt.evaluate(node=>node.contains(document.activeElement));
@@ -605,14 +616,27 @@ async function verify(browser, width, height) {
     assert.equal(await inHunt(),true,'Crossing restores focus inside the next half of the hunt');
     assert.equal(await button('Drawer').count(),0,'Chair controls stay outside the hunt');
     await hunt.getByText('2 / 5 secrets',{exact:true}).waitFor();
-    for(const name of ['Search the desk','Search the rainy window','Search the bookshelf']){
+    const physicalClue=hunt.getByTestId('room-found-puzzle-clue');
+    assert.equal(await physicalClue.count(),0,'Puzzle clues appear only after inspecting their physical object');
+    for(const [name,source,hint] of [
+      ['Search the desk','Open notebook on the desk','The beginning of the page is still blank.'],
+      ['Search the rainy window','Etching on the window','The moon is halfway through its cycle.'],
+      ['Search the bookshelf','Paper tucked between the books','Look for the small bright star with four points.'],
+    ]){
       await enterWithKeyboard(hunt.getByRole('button',{name,exact:true}));
+      await physicalClue.getByText(`Puzzle clue · ${source}`,{exact:true}).waitFor();
+      await physicalClue.getByText(hint,{exact:true}).waitFor();
+      assert.equal(await physicalClue.count(),1,'Only the current physical clue is shown');
     }
     await hunt.getByText('5 / 5 secrets',{exact:true}).waitFor();
     await hunt.getByText('Every secret found. Room Explorer is in Keepsakes.',{exact:true}).waitFor();
     await page.keyboard.press('Escape');
     await focusId('room-hunt-opener');
     await page.keyboard.press('Enter');
+    await hunt.getByText('5 / 5 secrets',{exact:true}).waitFor();
+    assert.equal(await physicalClue.count(),0,'Reopening leaves the puzzle hint hidden until an object is inspected');
+    await enterWithKeyboard(hunt.getByRole('button',{name:'Search the bookshelf',exact:true}));
+    await physicalClue.getByText('Look for the small bright star with four points.',{exact:true}).waitFor();
     await hunt.getByText('5 / 5 secrets',{exact:true}).waitFor();
     await page.keyboard.press('Escape');
     await focusId('room-hunt-opener');

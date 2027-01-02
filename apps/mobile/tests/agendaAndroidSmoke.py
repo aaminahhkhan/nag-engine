@@ -1072,6 +1072,45 @@ def furniture_panel_back_smoke(return_control):
     find("More room actions")
 
 
+def room_puzzle_clues_smoke():
+    tap("More room actions")
+    tap("Play with X")
+    tap("Search this side of the room")
+    find("0 / 5 secrets")
+    for count, (prop, hint) in enumerate((
+        ("Search the rainy window", "The moon is halfway through its cycle."),
+        ("Search the desk", "The beginning of the page is still blank."),
+        ("Search the bookshelf", "Look for the small bright star with four points."),
+    ), 1):
+        tap(prop)
+        find(hint)
+        find(f"{count} / 5 secrets")
+    tap("Search the bookshelf")
+    find("Look for the small bright star with four points.")
+    find("3 / 5 secrets")
+    capture("room-bookshelf-puzzle-clue")
+    tap("✕")
+
+    tap("More room actions")
+    tap("Play with X")
+    tap("Inspect the secret box on the shelf")
+    tap("Lift the brass latch")
+    find("Still locked. The dials haven’t moved.")
+    for dial in ("1: new moon", "1: quarter moon", "3: dot", "3: outline star", "3: full star"):
+        tap(f"Rotate puzzle dial {dial}")
+    find("Rotate puzzle dial 1: half moon")
+    find("Rotate puzzle dial 2: blank page")
+    find("Rotate puzzle dial 3: small bright star")
+    tap("Lift the brass latch")
+    find("A brass star. Saved in Keepsakes.")
+    find("Opened puzzle box with a brass star")
+    capture("room-puzzle-prize")
+    tap("‹ Back to room objects")
+    tap("✕")
+    find("More room actions")
+    print("PASS: native room props reveal three puzzle clues, a repeat keeps three secrets, and the real dials save the prize")
+
+
 def room_smoke():
     # The only route into this fixture is the hard-coded .invalid Android QA
     # build. No personal account or real reward ledger is accessed.
@@ -1187,6 +1226,7 @@ def room_smoke():
     find("Kettle on the side table")
     room_plane_aim_smoke()
     weather_activity_back_smoke()
+    room_puzzle_clues_smoke()
     hide_seek_round(["Look behind the desk", "Look behind the armchair",
                      "Look behind the table plant"], "room-hide-seek-chair")
     hide_seek_back_smoke("Look behind the desk", "Cupboard ›")

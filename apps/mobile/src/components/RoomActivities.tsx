@@ -39,7 +39,7 @@ const propsBySide: Record<Side, readonly Prop[]> = {
   chair: [
     { game: 'hands', left: '71%', top: '47%', hint: 'Challenge X by his chair' },
     { game: 'puzzle', left: '69%', top: '17%', hint: 'Inspect the secret box on the shelf' },
-    { game: 'hunt', left: '52%', top: '69%', hint: 'Search this side of the room' },
+    { game: 'hunt', left: '52%', top: '60%', hint: 'Search this side of the room' },
     { game: 'rain', left: '15%', top: '28%', hint: 'Draw on the rainy window' },
     { game: 'keepsakes', left: '78%', top: '29%', hint: 'Open the keepsake collection on the shelf' },
     { game: 'tea', left: '26%', top: '52%', hint: 'Share tea at X’s desk' },
@@ -48,7 +48,7 @@ const propsBySide: Record<Side, readonly Prop[]> = {
   cupboard: [
     { game: 'hands', left: '57%', top: '70%', hint: 'Challenge X by the cupboard' },
     { game: 'puzzle', left: '42%', top: '38%', hint: 'Inspect the secret box in the cupboard' },
-    { game: 'hunt', left: '24%', top: '72%', hint: 'Search the cupboard side' },
+    { game: 'hunt', left: '24%', top: '60%', hint: 'Search the cupboard side' },
     { game: 'keepsakes', left: '78%', top: '22%', hint: 'Open the keepsake collection' },
     { game: 'tea', left: '73%', top: '52%', hint: 'Pause for a snack by the stool' },
   ],

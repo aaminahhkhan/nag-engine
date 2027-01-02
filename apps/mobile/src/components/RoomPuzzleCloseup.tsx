@@ -15,7 +15,6 @@ const dials=[
   [['▯','blank page'],['▤','lined page'],['▧','sketched page'],['▣','filled page']],
   [['·','dot'],['✧','outline star'],['✷','full star'],['✦','small bright star']],
 ] as const;
-const clues=[PUZZLE_BOX_HINTS[0],PUZZLE_BOX_HINTS[1],'Look for the small bright star, not the full burst.'];
 
 export function RoomPuzzleProp(){
   return <Image source={shut} accessible={false} resizeMode="contain" testID="room-activity-pixel-prop"
@@ -39,6 +38,8 @@ function PuzzleBoxArt({opened,animate}:{opened:boolean;animate:boolean}){
     {!ready&&<Image testID="puzzle-lid-shut" source={shut} accessible={false} resizeMode="stretch"
       style={[StyleSheet.absoluteFill,{width:'100%',height:'100%'}]}/>}
     {opened&&<View testID={ready?'puzzle-lid-open':undefined} pointerEvents="none"
+      accessible={ready} accessibilityRole={ready?'image':undefined}
+      accessibilityLabel={ready?'Opened puzzle box with a brass star':undefined} aria-hidden={!ready}
       style={[StyleSheet.absoluteFill,!ready&&s.loadingArt]}>
       <View style={s.openBase}>
         <Image source={open} accessible={false} resizeMode="stretch" style={s.openBaseArt}
@@ -71,7 +72,7 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,saveRetry,savi
     motion.start(({finished})=>{if(active&&finished)setControlsReady(true);});
     return ()=>{active=false;motion.stop();};
   },[approach,controlsReady,reduced]);
-  const read=()=>setClue(i=>i===null?0:(i+1)%clues.length);
+  const read=()=>setClue(i=>i===null?0:(i+1)%PUZZLE_BOX_HINTS.length);
   return <View ref={panel} style={s.stage} role={Platform.OS==='web'?'dialog':undefined} accessibilityViewIsModal
     aria-modal={Platform.OS==='web'?true:undefined} tabIndex={Platform.OS==='web'?-1:undefined}
     accessibilityLabel="X’s puzzle box" onAccessibilityEscape={onBack}>
@@ -114,7 +115,7 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,saveRetry,savi
       </Animated.View>
       <Text accessibilityLiveRegion="polite" style={s.note}>{error||(box.opened
         ? (saving?'A brass star. Saving to Keepsakes…':'A brass star. Saved in Keepsakes.')
-        : clue!==null?`${clue+1}. ${clues[clue]}`
+        : clue!==null?`${clue+1}. ${PUZZLE_BOX_HINTS[clue]}`
           : box.attempts?'Still locked. The dials haven’t moved.':'Tap the marks for a clue, then try the latch.')}</Text>
       {saveRetry}
     </View>
