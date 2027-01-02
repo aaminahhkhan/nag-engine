@@ -1111,6 +1111,32 @@ def room_puzzle_clues_smoke():
     print("PASS: native room props reveal three puzzle clues, a repeat keeps three secrets, and the real dials save the prize")
 
 
+def room_mic_replay_smoke():
+    tap("More room actions")
+    tap_room_panel("Replay moment")
+    find("Skip moment")
+    # The final pose stays on screen even on a slow emulator. Capture it
+    # before Back so the test proves the actual scene played.
+    find("X is hiding behind the armchair, gripping the sides")
+    capture("room-microphone-replay")
+    tree = ui_tree()
+    for label in ("‹ Home", "More room actions", "Tap X in the room"):
+        if matching_node(tree, label, exact=True, checkable=False) is not None:
+            raise AssertionError(f"{label!r} was exposed behind the microphone replay")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("X’s room")
+    find("Tap X in the room")
+    find("More room actions")
+    if matching_node(ui_tree(), "Skip moment", exact=True, checkable=False) is not None:
+        raise AssertionError("Android Back left the microphone replay open")
+    tap("More room actions")
+    tap_room_panel("Replay moment")
+    tap("Skip moment")
+    find("Tap X in the room")
+    find("More room actions")
+    print("PASS: native microphone replay, final chair grips, Android Back and on-screen Skip", flush=True)
+
+
 def room_smoke():
     # The only route into this fixture is the hard-coded .invalid Android QA
     # build. No personal account or real reward ledger is accessed.
@@ -1134,6 +1160,7 @@ def room_smoke():
     tap("Window curtains, Closed")
     find("Window curtains, Open")
     capture("room-window-curtains-open")
+    room_mic_replay_smoke()
     furniture_panel_back_smoke("‹ Home")
     tap("More room actions")
     tap("Decorate the room")

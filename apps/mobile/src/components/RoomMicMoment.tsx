@@ -1,7 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MIC_MOMENT_TIMING, micMomentBeatAt, micMomentLines, type WardrobeItemId } from '@foundation/core';
 import OutfittedX, {outfitSleeveColor} from './XOutfitLayer';
 import {observeRoomForeground, readRoomForeground} from './roomForeground';
@@ -52,6 +52,14 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit, replay}: {
     end.current();
   }, []);
   const panelRef = usePanelKeyboard(replay ? 'room-mic-moment' : null, dismiss);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !replay) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismiss();
+      return true;
+    });
+    return () => back.remove();
+  }, [dismiss, replay]);
   const timedBeat = micMomentBeatAt(clock.elapsed,reduceMotion);
   const beat = replay && timedBeat==='done' ? 'hide' : timedBeat;
   useEffect(()=>{

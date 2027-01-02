@@ -411,6 +411,10 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
+  const micReplayAvailable = previewControl || (Platform.OS === 'android' &&
+    process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA === '1' &&
+    process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
+    process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid');
   // Both halves of X's room are part of the real Expo experience, not preview-only.
   const connectedRoom = true;
   function replayMic() {
@@ -957,7 +961,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
             {control('Letters',()=>{setRoomToolsOpen(false);setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);})}
             {control('Furniture',()=>{setRoomToolsOpen(false);setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);})}
             {control('Shop',()=>{setRoomToolsOpen(false);onShop();})}
-            {previewControl && !sulking && !focusPresent && control('Replay moment',()=>{setRoomToolsOpen(false);replayMic();})}
+            {micReplayAvailable && !sulking && !focusPresent && control('Replay moment',()=>{setRoomToolsOpen(false);replayMic();})}
           </View>
         </View>}
         <View style={styles.roomPrimaryRow}>
