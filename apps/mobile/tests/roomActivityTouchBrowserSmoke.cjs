@@ -222,7 +222,43 @@ async function checkSharedTea(browser, width, height) {
     const page = await context.newPage();
     const peer = await context.newPage();
     await Promise.all([page.goto(url), peer.goto(url)]);
-    await share(page, 'tea');
+    await page.bringToFront();
+    await button(page, 'Kettle on the side table').tap();
+    if (width !== 430) {
+      await page.evaluate(() => {
+        const scene = document.querySelector('[aria-label="Tea with X"]');
+        const observer = new MutationObserver(() => {
+          if (!scene.querySelector('[aria-label="X reaches into the gap beside the desk"]')) return;
+          observer.disconnect();
+          Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        observer.observe(scene, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-label'] });
+      });
+    }
+    await button(page, 'Pour tea').tap();
+    if (width !== 430) {
+      const reach = page.getByLabel('X reaches into the gap beside the desk', { exact: true });
+      const table = page.getByTestId('tea-table-in-room');
+      await reach.waitFor();
+      await page.waitForFunction(() => document.visibilityState === 'hidden');
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      const paused = await reach.boundingBox();
+      assert(paused, 'X stays visible in the reach pose when serving is interrupted');
+      // Longer than the remaining sequence on an uninterrupted foreground page.
+      await new Promise(resolve => setTimeout(resolve, 4_200));
+      const still = await reach.boundingBox();
+      assert(still, 'X must still be reaching after the app has been hidden');
+      assert(Math.abs(still.x - paused.x) < .25 && Math.abs(still.y - paused.y) < .25,
+        'The reach resumes from a fixed actor position');
+      assert.equal(await table.count(), 0, 'The table stays behind the desk while X is paused');
+      assert.equal(await button(page, 'Take your cup').count(), 0);
+      await page.evaluate(() => {
+        delete document.visibilityState;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    }
+    await button(page, 'Take your cup').tap();
     await share(peer, 'snack');
 
     await peer.evaluate(lock => new Promise(ready => {

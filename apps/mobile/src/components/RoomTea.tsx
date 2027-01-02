@@ -2,6 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Animated,BackHandler,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {usePanelKeyboard} from '../lib/usePanelKeyboard';
+import {observeRoomForeground, readRoomForeground} from './roomForeground';
 import WalkingRoomSprite from './WalkingRoomSprite';
 import OutfittedX from './XOutfitLayer';
 import {loadTeaMemory,saveTeaMoment,type TeaMemory as Memory} from '../lib/teaMemory';
@@ -212,21 +213,39 @@ export function RoomTea({ownerKey,pose,onSeated,outfit,onClose,reduceMotion}:Wor
       return;
     }
     const section=teaMotion[beat];
+    const duration=Math.round((section.to-section.from)*teaMotionMs);
+    let elapsed=0;
+    let startedAt: number | undefined;
+    let run: Animated.CompositeAnimation | undefined;
     let active=true;
-    // Start this segment only after React commits its corresponding pose.
-    // Movement and the table reveal therefore share the same timeline.
+    // Commit the pose before starting its movement. Foreground time controls
+    // both the actor and the table, so returning cannot skip the served beat.
     travel.setValue(section.from);
-    const run=Animated.timing(travel,{
-      toValue:section.to,duration:Math.round((section.to-section.from)*teaMotionMs),
-      easing:Easing.linear,useNativeDriver:true,isInteraction:false,
+    const unsubscribe=observeRoomForeground(visible=>{
+      if(!visible){
+        if(startedAt===undefined)return;
+        elapsed=Math.min(duration,elapsed+performance.now()-startedAt);
+        startedAt=undefined;
+        run?.stop();
+        run=undefined;
+        travel.setValue(section.from+(section.to-section.from)*elapsed/duration);
+        return;
+      }
+      if(run)return;
+      startedAt=performance.now();
+      run=Animated.timing(travel,{
+        toValue:section.to,duration:Math.max(0,duration-elapsed),
+        easing:Easing.linear,useNativeDriver:true,isInteraction:false,
+      });
+      run.start(({finished})=>{
+        if(!finished||!active||!mounted.current||!readRoomForeground())return;
+        startedAt=undefined;
+        if(section.next!==null){setBeat(section.next);return;}
+        seatedCallback.current();
+        setPhase('served');
+      });
     });
-    run.start(({finished})=>{
-      if(!finished||!active||!mounted.current)return;
-      if(section.next!==null){setBeat(section.next);return;}
-      seatedCallback.current();
-      setPhase('served');
-    });
-    return ()=>{active=false;run.stop();};
+    return ()=>{active=false;unsubscribe();run?.stop();};
   },[beat,moving,travel,reduceMotion]);
   function serve(next:Choice){
     if(!memory||locked.current||!roomSize.width)return;
