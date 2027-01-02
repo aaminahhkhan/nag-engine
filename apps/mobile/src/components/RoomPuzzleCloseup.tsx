@@ -1,5 +1,5 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef,type ReactNode} from 'react';
 import {Animated,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {PUZZLE_BOX_HINTS,type PuzzleBoxState} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
@@ -22,14 +22,22 @@ export function RoomPuzzleProp(){
 }
 
 function PuzzleBoxArt({opened,animate}:{opened:boolean;animate:boolean}){
-  const lift=useRef(new Animated.Value(animate?0:1)).current;
+  const [lift]=useState(()=>new Animated.Value(animate?0:1));
+  const hinge=useRef<ComponentRef<typeof Animated.View>>(null);
   const [baseLoaded,setBaseLoaded]=useState(false);
   const [lidLoaded,setLidLoaded]=useState(false);
   const ready=opened&&baseLoaded&&lidLoaded;
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!ready)return;
     if(!animate){lift.setValue(1);return;}
-    const opening=Animated.timing(lift,{toValue:1,duration:380,useNativeDriver:true,isInteraction:false});
+    const lid:unknown=hinge.current;
+    if(Platform.OS==='web'&&typeof HTMLElement!=='undefined'&&lid instanceof HTMLElement&&typeof lid.animate==='function'){
+      // Start with the art commit and let the browser advance the hinge independently of JS frames.
+      const opening=lid.animate([{transform:'scaleY(0.08)'},{transform:'scaleY(1)'}],
+        {duration:380,easing:'ease-in-out',fill:'forwards'});
+      return ()=>opening.cancel();
+    }
+    const opening=Animated.timing(lift,{toValue:1,duration:380,useNativeDriver:Platform.OS!=='web',isInteraction:false});
     opening.start();
     return ()=>opening.stop();
   },[animate,lift,ready]);
@@ -45,7 +53,7 @@ function PuzzleBoxArt({opened,animate}:{opened:boolean;animate:boolean}){
         <Image source={open} accessible={false} resizeMode="stretch" style={s.openBaseArt}
           onLoad={()=>setBaseLoaded(true)}/>
       </View>
-      <Animated.View testID="puzzle-open-hinge" style={[s.openLid,{
+      <Animated.View ref={hinge} testID="puzzle-open-hinge" style={[s.openLid,{
         transform:[{scaleY:lift.interpolate({inputRange:[0,1],outputRange:[.08,1]})}],
       }]}>
         <Image source={open} accessible={false} resizeMode="stretch" style={s.openLidArt}

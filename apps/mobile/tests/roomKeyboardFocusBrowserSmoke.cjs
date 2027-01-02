@@ -499,8 +499,18 @@ async function verify(browser, width, height) {
     for(const id of ['puzzle-dial-1-0','puzzle-dial-1-1','puzzle-dial-3-0','puzzle-dial-3-1','puzzle-dial-3-2']){
       await enterWithKeyboard(puzzle.getByTestId(id));
     }
-    await page.evaluate(()=>{
+    await page.evaluate(stressFrames=>{
       window.puzzleHingeSamples=[];
+      const scheduleFrame=window.requestAnimationFrame.bind(window);
+      if(stressFrames){
+        // Simulate a delayed app animation callback while measuring real browser geometry.
+        // Scheduling the observations separately still enforces the original hinge deadline.
+        window.requestAnimationFrame=callback=>scheduleFrame(time=>{
+          if(document.querySelector('[data-testid="puzzle-lid-open"]')){
+            setTimeout(()=>callback(performance.now()),600);
+          }else callback(time);
+        });
+      }
       const onOpen=new MutationObserver((_,observer)=>{
         const box=document.querySelector('[data-testid="puzzle-lid-open"]');
         const hinge=box?.querySelector('[data-testid="puzzle-open-hinge"]');
@@ -512,12 +522,13 @@ async function verify(browser, width, height) {
         const end=performance.now()+420;
         const frame=()=>{
           sample();
-          if(performance.now()<end)requestAnimationFrame(frame);
+          if(performance.now()<end)scheduleFrame(frame);
+          else if(stressFrames)window.requestAnimationFrame=scheduleFrame;
         };
-        requestAnimationFrame(frame);
+        scheduleFrame(frame);
       });
       onOpen.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-testid']});
-    });
+    },width===390);
     const openArt='**/*puzzle-box-open*.png';
     let releaseArt;
     const artHeld=new Promise(resolve=>{releaseArt=resolve;});
