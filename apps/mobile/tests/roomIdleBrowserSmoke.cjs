@@ -663,6 +663,9 @@ async function checkMicReplay(browser, width, height, reducedMotion) {
     assert.equal(await menu.evaluate(el=>el===document.activeElement),true);
     await menu.tap();
     await button('Replay moment').tap();
+    await page.getByTestId('mic-dancing-x').waitFor();
+    await page.clock.fastForward(10_150);
+    await page.getByTestId('mic-caught-x').waitFor();
     await skip.tap();
     await menu.waitFor();
     console.log(width+' px ('+reducedMotion+'): microphone replay keeps the chair grips after its final beat and returns with keyboard or touch');
@@ -671,11 +674,18 @@ async function checkMicReplay(browser, width, height, reducedMotion) {
   }
 }
 
-async function checkNaturalMic(browser) {
-  const page = await browser.newPage({viewport:{width:390,height:844},timezoneId:'UTC'});
+async function checkNaturalMic(browser, width, height, backgrounded) {
+  const page = await browser.newPage({
+    viewport:{width,height},timezoneId:'UTC',isMobile:true,hasTouch:true,
+    reducedMotion:backgrounded?'reduce':'no-preference',
+  });
   const source = new URL(url);
   source.searchParams.set('fixture','room-photos-earned');
   const key = '@lifequest/room-surprise/v1/offline-room-photo-review';
+  const visibility = state => page.evaluate(value => {
+    Object.defineProperty(document,'visibilityState',{configurable:true,value});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },state);
   try {
     await page.addInitScript(storageKey => {
       if (!localStorage.getItem(storageKey)) localStorage.setItem(storageKey,JSON.stringify({visits:12,shownAtVisit:0,shownOn:''}));
@@ -686,7 +696,23 @@ async function checkNaturalMic(browser) {
     await page.goto(source.href,{waitUntil:'domcontentloaded'});
     await page.getByTestId('mic-dancing-x').waitFor();
     assert.equal(await page.getByRole('dialog',{name:'Microphone moment with X'}).count(),0);
-    await page.clock.fastForward(10_150);
+    if (backgrounded) {
+      await page.clock.runFor(1_000);
+      await visibility('hidden');
+      await page.clock.fastForward(30_000);
+      await visibility('visible');
+      await page.getByTestId('mic-dancing-x').waitFor();
+      await page.clock.runFor(1_250);
+      await page.getByTestId('mic-caught-x').waitFor();
+      await page.clock.runFor(3_350);
+      assert.equal(await page.getByTestId('mic-dashing-x').count(),0);
+      await page.getByTestId('mic-hiding-hands').waitFor();
+      await page.clock.runFor(4_350);
+      assert.equal(await page.getByTestId('mic-hiding-hands').count(),1);
+      await page.clock.runFor(150);
+    } else {
+      await page.clock.fastForward(10_150);
+    }
     await page.getByTestId('x-chair').waitFor();
     assert.deepEqual(await page.evaluate(storageKey=>JSON.parse(localStorage.getItem(storageKey)),key),
       {visits:13,shownAtVisit:13,shownOn:'2026-12-09',lastMoment:'mic'});
@@ -694,7 +720,7 @@ async function checkNaturalMic(browser) {
     await page.getByTestId('x-chair').waitFor();
     await page.waitForFunction(storageKey=>JSON.parse(localStorage.getItem(storageKey)).visits===14,key);
     assert.equal(await page.getByTestId('mic-dancing-x').count(),0);
-    console.log('390 px: the naturally triggered microphone scene settles on its own and respects the same saved rare-visit receipt');
+    console.log(width+' px: the natural microphone scene settles on foreground time and keeps the exact rare-visit receipt');
   } finally {
     await page.close();
   }
@@ -750,7 +776,8 @@ async function checkNaturalWindow(browser) {
     await checkMicReplay(browser,320,720,'no-preference');
     await checkMicReplay(browser,390,844,'no-preference');
     await checkMicReplay(browser,430,900,'reduce');
-    await checkNaturalMic(browser);
+    await checkNaturalMic(browser,390,844,false);
+    await checkNaturalMic(browser,430,900,true);
     await checkWindowReplay(browser,320,720,'no-preference');
     await checkWindowReplay(browser,390,844,'no-preference');
     await checkWindowReplay(browser,430,900,'reduce');
