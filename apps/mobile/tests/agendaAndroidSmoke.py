@@ -1137,6 +1137,43 @@ def room_mic_replay_smoke():
     print("PASS: native microphone replay, final chair grips, Android Back and on-screen Skip", flush=True)
 
 
+def room_star_fold_back_smoke():
+    jar = "Paper star jar on the shelf"
+    fold = "Fold a paper star with X"
+    empty = "Empty for now. Fold one with X and keep it here."
+    tap(jar)
+    find(empty)
+    tap_room_panel(fold)
+    tap("Watch him finish")
+    tap("Hold the star")
+    find("Folded paper star in close-up")
+    find("Set it down")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("X’s room")
+    tap(jar)
+    find(empty)
+    tap_room_panel(fold)
+    tap("Watch him finish")
+    tap("Keep in the jar")
+    find("There. It can’t get crushed now.")
+    capture("room-physical-star-saved")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find(jar)
+
+    launch_clean_qa()
+    if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
+        tap("Home", exact=False)
+    tap("Open X Room QA")
+    tap(jar)
+    find("1 star kept")
+    find("You already folded one together today.")
+    if matching_node(ui_tree(), fold, exact=True, checkable=False) is not None:
+        raise AssertionError("The installed jar offered a second fold after cold restart")
+    tap("Back to room")
+    find(jar)
+    print("PASS: native paper star Back cancels without saving, then one kept star survives a cold restart", flush=True)
+
+
 def room_smoke():
     # The only route into this fixture is the hard-coded .invalid Android QA
     # build. No personal account or real reward ledger is accessed.
@@ -1239,6 +1276,7 @@ def room_smoke():
     find("Keepsake shelf")
     tap("Back to room")
     find("Paper star jar on the shelf")
+    room_star_fold_back_smoke()
     tap("Kettle on the side table")
     tap("Pour tea")
     tap("Take your cup")

@@ -374,6 +374,15 @@ async function checkPaperStarJar(browser, width, height) {
     await openJar(page);
     await button('Fold a paper star with X').tap();
     await watch.tap();
+    await hold.tap();
+    await page.getByLabel('Folded paper star in close-up', {exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await scene.waitFor({state:'hidden'});
+    assert.equal(await read(), null, 'Leaving an invited fold before Keep must leave the jar empty');
+
+    await openJar(page);
+    await button('Fold a paper star with X').tap();
+    await watch.tap();
     await peer.evaluate(({ key, lock, peerStar }) => new Promise(ready => {
       void navigator.locks.request(lock, () => new Promise(resolve => {
         window.finishPeerFold = () => {

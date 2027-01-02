@@ -1,10 +1,10 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PaperStarOrigin, PaperStarScene, WardrobeItemId } from '@foundation/core';
 import OutfittedX from './XOutfitLayer';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
-import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const paperStar = require('../../assets/room-moments/paper-star.png');
 const chairSprite = require('../../assets/room-props/x-attic-chair.png');
@@ -16,16 +16,25 @@ export default function RoomStarMoment({ mode, origin, onEnd, onShop, onTeaserSh
   // Ownership or teaser persistence may refresh while the scene is on screen.
   const [scene] = useState(mode);
   const callbacks=useRef({onEnd,onTeaserShown});
-  callbacks.current={onEnd,onTeaserShown};
+  useLayoutEffect(() => { callbacks.current = {onEnd, onTeaserShown}; }, [onEnd, onTeaserShown]);
   const saving=useRef(false);
   const [saveState,setSaveState]=useState<'idle'|'saving'|'failed'|'kept'>('idle');
   const [phase, setPhase] = useState<'folding'|'offering'|'holding'>('folding');
   const panelKind = scene === 'skip' || origin === 'natural' ? null
     : origin === 'replay' ? 'room-star-replay' : 'room-star-jar';
-  function dismiss() {
-    if (!saving.current) onEnd();
-  }
+  const dismiss = useCallback(() => {
+    if (!saving.current) callbacks.current.onEnd();
+  }, []);
   const panel = usePanelKeyboard(panelKind, dismiss, phase+':'+saveState);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || scene === 'skip') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      // Consume Back even while the save is in flight so the receipt stays visible.
+      dismiss();
+      return true;
+    });
+    return () => back.remove();
+  }, [dismiss, scene]);
   useEffect(()=>{
     if(scene==='skip') callbacks.current.onEnd();
     if(origin==='natural' && scene==='teaser' && phase==='holding') callbacks.current.onTeaserShown();
