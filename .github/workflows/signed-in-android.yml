@@ -1,0 +1,285 @@
+name: Signed-in Android QA
+on:
+  pull_request:
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/core/**'
+      - 'package*.json'
+      - '.github/workflows/signed-in-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:18765
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: local-signed-in-fixture-only
+      EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '0'
+      EXPO_PUBLIC_LIFEQUEST_RECOVERY_URL: 'http://127.0.0.1:8766/?recover=1'
+      LIFEQUEST_BUILD_VARIANT: signed-in-qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - name: Check fictional HTTP auth and owner contract
+        run: |
+          python3 apps/mobile/tests/signedInFixtureTest.py
+          python3 apps/mobile/tests/nativeLaunchFixtureTest.py
+          python3 apps/mobile/tests/nativePhaseFixtureTest.py
+          python3 apps/mobile/tests/nativeQaClockTest.py
+          python3 apps/mobile/tests/androidImagePreflightTest.py
+          mkdir -p /tmp/lifequest-peer-protocol
+          javac -d /tmp/lifequest-peer-protocol apps/mobile/modules/folder-evidence/android/src/main/java/expo/modules/folderevidence/FolderPeerProtocol.java apps/mobile/modules/folder-evidence/tests/FolderPeerProtocolTest.java
+          java -cp /tmp/lifequest-peer-protocol expo.modules.folderevidence.FolderPeerProtocolTest
+      - name: Generate a separate signed-in QA project
+        run: |
+          npm exec --workspace mobile -- expo prebuild --platform android --no-install
+          (cd apps/mobile && node ../../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android) | grep 'FolderEvidenceModule'
+          (cd apps/mobile && node ../../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android) | grep 'FolderPeerModule'
+          (cd apps/mobile && node ../../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android) | grep 'ReminderAccessModule'
+          test -f apps/mobile/android/app/src/main/res/xml/lifequest_auth_qa_network.xml
+          grep -F 'android:networkSecurityConfig="@xml/lifequest_auth_qa_network"' apps/mobile/android/app/src/main/AndroidManifest.xml
+          grep -F '<base-config cleartextTrafficPermitted="false"/>' apps/mobile/android/app/src/main/res/xml/lifequest_auth_qa_network.xml
+      - name: Build isolated emulator APK
+        working-directory: apps/mobile/android
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/lifequest-signed-in-android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon 2>&1 | tee /tmp/lifequest-signed-in-android/gradle.log
+      - name: Build isolated live accessibility snapshot fixture
+        run: bash apps/mobile/scripts/build-qa-live-snapshot.sh /tmp/lifequest-live-snapshot
+      - name: Stage the exact isolated APK and accessibility helper
+        run: |
+          mkdir -p /tmp/lifequest-native-binaries
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk /tmp/lifequest-native-binaries/
+          cp /tmp/lifequest-live-snapshot/live-snapshot.apk /tmp/lifequest-native-binaries/
+          sha256sum /tmp/lifequest-native-binaries/*.apk > /tmp/lifequest-native-binaries/sha256.txt
+      - name: Upload isolated QA binaries for all phases
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-native-qa-binaries
+          path: /tmp/lifequest-native-binaries/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Save build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-signed-in-android-build
+          path: /tmp/lifequest-signed-in-android/
+          if-no-files-found: warn
+          retention-days: 3
+
+  android-phase:
+    needs: android-build
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.phase == 'learning' && 70 || 60 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [account, chat-tools, learning, learning-recall, chapter-revision, domain, domain-protected, domain-outcomes, evidence, word-evidence, engagement, care, personal-history, reactions, reminders, planning-review, folder-peer, calendar-rollover]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-native-qa-binaries
+          path: /tmp/lifequest-native-binaries
+      - name: Verify all phases use the exact same QA binaries
+        run: sha256sum -c /tmp/lifequest-native-binaries/sha256.txt
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare and verify the exact API 36 system image
+        timeout-minutes: 15
+        run: bash apps/mobile/scripts/prepare-qa-android-image.sh /tmp/lifequest-signed-in-android
+      - name: Test the installed app on a fresh emulator and fictional loopback service
+        # Each independent phase keeps every assertion. The previous combined
+        # 35-minute step reached a timeout after successful account/history
+        # stages (run 51581031075), and the enlarged domain timed out after
+        # achievements (51861341348). Build once, partition independent
+        # care and learning journeys (account timed out again at recall in
+        # 51912663506). The schedule plus outcomes also exceeded 35 min
+        # on 52213516228; separate those independent end-to-end paths.
+        # The care plus live timed reactions exceeded the step limit in
+        # 52285917634; independent reaction owners now have their own phase.
+        # 1bb6f255 care completed its first three independent scenarios and
+        # timed out during history/first plan. Keep the private care journey
+        # separate from the full memory, achievement and history/first-plan
+        # journey; both use the same exact APK and must pass.
+        # c7c16c7 account reached the final chat-history opt-out at the 35-minute
+        # step limit. Chat tools now runs independently with real signup.
+        # Require every phase in parallel. The exact 2177d1b learning
+        # run reached the last named-chapter revision PASS at the 35-minute
+        # deadline before the final cold logout. Allow that same complete
+        # dependent journey 10 more minutes. 1bb6f255 subsequently exhausted
+        # that limit after the actual missed-recall PASS. The independent
+        # roadmap + recall, then separate revision exam + River spare-time
+        # journey now use two fresh emulators with the same exact APK.
+        # No skipped scenarios/assertions; aggregate requires every phase.
+        timeout-minutes: ${{ matrix.phase == 'learning' && 45 || 35 }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          # Preserve real elapsed time, anchor only a fresh disposable emulator
+          # near UTC midnight. Planning-review always exercises the guarded
+          # setup path; all other phases use an unchanged clock when safe.
+          # A distinct calendar-rollover phase deliberately crosses midnight
+          # at normal wall-clock speed and checks refusal plus new-day recovery.
+          script: adb install /tmp/lifequest-native-binaries/live-snapshot.apk && LIFEQUEST_QA_NATIVE_CLOCK_ANCHOR=1 LIFEQUEST_QA_NATIVE_CLOCK_PROBE=${{ matrix.phase == 'planning-review' && '1' || '0' }} LIFEQUEST_QA_NATIVE_CLOCK_ROLLOVER=${{ matrix.phase == 'calendar-rollover' && '1' || '0' }} LIFEQUEST_QA_LIVE_SNAPSHOT=1 LIFEQUEST_NATIVE_QA_PHASE=${{ matrix.phase }} LIFEQUEST_QA_APK=/tmp/lifequest-native-binaries/app-release.apk bash apps/mobile/scripts/signed-in-android-qa.sh
+      - name: Upload fictional signed-in QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-signed-in-android-qa-${{ matrix.phase }}
+          path: /tmp/lifequest-signed-in-android/
+          if-no-files-found: warn
+          retention-days: 3
+
+  android:
+    # Preserve the existing required check name. All phases must pass.
+    needs: [android-build, android-phase]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: All installed QA phases passed
+        run: |
+          test "${{ needs['android-build'].result }}" = success
+          test "${{ needs['android-phase'].result }}" = success
+
+  web-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:18765
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: local-signed-in-fixture-only
+      EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '0'
+      EXPO_PUBLIC_LIFEQUEST_RECOVERY_URL: 'http://127.0.0.1:8766/?recover=1'
+      LIFEQUEST_BUILD_VARIANT: signed-in-qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verify credential browser plan and exact receipt contract
+        run: python3 apps/mobile/tests/credentialBrowserPhaseTest.py
+      - name: Export and attest one exact genuine-credential web build
+        run: |
+          set -euo pipefail
+          npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-signed-in-web
+          mkdir -p /tmp/lifequest-credential-bundle
+          tar -C /tmp/lifequest-signed-in-web -czf /tmp/lifequest-credential-bundle/web.tar.gz .
+          cd /tmp/lifequest-credential-bundle
+          sha256sum web.tar.gz > sha256.txt
+          printf '%s\n' "$GITHUB_SHA" > commit.txt
+      - name: Upload exact credential QA web bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-credential-web-bundle
+          path: /tmp/lifequest-credential-bundle/
+          if-no-files-found: error
+          retention-days: 3
+
+  web-phase:
+    # All 83 original independent groups retain their exact Bash and env
+    # contracts in credentialBrowserManifest.json, including the original
+    # multi-test groups and genuinely real-clock reaction group.
+    needs: web-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:18765
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: local-signed-in-fixture-only
+      EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '0'
+      EXPO_PUBLIC_LIFEQUEST_RECOVERY_URL: 'http://127.0.0.1:8766/?recover=1'
+      LIFEQUEST_BUILD_VARIANT: signed-in-qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-credential-web-bundle
+          path: /tmp/lifequest-credential-bundle
+      - name: Verify and extract the exact same web build
+        run: |
+          set -euo pipefail
+          cd /tmp/lifequest-credential-bundle
+          sha256sum -c sha256.txt
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          mkdir -p /tmp/lifequest-signed-in-web
+          tar -xzf web.tar.gz -C /tmp/lifequest-signed-in-web
+      - name: Install isolated browser test tooling
+        run: |
+          npm install --prefix /tmp/lifequest-auth-browser --no-save --no-package-lock playwright@1.62.1
+          /tmp/lifequest-auth-browser/node_modules/.bin/playwright install --with-deps chromium
+      - name: Run every assigned credential group and retain exact outcomes
+        run: |
+          python3 apps/mobile/tests/credentialBrowserPhase.py run ${{ matrix.shard }} /tmp/lifequest-credential-bundle /tmp/lifequest-signed-in-auth
+      - name: Upload fictional browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-credential-web-phase-${{ matrix.shard }}
+          path: /tmp/lifequest-signed-in-auth/
+          if-no-files-found: warn
+          retention-days: 3
+
+  web:
+    # Preserve the required web check name. A green matrix alone is not
+    # sufficient: each original group must have one exact-source PASS receipt.
+    needs: [web-build, web-phase]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require successful export and all credential partitions
+        run: |
+          test "${{ needs['web-build'].result }}" = success
+          test "${{ needs['web-phase'].result }}" = success
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-credential-web-bundle
+          path: /tmp/lifequest-credential-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lifequest-credential-web-phase-*
+          path: /tmp/lifequest-credential-reports
+          merge-multiple: false
+      - name: Verify every exact PASS receipt and archive identity
+        run: python3 apps/mobile/tests/credentialBrowserPhase.py verify /tmp/lifequest-credential-bundle /tmp/lifequest-credential-reports

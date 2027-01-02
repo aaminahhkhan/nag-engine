@@ -1,20 +1,25 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
-import {Animated,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
+import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
+import {Animated,BackHandler,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
+import {observeRoomForeground, readRoomForeground} from './roomForeground';
 import WalkingRoomSprite from './WalkingRoomSprite';
+import OutfittedX from './XOutfitLayer';
 import {loadTeaMemory,saveTeaMoment,type TeaMemory as Memory} from '../lib/teaMemory';
+import type {WardrobeItemId} from '@foundation/core';
 
 type WorldProps={onClose:()=>void;reduceMotion:boolean};
 function WorldButton({title,press,disabled}:{title:string;press:()=>void;disabled?:boolean}) {
   return <Pressable accessibilityRole="button" disabled={disabled} style={[styles.button,disabled&&{opacity:.55}]} onPress={press}>
     <Text style={styles.buttonText}>{title}</Text></Pressable>;
 }
-function WorldScene({children,title,onClose}:{children:ReactNode;title:string;onClose:()=>void}) {
-  return <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={onClose}
+function WorldScene({children,title,onClose,phase,saving}:{children:ReactNode;title:string;onClose:()=>void;phase:string;saving:boolean}) {
+  const panel = usePanelKeyboard('tea', onClose, phase);
+  return <View ref={panel} tabIndex={Platform.OS==='web'?-1:undefined} style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={onClose}
     accessibilityLabel={title} role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}>
     {children}
     <View style={styles.header}><Text accessibilityRole="header" style={styles.buttonText}>{title}</Text>
-      <WorldButton title="Back to room" press={onClose}/></View>
+      <WorldButton title="Back to room" press={onClose} disabled={saving}/></View>
   </View>;
 }
 export function TeaTableProp({onPress}:{onPress:()=>void}) {
@@ -83,20 +88,32 @@ function standingActorBox(room:Room,foot:RoomPoint,facing:1|-1=1) {
 
 
 type Choice='tea'|'snack';
+const teaMotion={
+  rise:{from:0,to:.07,next:'fetch'},
+  fetch:{from:.07,to:.29,next:'reach'},
+  reach:{from:.29,to:.42,next:'pull'},
+  pull:{from:.42,to:.68,next:'serve'},
+  serve:{from:.68,to:.86,next:'return'},
+  return:{from:.86,to:1,next:null},
+} as const;
+type TeaBeat=keyof typeof teaMotion;
+const teaMotionMs=3900;
 const greetings={
   tea:['“Grab the other cup. This one’s mine.”','“Tea again? Hang on, let me move my book.”'],
   snack:['“You take the good one. I already broke mine.”','“I thought I heard someone in the biscuit tin.”'],
 };
 
-export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
-  ownerKey:string;pose:'chair'|'rug';onSeated:()=>void;
+export function RoomTea({ownerKey,pose,onSeated,outfit,onClose,reduceMotion}:WorldProps & {
+  ownerKey:string;pose:'chair'|'rug';onSeated:()=>void;outfit?:WardrobeItemId|null;
 }) {
   const [roomSize,setRoomSize]=useState({width:0,height:0});
   const [choice,setChoice]=useState<Choice>('tea');
   const [phase,setPhase]=useState<'choose'|'pulling'|'served'|'sharing'|'finished'>('choose');
   const [memory,setMemory]=useState<Memory|null>(null);
+  const [readFailed,setReadFailed]=useState(false);
+  const [readAttempt,setReadAttempt]=useState(0);
   const [error,setError]=useState('');
-  const [beat,setBeat]=useState<'rise'|'fetch'|'reach'|'pull'|'serve'|'return'>('rise');
+  const [beat,setBeat]=useState<TeaBeat>('rise');
   const [quiet,setQuiet]=useState(false);
   const [tasted,setTasted]=useState(false);
   const [saveState,setSaveState]=useState<'idle'|'saving'|'failed'>('idle');
@@ -105,33 +122,50 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
   const steam=useRef(new Animated.Value(0)).current;
   const travel=useRef(new Animated.Value(0)).current;
   const stride=useRef(new Animated.Value(0)).current;
-  const stopAnimation=useRef<(()=>void)|null>(null);
+  const seatedCallback=useRef(onSeated);
+  seatedCallback.current=onSeated;
   const locked=useRef(false);
   const initialPose=useRef(pose).current;
   const firstFoot=useRef(pose==='chair'?chairFloor:rugFoot).current;
-  useEffect(()=>()=>stopAnimation.current?.(),[]);
+
 
   useEffect(()=>{
     mounted.current=true;
     let active=true;
-    void (async()=>{
-      const saved=await loadTeaMemory(ownerKey);
-      if(active)setMemory(saved);
-    })().catch(()=>{if(active)setError('Couldn’t load shared moments on this device.');});
+    void loadTeaMemory(ownerKey).then(
+      saved=>{if(active)setMemory(saved);},
+      ()=>{if(active)setReadFailed(true);},
+    );
     return ()=>{active=false;mounted.current=false;};
-  },[ownerKey]);
+  },[ownerKey,readAttempt]);
+
+  function retryRead() {
+    setReadFailed(false);
+    setReadAttempt(value=>value+1);
+  }
   const steaming=choice==='tea'&&(phase==='served'||phase==='sharing');
   useEffect(()=>{
     steam.setValue(0);
-    if(!steaming||world.reduceMotion)return;
+    if(!steaming||reduceMotion)return;
     const loop=Animated.loop(Animated.timing(steam,{toValue:1,duration:1150,useNativeDriver:true,isInteraction:false}));
     loop.start();return ()=>loop.stop();
-  },[steam,steaming,world.reduceMotion]);
+  },[steam,steaming,reduceMotion]);
   function takeServing() {
     if(tasted||(phase!=='served'&&phase!=='sharing')||finished.current)return;
     setTasted(true);
     setPhase('sharing');
   }
+  const dismiss=useCallback(()=>{
+    if (!finished.current || phase === 'finished') onClose();
+  },[onClose,phase]);
+  useEffect(()=>{
+    if (Platform.OS !== 'android') return;
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{
+      dismiss();
+      return true;
+    });
+    return ()=>back.remove();
+  },[dismiss]);
   function finish() {
     if(!memory||finished.current)return;
     finished.current=true;
@@ -153,14 +187,14 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
   const moving=phase==='pulling';
   const walking=moving&&(beat==='fetch'||beat==='pull'||beat==='return');
   useEffect(()=>{
-    if(!walking||world.reduceMotion)return;
+    if(!walking||reduceMotion)return;
     const walk=Animated.loop(Animated.sequence([
       Animated.timing(stride,{toValue:1,duration:152,useNativeDriver:true,isInteraction:false}),
       Animated.timing(stride,{toValue:0,duration:152,useNativeDriver:true,isInteraction:false}),
     ]));
     walk.start();
     return ()=>{walk.stop();stride.setValue(0);};
-  },[walking,world.reduceMotion,stride]);
+  },[walking,reduceMotion,stride]);
   const width=Math.min(125,roomSize.width*.31,roomSize.height*.24);
   const height=width*60/86;
   const tableEnd={x:roomSize.width*.67,y:roomSize.height*.765};
@@ -171,28 +205,56 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
   const start={x:roomSize.width*.385,y:roomSize.height*.608};
   const first=standingActorBox(roomSize,firstFoot);
   const seated=chairActorBox(roomSize);
-  const marks=[
-    {at:.07,state:'fetch'},
-    {at:.29,state:'reach'},
-    {at:.42,state:'pull'},
-    {at:.68,state:'serve'},
-    {at:.86,state:'return'},
-  ] as const;
+  useEffect(()=>{
+    if(!moving)return;
+    if(reduceMotion){
+      seatedCallback.current();
+      setPhase('served');
+      return;
+    }
+    const section=teaMotion[beat];
+    const duration=Math.round((section.to-section.from)*teaMotionMs);
+    let elapsed=0;
+    let startedAt: number | undefined;
+    let run: Animated.CompositeAnimation | undefined;
+    let active=true;
+    // Commit the pose before starting its movement. Foreground time controls
+    // both the actor and the table, so returning cannot skip the served beat.
+    travel.setValue(section.from);
+    const unsubscribe=observeRoomForeground(visible=>{
+      if(!visible){
+        if(startedAt===undefined)return;
+        elapsed=Math.min(duration,elapsed+performance.now()-startedAt);
+        startedAt=undefined;
+        run?.stop();
+        run=undefined;
+        travel.setValue(section.from+(section.to-section.from)*elapsed/duration);
+        return;
+      }
+      if(run)return;
+      startedAt=performance.now();
+      run=Animated.timing(travel,{
+        toValue:section.to,duration:Math.max(0,duration-elapsed),
+        easing:Easing.linear,useNativeDriver:true,isInteraction:false,
+      });
+      run.start(({finished})=>{
+        if(!finished||!active||!mounted.current||!readRoomForeground())return;
+        startedAt=undefined;
+        if(section.next!==null){setBeat(section.next);return;}
+        seatedCallback.current();
+        setPhase('served');
+      });
+    });
+    return ()=>{active=false;unsubscribe();run?.stop();};
+  },[beat,moving,travel,reduceMotion]);
   function serve(next:Choice){
     if(!memory||locked.current||!roomSize.width)return;
     locked.current=true;
     setChoice(next);
-    if(world.reduceMotion){onSeated();setPhase('served');return;}
+    if(reduceMotion){onSeated();setPhase('served');return;}
     travel.setValue(0);
     setBeat('rise');
     setPhase('pulling');
-    const duration=3900;
-    const run=Animated.timing(travel,{toValue:1,duration,easing:Easing.linear,useNativeDriver:true,isInteraction:false});
-    // Union of scene beats is kept in sync with the actor/table timeline.
-    // Schedule one callback per beat, never update React state per animation frame.
-    const pending=marks.map(m=>setTimeout(()=>{if(mounted.current)setBeat(m.state);},Math.round(m.at*duration)));
-    stopAnimation.current=()=>{pending.forEach(clearTimeout);run.stop();};
-    run.start(({finished})=>{pending.forEach(clearTimeout);if(finished&&mounted.current){onSeated();setPhase('served');}});
 
   }
   const actorOffset=(axis:'x'|'y')=>{
@@ -210,14 +272,21 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
   const servingRevealed=served||(moving&&(beat==='serve'||beat==='return'));
   const servingArt=choice==='tea'?cup:snacks;
   const visitorArt=tasted?(choice==='tea'?emptyCup:sharedBiscuits):servingArt;
-  return <View style={styles.layer} onLayout={e=>setRoomSize(old=>{const next=e.nativeEvent.layout;return old.width===next.width&&old.height===next.height?old:next;})} pointerEvents="box-none"><WorldScene title="Tea with X" {...world}>
-    {!moving && <Image source={phase==='choose'&&pose==='rug'?standingX:chairX} accessible accessibilityLabel="X"
-      resizeMode="stretch" style={[styles.teaActor,phase==='choose'&&pose==='rug'?first:seated]}/>}
-    {moving && seating && <Image source={chairX} accessible accessibilityLabel="X starts from his chair" resizeMode="stretch" style={[styles.teaActor,seated]}/>}
+  return <View style={styles.layer} onLayout={e=>setRoomSize(old=>{const next=e.nativeEvent.layout;return old.width===next.width&&old.height===next.height?old:next;})} pointerEvents="box-none"><WorldScene title="Tea with X" phase={phase+':'+saveState+':'+(memory?'ready':readFailed?'read-failed':'reading')} saving={saveState==='saving'} onClose={dismiss}>
+    {!moving && <View accessible accessibilityRole="image" accessibilityLabel="X"
+      style={[styles.teaActor,phase==='choose'&&pose==='rug'?first:seated]}>
+      <OutfittedX source={phase==='choose'&&pose==='rug'?standingX:chairX} outfit={outfit}
+        pose={phase==='choose'&&pose==='rug'?'standing':'seated'} resizeMode="stretch" style={styles.picture}/>
+    </View>}
+    {moving && seating && <View accessible accessibilityRole="image" accessibilityLabel="X starts from his chair" style={[styles.teaActor,seated]}>
+      <OutfittedX source={chairX} outfit={outfit} pose="seated" resizeMode="stretch" style={styles.picture}/>
+    </View>}
     {moving && !seating && <Animated.View pointerEvents="none" testID="x-fetching-tea-table" accessible accessibilityRole="image" accessibilityLabel={beat==='reach'?'X reaches into the gap beside the desk':beat==='pull'?'X pulls the table out':'X walks across the room'} style={[styles.teaActor,first,
       {transform:[{translateX:actorOffset('x')},{translateY:actorOffset('y')}]}]}>
-      {walking ? <WalkingRoomSprite width={first.width} height={first.height} stride={stride} facing={beat==='fetch'||beat==='pull'?-1:1}/>
-        : <Image source={standingX} accessible={false} resizeMode="stretch" style={[styles.picture,beat==='reach'&&{transform:[{scaleX:-1},{rotate:'-4deg'}]}]}/>}
+      {walking ? <WalkingRoomSprite width={first.width} height={first.height} stride={stride} facing={beat==='fetch'||beat==='pull'?-1:1} outfit={outfit}/>
+        : <View style={[styles.picture,beat==='reach'&&{transform:[{scaleX:-1},{rotate:'-4deg'}]}]}>
+          <OutfittedX source={standingX} outfit={outfit} pose="standing" resizeMode="stretch" style={styles.picture}/>
+        </View>}
     </Animated.View>}
     {showTable && <Animated.View testID="tea-table-in-room" style={[styles.teaTable,
       {width,height,left:tableEnd.x-width/2,top:tableEnd.y-height,opacity:moving
@@ -244,7 +313,7 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
           {!tasted&&phase!=='finished'&&<Text accessible={false} pointerEvents="none"
             style={styles.servingCue} testID="tea-serving-cue">{choice==='tea'?'Your cup':'Your plate'}</Text>}
         </Pressable>}
-        {steaming && <Animated.View pointerEvents="none" style={[styles.steam,{opacity:world.reduceMotion?0.66:steam.interpolate({inputRange:[0,0.32,1],outputRange:[0.15,0.8,0]}),
+        {steaming && <Animated.View pointerEvents="none" style={[styles.steam,{opacity:reduceMotion?0.66:steam.interpolate({inputRange:[0,0.32,1],outputRange:[0.15,0.8,0]}),
           transform:[{translateY:steam.interpolate({inputRange:[0,1],outputRange:[0,-14]})}]}]}><Text style={styles.steamText}>∿</Text></Animated.View>}
       </>}
     </Animated.View>}
@@ -260,17 +329,19 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
       <View style={styles.teaTail}/>
     </View>}
     <View style={styles.note}>
-      {(!!error||!memory||moving||phase==='sharing'&&quiet) && <Text accessibilityLiveRegion="polite" style={styles.quietCaption}>{error || (!memory?'Setting up…'
+      {(!!error||!memory||moving||phase==='sharing'&&quiet) && <Text accessibilityLiveRegion="polite" style={styles.quietCaption}>{error || (readFailed?'Couldn’t read saved moments. Your history was left untouched.':!memory?'Reading saved moments…'
         :moving ? (beat==='serve'?'X sets out the dishes.':beat==='return'?'X goes back to his chair.':'')
         :'Rain at the window. X doesn’t fill the silence.')}</Text>}
       <View style={styles.row}>
-        {phase==='choose'&&<><WorldButton title="Pour tea" disabled={!memory||!roomSize.width} press={()=>serve('tea')}/>
-          <WorldButton title="Share biscuits" disabled={!memory||!roomSize.width} press={()=>serve('snack')}/></>}
+        {phase==='choose'&&(readFailed
+          ?<WorldButton title="Retry saved moments" press={retryRead}/>
+          :<><WorldButton title="Pour tea" disabled={!memory||!roomSize.width} press={()=>serve('tea')}/>
+            <WorldButton title="Share biscuits" disabled={!memory||!roomSize.width} press={()=>serve('snack')}/></>)}
         {phase==='served'&&<WorldButton title="Sit with X" press={()=>setPhase('sharing')}/>}
-        {phase==='sharing'&&<><WorldButton title={quiet?'Talk again':'Stay quiet'} press={()=>setQuiet(v=>!v)}/>
+        {phase==='sharing'&&<><WorldButton title={quiet?'Talk again':'Stay quiet'} press={()=>setQuiet(v=>!v)} disabled={saveState==='saving'}/>
           <WorldButton title={saveState==='saving'?'Saving…':saveState==='failed'?'Try saving again':'Finish the moment'}
             disabled={saveState==='saving'} press={finish}/></>}
-        {phase==='finished'&&memory&&<Text style={styles.count}>Moments shared: {memory.sessions}</Text>}
+        {phase==='finished'&&memory&&<Text style={styles.count} accessibilityLiveRegion="polite">Moments shared: {memory.sessions}</Text>}
       </View>
     </View>
   </WorldScene></View>;

@@ -1,0 +1,29 @@
+# X can explain a saved task reminder
+
+## Reproduced gap
+
+At the exact prior review head `3b4f8110711f8c138b291375b18ac9ea42f065b8`, fictional signed-in 390px Chrome did have tomorrow's Birch fixed class at 10:00, but “Why didn't you remind me about Birch fixed class?” returned generic clarification. The actual screenshot shows that gap. This is an ordinary read request, not permission to schedule or modify a reminder.
+
+## Implementation
+
+- Recognize explicit natural questions (why no notification/reminder, check a named reminder) and a discoverable **Check a saved task reminder** composer template in Tasks. Match the exact saved title, with optional today/tomorrow/date suffix, using the existing complete active-account/calendar task-reminder source: all today's records and pending records for the next six days. No fuzzy title choice; duplicates need an exact date or individual Agenda entry. Unavailable, invalid, stale calendar and out-of-range day are not reported as zero or as a verified delivery.
+- Reuse the existing verified unique wall-clock/instant validator and existing scheduler candidate computation. Distinguish an absent saved clock, invalid/unresolved clock, current done/skipped status, start and estimated check-in, elapsed times (cannot establish whether they appeared), quiet hours, account switch and device task-category pause/unknown. An estimate-free entry does not invent a follow-up. Explicitly say this is the **last confirmed** plan, not proof of registration or delivery; current settings do not establish historical receipt. No permission request, alarm scheduling, task/status mutation, reward, model or new persistent task source.
+- “Open reminder settings” deliberately opens the existing Settings reminder section, which has the real device controls and diagnostic status, not a replacement UI. Returning resumes Chat. Open task review is retained, and navigation is refused until closed. The ordinary informational answer itself does not discard the draft.
+- Named private reminder questions are never routed through ordinary task lookup or optional AI: classify the explicit private/medication kind, redact the unsent private composer and submitted message, and direct the user to the existing private reminders area. No medical inference or read of the private records in this route.
+
+All 62 acceptance groups remain open for installed/native, owner, deployed and full-release acceptance. No changes to scheduler policy, production data, main, private preview, model, other repository or room art/gameplay.
+
+## Exact final evidence — 1 January PKT
+
+The baseline credential bundle SHA256 was `7e78442d77148b52f6c5d618ea9e4296f105065188277d248cff991fe658072c`. Reproduced the original generic reply at 390px. A new opt-in fictional credential fixture group 168 supplies exact past/invalid/quiet clock rows in addition to the existing real upcoming task and spotlight cases; prior 167 groups structurally unchanged. All three final 320/390/430px journeys passed. The response is readable at 320 with no horizontal overflow. Actual before/after screenshots include disabled account, allowed start and check-in, quiet-time no-estimate task, device category pause, Settings direct opening, private redaction, failed Agenda source, and independently signed-in owner with no foreign task.
+
+- 320: missing/duplicate, untimed, done, skipped, action-only composer, earlier start with actual elapsed time, unresolved clock and out-of-range date; unsaved task draft retained, settings refused until it is discarded; explicitly enabled local chat history stores neither a fictional private medication name in the unsent draft nor the submitted query (verified exact local bytes and redacted bubble). No task/profile/reward mutation.
+- 390: held current settings explain why the 10:00 start and 10:50 check-in are not planned; explicitly opening settings writes nothing. The **one** deliberate profile save changes X reminders to on and quiet hours 17:00–07:00, afterwards both 10:00/10:50 are planned while 18:00 falls in quiet hours and has no invented check-in. Explicit device-only Task phone alerts pause changes the diagnosis, without changing the account switch. Exact one profile patch, zero task/reward mutations from diagnostic reads. No external requests/model.
+- 430: simulated failed canonical Agenda read returns unavailable instead of inventing missing/task status; restores after actual reload and sign-out/signed-in returning user cannot see the Birch clock. Zero task/profile/reward writes.
+
+Existing actual credential TaskReminderReview, NaturalReminder and RewardExplanation (all 3 widths each) passed on same final build; existing synthetic Quick Tools and private reminder review (all 3 widths each) passed. Quick Tools now explicitly asserts 22 exact unique Tasks actions, preserving all 21 old labels and their prior grouping/search/keyboard/draft/no-write tests. Total **18 exact final width-specific browser journeys**: 12 actual fictional credential and 6 synthetic. Candidate before privacy hardening also passed three widths, and all were rerun after redaction/shared-parser refactor. Native planner test now asks about its actual previously saved timed Cedar native tea and checks the disabled-account explanation/explicit Settings route. Authored/syntax only; installed execution pending.
+
+- Credential web SHA256 `75aba3313d3f4b2c2924b7c51c1d64b6cd0b3b8e68b65a8667cfc50b8026d436`.
+- Synthetic web SHA256 `b0279a38fc7dca704ccde66a4db7a1c2a05df8476c7a43a9dc1213e534eaf084`.
+- Android Hermes SHA256 `a28267120a1b86588d6e3e3dedbd3030172c22bedf750504a2d2a6ab6498c519`.
+- Manifest 168 SHA256 `00f27f60c8dbf3b969f8ef1b503ff9255e6ac15ff9191939835f61fd4cd118e8`. 1,619 core / 270 files, 49 notification / 4, 168 Python fixture tests, both TypeScript checks, three exports, manifest plan, Python/JS syntax and diff PASS. No production or physical-phone notification delivery claim.

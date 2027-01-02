@@ -12,11 +12,13 @@ export interface PromiseItem {
   text: string;
   check_type: PromiseCheckType;
   weight: number;
+  params?:unknown;
   status: 'active' | 'kept' | 'broken' | 'ended';
   starts_at: string;
   ends_at: string | null;
   created_at: string;
   today_result?: 'kept' | 'broken' | null;
+  today_corrected?:boolean;
 }
 
 export interface PromiseValidationResult {

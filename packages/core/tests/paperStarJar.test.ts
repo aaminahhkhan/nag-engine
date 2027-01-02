@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   emptyPaperStarMemory as empty, keepPaperStar, markPaperStarTeaser, paperStarScene,
-  paperStarStorageKey, readPaperStarMemory,
+  paperStarStorageKey, readPaperStarMemory, readWritablePaperStarMemory,
 } from '../src/game/paperStarJar';
 const natural = { kind:'natural', id:'2027-01-07:9' } as const;
 const playback = { kind:'replay' } as const;
@@ -23,6 +23,15 @@ describe('paper-star jar', () => {
     expect(keepPaperStar(kept, true, natural)).toBe(kept);
     expect(keepPaperStar(kept, true, {kind:'natural',id:'2027-01-08:17'}).kept).toHaveLength(2);
   });
+  it('distinguishes new jars, intact collections and unreadable saved bytes before a write', () => {
+    expect(readWritablePaperStarMemory(null)).toBe(empty);
+    expect(readWritablePaperStarMemory('null')).toBeNull();
+    expect(readWritablePaperStarMemory('broken')).toBeNull();
+    expect(readWritablePaperStarMemory(JSON.stringify({teaserSeen:true,kept:[natural.id,'unreadable']}))).toBeNull();
+    expect(readWritablePaperStarMemory(JSON.stringify({teaserSeen:true,kept:[natural.id,natural.id]})))
+      .toEqual({teaserSeen:true,kept:[natural.id]});
+  });
+
   it('reloads valid entries only and uses an account-specific key', () => {
     expect(readPaperStarMemory(JSON.stringify({teaserSeen:true,kept:[natural.id,natural.id,null,'fake']})))
       .toEqual({teaserSeen:true,kept:[natural.id]});

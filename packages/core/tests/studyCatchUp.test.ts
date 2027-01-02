@@ -47,6 +47,17 @@ describe('reviewed study catch-up',()=>{
     expect(applyStudyCatchUp(input,today,time,[plan.moves[0],plan.moves[0]])).toBeNull();
     expect(applyStudyCatchUp(input,'2026-12-09',time,plan.moves)).toBeNull();
   });
+  it('never moves a study block held by an active focus timer or an ambiguous identity',()=>{
+    const input=data(),oldPlan=proposeStudyCatchUp(input,today,time);
+    const first=input[1].studyPlan!.sessions[0];
+    input[1].focusSession={id:'focus',minutes:first.minutes,studyTarget:{...first},remainingMs:60000,endAtMs:null,zone:'Asia/Karachi'};
+    const safe=proposeStudyCatchUp(input,today,time);expect(safe.moves.some(x=>x.sessionId==='first')).toBe(false);
+    expect(applyStudyCatchUp(input,today,time,oldPlan.moves)).toBeNull();
+    input[1].studyPlan!.sessions.push({...input[1].studyPlan!.sessions[1]});
+    expect(proposeStudyCatchUp(input,today,time).moves.some(x=>x.cardId==='urgent')).toBe(false);
+    const duplicate=[...data(),data()[1]];
+    expect(proposeStudyCatchUp(duplicate,today,time).moves.some(x=>x.cardId==='urgent')).toBe(false);
+  });
   it('allows an explicitly reviewed second week, without scheduling on rest days or past deadlines',()=>{
     const cards=data();
     const availability=[

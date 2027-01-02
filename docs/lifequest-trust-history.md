@@ -1,0 +1,44 @@
+# Saved Trust changes: explain the game meter without judging the player
+
+## Reproduced gap
+
+Exact preceding `06abaad23cf870dc671eadd29bdbd16c93640ec6` credential build (JS SHA-256 `ced68356ac924e9615a63e039a88a7a3495f3f6245097ee7fda93597324c9ff5`) at 320/390/430 px: ordinary fictional sign-in, exact active promise selection and an actual ordinary “Kept today” check-in produced a real successful `reviewed_vow_checkin` response with `trust_delta:1`, moving its saved meter from 21 to 22. Asking “Why did my Trust change?” fell through to generic Chat without a receipt read. Home displayed a current meter but ordinary Progress journal had no accessible applied Trust receipt history (Coin history and promise result detail are separate).
+
+## New behavior and privacy
+
+“Why did my Trust change?”, “Show my Trust history” or the explicit X & me → Review Trust changes action opens the same focused Progress journal view available from the existing Trust metric. It does not add a Home card or a fourth crowded top-level Journal tab. Dedicated trust view has the current verified game meter, a plain-language description, neutral receipt labels and applied +/- amounts, effective profile-zone timestamps, bounded newer/older controls and one clear return or Refresh. A score is not a judgment of the person's character or proof of real-world behavior. Ordinary relationship talk, compound/mutation requests and unsupported guesses stay out of the private read route. An unresolved task review keeps its draft and cannot be displaced. Explicit local-AI wrapper requests to read Trust history stay in private rule-based review; no model receives the account data.
+
+The shared Coin receipt reader now also supports the explicit Trust kind without duplicating keyset parsing, paging or UI. The canonical `user_state` meter is shown separately and never reconstructed from a partial page. The account's existing authenticated, owner-RLS `trust_ledger` supplies only `id,user_id,delta,reason,created_at` with exact owner filter, 30-day rolling timestamp interval fixed at entry, `created_at DESC, id DESC` and ten rows plus one lookahead. The profile date and valid zone are captured and validated, exact source timestamp microseconds and UUID are preserved, no offset, no raw `ref_id`, `ref_type`, private promise wording, or unfamiliar reason token is exposed. Known reasons use neutral factual categories; unknown reasons stay generic. No receipt for unapplied changes is fabricated. More rows are reached by the exact keyset, not arbitrary truncation. Older/newer preserve the same bounded window and anchor; Refresh explicitly opens a new window. Query failure or corrupted/foreign row clears Trust receipts and exposes Retry; changing profile-day/zone/account invalidates the view, without silently reading another window. Current meter unavailable is shown explicitly. No automatic Trust adjustment, re-evaluation, reward, task, promise, alert or other write is performed by review.
+
+The browser fixture's previous 12 days of applied fictional receipts and historical compensating correction exercise exact order and a private unknown legacy reason; one starting record outside the read window is excluded. The new +1 is from the actual normal UI action, not a seed or injected application state. The isolated PostgreSQL migration test separately proves the actual production-function structure: normal `reviewed_vow_checkin` applies +1, the existing exact correction applies -1, replay/no-op do not mint another row, and the same bounded projected SQL read has correct owner isolation, UUID keyset, anon denial and no ledger changes. No live data or database operation occurred.
+
+## Actual screenshots
+
+- [Exact previous generic fallback](evidence/trust-history/baseline-390.png)
+- [320px actual +1 and current meter](evidence/trust-history/first-320.png)
+- [360px focused receipts](evidence/trust-history/first-360.png)
+- [390px saved fictional correction and neutral unknown reason](evidence/trust-history/older-390.png)
+- [320px contextual entry under the existing Trust metric](evidence/trust-history/journal-entry-320.png)
+- [320px ordinary Progress journal return path](evidence/trust-history/journal-320.png)
+- [430px foreign-row refusal](evidence/trust-history/unavailable-430.png)
+- [430px separate credential owner](evidence/trust-history/other-owner-430.png)
+- [430px profile midnight: stale scope closed, no silent reread](evidence/trust-history/rollover-430.png)
+
+## Exact verification and remaining gates
+
+- Four actual credential widths 320/360/390/430: authentic fictional account, actual ordinary vow check-in/reply, exactly one applied +1 receipt, separate current meter, explicit natural and Quick actions / ordinary Journal entry, no displaced draft, stable 44px controls while scrolling, bounded two pages including exact microsecond correction and unknown reason, keyboard selection and return focus, exact foreign/unavailable refusal, explicit retry, cold Journal read, separate account and no extra mutation. A fifth independent 430px near-midnight journey advances the browser test clock across the profile-day boundary while the fictional service remains anchored; the previous receipts disappear, current meter becomes unavailable, and the view requests explicit re-entry without another Trust read. The preceding three baseline, initial 320 exploration and prior four-width repeats are evidence, not double-counted final journeys.
+- Adjacent actual credential suites: existing 47-row Coin pagination, original promise progress, task reward explanation, Player / Journal and actual in-app nudge receipt review at 320/390/430 each. The exact same shared Coin pagination still verifies tie/microsecond keyset, retry, anchored refresh, canonical wallet and independent account. Synthetic Quick actions and Progress journal each at three widths; the X & me group asserts one new Trust action and the original 10 or 13 actions still present, including optional model configuration. Both explicit conversation and study/quiz local-model wrappers for a Trust history question refuse before an optional AI offer; the earlier model-route check has been extended rather than removed.
+- **26 final distinct browser journeys**: 20 actual credential (five Trust, 15 adjacent); six synthetic. Full core 1,653 tests / 278 files, mobile notifications 49 / 4, Python 168 fixture/phase/policy tests, both TypeScript checks, final mobile check after the wrapped-study privacy guard, native Python/Bash/JS syntax, exact diff and all three exports pass. Credential group 180 is appended, first 179 groups unchanged. The initial synthetic action-count assertion correctly rejected the extra action; its updated expected count explicitly excludes just the new Trust entry and retains all original uniqueness/label/optional-AI assertions. No product assertion was waived.
+- Actual isolated migrated PostgreSQL test `supabase/tests/local/vow-correction-smoke.mjs` passes existing vow correction/older review and the new projected Trust read tests: genuine applied +1/-1, exact bounded keyset, no additional ledger row, separate owner and anonymous refusal.
+
+Exact final SHA-256 artifacts:
+- credential web JS `c72f5c709d91686816dcc3cc4e8ff4777faabc5f207f8fd966cfb508d6794809`
+- synthetic web JS `13a34d0967a0a4644ea59f57ad9e6905c7230dbfe437d60600058b04533855fb`
+- Android Hermes `a570a3489fc4f362d8f4721dffdf421c5b6a93ff1c691b032bbcb23eb52c8f1f`
+- credential manifest `b0261e30d16804a45765e289af10c2ac80e1f65f09f529cc915da181e416e06c`
+
+The existing installed domain-outcomes scenario now also authors one normal vow check-in for the separate Trust fixture owner, opens exact Trust receipts through Chat, visits older/newer, verifies the ordinary Journal entry and unchanged Coins; APK bundle and script checks are evidence, installed execution remains pending. All 62 final release, physical-owner, deployed backend and visual sign-off gates remain open. No Room source or reward policy change, no main/private preview/production changes.
+
+Performance follow-up: the existing ledger table supports the owner-RLS bounded read, but unlike Coin history it has no dedicated `(user_id, created_at DESC, id DESC)` index. An optional review-only index migration was not created because the approval gate rejected creating a new migration; no schema file or production data changed. Explicit separate approval is needed before adding such a migration. The read correctness tests above pass, but large-history production performance is not claimed.
+
+Local evidence logs in `../lq-trust-history/`: `baseline-final-*`, `exact-*`, `chatQuickTools-exact.log`, `progressJournal-exact.log`, `core-final.log`, `notification-final.log`, `python-final.log`, `mobile-ts-v3.log`, `sql-vow-final.log`, `export-*-v3.log`, and the exact screenshot directories.

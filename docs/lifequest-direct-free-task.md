@@ -1,0 +1,36 @@
+# Exact saved tasks in X's direct free-time advice — 31 December 2026
+
+The scope is the canonical review branch, based on `238f6579c9d3f489f4572c443d9b2a386790f32d` (includes the separate room rain-layout fix). Issue #7 items 35–38, 43, 61–62; acceptance register groups 12–16, 39, 61–62. Fictional owner and task records only; no deployment, production data, main, private preview or other repo changes.
+
+## Actual previous app and changed interaction
+
+The preceding `69c1098d` signed-in credential web build (SHA-256 `a658584219fe6f87aed6ac51d8f8f4ad220925ca4dc14335b3d768fd04630bbb`) really created an untimed ten-minute Cedar worksheet through X's normal task draft. “What should I do with 25 minutes?” named the worksheet, but ended in text only. Agenda → Plan or rest → 25 min also named it without an exact route.
+[Before Chat](evidence/direct-free-task/before-chat-390.png) · [Before Agenda](evidence/direct-free-task/before-agenda-390.png)
+
+- One compact **Open saved task** and explicit rest/keep-free action from both ordinary entry points. The selected task keeps its original name and work estimate. Agenda's longer-day primary action is tucked away while the direct task recommendation is shown, returning on Rest or Clear suggestion. The quick gap controls remain usable. At 430px the owner actually authored a five-minute planner rest preference in the memory screen; both entry points reserve it. The elapsed offer refused without a server lookup; explicitly skipping rest kept the newly requested gap rather than extending it or reusing a stale token. Keyboard activation / reduced motion, action contrast ≥4.5:1, touch target ≥44px, and horizontal overflow checks pass.
+- [Chat 320](evidence/direct-free-task/chat-task-320.png) · [Agenda 320](evidence/direct-free-task/agenda-task-320.png) · [Chat 390](evidence/direct-free-task/chat-task-390.png) · [Agenda 390](evidence/direct-free-task/agenda-task-390.png) · [Chat 430](evidence/direct-free-task/chat-task-430.png) · [Agenda 430](evidence/direct-free-task/agenda-task-430.png).
+- Shared focused Agenda Timeline review, read-only, one exact existing row; deliberate row tap opens the ordinary saved-task editor. Review and navigation never schedule, start a timer, mark done, award XP/Coins or create an alert. Show full timeline retains the ordinary plan. [Focused Chat 360](evidence/direct-free-task/chat-focused-360.png) · [Focused Agenda 360](evidence/direct-free-task/agenda-focused-360.png).
+- Direct advice has a distinct original-gap seed, not a fictional travel or arrival estimate. It preserves the requested cap, profile midnight and anchored rest preference, re-evaluates the shrinking gap, and will not substitute a different task or silently extend time. A prior-day timed carryover blocks the current gap but cannot itself become today's flexible work.
+- Reuses the previous check-in advice guard, exact owner/date/zone/task identity and private plan byte rechecks, and the existing canonical read-only owner/day-only snapshot at both opening and explicit row activation. Locked or virtual rows cannot become suggested ordinary work. No private card, health, rest or travel detail is sent. A fresh genuine peer independently creates a fixed task via the ordinary Agenda form. The prior focused row is refused on the canonical read, no new editor or other row is opened, and an explicit refusal message replaces the obsolete row. The test observes the actual initial task write and all four date-only read requests while verifying no additional writes at either review step. [Actual peer refusal](evidence/direct-free-task/peer-blocked-390.png). Section changes also invalidate the outstanding row action.
+
+## Exact verification
+
+Core: 1,564 tests / 265 files. Notifications: 41 / 3. Python full discover: 165. Credential group 146 appended (previous 145 structurally identical); before SHA `f3db7e51ec63c7c17dbbec37c634bff3e7cc591614ca50dbff0eb4b1aec08afc`, after `50fb10410474b6848adff042fe43c78a6e4d2ab524186d347091d8a1f014fada`.
+
+All four exports completed:
+- Genuine credential web `3d3c568acb189891c4164ccc6dd9404bd7a12c7663ded45332953187a879498f`.
+- Synthetic signed-in web `42f2a6b92e84d49b44271b9827a7e2fe2144da69d9f196df5b9b11495ba52c99`.
+- Offline/test harness web `42896b63a8cae09834691c084b7403bd5187efce8e464bbf210daa5791c473a6`.
+- Android Hermes `fd254b101f7df6fdc02574398aee0d848d1cefb58bf32079bfc7aa17a9f69ffd`.
+
+The earlier direct study fixture's broad text locator was made precise to the actual X reply, with an additional explicit new saved-task card assertion. It retains the original no-study, no-write, timing/overlap, persistence and repeat-suppression checks. Native existing real fictional River owner now authors an ordinary task, opens the exact review in both entry points, reads the original task editor, closes and explicitly archives the test-only task before proceeding through the unchanged ready-learning checks. Installed run is not yet verified.
+
+Separate Room lane: preceding 42159323 hosted core-and-offline job 163898951097 reproduced the same missing rain stroke at 390px (`roomVisualSmoke.cjs:132`, artifact 18320869209). Sibling `238f6579` explicitly preserves the stroke across delayed zoom layout notifications; included as the verified upstream parent, not a duplicate implementation. Full hosted room suite and the earlier stars hit-through remain to be verified separately.
+
+All 62 full physical-owner/release, real deployed backend and true paired Windows gates remain open.
+
+The first synthetic run of the shared offline Day check-in case used the signed-in bundle and reached Sign in as expected; rerun against the actual workflow's `internal-preview`, test-mode-1 offline export passed all three widths. It was a harness selection error, not a waived product assertion.
+
+**Final planner and targeted regression evidence: 36 distinct width-specific journeys passed.** Twenty genuine credential journeys: four new direct task widths (320/360/390/430; enhanced 430 actual rest/expiry/keyboard case and independent 390 peer authored in the same journey), three each of FreeTimeHierarchy, FreeStudy, FreeLearning, after-rest CheckInAdvice and HomeWindow, plus the independent after-rest peer case. Six signed-in synthetic width journeys (QuickTools and EarlyDeparture, three each), three actual offline DayCheckIn widths, four offline AgendaAppearance widths, and three actual room RainPointer delayed-layout/zoom/persistence/stale-clear widths on the combined exact source. Duplicate/intermediate reruns and the two wrong-harness/ambiguous-locator initial attempts are not counted. Both TypeScript checks, Node/Python syntax, manifest plan and diff pass.
+
+**Combined full Room visual regression:** all three complete 360/390/430 journeys passed on the same exact offline export, including the previous zoom-stroke assertion, chair → plane → cupboard → exit/re-entry, plant persistence, note → cooldown → airplane with one X, stale note read and independent candle/lamp. [Actual 390px zoom with 1 stroke kept](evidence/direct-free-task/combined-rain-zoom-390.png). This adds three full room width journeys, **39 total**. The sibling rain fix is validated locally, not yet proven by the queued hosted check. No assertion waived; the earlier separate stars/drawer touch-through remains an open integration gate.

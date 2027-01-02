@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   computeAllNotificationSchedules,
   computeTaskNotificationSchedule,
+  reviewTaskReminderCandidates,
   diffNotificationSchedules,
+  uniqueWallTimeDate,
   UserState
 } from '../src/index';
 
@@ -16,6 +18,21 @@ describe('Notification Scheduler', () => {
   };
 
   const now = new Date('2026-11-23T10:00:00Z');
+
+  it('explains only future exact task beats with the same scheduler, quiet and off reasons',()=>{
+    const item={id:'study',occurrence_id:'occ1',occurrence_date:'2026-11-23',title:'Study',scheduled_time:'21:45',scheduled_at:'2026-11-23T16:45:00Z',duration_min:30,status:'pending' as const};
+    const state={...baseState,timezone:'Asia/Karachi',quiet_hours:{start:'22:00',end:'07:00'}};
+    const tasks=[item,{...item,occurrence_id:'occ2',scheduled_at:null},{...item,occurrence_id:'complete',status:'done' as const},{...item,occurrence_id:'free',scheduled_time:null,scheduled_at:null}];
+    const rows=reviewTaskReminderCandidates(tasks,state,now);
+    expect(rows.map(row=>row.occurrenceId)).toEqual(['occ1','occ2']);
+    expect(rows[0].beats.map(b=>[b.beat,b.at.toISOString(),b.status])).toEqual([[1,'2026-11-23T16:45:00.000Z','planned'],[2,'2026-11-23T17:20:00.000Z','quiet']]);
+    expect(rows[0].beats.filter(b=>b.status==='planned').map(b=>b.at)).toEqual(computeTaskNotificationSchedule(item,state,now).map(b=>b.triggerTime));
+    expect(rows[1]).toMatchObject({needsClock:true,beats:[]});
+    expect(reviewTaskReminderCandidates([item],{...state,nags_enabled:false},now)[0].beats.map(b=>b.status)).toEqual(['off','off']);
+    expect(reviewTaskReminderCandidates([item],state,new Date('2026-11-23T16:46:00Z'))[0].beats.map(b=>b.beat)).toEqual([2]);
+    expect(reviewTaskReminderCandidates([item],state,new Date('2026-11-23T17:21:00Z'))).toEqual([]);
+    expect(reviewTaskReminderCandidates([{...item,duration_min:null}],state,now)[0].beats.map(b=>b.beat)).toEqual([1]);
+  });
 
   it('sends a start reminder and one check-in after the planned end', () => {
     const task = {
@@ -171,6 +188,18 @@ describe('Notification Scheduler', () => {
     ]);
   });
 
+  it('replaces the identical task alarm when the reviewed profile timezone changes its instant',()=>{
+    const day='2026-11-23',clock='11:00',oldZone='Etc/GMT+1',newZone='UTC';
+    const oldAt=uniqueWallTimeDate(day,clock,oldZone)!,newAt=uniqueWallTimeDate(day,clock,newZone)!;
+    expect(oldAt.getTime()-newAt.getTime()).toBe(3600000);
+    const task={id:'qa-zone',occurrence_id:'qa-occurrence',title:'QA profile timezone task',duration_min:null};
+    const [old]=computeAllNotificationSchedules([{...task,scheduled_at:oldAt}],{...baseState,timezone:oldZone},now);
+    const [next]=computeAllNotificationSchedules([{...task,scheduled_at:newAt}],{...baseState,timezone:newZone},now);
+    expect([old.id,old.body,old.title]).toEqual([next.id,next.body,next.title]);
+    const stored={id:old.id,triggerMs:old.triggerTime.getTime(),title:old.title,body:old.body};
+    expect(diffNotificationSchedules([stored],[next])).toEqual({toCancel:[old.id],toSchedule:[next]});
+    expect(diffNotificationSchedules([{...stored,triggerMs:next.triggerTime.getTime()}],[next])).toEqual({toCancel:[],toSchedule:[]});
+  });
   it('keeps an unchanged OS reminder without replacing it', () => {
     const [item] = computeAllNotificationSchedules([
       {id: 'math', title: 'Practice math', scheduled_at: '2026-11-23T11:00:00Z', status: 'pending'},

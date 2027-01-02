@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000301',B='00000000-0000-4000-8000-000000000302';
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),days=[1,2,3,4,5,6,7];
+const val=async(sql,args=[])=>Object.values((await db.query(sql,args)).rows[0])[0];
+const actor=async(uid)=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[uid]);await db.exec('set role authenticated');};
+const shift=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+try{
+ await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated;");
+ const dir=new URL('../../migrations/',import.meta.url);for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
+ await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);await db.exec("update config set value='false'::jsonb where key='dev_tools_enabled';update profiles set onboarded_at=now(),timezone='UTC'");
+ const create=async title=>(await db.query("select * from create_task($1,'routine',2::smallint,false,'19:00'::time,20,$2::jsonb,null)",[title,{days}])).rows[0].task_id;
+ const source=t=>val("select jsonb_build_object('id',id,'revision',offline_revision,'start',routine_start_date,'title',title,'effort',effort,'important',important,'duration',duration_min,'clock',schedule_time::text,'days',recurrence->'days') from tasks where id=$1",[t]);
+ await actor(B);const other=await create('Other owner');
+ await actor(A);const today=await val("select (public._now() at time zone 'UTC')::date::text"),yesterday=shift(today,-1),tomorrow=shift(today,1);
+ const routine=await create('Read together'),old=await source(routine),stop=(request,s,owner=A,day=today,zone='UTC')=>val('select stop_reviewed_routine($1,$2,$3::date,$4,$5::jsonb)',[owner,zone,day,request,s]);
+ await val('select ensure_occurrences($1::date)',[today]);await val('select ensure_occurrences($1::date)',[tomorrow]);
+ const done=await val('select id from task_occurrences where task_id=$1 and occurrence_date=$2',[routine,today]);
+ await val('select complete_occurrence($1,$2)',[done,id(101)]);
+ // Seed an original pending date before closure (no real user data).
+ await db.exec('reset role');
+ const closed=await val("insert into task_occurrences(user_id,task_id,occurrence_date,status,planned_clock,scheduled_at) values($1,$2,$3,'pending','19:00',$4::timestamptz) returning id",[A,routine,yesterday,yesterday+'T19:00:00Z']);
+ await actor(A);await val('select close_day($1::date)',[yesterday]);
+ const history=()=>db.query("select id,status,xp_awarded,coins_awarded from task_occurrences where id in ($1,$2) order by id",[done,closed]).then(x=>x.rows);
+ const before=await history(),wallet=()=>val("select jsonb_build_object('xp',xp_total,'coins',coins,'trust',trust) from user_state where user_id=auth.uid()"),balances=await wallet();
+ // A different reviewed title/time must not be silently stopped.
+ await db.exec('reset role');await db.query("update tasks set title='Peer revised',schedule_time='20:00' where id=$1",[routine]);await actor(A);
+ assert.equal((await stop(id(102),old)).outcome,'series_changed');assert.equal(await val('select archived_at from tasks where id=$1',[routine]),null);
+ const exact=await source(routine);
+ await assert.rejects(stop(id(101),exact),/request_identity_changed/);assert.equal(await val('select archived_at from tasks where id=$1',[routine]),null);
+ assert.equal((await stop(id(103),exact,A,shift(today,1))).outcome,'calendar_changed');
+ assert.equal((await stop(id(104),exact,A,today,'Asia/Karachi')).outcome,'calendar_changed');
+ assert.equal((await stop(id(105),{...exact,title:'Not the reviewed title'})).outcome,'series_changed');
+ await assert.rejects(stop(id(106),exact,B),/account_changed/);
+ await actor(B);assert.equal((await stop(id(107),exact,B)).outcome,'series_changed');assert.equal(await val('select archived_at from tasks where id=$1',[other]),null);
+ await assert.rejects(stop(id(108),exact,A),/account_changed/);
+ await actor(A);const receipt=await stop(id(109),exact);assert.equal(receipt.outcome,'stopped');assert.equal(receipt.pending_removed,1);assert.ok(await val('select archived_at from tasks where id=$1',[routine]));
+ assert.equal(await val('select count(*)::int from task_occurrences where task_id=$1 and occurrence_date=$2',[routine,tomorrow]),0);
+ assert.deepEqual(await history(),before);assert.deepEqual(await wallet(),balances);
+ assert.equal(await val("select count(*)::int from events where user_id=auth.uid() and type='task_deleted' and client_event_id=$1",[id(109)]),1);
+ assert.deepEqual(await stop(id(109),exact),receipt);await assert.rejects(stop(id(109),old),/request_identity_changed/);
+ assert.equal((await stop(id(110),exact)).outcome,'series_changed');
+ await db.exec('reset role');await db.query("update profiles set timezone='Asia/Karachi' where user_id=$1",[A]);await actor(A);assert.deepEqual(await stop(id(109),exact),receipt);
+ await db.exec('reset role;set role anon');await assert.rejects(stop(id(111),exact),/permission denied/);
+ await db.exec('reset role');await db.query('delete from auth.users where id=$1',[A]);
+ assert.equal(await val('select count(*)::int from lifequest_private.routine_stop_receipts where user_id=$1',[A]),0);
+ assert.equal(await val('select count(*)::int from lifequest_private.routine_stop_receipts where user_id=$1',[B]),1);
+ console.log('Routine stop full migration PASS: exact current owner/revision/calendar, settled and closed history, peer change, retry, wrong owner and zero wallet change.');
+}finally{await db.close();}

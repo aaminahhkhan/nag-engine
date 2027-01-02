@@ -53,6 +53,31 @@ const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
         await start();
         await next.waitFor();
         assert.equal(await score(), 2, 'Back cancels only the unfinished round');
+        if (width === 390) {
+          await button('Close hand duel').tap();
+          await button('Cupboard ›').tap();
+          await button('More room actions').tap();
+          await button('Let X go back').tap();
+          await page.getByTestId('room-crossing-x').waitFor({state:'detached'});
+          await button('More room actions').tap();
+          await button('Play with X').tap();
+          await button('Challenge X by the cupboard').tap();
+          await page.getByText('X went back to the chair side.',{exact:true}).waitFor();
+          assert.equal(await score(),2,'Opening a challenge without X must not change the score');
+          assert.equal(await rock.isEnabled(),false,'Cannot play against an absent X');
+          await button('Find X on the chair side').tap();
+          await page.getByTestId('room-crossing-stage').waitFor({state:'detached'});
+          await page.getByTestId('x-rug').waitFor();
+          await button('More room actions').tap();
+          await button('Play with X').tap();
+          await button('Challenge X on the rug').tap();
+          assert.equal(await score(),2,'Returning to the other side preserves the score');
+          await rock.tap();
+          await next.waitFor();
+          assert.equal(await score(),3,'The next actual round counts once');
+          await page.getByTestId('x-rug').getByTestId('x-duel-hand').waitFor();
+          console.log('390 px: X leaves the cupboard; Follow X returns to his rug and the game resumes without a phantom round');
+        }
         console.log(width + ' px: interruption leaves score unchanged; two deliberate rounds score once each');
       } finally {
         await page.close();

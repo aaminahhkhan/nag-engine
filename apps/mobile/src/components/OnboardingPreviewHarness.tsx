@@ -9,9 +9,9 @@ export default function OnboardingPreviewHarness() {
   const attempts = useRef(0);
   return <PhoneFrame>
     <Text>{saved
-      ? `Setup complete for ${saved.displayName || 'new player'} · ${saved.gender} · ${saved.prayersEnabled ? 'prayers on' : 'tasks only'} · attempts ${attempts.current}`
+      ? `Setup complete for ${saved.displayName || 'new player'} · ${saved.gender} · ${saved.prayersEnabled ? 'prayers on' : 'tasks only'} · ${saved.timezone} · ${saved.nagsEnabled?'reminders on':'reminders off'} · attempts ${attempts.current}`
       : 'Offline first-run fixture'}</Text>
-    {!saved && <OnboardingModal visible initialName="Sample player" busy={false} error={error}
+    {!saved && <OnboardingModal visible initialName="Sample player" draftOwner="fictional-onboarding" busy={false} error={error}
       onSubmit={async input => {
         attempts.current++;
         await new Promise(resolve => setTimeout(resolve,250));

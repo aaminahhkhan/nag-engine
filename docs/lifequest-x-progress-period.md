@@ -1,0 +1,13 @@
+# X: exact saved progress periods — 27 December 2026
+
+Acceptance groups 39 (rule-based chat), 40 (study/focus) and 61 (usable UI), still partial pending physical-owner acceptance.
+
+- Ask X “What did I accomplish in the last 14 days?” or request the last/past 7, 14 or 30 days in supported plain wording. The period includes today, explicitly stated in X's answer, and uses profile dates, not device dates.
+- Unsupported counts, calendar weeks/months, previous-day-excluding ranges and uncertain expressions prompt for a supported period. A single date remains the existing exact Day history route. No mark, move, inferred productivity, AI call, or reward.
+- New range opens the existing Progress journal, with Agenda counts and study/focus summary first, exact dates and profile zone, current lifetime stats lower down, and separate explicit Coin history. Back returns to the same X conversation; opening an exact Day history and returning preserves the selected period. Home journal retains its usual default layout.
+- Existing read-only owner/profile calendar RPC, exact ordered dates, validation, and separate local study/focus evidence reused. Profile/owner scope drift refuses the old route; invalid/foreign RPC replies remain rejected. No schema changes or production calls.
+- Synthetic exported web bundle `index-c1e33a47c0506e26e13e3b03754a0d8b.js` SHA256 `1b099181a7ae1cdf0e70f815cdc335ac57d19c0f84bf56a5a354d9b4076c5d04`: actual 320/390/430px journal scenarios, ambiguous phrase no read, precise 14-day command, current account/calendar, exact day drill-down and selected-range return, no automatic Coin receipt read/writes, existing foreign response rejection and new-account default preserved. Actual 320 and 390 screenshots inspected.
+- Credential loopback export `index-f4c3188ab31ebc0bc3da84ca024a8307.js` SHA256 `9f9ee079a0b11b0d299df3cfb863bda87b10d3bf906d0abdaac003e7aedb7733`: real fixture sign-in at 320/390/430, archived saved completed row visible in 14-day range but absent in 7-day period, exact day drill-down, same X conversation and range return, no task or Coin writes/reads beyond scope. Fixture verifies wrong owner, wrong calendar and unsupported count; 74 Python tests pass.
+- Both TypeScript checks, 931 core tests (168 files), 28 notification tests, JS/Python syntax and diff check passed. Installed native explicit range and drill-down scenario added; hosted native run and physical-device visual acceptance still pending. Previous a171d14 ledger, full integration and Agenda native succeeded; prior 7c631bc learning phase failed on ADB offline and was retried without changing assertions.
+
+Main, production data and private preview unchanged. All 62 release acceptance groups remain open.

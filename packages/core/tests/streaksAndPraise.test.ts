@@ -58,7 +58,7 @@ describe('M8a Persistence from nag_shown, Streaks (H2/H3/H4) & Rare Praise (I2)'
   });
 
   it('H3: fires H_streak_milestone at 7, 14, and 30 days (and splits beat 2 line cleanly)', () => {
-    const controller = new XSessionController({ randomFn: () => 0.3 }); // index 1 -> "{n} days of showing up. (beat 2) yeah yeah."
+    const controller = new XSessionController({ randomFn: () => 0.3 }); // first wary-tier milestone has authored second beat
     const nag7 = controller.recordDayClosed({
       date: '2026-11-23',
       goodDay: true,
@@ -73,7 +73,8 @@ describe('M8a Persistence from nag_shown, Streaks (H2/H3/H4) & Rare Praise (I2)'
     expect(nag7?.rule_id).toBe('H3_streak_milestone');
     expect(nag7?.beats).toHaveLength(2);
     expect(nag7?.beats[0].text).toBe('7 days of showing up.');
-    expect(nag7?.beats[1].text).toBe('yeah yeah.');
+    expect(nag7?.beats[1].text).toBe('That’s worth noticing.');
+    expect(nag7?.line_id).toBe('H_streak_milestone_wary:0');
 
     // Non-milestone day (e.g. 8) does not fire H3
     const nag8 = controller.recordDayClosed({
@@ -103,7 +104,7 @@ describe('M8a Persistence from nag_shown, Streaks (H2/H3/H4) & Rare Praise (I2)'
     });
 
     expect(nag?.rule_id).toBe('H4_streak_broken');
-    expect(nag?.beats[0].text).toBe('it ended.');
+    expect(nag?.beats[0].text).toBe('Ah, the streak ended. Past work is still there.');
   });
 
   it('I2: rare praise fires when all tasks done, trust >= 25, no suspicion flags, <= once per 4 days, 15% chance or guaranteed at milestone', () => {
@@ -138,7 +139,8 @@ describe('M8a Persistence from nag_shown, Streaks (H2/H3/H4) & Rare Praise (I2)'
       context: { current_screen: 'home', tasks: doneTasks, rule_history: [] },
     });
     expect(praise?.rule_id).toBe('I2_rare_praise');
-    expect(praise?.beats[0].text).toBe('Wait. All of it? Okay, that’s good.');
+    expect(praise?.beats[0].text).toBe('All the recorded tasks are done. Good work.');
+    expect(praise?.line_id).toBe('I2_wary:0');
 
     // 3. Roll 0.50 (>= 0.15) on non-milestone day -> does not fire
     const engineHighRoll = new RulesEngine({ randomFn: () => 0.5 });
@@ -179,10 +181,9 @@ describe('M8a Persistence from nag_shown, Streaks (H2/H3/H4) & Rare Praise (I2)'
     ).toBeNull();
   });
 
-  it('falls back to sus lines for non-sus trust tiers and reports missing tier pools', () => {
+  it('reports actual authored trust-tier pool coverage without claiming missing rules are implemented', () => {
     const report = getMissingLinePoolsReport();
-    expect(report.missingTrustTierPools.length).toBeGreaterThan(100);
-    expect(report.missingTrustTierPools).toContain('I2_wary');
+    expect(report.missingTrustTierPools).toEqual([]);
     expect(report.missingCatalogSusPools.length).toBeGreaterThan(0);
   });
 });

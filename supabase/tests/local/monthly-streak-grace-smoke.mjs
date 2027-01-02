@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000821',B='00000000-0000-4000-8000-000000000822';
+const val=async(sql,params=[])=>Object.values((await db.query(sql,params)).rows[0])[0];
+const actor=async uid=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[uid]);await db.exec('set role authenticated');};
+const uuid=()=>val('select gen_random_uuid()');
+try{
+ await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated;");
+ const dir=new URL('../../migrations/',import.meta.url);
+ for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
+ await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);
+ await db.exec("update profiles set timezone='UTC';update config set value='true'::jsonb where key='dev_tools_enabled';update user_state set level=5,coins=80");
+ const real=await val("select (now() at time zone 'UTC')::date::text");
+ const offset=Math.round((Date.parse(real+'T12:00:00Z')-Date.now())/60000);
+ const move=async n=>{await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+n*1440]);await actor(A);return val("select (public._now() at time zone 'UTC')::date::text");};
+ const get=day=>val("select get_streak_grace($1,'UTC',$2::date)",[A,day]);
+ const state=()=>val("select jsonb_build_object('xp',xp_total,'coins',coins,'trust',trust,'streak',streak_current,'best',streak_best) from user_state where user_id=auth.uid()");
+ const claim=(uid,day,id,month)=>val("select claim_monthly_streak_grace($1,'UTC',$2::date,$3,$4::date)",[uid,day,id,month]);
+ const first=await move(0),month=first.slice(0,7)+'-01',before=await state(),req=await uuid();
+ assert.equal((await get(first)).monthly.status,'locked');
+ assert.equal((await claim(A,first,req,month)).outcome,'locked');
+ await assert.rejects(claim(B,first,req,month),/account_changed/);
+ await db.exec('reset role');await db.query("update user_state set level=10 where user_id=$1",[A]);await actor(A);
+ assert.equal((await get(first)).monthly.status,'available');
+ assert.equal((await val("select buy_streak_grace($1,'UTC',$2::date,$3,80,25)",[A,first,await uuid()])).outcome,'monthly_available');
+ assert.deepEqual(await state(),before);
+ const claimed=await claim(A,first,req,month);assert.equal(claimed.outcome,'claimed');assert.equal(claimed.token_id,req);
+ assert.equal((await claim(A,first,req,month)).replayed,true);
+ assert.equal((await claim(A,first,await uuid(),month)).outcome,'already_claimed');
+ assert.equal((await get(first)).token_source,'monthly');assert.equal((await get(first)).candidate,null);
+ assert.deepEqual(await state(),before);
+ // A gained level is durable even after undo lowers current XP/level.
+ await db.exec('reset role');await db.query("update user_state set level=5 where user_id=$1",[A]);await actor(A);
+ assert.equal((await get(first)).monthly.status,'claimed');
+ const nextMonth=await val("select (date_trunc('month',$1::date::timestamp)+interval '1 month')::date::text",[first]);
+ const delta=Math.round((Date.parse(nextMonth+'T12:00:00Z')-Date.parse(first+'T12:00:00Z'))/86400000);
+ const next=await move(delta);
+ assert.equal((await get(next)).monthly.status,'held');
+ assert.equal((await claim(A,next,await uuid(),nextMonth)).outcome,'already_owned');
+ // A real saved missed date after earning, preceded by a known good date.
+ await db.exec('reset role');await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,$2::date,1,1,true),($1,$2::date+1,1,0,false) on conflict do nothing",[A,next]);await actor(A);
+ const afterMiss=await move(delta+2),offer=await get(afterMiss);
+ assert.equal(offer.candidate.good_days,1);
+ const used=await val("select use_streak_grace($1,'UTC',$2::date,$3,$4::date,$5,$6,$7)",[A,afterMiss,req,offer.candidate.day,offer.candidate.good_days,offer.candidate.protected_days,await uuid()]);
+ assert.equal(used.outcome,'used');
+ assert.equal((await get(afterMiss)).monthly.status,'available');
+ const nextReq=await uuid();assert.equal((await claim(A,afterMiss,nextReq,nextMonth)).outcome,'claimed');
+ assert.equal((await get(afterMiss)).token_id,nextReq);assert.equal((await get(afterMiss)).monthly.status,'claimed');
+ assert.deepEqual(await state(),before);
+ assert.equal(await val("select count(*)::int from streak_grace_tokens"),2);
+ await actor(B);await assert.rejects(get(afterMiss),/account_changed/);assert.equal(await val('select count(*)::int from streak_grace_tokens'),0);
+ await db.exec('reset role');await db.query('delete from auth.users where id=$1',[A]);assert.equal(await val('select count(*)::int from streak_grace_tokens where user_id=$1',[A]),0);
+ console.log('Monthly grace PASS: earned-level gate, free before paid, one pass and month, exact retry, month rollover/held/use, no ledger changes, account isolation.');
+}finally{await db.close();}

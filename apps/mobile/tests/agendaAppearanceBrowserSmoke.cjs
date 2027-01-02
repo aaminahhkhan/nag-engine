@@ -51,7 +51,7 @@ async function check(browser,width,height) {
     const task = page.getByRole('checkbox',{name:/Draft the Grade 10 test/});
     const first = await task.boundingBox();
     assert(first && first.y>=0 && first.y+first.height<dock.y,'first task stays above the dock');
-    assert.match(await page.getByTestId('agenda-next-commitment').innerText(),/Next · .*Tuition class/);
+    assert.match(await page.getByTestId('agenda-next-commitment').innerText(),/Next scheduled · .*Tuition class/);
     const actions = control('Actions for Draft the Grade 10 test');
     assert.equal(await control('Edit Draft the Grade 10 test').count(),0);
     await actions.tap();
@@ -162,6 +162,61 @@ async function check(browser,width,height) {
     await page.getByText('Review tomorrow’s lesson',{exact:true}).waitFor();
     assert.equal(await page.getByRole('checkbox',{name:/Read two pages/}).count(),0);
     await shot('coming-up');
+    await tab('Timeline').tap();
+    const timeline=page.getByTestId('agenda-timeline');
+    await timeline.getByText('Drink water',{exact:true}).waitFor();
+    await timeline.getByText('Arrays',{exact:true}).waitFor();
+    await timeline.getByText('Review tomorrow’s lesson',{exact:true}).waitFor();
+    const timelineLabels=await timeline.getByRole('button').allTextContents();
+    assert(timelineLabels.findIndex(label=>label.includes('Arrays')) < timelineLabels.findIndex(label=>label.includes('Drink water')),
+      'Timed study and tasks appear in chronological order');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await shot('timeline-overview');
+    // These are the same canonical controls as Today and Study, not a
+    // separate timeline checklist. Future tasks must never be marked here.
+    assert.equal(await timeline.getByRole('checkbox',{name:'Complete task: Review tomorrow’s lesson',exact:true}).count(),0);
+    await timeline.getByRole('checkbox',{name:'Complete task: Tuition class',exact:true}).tap();
+    await timeline.getByRole('checkbox',{name:'Undo task: Tuition class',exact:true}).waitFor();
+    await tab('Today').tap();
+    assert.equal(await page.getByRole('checkbox',{name:/Tuition class/}).getAttribute('aria-checked'),'true');
+    await tab('Timeline').tap();
+    await timeline.getByRole('checkbox',{name:'Undo task: Tuition class',exact:true}).tap();
+    await timeline.getByRole('checkbox',{name:'Complete task: Tuition class',exact:true}).waitFor();
+    await timeline.getByRole('checkbox',{name:'Complete study: Arrays',exact:true}).tap();
+    await timeline.getByRole('checkbox',{name:'Undo study: Arrays',exact:true}).waitFor();
+    await tab('Study').tap();
+    assert.equal(await page.getByRole('checkbox',{name:'Studied: Arrays',exact:true}).getAttribute('aria-checked'),'true');
+    await tab('Timeline').tap();
+    await timeline.getByRole('checkbox',{name:'Undo study: Arrays',exact:true}).tap();
+    await timeline.getByRole('checkbox',{name:'Complete study: Arrays',exact:true}).waitFor();
+    await timeline.getByRole('button',{name:/Open Review tomorrow’s lesson/}).tap();
+    const moveDialog=page.getByRole('dialog',{name:'Move task',exact:true});
+    await moveDialog.waitFor();
+    // React Native Web exposes both the host Modal and its named child.
+    // They are one UI; additional independent dialogs would be a real bug.
+    assert(await moveDialog.evaluate(panel=>[...document.querySelectorAll('[role="dialog"]')]
+      .filter(node=>node.getClientRects().length&&!node.closest('[aria-hidden="true"]'))
+      .every(node=>node===panel||node.contains(panel)||panel.contains(node))),
+      'Move task must be the only independent visible dialog');
+    await moveDialog.getByRole('button',{name:'Cancel move',exact:true}).tap();
+    await moveDialog.waitFor({state:'hidden'});
+    await shot('timeline');
+    await timeline.getByRole('button',{name:/Open Recursion/}).tap();
+    await page.getByRole('heading',{name:'Study sessions'}).waitFor();
+    await page.getByText('Recursion',{exact:true}).waitFor();
+    assert.equal(await page.getByText('Arrays',{exact:true}).count(),0);
+    assert.equal(await page.getByRole('checkbox',{name:'Studied: Recursion',exact:true}).getAttribute('aria-disabled'),'true');
+    await control('All study sessions').tap();
+    await page.getByText('Arrays',{exact:true}).waitFor();
+    await tab('Timeline').tap();
+    await timeline.getByRole('button',{name:/Open Term project/}).tap();
+    await page.getByRole('heading',{name:'Term project',exact:true}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'NCST sample exam',exact:true}).count(),0);
+    await control('Show all cards').tap();
+    await page.getByRole('button',{name:'Open card: NCST sample exam',exact:true}).waitFor();
+    assert.equal(await page.getByTestId('project-card-detail').count(),0);
+    await control('Back to Timeline').tap();
+    await timeline.getByText('Term project',{exact:true}).waitFor();
     await tab('Study').tap();
     await page.getByRole('heading',{name:'Study sessions'}).waitFor();
     await shot('study');

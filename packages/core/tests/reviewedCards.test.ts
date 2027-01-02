@@ -28,3 +28,12 @@ describe('reviewed exam dates',()=>{
     expect(result).toEqual({added:1,dated:0,skipped:1});
   });
 });
+
+it('recognizes an optional exam suffix/prefix only on exam cards and does not duplicate ambiguous aliases',()=>{
+ const short={...card,title:'Calculus'},prefixed={...card,id:'two',title:'Exam Calculus'};
+ expect(missingExamDateTarget([short],update)).toBe('one');
+ expect(applyReviewedCards([short],[{...update,dateTargetId:'one'}],addId).cards).toEqual([{...short,dueDate:update.dueDate}]);
+ expect(missingExamDateTarget([short,prefixed],update)).toBeUndefined();
+ expect(applyReviewedCards([short,prefixed],[update],addId).cards).toEqual([short,prefixed]);
+ expect(applyReviewedCards([{...short,kind:'project'}],[update],addId).cards).toHaveLength(2);
+});

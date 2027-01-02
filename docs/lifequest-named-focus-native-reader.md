@@ -1,0 +1,11 @@
+# Exact native focus countdown accessibility-reader recovery
+
+31 December 2026 — review only. The hosted signed-in Android evidence job [163716466969](https://github.com/aaminahhkhan/nag-engine/actions/runs/52871448000/job/163716466969), source `6d9901b8`, passed the earlier evidence flows then failed when it tried to find the actual Pause focus button. [Artifact 18304182586](https://github.com/aaminahhkhan/nag-engine/actions/runs/52871448000/artifacts/18304182586) was inspected: the running Cedar batch project timer visibly read **14:25**, with Pause focus clearly in the viewport. Six `uiautomator dump` attempts failed to obtain an idle hierarchy. This is not evidence of a missing button or a stopped timer. The actual native pause/discard result is still unverified for that job.
+
+![Actual installed timer at failure](evidence/named-focus-native/installed-countdown-idle-failure.png)
+
+`project_chat_capture` now scopes the already-installed, isolated package-whitelisted live native accessibility reader to the explicit start and pause steps. The real visible Pause and Resume controls and actual native taps remain mandatory. Fresh hierarchy required; no coordinate fallback, injected timer, widened clock, artificial pause, or success on missing evidence. The scope is restored on any exception; after pausing, the ordinary idle hierarchy must verify Resume again before the original discard, real result, return and zero-Coin assertions. Added fixture tests verify scoping, restoration on error and failure propagation. No source app behavior change in this correction.
+
+The newer `d9ba08` browser phase 2 also failed at the same named-focus peer return (job 163723138042, artifact 18305085249); its [actual 390px screenshot](evidence/named-focus-native/prior-web-blank-390.png) shows the same blank route, consistent with the already reproduced/fixed bounded route motion in `48649fc7`. No duplicate animation repair; fresh hosted results are pending. See [bounded route motion](lifequest-bounded-route-motion.md).
+
+Local verification: all 164 Python fixtures passed, including the two new tests; exact installed rerun pending. All final physical/owner/device and deployed backend acceptance remains open.

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {advanceRoomNote, emptyRoomNotebook, nextRoomNote, readRoomNotebook, storeRoomNote} from '../src';
+import {advanceRoomNote, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, storeRoomNote} from '../src/game/roomNote';
 
 describe('X’s optional folded-note moment', () => {
   it('lets a visitor return the note unread without annoying X', () => {
@@ -20,12 +20,20 @@ describe('X’s optional folded-note moment', () => {
     const day = '2026-12-08';
     const page = nextRoomNote(emptyRoomNotebook,day)!;
     const returned = storeRoomNote(emptyRoomNotebook,page.id,false,day);
-    const reloaded = readRoomNotebook(JSON.stringify(returned));
+    const reloaded = decodeRoomNotebook(JSON.stringify(returned));
     expect(reloaded.pages).toEqual([{id:page.id,read:false}]);
     expect(nextRoomNote(reloaded,day)).toBeUndefined();
     expect(nextRoomNote(reloaded,'2026-12-09')?.id).not.toBe(page.id);
     expect(storeRoomNote(reloaded,page.id,true).pages).toEqual([{id:page.id,read:true}]);
-    expect(readRoomNotebook('{')).toEqual(emptyRoomNotebook);
+    expect(()=>decodeRoomNotebook('{')).toThrow();
+  });
+
+  it('preserves a newer encounter and prior reading when an older tab returns a note', () => {
+    const notebook = storeRoomNote(emptyRoomNotebook, 'quiet-room', true, '2026-12-09');
+    const merged = storeRoomNote(notebook, 'quiet-room', false, '2026-12-08');
+    expect(merged).toEqual(notebook);
+    expect(nextRoomNote(merged,'2026-12-08')).toBeUndefined();
+    expect(nextRoomNote(merged,'2026-12-10')?.id).toBe('kept-place');
   });
 
 });

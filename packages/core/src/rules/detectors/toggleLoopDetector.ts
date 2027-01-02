@@ -12,10 +12,11 @@ export const toggleLoopDetector: Detector = (
 
   // Filter task_completed and task_uncompleted events within window
   const toggles = events
-    .filter((e) => e.type === 'task_completed' || e.type === 'task_uncompleted')
+    .filter(e => (e.type==='task_completed'||e.type==='task_uncompleted') && e.payload?.reason!=='flip_lock_revert' && (e.payload?.task_id||e.payload?.occurrence_id))
     .map((e) => ({
       ...e,
-      taskId: e.payload?.task_id || e.payload?.occurrence_id || 'unknown',
+      taskId: e.payload?.task_id || e.payload?.occurrence_id,
+      occurrenceKey:e.payload?.occurrence_id || e.payload?.task_id,
       taskTitle: e.payload?.task_title || e.payload?.title,
       date: new Date(e.occurred_at)
     }))
@@ -30,13 +31,10 @@ export const toggleLoopDetector: Detector = (
     return [];
   }
 
-  // Group by taskId
+  // Only the occurrence just toggled can trigger its flip rule. An older
+  // loop on A must never cause the user's legitimate action on B to lock B.
   const byTask = new Map<string, typeof toggles>();
-  for (const t of toggles) {
-    const arr = byTask.get(t.taskId) || [];
-    arr.push(t);
-    byTask.set(t.taskId, arr);
-  }
+  byTask.set(latestToggle.taskId,toggles.filter(t=>t.occurrenceKey===latestToggle.occurrenceKey));
 
   const signals: Signal[] = [];
 

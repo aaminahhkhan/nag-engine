@@ -9,5 +9,9 @@
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit",
     "demo:pokes": "vitest run tests/demoPokes.test.ts"
+  },
+  "dependencies": {
+    "fflate": "0.8.2",
+    "saxes": "6.0.0"
   }
 }

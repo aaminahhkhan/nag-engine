@@ -1,0 +1,24 @@
+# Reconnecting without losing the plan — acceptance 2, 6, 12–14, 61
+
+## Reproduced visible problem
+The actual normal signed-in 320/390/430px review build at parent 5b0d415 displayed independent draft, check and edit banners. The 320px browser screenshot showed three yellow bands occupying about 148px before the actual Home header. All three called the same offline review route. The guest import banner could also appear outside the planning screens. No task or reward accounting defect was necessary to see this UI problem.
+
+## Change
+- Home and Agenda now share one concise sage summary with one raised berry Review action for account-local queues and a gold attention state for unreadable or unconfirmed copies. Counts are known drafts, check intentions, and edit notes, not completed tasks or earned Coins. A single category retains its existing exact accessible route label.
+- The same read-only grouping is used inside the offline review screen. Multiple queues expose compact, color-coded jump actions to the actual existing editors/intentions, including keyboard focus on web. They do not apply, resend, discard, or change anything. Existing per-queue exact owner/date/zone/source/revision and receipt validation remains authoritative.
+- A guest plan remains a distinct explicit Import review, never combined with account-local work. Banner lives on Home/Agenda only; existing onboarding guest-review dialog retained. This does not create a new local queue, storage data, backend RPC, reward, notification, AI, network read, or automatic recovery.
+- 320px actual before/after Home: the former three banners are replaced by one, and prayers / useful day content fit into the same viewport. 390px and 430px screenshots inspected including inbox, guest+account queues and gold unreadable-copy state. Existing simple progress and X dock retained.
+
+## Verification
+Baseline actual synthetic export `index-484b2da0ad80aa63440a9e1c5f6d37ec.js` from the unchanged parent. Final synthetic normal entry export `index-463e4d8ebb80960d30997c9711e16171.js` SHA256 `d2ef6292d48d4f0e010f4a14536b8d4ad38a6d080966a1b515a64f87e98c27f1`. Final credential export `index-fde8826dc64c6dbf147754b29ed5a7e8.js` SHA256 `48e577ec6d6fb2f18cd25b4988e1c1f2de0582d29bef1c01269479067d5b4b1a`. Fictional accounts only; no production.
+
+- `offlineCalendarReviewBrowserSmoke` 320/390/430: normal authored draft, two check intentions and edit note after actual service interruption; one Home and Agenda action, no banner in Chat, 44px controls, exact local bytes unchanged by navigation, reachable editor, 430 Enter transfers focus, no premature writes. Existing old-day/changed-calendar refusal, lost receipt and new-day exact Apply remain intact; at 430 malformed saved check copy gets visible gold review and original bytes are preserved.
+- `offlineDetailOwnerJourneyBrowserSmoke` 320/390/430: real fictional credential sign-in, offline private memory and actual edit/check/draft captured; reconnect exact summary, separate explicit local discard, original reviewed live edit, successful server commit with deliberately lost response, exact cold receipt recovery with one edit only. No leaked memory or unrequested task/reward writes.
+- `guestOnboardingJourneyBrowserSmoke` 320/390/430: actual guest task/check and normal account signup, onboarding, explicit deferred import unchanged. Extended 430 real guest plus account-local task draft: distinct buttons, opening/discarding one cannot import the other; original guest checked entry unchanged.
+- Existing adjacent offline agenda, task-status and move-intent scenarios rerun at all three sizes; original live and exact recovery assertions retained.
+- Core 1,231 tests across 209 files, 34 notification tests, 69 Python fixture / native scenario partition tests, both TypeScript checks and JS/Python syntax and diff check passed. Native signed-in account-phase scenario already authors all three queues after actual service loss, now additionally verifies the single entry, screenshot and edit shortcut; exact installed rerun pending.
+- Prior 109f067 installed engagement job 162039919693 PASS, artifact 18090710594 actual screenshots inspected: `native-home-deadline-quick-action.png`, `native-X-focus-held.png`; prior native care passed separately. This is emulator evidence, not physical release acceptance.
+
+All 62 acceptance groups remain open for real owner/physical-device approval; no main, private preview or production update.
+
+Run accounting: 18 final phone-width journeys passed (12 synthetic: mixed recovery plus three adjacent suites, and 6 true credential: offline detail and guest onboarding). A repeated attempt to invoke the guest credential script at the end of the synthetic suite stopped immediately at its required-clock preflight; the separate correct loopback credential run passed all three widths, including an additional repeated 430px mixed guest/account journey. No assertion was weakened.

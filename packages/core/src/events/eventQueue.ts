@@ -1,21 +1,23 @@
-export type EventType =
-  | 'app_opened'
-  | 'app_closed'
-  | 'screen_viewed'
-  | 'x_poked'
-  | 'task_created'
-  | 'task_edited'
-  | 'task_deleted'
-  | 'task_completed'
-  | 'task_uncompleted'
-  | 'task_rescheduled'
-  | 'prayer_marked'
-  | 'prayer_unmarked'
-  | 'promise_created'
-  | 'promise_deleted'
-  | 'achievement_claimed'
-  | 'nag_shown'
-  | 'nag_dismissed';
+export const EVENT_TYPES = [
+  'app_opened',
+  'app_closed',
+  'screen_viewed',
+  'x_poked',
+  'task_created',
+  'task_edited',
+  'task_deleted',
+  'task_completed',
+  'task_uncompleted',
+  'task_rescheduled',
+  'prayer_marked',
+  'prayer_unmarked',
+  'promise_created',
+  'promise_deleted',
+  'achievement_claimed',
+  'nag_shown',
+  'nag_dismissed',
+] as const;
+export type EventType = typeof EVENT_TYPES[number];
 
 export interface QueuedEvent {
   client_event_id: string;
@@ -40,6 +42,7 @@ export class EventQueue {
   private activeFlush: ReturnType<EventQueue['drain']> | null = null;
   private mutations: Promise<void> = Promise.resolve();
   private generation = 0;
+  private strictStorage: boolean;
 
   private mutate<T>(work: () => Promise<T>): Promise<T> {
     const result = this.mutations.then(work);
@@ -51,10 +54,12 @@ export class EventQueue {
     storage: QueueStorage;
     storageKey?: string;
     sender: EventSender;
+    strictStorage?: boolean;
   }) {
     this.storage = options.storage;
     this.storageKey = options.storageKey ?? '@lifequest/event_queue';
     this.sender = options.sender;
+    this.strictStorage = options.strictStorage ?? false;
   }
 
   async getQueue(): Promise<QueuedEvent[]> {
@@ -62,8 +67,14 @@ export class EventQueue {
     if (!data) return [];
     try {
       const parsed = JSON.parse(data);
+      if(this.strictStorage && (!Array.isArray(parsed)||!parsed.every(event=>event && typeof event==='object' &&
+        typeof event.client_event_id==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event.client_event_id) &&
+        EVENT_TYPES.includes(event.type) && typeof event.screen==='string' && typeof event.occurred_at==='string' &&
+        !Number.isNaN(Date.parse(event.occurred_at)) && event.payload && typeof event.payload==='object' && !Array.isArray(event.payload) &&
+        (event.attempts===undefined || (Number.isSafeInteger(event.attempts)&&event.attempts>=0)))))throw new Error('Unreadable saved event queue');
       return Array.isArray(parsed) ? parsed : [];
-    } catch {
+    } catch (error) {
+      if(this.strictStorage)throw error;
       return [];
     }
   }

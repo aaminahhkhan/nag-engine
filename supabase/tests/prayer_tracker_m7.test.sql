@@ -35,7 +35,7 @@ insert into public.prayer_times_cache (
   73.14,
   1,
   1,
-  '{"Fajr":"05:00","Dhuhr":"12:00","Asr":"15:30","Maghrib":"17:30","Isha":"19:00","NextFajr":"05:01"}'::jsonb
+  '{"Fajr":"05:00","Sunrise":"06:30","TimeZone":"UTC","Dhuhr":"12:00","Asr":"15:30","Maghrib":"17:30","Isha":"19:00","NextFajr":"05:01"}'::jsonb
 )
 on conflict (occurrence_date, lat_rounded, lng_rounded, method_id, school) do update
   set times = excluded.times;
@@ -60,10 +60,10 @@ set local role authenticated;
 set local request.jwt.claim.sub = '71717171-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 set local request.jwt.claim.role = 'authenticated';
 
--- 2. Cache table is readable by clients, NOT writable by clients
-select extensions.ok(
-  (select count(*) >= 1 from public.prayer_times_cache where occurrence_date = current_date),
-  'authenticated client can read prayer_times_cache'
+-- 2. Cache table is private to server; clients cannot enumerate or write locations.
+select extensions.throws_ok(
+  $$ select count(*) from public.prayer_times_cache $$,
+  '42501',null,'authenticated client cannot enumerate prayer_times_cache'
 );
 
 select extensions.throws_ok(

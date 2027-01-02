@@ -1,0 +1,11 @@
+{
+  "platforms": [
+    "android"
+  ],
+  "android": {
+    "modules": [
+      "expo.modules.folderevidence.FolderEvidenceModule",
+      "expo.modules.folderevidence.FolderPeerModule"
+    ]
+  }
+}

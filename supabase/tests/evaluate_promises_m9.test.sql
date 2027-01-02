@@ -87,7 +87,7 @@ select extensions.is(
 
 -- 3. Broken evaluation for yesterday:
 --    Set User A trust = 40 (preserving trust_ledger == user_state.trust invariant), streak_current = 0,
---    add 1 pending task & 1 pending prayer for yesterday,
+--    add 1 pending task & a complete 5-row timetable with pending prayers for yesterday,
 --    and add active vows so 4 other active promises exist -> collateral caps at -3/day!
 set local role postgres;
 insert into public.trust_ledger (user_id, delta, reason, created_at)
@@ -103,7 +103,11 @@ insert into public.task_occurrences (user_id, task_id, occurrence_date, status) 
   ('91919191-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '91919191-1001-4000-8000-000000000001', current_date - 1, 'pending');
 
 insert into public.prayer_occurrences (user_id, prayer, occurrence_date, window_start, window_end, status) values
-  ('91919191-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'fajr', current_date - 1, now() - interval '34 hours', now() - interval '33 hours', 'pending');
+  ('91919191-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'fajr', current_date - 1, now() - interval '34 hours', now() - interval '33 hours', 'pending'),
+  ('91919191-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'dhuhr', current_date - 1, now() - interval '31 hours', now() - interval '30 hours', 'pending'),
+  ('91919191-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'asr', current_date - 1, now() - interval '28 hours', now() - interval '27 hours', 'pending'),
+  ('91919191-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'maghrib', current_date - 1, now() - interval '25 hours', now() - interval '24 hours', 'pending'),
+  ('91919191-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'isha', current_date - 1, now() - interval '23 hours', now() - interval '22 hours', 'pending');
 
 -- Keep only 1 task_linked + 1 prayer_linked + 1 streak + 2 others (end promise #4 so we test exactly 3 breaks: task_linked, prayer_linked, streak)
 -- Wait: keep #4 ended and add another active vow so there are 4 other active promises when #1 breaks!

@@ -1,7 +1,9 @@
+import { useEffect, useRef } from 'react';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { type RoomLivingAction, type RoomLivingState } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 
 type Side = 'chair' | 'cupboard';
 type Props = {
@@ -10,8 +12,8 @@ type Props = {
   ready: boolean;
   wateredToday: boolean;
   error: string;
-  line: string;
-  onAction: (action: RoomLivingAction) => void;
+  onRetry: () => void;
+  onAction: (action: RoomLivingAction) => Promise<boolean>;
   onClose: () => void;
 };
 const chairActions = [
@@ -27,45 +29,61 @@ const cupboardActions = [
   { title: 'Blanket', action: 'make-bed' as const },
   { title: 'Read by the rug', action: 'read-book' as const },
 ];
+type FurnitureAction=(typeof chairActions[number]|typeof cupboardActions[number])['action'];
 /** Accessibility fallback for room objects. The illustration stays on screen:
  * choosing an action updates a physical object, then closes this tiny sheet.
  * Never build a second fake room or a separate furniture currency here.
  */
-export default function RoomLivingPanel({ side, state, ready, error, wateredToday: watered, onAction, onClose }: Props) {
+export default function RoomLivingPanel({ side, state, ready, error, wateredToday: watered, onRetry, onAction, onClose }: Props) {
+  const panel = usePanelKeyboard('room-furniture', onClose, ready ? 'ready' : error ? 'unreadable' : 'loading');
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => listener.remove();
+  }, [onClose]);
+  const mounted=useRef(false);
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
   const entries = side === 'chair' ? chairActions : cupboardActions;
-  const status: Record<RoomLivingAction,string> = {
+  const status: Record<FurnitureAction,string> = {
     lamp: state.lampOn ? 'Lit' : 'Unlit',
     candle: state.candleOn ? 'Lit' : 'Unlit',
     curtains: state.curtainsOpen ? 'Open' : 'Closed',
     'water-plant': watered ? 'Watered today' : 'Needs water',
-    'read-book': state.bookPage + ' pages read',
+    'read-book': state.bookPage === 1 ? '1 page read' : state.bookPage + ' pages read',
     'make-bed': state.bedMade ? 'Folded' : 'Unfolded',
     'tidy-desk': state.tidyDesk ? 'Tidy' : 'Untidy',
-    mirror: String(state.mirrorChecks) + ' visits',
     wardrobe: !state.cupboardUnlocked?'Locked':state.wardrobeOpened?'Open':'Closed',
-    'arrive-cupboard': '',
-    visit: '',
   };
-  function perform(action: RoomLivingAction) {
+  async function perform(action: FurnitureAction) {
     if (!ready || (action === 'water-plant' && watered)) return;
-    onAction(action);
-    onClose();
+    if(await onAction(action)&&mounted.current)onClose();
   }
   return <View pointerEvents="box-none" style={styles.root}>
-    <Pressable accessible={false} accessibilityRole="button" accessibilityLabel="Close room actions"
-      style={StyleSheet.absoluteFill} onPress={onClose}/>
-    <View accessibilityViewIsModal accessibilityLabel="Room object actions" style={styles.sheet}>
+    <Pressable accessible={false} importantForAccessibility="no-hide-descendants" aria-hidden
+      tabIndex={Platform.OS === 'web' ? -1 : undefined} style={StyleSheet.absoluteFill} onPress={onClose}/>
+    <View ref={panel} accessibilityViewIsModal accessibilityLabel="Room object actions" style={styles.sheet}
+      onAccessibilityEscape={onClose} role={Platform.OS === 'web' ? 'dialog' : undefined}
+      aria-modal={Platform.OS === 'web' ? true : undefined} tabIndex={Platform.OS === 'web' ? -1 : undefined}>
       <View style={styles.headingRow}>
         <Text accessibilityRole="header" style={styles.heading}>Touch an object</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to room"
           onPress={onClose} style={styles.close}><Text style={styles.closeText}>✕</Text></Pressable>
       </View>
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-      {!ready && <Text style={styles.detail}>Loading room…</Text>}
-      <ScrollView contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled"
+      {!ready && !error && <Text style={styles.detail}>Loading room…</Text>}
+      {!ready && !!error && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
+        <Text style={styles.name}>Retry room settings</Text>
+      </Pressable>}
+      {ready && <><ScrollView contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         {entries.map(entry => {
-          const disabled = !ready || (entry.action === 'water-plant' && watered) ||
+          const disabled = (entry.action === 'water-plant' && watered) ||
             (entry.action==='wardrobe'&&!state.cupboardUnlocked);
           return <Pressable key={entry.action} accessibilityRole="button"
             accessibilityLabel={entry.title + ', ' + status[entry.action]}
@@ -78,7 +96,7 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
           </Pressable>;
         })}
       </ScrollView>
-      <Text style={styles.hint}>You can also touch these objects directly in the room.</Text>
+      <Text style={styles.hint}>You can also touch these objects directly in the room.</Text></>}
     </View>
   </View>;
 }
@@ -93,6 +111,7 @@ const styles=StyleSheet.create({
   close: { ...buttonArt.tile, minWidth: 44, minHeight: 44, alignItems: 'center',
     justifyContent: 'center',
   },
+  retry: { ...buttonArt.tile, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   closeText: { ...buttonArt.label, fontSize: 18 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   item: { ...buttonArt.tile, minHeight: 58, width: '48%',

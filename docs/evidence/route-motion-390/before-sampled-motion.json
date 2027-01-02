@@ -1,0 +1,26 @@
+[
+  {
+    "label": "first-frame",
+    "opacity": 0.789808,
+    "x": 0,
+    "y": 4.379,
+    "transform": "matrix(1, 0, 0, 1, 0, 4.379)",
+    "top": 27.378997802734375,
+    "bottom": 825.3789978027344,
+    "wall": 1798023602920,
+    "mono": 2920,
+    "visibility": "visible"
+  },
+  {
+    "label": "wall-clock-rollback",
+    "opacity": 0,
+    "x": 0,
+    "y": 33554400,
+    "transform": "matrix(1, 0, 0, 1, 0, 3.35544e+07)",
+    "top": 33554432,
+    "bottom": 33555232,
+    "wall": 1798023002952,
+    "mono": 2952,
+    "visibility": "visible"
+  }
+]

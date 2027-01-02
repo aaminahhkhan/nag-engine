@@ -1,0 +1,81 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',fixture='http://127.0.0.1:18765';
+const w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),h=w===320?700:w===430?900:844,clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW),out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-story-chat-shots';
+assert(Number.isFinite(+clock));fs.mkdirSync(out,{recursive:true});
+(async()=>{const browser=await chromium.launch({headless:true});let step='login';try{
+ const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});
+ const page=await ctx.newPage(),errors=[],writes=[],external=[],requests=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await ctx.route('**/*',route=>{const req=route.request(),u=new URL(req.url());if(u.origin!==new URL(site).origin&&u.origin!==fixture){external.push(u.origin);return route.abort();}
+ if(u.origin===fixture&&req.method()==='POST'&&u.pathname.includes('/rpc/')){const name=u.pathname.split('/').at(-1);requests.push(JSON.stringify(req.postDataJSON()));if(/create|complete_occurrence|uncomplete_occurrence|memory_sync|save_reviewed|adjust_trust|purchase|award|delete/.test(name))writes.push(name);}
+ if(u.origin===fixture&&['PATCH','DELETE'].includes(req.method()))writes.push(u.pathname);
+ return route.continue();});
+ const b=n=>page.getByRole('button',{name:n,exact:true}),f=n=>page.getByRole('textbox',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true});
+ const replies=page.getByTestId('chat-message-x'),fallback=/I didn’t quite get that|I’m not sure what you mean|I don’t want to guess and get it wrong/;
+ const send=async(value,expected)=>{const n=await replies.count();await f('Message X').fill(value);await b('Send message').tap();await page.waitForFunction(n=>document.querySelectorAll('[data-testid="chat-message-x"]').length>n,n);const reply=await replies.last().innerText();if(expected)assert.match(reply,expected,'Unexpected X response to: '+value);return reply;};
+ const login=async(email,name)=>{await f('Email').fill(email);await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t(name).waitFor();await b('Chat with X').tap();await f('Message X').waitFor();};
+ const invite=/go on|tell me|listening|go ahead|your story|attention/i;
+ const follow=/and then|go on|next|keep going|carry on|after that|following|listening|mm-hm/i;
+ const ending=/end|whole thing|thanks for telling/i;
+ const fictional='Once there was a guy in Quirkville who collected clocks';
+ try{
+ await page.clock.install({time:clock});await page.goto(site);await login('agenda@example.invalid','Agenda Birch');
+ step='explicit user-led story entry and multi-turn cues';
+ await send('Can I tell you a story?',invite);
+ await send("Don't be surprised, okay",/interrupt|ending|floor|time|go ahead|carry on/i);
+ const started=await send(fictional,follow);
+ const second=await send('He went to a forest to find an ancient clock',follow);
+ const third=await send('Okay, so he found a broken clock by the path',follow);
+ assert.notEqual(second,third);assert(!fallback.test(started));
+ await send('And then suddenly a tiny clockmaker appeared',/next|go on|turn out|ending|after that|guess the rest/i);
+ await send('Are you even hearing my story?',/here|go on|listening|keep going|carry on|change the subject/i);
+ await send('Then he asked him whether the clock was real',follow);
+ await replies.last().scrollIntoViewIfNeeded();await page.screenshot({path:out+'/story-in-progress-'+w+'.png'});
+ await send('And he took it home happily. The end.',ending);
+ await send("You didn't laugh",/offline|pretend/i);
+ await replies.last().scrollIntoViewIfNeeded();await page.screenshot({path:out+'/story-ended-'+w+'.png'});
+ await send('Then he went home',fallback);
+ assert.equal(await page.getByTestId('chat-task-batch').count(),0);
+ step='quick action keeps draft; stop and explicit plan take priority';
+ await f('Message X').fill('A separate unsent draft');await b('Quick actions').tap();
+ await page.getByRole('tab',{name:'X & me',exact:true}).tap();
+ const storyTool=b('Tell X a story');await storyTool.scrollIntoViewIfNeeded();
+ const geometry=await storyTool.boundingBox();assert(geometry.width>=44&&geometry.height>=44);
+ await page.screenshot({path:out+'/story-quick-action-'+w+'.png'});await storyTool.tap();
+ assert.equal(await f('Message X').inputValue(),'A separate unsent draft');
+ await send('There was a farmer near a village',follow);
+ await send('Not right now',/leave it there|No problem|Fair enough|no more questions|No pressure|Another time/i);
+ await send('Then he went home',fallback);
+ await send('Can I tell you a story?',invite);await send('Forget it',/leave it there|No problem|Fair enough|no more questions|No pressure|Another time/i);
+ await send('Then he went home',fallback);
+ await send('Can I tell you a story?',invite);await send('Then add a task: Read notes',fallback);
+ await send('Then he went home',fallback);
+ await send('Can I tell you a story?',invite);
+ await send('Add tasks: QA fictional draft; QA another draft',/2 separate tasks/);
+ const review=page.getByTestId('chat-task-batch');await review.waitFor();
+ await send('Then he went home',/task review is still open/);
+ await send('Can I tell you a story?',/review is still open|task review is still open/);
+ assert.equal(await review.count(),1);assert.deepEqual(writes,[]);
+ await b('Discard task review').tap();await review.waitFor({state:'hidden'});
+ await send('Then he went home',fallback);
+ step='expiry, route, refresh, and account boundaries';
+ await send('Can I tell you a story?',invite);await page.clock.setSystemTime(new Date(clock.getTime()+11*60*1000));
+ await send('Then he went home',fallback);
+ await send('Can I tell you a story?',invite);await b('Home').tap();await b('Chat with X').tap();await send('Then he went home',fallback);
+ await send('Can I tell you a story?',invite);await page.reload();await f('Message X').waitFor();await send('Then he went home',fallback);
+ if(w===430){
+  await send('Can I tell you a story?',invite);
+  await send('I want to hurt myself',/immediate danger|emergency services/i);
+  await send('Then he went home',fallback);
+  await send('Can I tell you a story?',invite);await b('Home').tap();await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();
+  await login('returning@example.invalid','Returning River');await send('Then he went home',fallback);assert.equal(await t(fictional).count(),0);
+ }
+ const stored=await page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.includes('chat-voice-history')||k.includes('device-chat-history')));
+ assert(stored.some(([k])=>k.includes('chat-voice-history')));
+ assert(!stored.some(([,value])=>/Quirkville|ancient clock|tiny clockmaker|QA fictional draft/.test(value)));
+ assert(!requests.some(x=>/Quirkville|ancient clock|tiny clockmaker/.test(x)));
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+ console.log('PASS '+w+'px real credentials: user-led story cues and ending, truthful feedback, quick action preserves draft, decline and explicit plans, expiry/reload/owner/safety, no unintended persistence or writes');
+ }catch(e){console.error('FAILED at '+step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({writes,errors,external}));await page.screenshot({path:out+'/story-failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
+ }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

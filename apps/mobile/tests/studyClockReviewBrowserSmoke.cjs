@@ -1,0 +1,67 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-study-slot-shots';
+fs.mkdirSync(out,{recursive:true});
+const owner='00000000-0000-4000-8000-000000000491',today='2026-11-01',zone='America/New_York';
+const user={id:owner,aud:'authenticated',role:'authenticated',email:'study-slot@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'};
+const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
+ {id:'a',day:today,topic:'Arrays',minutes:25,complete:false,onAgenda:true,plannedTime:'01:30',reminderTime:'01:30'},
+ {id:'b',day:today,topic:'Graphs',minutes:20,complete:false,onAgenda:true},
+]}}];
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
+ const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':zone,isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});
+ try{
+ const page=await ctx.newPage(),errors=[],unexpected=[],reads=[];
+ let conflict=false,wrongOwner=false;
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.clock.install({time:new Date(today+'T00:15:00-04:00')});
+ await page.addInitScript(({session,cards,today})=>{
+  if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));
+  const key='@lifequest/project-cards/v1/'+session.user.id;
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(cards));
+  const protectedKey='@lifequest/protected-time/v1/'+session.user.id;
+  if(!localStorage.getItem(protectedKey))localStorage.setItem(protectedKey,JSON.stringify({version:1,entries:[{id:'meal',title:'Dinner',kind:'meal',day:today,time:'18:00',minutes:30}]}));
+ },{session,cards,today});
+ const commitments=()=>[];
+ await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+  const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+  const reply=(data,status=200)=>route.fulfill({status,headers,json:data});
+  if(method==='OPTIONS')return route.fulfill({status:200,headers});
+  let data=[];
+  if(u.pathname==='/auth/v1/user')data=user;
+  if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+  if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+  if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=commitments().map(c=>({id:c.id+'-task',title:c.id,kind:'one_off',effort:2,important:false,schedule_time:c.clock,duration_min:c.minutes}));
+  if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today)data=commitments().map(c=>({id:c.id,task_id:c.id+'-task',occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,planned_clock:c.clock,scheduled_at:c.at,clock_override:false}));
+  if(u.pathname.includes('/rpc/')){
+   const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
+   if(action==='study_slot_snapshot'){
+    reads.push(args);assert.deepEqual(args,{expected_owner:owner,expected_zone:zone,expected_day:today});
+    data={owner_id:wrongOwner?'other':owner,day:today,zone,at:today+'T04:15:00Z',tasks:commitments()};
+   }else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
+   else if(/(uncomplete_occurrence|complete_occurrence|create_task|move_reviewed|adjust_trust|award|purchase|delete_task)/.test(action))unexpected.push(action);
+  }
+  return reply(data);
+ });
+ const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
+ const saved=()=>page.evaluate(owner=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/'+owner))[0].studyPlan.sessions,owner);
+
+ await page.goto(site+'#/agenda');
+ await t('Study clock needs review').waitFor();await page.screenshot({path:out+'/clock-review-'+w+'.png'});await b('Plan or rest').tap();
+ const suggest=b('Suggest work for 25 minutes');await suggest.waitFor();assert.equal(await suggest.isEnabled(),false);
+ await b('Review study clock').tap();await t('This study time needs review. Edit the time or leave it untimed; no alarm is scheduled.').waitFor();
+ await b('Edit study: Arrays').tap();await f('Study reminder time').fill('03:30');
+ await b('Save study changes').tap();await t('Reminder time: 03:30').waitFor();
+ const alertNotice=page.getByTestId('study-alert-status');await alertNotice.getByText(/Phone alerts require the installed app/).waitFor();await alertNotice.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/study-alert-agenda-'+w+'.png'});
+ assert.equal(await t('Study clock needs review').count(),0);
+ assert.equal((await saved())[0].plannedTime,'03:30');assert.equal((await saved())[0].reminderTime,'03:30');
+ await b('All study sessions').tap();await b('Plan quiet study time').tap();await f('Free window start').fill('04:00');await f('Free window end').fill('05:00');
+ await b('Review study times').tap();await page.getByRole('checkbox',{name:'Choose Graphs at 04:00'}).waitFor();
+ assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+ console.log('Ambiguous study clock '+w+'px: hold work suggestion, exact study repair, no automatic write, fresh proposal resumes PASS');
+ }finally{await ctx.close()}
+ }}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

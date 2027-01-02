@@ -1,0 +1,7 @@
+import {describe,expect,it} from 'vitest';
+import {parseXNameEncounter,xNameIntent,xNameReplies} from '../src/game/xNameEncounter';
+describe('X name encounter',()=>{
+ it('only opens from explicit name reveal intent, not arbitrary task names',()=>{expect(xNameIntent('what’s your real name?')).toBe(true);expect(xNameIntent('Revisit the name reveal')).toBe(true);expect(xNameIntent('Add: learn your name')).toBe(false);expect(xNameIntent('yes')).toBe(false);});
+ it('never accepts a premature name or unbound result',()=>{const r={owner_id:'a',status:'ready',minimum_level:25,minimum_trust:75};expect(parseXNameEncounter(r,'a')).toEqual({status:'ready',minimumLevel:25,minimumTrust:75});expect(parseXNameEncounter({...r,name:'placeholder'},'a')).toBeNull();expect(parseXNameEncounter(r,'b')).toBeNull();expect(parseXNameEncounter({...r,minimum_trust:101},'a')).toBeNull();expect(parseXNameEncounter({owner_id:'a',status:'unconfigured'},'a')).toEqual({status:'unconfigured'});});
+ it('requires a valid name and stored reply and provides distinct reactions',()=>{const r={owner_id:'a',status:'revealed',name:'Test only',choice:'fine_without'};expect(parseXNameEncounter(r,'a')?.status).toBe('revealed');expect(parseXNameEncounter({...r,choice:'other'},'a')).toBeNull();expect(parseXNameEncounter({...r,name:'  '},'a')).toBeNull();expect(xNameReplies[0].reaction).not.toEqual(xNameReplies[1].reaction);});
+});

@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE');
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000181',B='00000000-0000-4000-8000-000000000182';
+const val=async(sql,params=[])=>Object.values((await db.query(sql,params)).rows[0])[0];
+const actor=async(uid)=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[uid]);await db.exec('set role authenticated');};
+const sunday=(month,n)=>{const year=new Date().getUTCFullYear()+1,d=new Date(Date.UTC(year,month,1));d.setUTCDate(1+(7-d.getUTCDay())%7+(n-1)*7);return d.toISOString().slice(0,10);};
+const gap=sunday(2,2),overlap=sunday(10,1),halfGap=sunday(9,1);
+const migration='20261223124000_task_wall_clock_safety.sql';
+const create=(date,time,kind='one_off')=>db.query("select * from create_task('Clock test',$1,1::smallint,false,$2::time,10,$3::jsonb,$4::date)",[kind,time,kind==='routine'?{days:[7]}:null,kind==='routine'?null:date]);
+try{
+ await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated;");
+ const dir=new URL('../../migrations/',import.meta.url);
+ for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')&&f<migration).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
+ await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);
+ await db.query("update profiles set timezone='America/New_York' where user_id=$1",[A]);
+ await db.query("update profiles set timezone='Australia/Lord_Howe' where user_id=$1",[B]);
+ await actor(A);
+ const old=(await create(gap,'02:30')).rows[0]; // prior code normalized a missing clock
+ const valid=(await create(gap,'09:00')).rows[0];
+ const before=await val("select scheduled_at from task_occurrences where id=$1",[valid.occurrence_id]);
+ assert(await val("select scheduled_at from task_occurrences where id=$1",[old.occurrence_id]));
+ await db.exec('reset role');await db.exec(await readFile(new URL(migration,dir),'utf8'));
+ await actor(A);
+ assert.equal(await val("select scheduled_at from task_occurrences where id=$1",[old.occurrence_id]),null);
+ assert.deepEqual(await val("select scheduled_at from task_occurrences where id=$1",[valid.occurrence_id]),before);
+ await assert.rejects(create(gap,'02:30'),/missing or repeated/i);
+ await assert.rejects(create(overlap,'01:30'),/missing or repeated/i);
+ await assert.rejects(create(gap,'24:00'),/choose a clock/i);
+ const routine=(await create(null,'02:30','routine')).rows[0];
+ await val("select ensure_occurrences($1)",[gap]);
+ const row=(await db.query("select scheduled_at,status from task_occurrences where task_id=$1 and occurrence_date=$2",[routine.task_id,gap])).rows[0];
+ assert.deepEqual(row,{scheduled_at:null,status:'pending'});
+ const validRoutine=(await create(null,'09:00','routine')).rows[0];
+ await val("select ensure_occurrences($1)",[gap]);
+ assert(await val("select scheduled_at from task_occurrences where task_id=$1 and occurrence_date=$2",[validRoutine.task_id,gap]));
+ await actor(B);
+ await assert.rejects(create(halfGap,'02:15'),/missing or repeated/i);
+ assert.equal(await val("select count(*)::integer from task_occurrences where id=$1",[old.occurrence_id]),0);
+ await db.exec('reset role');
+ assert.equal(await val("select lifequest_private.task_wall_instant($1,'01:30','America/New_York')",[overlap]),null);
+ assert.equal(await val("select lifequest_private.task_wall_instant($1,'02:15','Australia/Lord_Howe')",[halfGap]),null);
+ console.log('Task wall clock PASS: future invalid alarm repair, unique clock preserved, NY spring gap/repeated fall hour, half-hour Lord Howe gap, routine retained without invented alarm, owner isolation.');
+}finally{await db.close();}

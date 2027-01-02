@@ -1,9 +1,11 @@
 import { Animated, Image, View, type ImageSourcePropType } from 'react-native';
+import type {WardrobeItemId} from '@foundation/core';
+import {XOutfitLayer} from './XOutfitLayer';
 const standing=require('../../assets/room-props/x-attic-idle.png');
 
 /** Paint X once, using cropped legs that take alternating short steps. */
-export default function WalkingRoomSprite({width,height,stride,facing=1,sprite=standing}:{
-  width:number;height:number;stride:Animated.Value;facing?:1|-1;sprite?:ImageSourcePropType;
+export default function WalkingRoomSprite({width,height,stride,facing=1,sprite=standing,outfit}:{
+  width:number;height:number;stride:Animated.Value;facing?:1|-1;sprite?:ImageSourcePropType;outfit?:WardrobeItemId|null;
 }) {
   if(width<=0||height<=0)return null;
   const cut=width*48/80, legTop=height*80/112;
@@ -20,5 +22,7 @@ export default function WalkingRoomSprite({width,height,stride,facing=1,sprite=s
       <Image source={sprite} accessible={false} resizeMode="stretch"
         style={{width,height,position:'absolute',left:i===0?0:-cut,top:-legTop}}/>
     </Animated.View>)}
+    <XOutfitLayer outfit={outfit} pose="standing"/>
   </View>;
 }
+

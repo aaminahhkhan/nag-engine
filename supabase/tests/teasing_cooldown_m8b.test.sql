@@ -5,7 +5,7 @@ begin;
 set local role postgres;
 set local statement_timeout = 0;
 
-select extensions.plan(15);
+select extensions.plan(16);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -40,36 +40,35 @@ select extensions.is(
   'start_cooldown is idempotent on client_event_id'
 );
 
--- 3. State-changing functions refuse while cooldown_until > now()
-select extensions.throws_ok(
-  $$ select * from public.create_task('Blocked task', 'one_off', 2::smallint, false, null, null, null, current_date) $$,
-  '55000',
-  null,
-  'create_task refuses during active cooldown'
+-- 3. The global X break no longer withholds essential planner actions.
+select extensions.lives_ok(
+  $$ select * from public.create_task('Planner task', 'one_off', 2::smallint, false, null, null, null, current_date) $$,
+  'create_task remains available during active X cooldown'
 );
-
-select extensions.throws_ok(
+select extensions.lives_ok(
   $$
     select public.complete_occurrence(
-      (select id from public.task_occurrences where user_id = '8b8b8b8b-aaaa-4aaa-8aaa-aaaaaaaaaaaa' limit 1),
+      (select o.id from public.task_occurrences o join public.tasks t on t.id=o.task_id where t.title='Pre-cooldown task' limit 1),
       '8b8b8b8b-0099-4000-8000-000000000099'::uuid
     )
   $$,
-  '55000',
-  null,
-  'complete_occurrence refuses during active cooldown'
+  'complete_occurrence remains available during active X cooldown'
 );
-
-select extensions.throws_ok(
+select extensions.lives_ok(
   $$
     select public.delete_task(
-      (select id from public.tasks where user_id = '8b8b8b8b-aaaa-4aaa-8aaa-aaaaaaaaaaaa' limit 1),
+      (select id from public.tasks where title='Planner task' limit 1),
       '8b8b8b8b-0098-4000-8000-000000000098'::uuid
     )
   $$,
-  '55000',
-  null,
-  'delete_task refuses during active cooldown'
+  'delete_task remains available during active X cooldown'
+);
+
+-- Independent devices cannot escalate an existing break.
+select extensions.is(
+  (public.start_cooldown('8b8b8b8b-0042-4000-8000-000000000042'::uuid, 'tease_score') ->> 'shutdowns_today')::integer,
+  1,
+  'active cooldown never increments the count on a different request'
 );
 
 -- 4. Client cannot shorten cooldown_until directly
@@ -81,21 +80,37 @@ select extensions.throws_ok(
 );
 
 -- 5. Escalation: 2nd = 120s (2m), 3rd = 600s (10m), 4th = 1800s (30m), 5th = 1800s (30m)
+set local role postgres;
+update public.user_state set cooldown_until=now()-interval '1 second'
+where user_id='8b8b8b8b-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local role authenticated;
 select extensions.is(
   (public.start_cooldown('8b8b8b8b-0002-4000-8000-000000000002'::uuid, 'tease_score') ->> 'duration_seconds')::integer,
   120,
   '2nd shutdown escalates to 120s (2 min)'
 );
+set local role postgres;
+update public.user_state set cooldown_until=now()-interval '1 second'
+where user_id='8b8b8b8b-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local role authenticated;
 select extensions.is(
   (public.start_cooldown('8b8b8b8b-0003-4000-8000-000000000003'::uuid, 'tease_score') ->> 'duration_seconds')::integer,
   600,
   '3rd shutdown escalates to 600s (10 min)'
 );
+set local role postgres;
+update public.user_state set cooldown_until=now()-interval '1 second'
+where user_id='8b8b8b8b-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local role authenticated;
 select extensions.is(
   (public.start_cooldown('8b8b8b8b-0004-4000-8000-000000000004'::uuid, 'tease_score') ->> 'duration_seconds')::integer,
   1800,
   '4th shutdown escalates to 1800s (30 min)'
 );
+set local role postgres;
+update public.user_state set cooldown_until=now()-interval '1 second'
+where user_id='8b8b8b8b-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local role authenticated;
 select extensions.is(
   (public.start_cooldown('8b8b8b8b-0005-4000-8000-000000000005'::uuid, 'tease_score') ->> 'duration_seconds')::integer,
   1800,

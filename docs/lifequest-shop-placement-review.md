@@ -1,0 +1,22 @@
+# Shop and room placement
+- A two-column game catalog displays the actual existing pixel item art, coin cost, equipped/owned status and placement label. All items, including owned and locked items, can be previewed. Buying still requires explicit review and confirmation; unavailable purchases are disabled. No catalog price, wallet, room-unlock threshold or reward rules changed.
+- Decor preview is a read-only, cropped view of the actual continuous room art. The same decoration and jar components / coordinates are used in the interactive room. The lamp, plant and books occupy the existing single desk-decoration slot, anchored on the rear tabletop, clear of the open book/chair. The jar remains on its keepsake shelf, aligned at its base, enlarged slightly for legibility while retaining the original star content.
+
+- Wardrobe is a separate account-owned slot: starter coat, earned Blue Hour cardigan and purchased Moonlit vest. Try-on paints the garment on the actual standing and seated X bodies, not a detached swatch. The same layered garment geometry follows standing, walking, seated and room-action poses, without tinting/recolouring X or replacing the equipped furniture. Earned ownership is durable and purchases use the existing locked server wallet/coin ledger. Current balance is provisional: cardigan after three completed tasks, Moonlit vest 60 Coins.
+- Synthetic signed-in UI testing covers browsing a locked catalog, Escape/cancel, insufficient balance, failed purchase retry, confirmed wallet update, already-owned preview and equipping bought decor in the actual room. Browser screenshots were reviewed for placement. Room crossing and jar interaction regressions are included separately. Server reward ledger checks remain authoritative; no real account or live production was touched.
+- Android medication tap remains under real emulator validation. See weekly-routines review: the actual grouped alert remained in the OS after earlier taps on its collapsed summary. The updated native check expands the group, clicks the exact child and verifies actual cancellation plus target UI, not a simulated click.
+
+Rain-window robustness: the full browser run intermittently failed to save a real mouse trace immediately after zooming while multiple browser suites ran. Web drawing now captures the actual DOM pointer stream and painted bounds, including release/cancel; native touch continues using PanResponder and keyboard controls remain unchanged. The dedicated browser test repeats immediate zoom → mouse drawing → return, uses keyboard and real mobile touch, and checks persistence. Full room review and exact hosted regression remain release gates.
+
+
+## Wardrobe keyboard and failed-purchase follow-up
+
+The outfit try-on now uses the same modal focus containment and Escape/return focus behavior as furniture, clears the preview when leaving Shop, and displays any failed purchase inside the modal so the player can retry without guessing. Actual local signed-in Chromium at 320/390/430px verified Enter opens the cardigan, Tab stays inside, Escape closes and restores the exact opener, touch still equips the earned garment, and a synthetic failed Moonlit purchase leaves the wallet and ownership unchanged before successful retry. Existing placement, wardrobe/furniture independence, and room tea outfit checks passed unchanged. New screenshots queued. No production data or purchases.
+
+## Try on an owned outfit in X’s cupboard
+
+The painted starter coat opens the cupboard wardrobe. The choices come from the same confirmed inventory as the Shop. Selecting a garment temporarily dresses the X already standing by the cupboard. If he has gone back to the chair side, the existing standing and seated samples show the garment while the room stays empty. Back and Escape discard the trial and return to the coat. Equip is an explicit request through the existing owner-checked reward action. A failed save leaves the equipped garment unchanged and offers a retry. The wardrobe does not buy items, spend Coins, change furniture, or award progression.
+
+At wider phone sizes the standing image could use its intrinsic CSS dimensions inside a larger outfit frame, hiding X’s boots behind the garment. Standing cupboard X now uses the original 80×112 proportions and fills the same frame as the outfit. Walking uses those same proportions.
+
+This covers part of acceptance group 51 and the physical wardrobe requirement in the room acceptance specs. Visual approval and installed Android verification remain open.

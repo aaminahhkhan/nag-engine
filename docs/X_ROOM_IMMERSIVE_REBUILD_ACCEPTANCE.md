@@ -36,6 +36,7 @@ The recent core helpers and RoomActivities were scaffolding, **not a finished UX
 - On throw, airplane visibly **flies across the room** with multiple successive animation frames, a plausible arc and changing rotation. It moves relative to the room and objects, not a separate panel.
 - Proper depth: airplane may travel in front of X or behind furniture as appropriate. It lands on a real room surface or floor, not at a text-only endpoint. If it hits another prop, acknowledge it.
 - X looks at its flight and reacts to landing (small pose/micro-expression and dialogue); replay picks up or refolds the plane.
+- If the room backgrounds before landing, return to X holding the folded plane with the selected aim intact. A new throw requires an explicit action, and the interrupted throw does not record a landing or update the keepsake.
 - Validate actual appearance on 360px phone and desktop. Record short capture/screenshots of launch, mid-flight and landing. **Fails if only `Landing score` is shown.**
 
 ### B. Rock-paper-scissors
@@ -65,6 +66,7 @@ The recent core helpers and RoomActivities were scaffolding, **not a finished UX
 - X fetches/places teacup or snack on room desk/table, sits with user, naturally responds; don't treat this as a generic multi-choice text form.
 - Gift is presented physically by X or discovered in a room location, claimed under existing backend daily-gift rules (never a wished-for item).
 - Collected keepsakes visible physically on shelf/drawer, can be inspected. No substitute list of labels for actual objects.
+- X’s recycle bin is a physical prop beside the desk. A discarded draft is available only after the same account has opened the corresponding saved room note. Inspection is read-only, leaves folded notes private, and returns to the same prop. Check empty, folded, opened, cold reload and separate accounts.
 
 ### H. Room furniture, ambient world and transitions
 - Cupboard physically opens and has visible contents. Window curtains actually change on room artwork; lamp visibly lights local area; watered plant visually responds. Existing recently added `RoomLivingPanel` alone is a settings-style menu: improve by making in-scene props the main controls.

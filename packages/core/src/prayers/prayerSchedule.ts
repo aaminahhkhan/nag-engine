@@ -1,3 +1,4 @@
+import {profileDayKey} from '../clock/profileDay';
 export type PrayerName = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
 
 export const PRAYER_ORDER: readonly PrayerName[] = [
@@ -144,4 +145,14 @@ export function sortPrayersByOrder<T extends { prayer: PrayerName }>(items: T[])
   return [...items].sort(
     (a, b) => PRAYER_ORDER.indexOf(a.prayer) - PRAYER_ORDER.indexOf(b.prayer)
   );
+}
+
+/** A previous day's Isha can end on the current profile day. Keep its exact
+ * identity available for the remainder of that day (including a late mark).
+ * Do not bring unrelated historical prayer rows into today's tracker. */
+export function prayerVisibleOnDay(prayer:Pick<PrayerOccurrenceItem,'prayer'|'occurrence_date'|'window_start'|'window_end'>,day:string,zone:string):boolean{
+ if(prayer.occurrence_date===day)return true;
+ if(prayer.prayer!=='isha'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day+'T00:00:00Z')))return false;
+ const prior=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+ return prayer.occurrence_date===prior&&Date.parse(prayer.window_start)<Date.parse(prayer.window_end)&&profileDayKey(prayer.window_end,zone)===day;
 }

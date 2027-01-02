@@ -72,8 +72,8 @@ Mark the scenario **Fail**, fill in **What I did** and **What I saw** on the car
 
 | ID | Time | Situation | What to Do | Expected Result (from live `config`) |
 | --- | --- | --- | --- | --- |
-| `T-M8B-01` | ~2m | `shutdowns_today=0`, fresh state | Trigger shutdown → Home; verify lockout overlay and try mutating a task. | Locks Home for `30s` (`cooldown_escalation_seconds_1`); server blocks mutations (`55000`). |
-| `T-M8B-02` | ~3m | `shutdowns_today=1`, then Dev Clock `Tomorrow 00:05` | Trigger shutdown #2 (check duration). Jump Dev Clock `Tomorrow 00:05`, clear cooldown, trigger again. | 2nd shutdown = `120s` (3rd=`600s`, 4th+=`1800s`); after midnight resets to `30s`. |
+| `T-M8B-01` | ~2m | `shutdowns_today=0`, fresh state | Trigger shutdown → X room/chat; verify countdown, then open Agenda and health log. | X interaction pauses for `30s` (`cooldown_escalation_seconds_1`); normal task creation/mark/undo and private health records remain available. An individual flip lock still prevents marking that task. |
+| `T-M8B-02` | ~3m | `shutdowns_today=1`, then Dev Clock `Tomorrow 00:05` | Let #1 expire, trigger shutdown #2 (check duration). Jump Dev Clock `Tomorrow 00:05`, clear cooldown, trigger again. | 2nd shutdown = `120s` (3rd=`600s`, 4th+=`1800s`); after midnight resets to `30s`. |
 | `T-M8B-03` | ~2m | `done` tier (11 tease days) then `exhausted` tier | Poke X twice on Home in `done`, switch to `exhausted`, poke again. | `done` returns ultra-short lines (`.`, `no.`, `GO.`, `ignoring you.`); `exhausted` uses exhausted pool. |
 | `T-M8B-04` | ~2m | 4 pending tasks on Home | Mark all 4 tasks within 15s. | Fires `D2_bulk_mark` 2-beat reaction (`that was fast.` / `too fast.`). |
 

@@ -436,7 +436,7 @@ export default function DeveloperHome({
         .eq('user_id', session.user.id);
       if (error) setMessage(error.message);
       else {
-        await logEvent('task_edited', { task_id: taskId, title: newTitle }, 'home');
+        void logEvent(session.user.id,'task_edited', { task_id: taskId, title: newTitle }, 'home').catch(()=>{});
         await refreshDashboard();
       }
     } catch (error) {
@@ -499,7 +499,7 @@ export default function DeveloperHome({
 
       if (error) setMessage(error.message);
       else {
-        await logEvent('task_created', { title: trimmedTitle, kind, effort: parsedEffort, important }, 'home');
+        void logEvent(session.user.id,'task_created', { title: trimmedTitle, kind, effort: parsedEffort, important }, 'home').catch(()=>{});
         setTaskTitle('');
         setScheduleTime('');
         setEffort('2');
