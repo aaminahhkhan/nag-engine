@@ -1,7 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef, type ComponentRef } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import {windowMomentLine,type WardrobeItemId} from '@foundation/core';
 import OutfittedX from './XOutfitLayer';
 import { observeRoomForeground, readRoomForeground } from './roomForeground';
@@ -14,6 +14,15 @@ export default function RoomWindowMoment({trust,onEnd,outfit,replay}:{
 }) {
   const returnButton = useRef<ComponentRef<typeof Pressable>>(null);
   const panelRef = usePanelKeyboard(replay ? 'room-window-moment' : null, onEnd);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      onEnd();
+      return true;
+    });
+    return () => back.remove();
+  }, [onEnd]);
 
   useEffect(() => {
     if (replay) return;

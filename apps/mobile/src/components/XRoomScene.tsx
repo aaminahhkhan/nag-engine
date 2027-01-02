@@ -385,7 +385,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
     surprise.stop();clear();setAside('');setSideEye(false);setDetail(null);setInvitedStar(invitation);
   }
   function endJarFold(){setInvitedStar(null);surprise.stop();}
-  function finishNap(){setSpot('rug');surprise.stop();}
+  function finishNap(awake: boolean){if(awake)setSpot('rug');surprise.stop();}
   const starMode=!jarSupported ? 'replay' : jar.error && starOrigin.kind!=='replay' ? 'skip' : paperStarScene(ownsJar,jar.memory,starOrigin);
   // An active scene owns X's only sprite. A cooldown takes precedence.
   const cornerOwnsX = sulking || leaving || !!exitLine;
@@ -411,7 +411,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
-  const micReplayAvailable = previewControl || (Platform.OS === 'android' &&
+  const momentReplayAvailable = previewControl || (Platform.OS === 'android' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA === '1' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid');
@@ -961,7 +961,7 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
             {control('Letters',()=>{setRoomToolsOpen(false);setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);})}
             {control('Furniture',()=>{setRoomToolsOpen(false);setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);})}
             {control('Shop',()=>{setRoomToolsOpen(false);onShop();})}
-            {micReplayAvailable && !sulking && !focusPresent && control('Replay moment',()=>{setRoomToolsOpen(false);replayMic();})}
+            {momentReplayAvailable && !sulking && !focusPresent && control('Replay moment',()=>{setRoomToolsOpen(false);replayMic();})}
           </View>
         </View>}
         <View style={styles.roomPrimaryRow}>
@@ -986,14 +986,14 @@ export default function XRoomScene({ state, companion, error, busy, onHome, onSh
         </View>
         {detail==='desk' && <>
           <DeskStudy focus={focus} onReturnToRoom={()=>setDetail(null)} />
-          {previewControl && !focusPresent && !sulking && control(deskReplaysOpen?'Hide replays':'More moments',()=>setDeskReplaysOpen(v=>!v))}
+          {momentReplayAvailable && !focusPresent && !sulking && control(deskReplaysOpen?'Hide replays':'More moments',()=>setDeskReplaysOpen(v=>!v))}
           {deskReplaysOpen && previewControl && !focusPresent && !sulking && control(jarSupported && !ownsJar ? 'Preview the jar story' : 'Replay paper star',()=>{
             setDetail(null); setAside(''); clear(); setSideEye(false); surprise.start('star');
           })}
-          {deskReplaysOpen && previewControl && !focusPresent && !sulking && control('Replay mat nap',()=>{
+          {deskReplaysOpen && momentReplayAvailable && !focusPresent && !sulking && control('Replay mat nap',()=>{
             setDetail(null); setAside(''); clear(); setSideEye(false); surprise.start('nap');
           })}
-          {deskReplaysOpen && previewControl && !focusPresent && !sulking && control('Replay window moment',()=>{
+          {deskReplaysOpen && momentReplayAvailable && !focusPresent && !sulking && control('Replay window moment',()=>{
             setDetail(null); setAside(''); clear(); surprise.start('window');
           })}
         </>}

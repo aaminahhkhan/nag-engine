@@ -1137,6 +1137,30 @@ def room_mic_replay_smoke():
     print("PASS: native microphone replay, final chair grips, Android Back and on-screen Skip", flush=True)
 
 
+def room_quiet_replay_back_smoke():
+    tap("Desk")
+    tap("More moments")
+    tap("Replay window moment")
+    find("X turns toward the rainy window")
+    find("Stay a minute? I like the quiet better when you’re here.")
+    capture("room-window-replay")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("Desk")
+    find("More room actions")
+
+    tap("Desk")
+    tap("More moments")
+    tap("Replay mat nap")
+    find("You were here the whole time? …Did I snore?")
+    find("X is awake and standing on the rug")
+    capture("room-nap-replay-awake")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("Desk")
+    find("Tap X in the room")
+    find("More room actions")
+    print("PASS: native window and mat nap replays return to the Room with Android Back", flush=True)
+
+
 def room_star_fold_back_smoke():
     jar = "Paper star jar on the shelf"
     fold = "Fold a paper star with X"
@@ -1276,6 +1300,7 @@ def room_smoke():
     find("Keepsake shelf")
     tap("Back to room")
     find("Paper star jar on the shelf")
+    room_quiet_replay_back_smoke()
     room_star_fold_back_smoke()
     tap("Kettle on the side table")
     tap("Pour tea")

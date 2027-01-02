@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomPoseLayout } from './roomPoseLayout';
 import type {WardrobeItemId} from '@foundation/core';
 import OutfittedX from './XOutfitLayer';
@@ -16,13 +16,23 @@ const naturalNapMs = 3800;
 const stirringMs = 1050;
 
 export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,replay}:{
-  foreground:boolean;reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null;replay:boolean;
+  foreground:boolean;reduceMotion:boolean;onEnd:(awake:boolean)=>void;outfit?:WardrobeItemId|null;replay:boolean;
 }) {
   const [phase, setPhase] = useState<Phase>('asleep');
   const [nudged, setNudged] = useState(false);
   const [letSleep, setLetSleep] = useState(false);
   const [reply, setReply] = useState<Reply | null>(null);
-  const panelRef = usePanelKeyboard(replay ? 'room-nap-moment' : null, onEnd,
+  const dismiss = useCallback(() => onEnd(phase === 'awake'), [onEnd, phase]);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismiss();
+      return true;
+    });
+    return () => back.remove();
+  }, [dismiss]);
+
+  const panelRef = usePanelKeyboard(replay ? 'room-nap-moment' : null, dismiss,
     [phase, letSleep, reply].join(':'));
   const breath = useRef(new Animated.Value(.38)).current;
   const rise = useRef(new Animated.Value(0)).current;
@@ -100,7 +110,7 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,repl
     : 'You were here the whole time? …Did I snore?';
 
   return <View ref={panelRef} pointerEvents={replay?'auto':'box-none'} style={styles.layer} testID="rug-nap-moment"
-    accessibilityViewIsModal={replay} onAccessibilityEscape={onEnd}
+    accessibilityViewIsModal={replay} onAccessibilityEscape={dismiss}
     role={replay && Platform.OS==='web' ? 'dialog' : undefined} aria-modal={replay || undefined}
     accessibilityLabel={replay ? 'X’s mat nap' : undefined}>
     {phase !== 'awake' && <View pointerEvents="none" style={styles.groundShadow}/>}
@@ -132,7 +142,7 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,repl
       </Pressable>}
       {phase === 'asleep' && letSleep && <Text style={styles.quiet} accessibilityLiveRegion="polite">Letting him sleep</Text>}
       {(replay || phase === 'awake') && <Pressable accessibilityRole="button"
-        testID="nap-replay-exit" style={[styles.button, phase === 'awake' && styles.exit]} onPress={onEnd}>
+        testID="nap-replay-exit" style={[styles.button, phase === 'awake' && styles.exit]} onPress={dismiss}>
         <Text style={styles.label}>Back to room</Text>
       </Pressable>}
     </View>

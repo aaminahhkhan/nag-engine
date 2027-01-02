@@ -579,6 +579,14 @@ async function checkNapReplay(browser, width, height, reducedMotion) {
     await page.clock.pauseAt(now+1000);
     await page.goto(url,{waitUntil:'domcontentloaded'});
     await openReplay(false);
+    await page.keyboard.press('Escape');
+    await scene.waitFor({state:'detached'});
+    await page.clock.runFor(100);
+    assert.equal(await page.getByTestId('x-chair').count(),1,'Leaving before X wakes restores the original chair pose');
+    assert.equal(await page.getByTestId('x-rug').count(),0);
+    assert.equal(await focused(desk),true);
+
+    await openReplay(false);
     await sleep.focus();
     await page.keyboard.press('Enter');
     await scene.getByText('Letting him sleep',{exact:true}).waitFor();
@@ -605,6 +613,7 @@ async function checkNapReplay(browser, width, height, reducedMotion) {
     await page.clock.runFor(100);
     assert.equal(await scene.count(),0);
     assert.equal(await focused(desk),true);
+    await page.getByTestId('x-rug').waitFor();
 
     await openReplay(true);
     await scene.getByRole('button',{name:'X is asleep on his back. Wake X gently',exact:true}).tap();
